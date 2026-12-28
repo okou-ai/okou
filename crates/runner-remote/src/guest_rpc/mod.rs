@@ -30,7 +30,8 @@ pub(crate) fn standard_request_deadline(
     started: Instant,
     transport_deadline: Instant,
 ) -> Option<Instant> {
-    let remaining_ms = remaining_ms.filter(|&ms| ms > 1_000)?;
+    let remaining_ms =
+        remaining_ms.filter(|&ms| ms > runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS)?;
     Some(transport_deadline.min(started + Duration::from_millis(remaining_ms.min(60_000))))
 }
 

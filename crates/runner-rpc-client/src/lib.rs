@@ -29,14 +29,25 @@ pub async fn call<F: Future<Output = io::Result<UnixStream>>>(
     params: serde_json::Value,
     connect: impl FnOnce() -> F,
 ) -> Response {
-    let deadline = Instant::now() + TIMEOUT;
+    call_until(method, &params, connect, Instant::now() + TIMEOUT).await
+}
+
+/// Share a caller's shorter deadline while retaining the transmission witness
+/// that distinguishes a failed connection from a lost reply.
+pub async fn call_until<F: Future<Output = io::Result<UnixStream>>>(
+    method: &str,
+    params: &serde_json::Value,
+    connect: impl FnOnce() -> F,
+    deadline: Instant,
+) -> Response {
+    let deadline = deadline.min(Instant::now() + TIMEOUT);
     let mut sent = false;
     let mut output_usable = true;
     let result = timeout_at(deadline, async {
         let request = Request {
             version: VERSION,
             method: method.to_owned(),
-            params: serde_json::value::to_raw_value(&params)
+            params: serde_json::value::to_raw_value(params)
                 .map_err(|_| ErrorCode::InvalidRequest)?,
             remaining_ms: None,
         };
@@ -194,18 +205,27 @@ where
         return Err(ErrorCode::InvalidRequest);
     }
     let mut stream = connect().await.map_err(|_| ErrorCode::Unavailable)?;
-    request.remaining_ms = Some(
-        deadline
-            .saturating_duration_since(Instant::now())
-            .as_millis()
-            .min(u128::from(max_duration_ms)) as u64,
-    );
+    let remaining_ms = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        .min(u128::from(max_duration_ms)) as u64;
+    // Connecting can consume the last of a shared telemetry budget. The host
+    // cannot dispatch this frame if only its terminal response time remains.
+    if request.method == runner_rpc_proto::TELEMETRY_METHOD
+        && remaining_ms <= runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS
+    {
+        return Err(ErrorCode::TimedOut);
+    }
+    request.remaining_ms = Some(remaining_ms);
     if serde_json::to_vec(&request)
         .map_err(|_| ErrorCode::InvalidRequest)?
         .len()
         > MAX_REQUEST_BYTES
     {
         return Err(ErrorCode::InvalidRequest);
+    }
+    if Instant::now() >= deadline {
+        return Err(ErrorCode::TimedOut);
     }
     // Once transmission is attempted, any subsequent loss may hide effects.
     *sent = true;

@@ -1,6 +1,6 @@
 //! Telemetry uploader — single-writer ownership of position files.
 //!
-//! All reads of the log files and writes to the `*_pos.txt` files happen
+//! All reads of the log files and writes to the position files happen
 //! on one tokio task (`run`). The periodic tick and any caller-driven
 //! flushes both flow through the same `tokio::select!`, so uploads are
 //! serialized — eliminating the tick-vs-final race that used to regress
@@ -8,19 +8,19 @@
 //!
 //! Callers interact via [`Telemetry`]: spawn the task with
 //! [`Telemetry::spawn_for_paths`] for explicit runtime paths, request uploads
-//! with [`Telemetry::flush`], and release with [`Telemetry::shutdown`] or
+//! with [`Telemetry::flush_if_idle`], and release with [`Telemetry::shutdown`] or
 //! [`Telemetry::final_flush_and_shutdown`].
 
 mod delta;
 mod rpc;
 
-use self::delta::{read_file_delta, read_jsonl_delta};
 use crate::constants;
 use crate::error::AgentError;
 use crate::paths::{self, GuestPaths};
 use guest_telemetry::log_warn;
 use std::path::Path;
 use std::time::Duration;
+use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -101,31 +101,6 @@ impl IncidentUploads {
     }
 }
 
-/// Log and position files owned by one telemetry uploader.
-#[derive(Clone)]
-pub struct TelemetryPaths {
-    system_log_file: String,
-    metrics_log_file: String,
-    sandbox_ops_file: String,
-    system_log_pos_file: String,
-    metrics_pos_file: String,
-    sandbox_ops_pos_file: String,
-}
-
-impl TelemetryPaths {
-    /// Build telemetry paths from explicit guest runtime paths.
-    pub fn from_guest_paths(paths: &GuestPaths) -> Self {
-        Self {
-            system_log_file: paths.system_log_file().to_string(),
-            metrics_log_file: paths.metrics_log_file().to_string(),
-            sandbox_ops_file: paths.sandbox_ops_file().to_string(),
-            system_log_pos_file: paths.telemetry_system_log_pos_file().to_string(),
-            metrics_pos_file: paths.telemetry_metrics_pos_file().to_string(),
-            sandbox_ops_pos_file: paths.telemetry_sandbox_ops_pos_file().to_string(),
-        }
-    }
-}
-
 /// Whether an upload pass should defer a trailing fragment to the next
 /// pass, or consume it as-is because no next pass is coming.
 ///
@@ -138,7 +113,7 @@ impl TelemetryPaths {
 /// pass, so the EOF tail is consumed verbatim when it fits in one bounded
 /// read after any required line-boundary resync.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum UploadMode {
+enum UploadMode {
     Live,
     Final,
 }
@@ -163,129 +138,8 @@ fn save_position(pos_path: impl AsRef<Path>, pos: u64) -> std::io::Result<()> {
     })
 }
 
-/// Persist each advanced read position and return the first error after
-/// attempting every required write.
-fn save_positions<const N: usize>(positions: [Option<(&str, u64)>; N]) -> std::io::Result<()> {
-    let mut first_error = None;
-    for (path, pos) in positions.into_iter().flatten() {
-        if let Err(error) = save_position(path, pos) {
-            first_error = first_error.or(Some(error));
-        }
-    }
-
-    match first_error {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
-}
-
-/// Persist positions while keeping the upload result successful if the local
-/// replay cursor cannot be recorded.
-fn save_positions_with_warning<const N: usize>(
-    positions: [Option<(&str, u64)>; N],
-    warning: &str,
-) -> bool {
-    match save_positions(positions) {
-        Ok(()) => true,
-        Err(error) => {
-            log_warn!(
-                LOG_TAG,
-                "{warning}; processed data may be replayed: {error}"
-            );
-            false
-        }
-    }
-}
-
-/// Perform one telemetry upload cycle.
-///
-/// `UploadMode::Final` should be used only for the very last upload before
-/// the agent exits. It consumes a trailing fragment as-is only when the
-/// fragment fits inside this pass's bounded read. Every earlier upload
-/// (periodic tick and the pre-finalization `flush(UploadMode::Live)`) must use
-/// `UploadMode::Live` so a later pass can safely pick up the tail once the
-/// producer completes the line.
-async fn upload_telemetry(
-    telemetry_paths: &TelemetryPaths,
-    mode: UploadMode,
-) -> Result<FlushReport, AgentError> {
-    // Read deltas
-    let system_log = read_file_delta(
-        &telemetry_paths.system_log_file,
-        &telemetry_paths.system_log_pos_file,
-        mode,
-    );
-    let metrics = read_jsonl_delta(
-        &telemetry_paths.metrics_log_file,
-        &telemetry_paths.metrics_pos_file,
-        mode,
-    );
-    let sandbox_ops = read_jsonl_delta(
-        &telemetry_paths.sandbox_ops_file,
-        &telemetry_paths.sandbox_ops_pos_file,
-        mode,
-    );
-    let log_pos = system_log.new_pos;
-    let metrics_pos = metrics.new_pos;
-    let sandbox_ops_pos = sandbox_ops.new_pos;
-    let position_updates = [
-        system_log
-            .made_progress
-            .then_some((telemetry_paths.system_log_pos_file.as_str(), log_pos)),
-        metrics
-            .made_progress
-            .then_some((telemetry_paths.metrics_pos_file.as_str(), metrics_pos)),
-        sandbox_ops.made_progress.then_some((
-            telemetry_paths.sandbox_ops_pos_file.as_str(),
-            sandbox_ops_pos,
-        )),
-    ];
-    let made_progress = position_updates.iter().any(Option::is_some);
-
-    // Nothing new
-    if system_log.content.is_empty() && metrics.entries.is_empty() && sandbox_ops.entries.is_empty()
-    {
-        let position_persisted = if made_progress {
-            save_positions_with_warning(
-                position_updates,
-                "Telemetry skip-only progress was processed but position persistence failed",
-            )
-        } else {
-            true
-        };
-        return Ok(FlushReport {
-            uploaded: false,
-            position_persisted,
-        });
-    }
-
-    let result = rpc::upload(
-        [
-            ("systemLog", system_log.content.into(), position_updates[0]),
-            ("metrics", metrics.entries.into(), position_updates[1]),
-            (
-                "sandboxOperations",
-                sandbox_ops.entries.into(),
-                position_updates[2],
-            ),
-        ],
-        runner_rpc_client::connect_vsock,
-    )
-    .await;
-    if let Err(error) = &result {
-        log_warn!(LOG_TAG, "Telemetry upload failed: {error}");
-    }
-    result
-}
-
 /// Commands accepted by the uploader task.
 enum Cmd {
-    /// Flush new telemetry now and report the result back via `reply`.
-    /// `mode` is propagated to [`upload_telemetry`]; see [`UploadMode`].
-    Flush {
-        mode: UploadMode,
-        reply: oneshot::Sender<Result<FlushReport, AgentError>>,
-    },
     /// Perform the EOF-consuming final flush, then stop the loop.
     FinalFlushAndShutdown {
         reply: oneshot::Sender<Result<FlushReport, AgentError>>,
@@ -302,10 +156,10 @@ enum Cmd {
 ///
 /// Dropping this handle, including by cancelling a consuming shutdown, closes
 /// the command channel. The worker finishes queued and in-flight uploads under
-/// the configured upload timeouts before exiting. Cancelling a borrowed
-/// [`Self::flush`] future alone leaves the worker running.
+/// the configured upload timeouts before exiting.
 pub struct Telemetry {
     tx: mpsc::Sender<Cmd>,
+    live: watch::Sender<()>,
     handle: JoinHandle<()>,
     incident_reporter: IncidentReporter,
 }
@@ -314,17 +168,39 @@ impl Telemetry {
     /// Enable remote delivery only when the host installed the RPC service.
     /// Incident evidence stays on disk even without a destination.
     pub fn spawn_for_paths(paths: &GuestPaths, enabled: bool) -> Self {
-        let telemetry_paths = TelemetryPaths::from_guest_paths(paths);
+        Self::spawn(paths, enabled, runner_rpc_client::connect_vsock)
+    }
+
+    /// Deliver ordinary telemetry to a local Runner RPC fixture.
+    #[cfg(feature = "test-support")]
+    pub fn spawn_for_test(paths: &GuestPaths, socket: std::path::PathBuf) -> Self {
+        Self::spawn(paths, true, move || UnixStream::connect(socket.clone()))
+    }
+
+    fn spawn<F: Future<Output = std::io::Result<UnixStream>> + Send + 'static>(
+        paths: &GuestPaths,
+        enabled: bool,
+        connect: impl Fn() -> F + Send + Sync + 'static,
+    ) -> Self {
+        let (live, wakes) = watch::channel(());
         let (tx, rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
         let (incident_tx, incident_rx) = watch::channel(None);
         let incidents = IncidentUploads {
             rx: incident_rx,
             last: None,
-            path: format!("{}.oom-evidence.json", telemetry_paths.metrics_log_file),
+            path: format!("{}.oom-evidence.json", paths.metrics_log_file()),
         };
-        let handle = tokio::spawn(run(rx, telemetry_paths, enabled, incidents));
+        let handle = tokio::spawn(run(
+            rx,
+            wakes,
+            rpc::sources(paths),
+            enabled,
+            incidents,
+            connect,
+        ));
         Self {
             tx,
+            live,
             handle,
             incident_reporter: IncidentReporter { tx: incident_tx },
         }
@@ -335,26 +211,9 @@ impl Telemetry {
         self.incident_reporter.clone()
     }
 
-    /// Trigger a telemetry upload and await completion.
-    ///
-    /// Use [`UploadMode::Live`] for any flush while the agent is still
-    /// running (the producer continues writing). Use [`UploadMode::Final`]
-    /// for the very last flush before exit, which consumes the EOF tail when
-    /// it fits in one bounded read. A completed upload with a position
-    /// persistence failure is reported in [`FlushReport`] rather than as an
-    /// upload error.
-    pub async fn flush(&self, mode: UploadMode) -> Result<FlushReport, AgentError> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-        self.tx
-            .send(Cmd::Flush {
-                mode,
-                reply: reply_tx,
-            })
-            .await
-            .map_err(|_| AgentError::TelemetryUnavailable)?;
-        reply_rx
-            .await
-            .map_err(|_| AgentError::TelemetryUnavailable)?
+    /// Wake an idle uploader without holding up Run completion.
+    pub fn flush_if_idle(&self) {
+        self.live.send_replace(());
     }
 
     /// Stop the uploader and await graceful task termination.
@@ -413,15 +272,14 @@ impl Telemetry {
 
 /// Single-writer task. Owns all pos-file mutations.
 ///
-/// `biased` select ensures a queued Flush wins over a ready tick at any
-/// select boundary, so a caller-driven flush is never blocked behind a
-/// tick that hasn't started yet. (A tick already in its `await` cannot
-/// be preempted; the worst-case wait for a flush is one in-flight tick.)
-async fn run(
+/// Prefer shutdown over a live wake or tick. An in-flight pass finishes first.
+async fn run<F: Future<Output = std::io::Result<UnixStream>>>(
     mut rx: mpsc::Receiver<Cmd>,
-    telemetry_paths: TelemetryPaths,
+    mut wakes: watch::Receiver<()>,
+    mut sources: [rpc::Source; 3],
     enabled: bool,
     mut incidents: IncidentUploads,
+    connect: impl Fn() -> F,
 ) {
     let mut interval =
         tokio::time::interval(Duration::from_secs(constants::TELEMETRY_INTERVAL_SECS));
@@ -435,15 +293,10 @@ async fn run(
         tokio::select! {
             biased;
             cmd = rx.recv() => match cmd {
-                Some(Cmd::Flush { mode, reply }) => {
-                    let result = upload_with_incidents(enabled, &telemetry_paths, mode, &mut incidents).await;
-                    let _ = reply.send(result);
-                }
                 Some(Cmd::FinalFlushAndShutdown { reply }) => {
                     let result = upload_with_incidents(
                         enabled,
-                        &telemetry_paths,
-                        UploadMode::Final,
+                        rpc::upload(&mut sources, UploadMode::Final, &connect),
                         &mut incidents,
                     )
                     .await;
@@ -454,18 +307,25 @@ async fn run(
             },
             Ok(()) = incidents.rx.changed() => {
                 incidents.flush(enabled).await;
+                continue;
             }
-            _ = interval.tick() => {
-                let _ = upload_with_incidents(enabled, &telemetry_paths, UploadMode::Live, &mut incidents).await;
-            }
+            Ok(()) = wakes.changed() => {}
+            _ = interval.tick() => {}
         }
+        let _ = upload_with_incidents(
+            enabled,
+            rpc::upload(&mut sources, UploadMode::Live, &connect),
+            &mut incidents,
+        )
+        .await;
+        // A tick or live pass already in progress covers concurrent wakes.
+        wakes.mark_unchanged();
     }
 }
 
 async fn upload_with_incidents(
     enabled: bool,
-    paths: &TelemetryPaths,
-    mode: UploadMode,
+    upload: impl Future<Output = Result<FlushReport, AgentError>>,
     incidents: &mut IncidentUploads,
 ) -> Result<FlushReport, AgentError> {
     incidents.flush(enabled).await;
@@ -475,7 +335,6 @@ async fn upload_with_incidents(
             position_persisted: true,
         });
     }
-    let upload = upload_telemetry(paths, mode);
     tokio::pin!(upload);
     loop {
         tokio::select! {
@@ -485,7 +344,12 @@ async fn upload_with_incidents(
             Ok(()) = incidents.rx.changed() => {
                 incidents.flush(enabled).await;
             }
-            result = &mut upload => return result,
+            result = &mut upload => {
+                if let Err(error) = &result {
+                    log_warn!(LOG_TAG, "Telemetry upload failed: {error}");
+                }
+                return result;
+            }
         }
     }
 }
