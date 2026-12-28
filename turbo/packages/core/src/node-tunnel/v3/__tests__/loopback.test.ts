@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { connectNodeTunnelV3 } from "../client";
 import { LocalBridgeResponseError, probeLoopback } from "../loopback";
 
 afterEach(() => {
@@ -148,6 +149,38 @@ it.each(["bridge", "caller"])(
       await expect(opened).rejects.toMatchObject({ name: "AbortError" });
     }
     expect(link.streamCount).toBe(0);
+    expect(Socket.control.readyState).toBe(3);
+    expect(Socket.data.readyState).toBe(3);
+  },
+);
+
+it.each(["bridge", "caller"])(
+  "reports who interrupted session startup before the control stream acknowledgement (%s)",
+  async (source) => {
+    const { Socket, grant } = installBridge();
+    const owner = new AbortController();
+    using loopback = await probeBridge(owner.signal);
+    const requested = new Promise<void>((resolve) => {
+      Socket.onStream = resolve;
+    });
+    const connecting = connectNodeTunnelV3({
+      connect: grant,
+      client: { kind: "web", version: "test" },
+      signal: owner.signal,
+      loopback,
+      pureBrowserDialer() {
+        throw new Error("Unexpected browser dial");
+      },
+    });
+
+    await requested;
+    if (source === "bridge") {
+      Socket.control.onerror?.();
+      await expect(connecting).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    } else {
+      owner.abort();
+      await expect(connecting).rejects.toBe(owner.signal.reason);
+    }
     expect(Socket.control.readyState).toBe(3);
     expect(Socket.data.readyState).toBe(3);
   },
