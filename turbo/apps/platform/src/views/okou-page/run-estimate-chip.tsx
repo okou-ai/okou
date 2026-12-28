@@ -13,11 +13,13 @@ export function RunEstimateChip({
   numberFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
-  const { low, high } = runEstimateMinuteRange(estimate.estimatedSeconds);
+  const { low, high } = runEstimateMinuteRange(estimate);
   const range =
     low === 0
       ? `≤${numberFormat.format(high)}`
-      : `${numberFormat.format(low)}–${numberFormat.format(high)}`;
+      : low === high
+        ? numberFormat.format(low)
+        : `${numberFormat.format(low)}–${numberFormat.format(high)}`;
   const duration = t(
     ($) => {
       return $.chat.run.estimate.minutes;
@@ -37,7 +39,11 @@ export function RunEstimateChip({
     { credits: numberFormat.format(estimate.estimatedCredits) },
   );
   const label = `${expected} · ${credits}`;
-  const overrunMs = estimate.estimatedSeconds * 2 * 1000;
+  const overrunMs =
+    Math.max(
+      estimate.estimatedSeconds * 2,
+      estimate.estimatedSecondsHigh === undefined ? 0 : high * 60,
+    ) * 1000;
   return (
     <ElapsedTime
       startTime={startTime}

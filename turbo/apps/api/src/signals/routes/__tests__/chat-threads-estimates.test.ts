@@ -53,7 +53,9 @@ describe("chat thread run estimates", () => {
             kind: "presentation",
             pages: 12,
             images: 1,
-            estimatedSeconds: 540,
+            estimatedSecondsLow: 192,
+            estimatedSeconds: 240,
+            estimatedSecondsHigh: 420,
             estimatedCredits: 179,
           },
         ],
@@ -63,6 +65,29 @@ describe("chat thread run estimates", () => {
       await accept(readEstimates(outsider, run.threadId, [run.runId]), [404]);
     },
   );
+
+  it("chat-threads-estimates-008 uses eight slides when no count is supplied", async () => {
+    mockClassifier({ kind: "presentation" });
+    const actor = await autoActor();
+    await enableEstimates(actor);
+    const run = await fixture.sendChatRun(actor, {
+      prompt: "Create a deck about solar power",
+      model: null,
+    });
+    const read = await accept(
+      readEstimates(actor, run.threadId, [run.runId]),
+      [200],
+    );
+    expect(read.body.runs).toMatchObject([
+      {
+        pages: 8,
+        estimatedSecondsLow: 128,
+        estimatedSeconds: 160,
+        estimatedSecondsHigh: 280,
+        estimatedCredits: 76,
+      },
+    ]);
+  });
 
   it.each([
     {

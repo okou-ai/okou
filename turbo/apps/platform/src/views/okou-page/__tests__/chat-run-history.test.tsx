@@ -196,6 +196,7 @@ async function showEstimate(
   seconds: number,
   credits: number,
   elapsed = 30,
+  range?: { estimatedSecondsLow: number; estimatedSecondsHigh: number },
 ) {
   const runId = crypto.randomUUID();
   const at = (ago: number) => {
@@ -229,6 +230,7 @@ async function showEstimate(
           kind,
           pages: kind === "presentation" ? 10 : null,
           images: kind === "image" ? seconds / 150 : 0,
+          ...range,
           estimatedSeconds: seconds,
           estimatedCredits: credits,
         },
@@ -309,6 +311,15 @@ test.each(["notification", "channel recovery"])(
     ).resolves.toBeVisible();
   },
 );
+test("an Auto presentation uses the saved weekly interval alongside the credit estimate", async () => {
+  await showEstimate("presentation", 200, 90, 30, {
+    estimatedSecondsLow: 160,
+    estimatedSecondsHigh: 350,
+  });
+  await expect(
+    screen.findByText("Est. 2–6 min · 90 credits"),
+  ).resolves.toBeVisible();
+});
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(

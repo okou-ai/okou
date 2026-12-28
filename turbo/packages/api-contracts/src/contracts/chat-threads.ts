@@ -630,6 +630,8 @@ export const chatThreadRunEstimateSchema = object({
   pages: number().int().positive().nullable(),
   images: number().int().nonnegative(),
   estimatedSeconds: number().int().positive(),
+  estimatedSecondsLow: number().int().positive().optional(),
+  estimatedSecondsHigh: number().int().positive().optional(),
   estimatedCredits: number().int().nonnegative(),
 });
 export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
