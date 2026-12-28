@@ -212,6 +212,8 @@ export default [
       "ccstate/no-single-all-settled": "error",
       "ccstate/no-best-effort": "error",
       "ccstate/no-computed-signal": "error",
+      "ccstate/no-mutate-computed-input": "error",
+      "ccstate/no-state-in-computed": "error",
       "ccstate/no-getter-setter-params": "error",
       "ccstate/no-accessor-escape": "error",
       "ccstate/no-store-in-params": [

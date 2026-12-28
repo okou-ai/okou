@@ -4,7 +4,9 @@
 
 import {
   AST_NODE_TYPES,
+  ASTUtils,
   ESLintUtils,
+  type TSESLint,
   type TSESTree,
 } from "@typescript-eslint/utils";
 
@@ -23,6 +25,10 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
 };
 
 const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
+  "no-mutate-computed-input":
+    "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#signals-and-commands",
+  "no-state-in-computed":
+    "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#signals-and-commands",
   "no-get-signal":
     "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#asynchronous-ownership",
   "no-client-in-state":
@@ -44,6 +50,60 @@ export const createRule = ESLintUtils.RuleCreator<RuleDocs>((name) => {
   }
   return `https://github.com/okou-ai/okou/blob/main/docs/eslint/${name}.md`;
 });
+
+export function importedName(specifier: TSESTree.ImportSpecifier) {
+  const { imported } = specifier;
+  return imported.type === AST_NODE_TYPES.Identifier
+    ? imported.name
+    : imported.value;
+}
+
+export function ccstatePrimitive(
+  source: TSESLint.SourceCode,
+  { callee }: TSESTree.CallExpression,
+) {
+  const id =
+    callee.type === AST_NODE_TYPES.MemberExpression ? callee.object : callee;
+  if (id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const specifier = ASTUtils.findVariable(source.getScope(id), id)?.defs[0]
+    ?.node;
+  if (!specifier) {
+    return callee.type === AST_NODE_TYPES.Identifier ? callee.name : null;
+  }
+  if (
+    (specifier.type !== AST_NODE_TYPES.ImportSpecifier &&
+      specifier.type !== AST_NODE_TYPES.ImportNamespaceSpecifier) ||
+    specifier.parent.type !== AST_NODE_TYPES.ImportDeclaration ||
+    specifier.parent.source.value !== "ccstate" ||
+    specifier.parent.importKind === "type"
+  ) {
+    return null;
+  }
+  if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+    return callee.type === AST_NODE_TYPES.MemberExpression
+      ? ASTUtils.getPropertyName(callee, source.getScope(callee))
+      : null;
+  }
+  return callee.type === AST_NODE_TYPES.Identifier &&
+    specifier.importKind !== "type"
+    ? importedName(specifier)
+    : null;
+}
+
+export function isComputedCallback(
+  source: TSESLint.SourceCode,
+  node: TSESTree.Node,
+) {
+  const call = node.parent;
+  return (
+    ASTUtils.isFunction(node) &&
+    call?.type === AST_NODE_TYPES.CallExpression &&
+    call.arguments[0] === node &&
+    ccstatePrimitive(source, call) === "computed"
+  );
+}
 
 export interface TypeRefPath {
   name: string;

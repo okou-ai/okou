@@ -1207,6 +1207,65 @@ test.each([
   },
 );
 
+test("A delivery in the previous session cannot hide the new session's first suggestion", async () => {
+  const user = { id: "feed-owner", fullName: "Feed owner" };
+  const previous = proposal("Review the old schedule");
+  const current = proposal("Confirm the new itinerary");
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let items: SuggestionCard[] = [];
+  context.mocks.api(feedContract.summary, async ({ request, respond }) => {
+    if (
+      request.headers.get("authorization") === "Bearer second" &&
+      !release.settled()
+    ) {
+      started.resolve();
+      await release.promise;
+    }
+    const firstItem = items[0] ?? null;
+    return respond(200, {
+      firstItem,
+      unreadCount: items.length,
+      hasUnread: items.length > 0,
+    });
+  });
+  context.mocks.api(feedContract.list, ({ respond }) => {
+    return respond(200, { items });
+  });
+
+  await setupPage({
+    context,
+    path: "/",
+    auth: { user, session: { id: "first-session", token: "first" } },
+  });
+  const row = await findFastControl("link", /For you/);
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
+    ).toBeTruthy();
+  });
+  items = [previous];
+  context.mocks.ably.trigger("agentSuggestionsChanged");
+  await within(row).findByText("Unread");
+
+  const clerk = context.mocks.clerk();
+  try {
+    act(() => {
+      clerk.user(user, { id: "second-session", token: "second" });
+      clerk.stateChanged();
+    });
+    await started.promise;
+    const link = await findFastControl("link", /For you/);
+    click(link);
+    await screen.findByLabelText("Loading suggestions");
+    items = [current];
+  } finally {
+    release.resolve();
+  }
+  await screen.findByText("1 to go");
+  await expect(activeCard(current)).resolves.toBeInTheDocument();
+});
+
 test("After a live update clears the badge, an empty For you opens without a loading card", async () => {
   const first = proposal("Check the harbor lights");
   context.mocks.api(feedContract.summary, ({ respond }) => {

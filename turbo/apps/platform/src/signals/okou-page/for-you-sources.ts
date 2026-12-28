@@ -8,34 +8,23 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDeferredPromise, onRef } from "../utils.ts";
 
-const sourceState$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  const version$ = state(0);
-  const summaryVersion$ = state(0);
-  const invalidateSummary$ = command(({ set }) => {
-    set(summaryVersion$, (version) => {
-      return version + 1;
-    });
+const feedVersion$ = state(0);
+const summaryVersion$ = state(0);
+
+// A new session has not received a delivery, even if the previous one did.
+export const resetForYouFeedVersion$ = command(({ set }) => {
+  set(feedVersion$, 0);
+});
+
+const invalidateSummary$ = command(({ set }) => {
+  set(summaryVersion$, (version) => {
+    return version + 1;
   });
-  return {
-    version$: computed((get) => {
-      return get(version$);
-    }),
-    summaryVersion$: computed((get) => {
-      return get(summaryVersion$);
-    }),
-    invalidateSummary$,
-    invalidateFeed$: command(({ set }) => {
-      set(version$, (version) => {
-        return version + 1;
-      });
-      set(invalidateSummary$);
-    }),
-  };
 });
 
 export const forYouSources$ = computed(async (get) => {
-  get(get(sourceState$).version$);
+  get(authenticatedSessionKey$);
+  get(feedVersion$);
   const result = await accept(
     get(apiClient$)(feedContract).sources(),
     [200],
@@ -59,7 +48,8 @@ async function readSummary(client: ApiClientFactory) {
 // snapshot with the corresponding read so a late response cannot seed a
 // newer visit, delivery or session. The request itself still rejects.
 const sidebarSummary$ = computed((get) => {
-  get(get(sourceState$).summaryVersion$);
+  get(authenticatedSessionKey$);
+  get(summaryVersion$);
   const client = get(apiClient$);
   let cached: Awaited<ReturnType<typeof readSummary>> | undefined;
   let pending = true;
@@ -104,11 +94,14 @@ export const captureForYouSummary$ = command(({ get, set }) => {
 
 // Marking a card read only changes the badge. Deliveries change the deck.
 export const forYouFeedVersion$ = computed((get) => {
-  return get(get(sourceState$).version$);
+  return get(feedVersion$);
 });
 
 export const reloadForYouSources$ = command(({ get, set }) => {
-  set(get(sourceState$).invalidateFeed$);
+  set(feedVersion$, (version) => {
+    return version + 1;
+  });
+  set(invalidateSummary$);
   if (get(forYouPageSummary$)) {
     set(captureForYouSummary$);
   }
@@ -208,7 +201,7 @@ export function createForYouReadRef(
           { showErrorToast: false },
         );
         signal.throwIfAborted();
-        set(get(sourceState$).invalidateSummary$);
+        set(invalidateSummary$);
       },
     ),
   );
