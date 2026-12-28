@@ -123,12 +123,10 @@ export function SiteAccountPicker({
           })}
           <Button
             size="lg"
-            variant={alternatives.length ? "quiet" : "neutral"}
+            variant={alternatives.length ? "quiet" : "default"}
             className={cn(
               "w-full whitespace-normal",
-              alternatives.length
-                ? "gap-1.5 text-[13px]"
-                : "bg-foreground text-background",
+              alternatives.length > 0 && "gap-1.5 text-[13px]",
             )}
             disabled={busy}
             onClick={() => {
