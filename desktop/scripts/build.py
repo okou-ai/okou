@@ -18,7 +18,6 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_tools import BINARIES, stage_agent_tools
 from debug_symbols import verify_symbols
 from package_chrome_extension import stage_chrome_extension, verify_chrome_extension
 
@@ -30,6 +29,8 @@ AGENT_DESKTOP_SHA256 = {
     "x86_64": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
 }
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
+AGENT_TOOL_BINARIES = ("herdr-core", "kantutani")
+AGENT_TOOL_NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES", "kantutani-LICENSE")
 RIPGREP_VERSION = "14.1.1"
 RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
 RIPGREP_URL = (
@@ -123,6 +124,21 @@ def stage_agent_desktop(app, arch="aarch64"):
     missing = set(AGENT_DESKTOP_BINARIES) - extracted
     if missing:
         raise ValueError(f"Missing binaries in {archive_path.name}: {sorted(missing)}")
+
+
+def stage_agent_tools(app):
+    folder = os.environ.get("OKOU_AGENT_TOOLS")
+    if not folder:
+        return
+    source = Path(folder)
+    helpers = app / "Contents/Helpers"
+    notices = app / "Contents/Resources/AgentTools"
+    notices.mkdir(parents=True, exist_ok=True)
+    for name in AGENT_TOOL_BINARIES:
+        shutil.copyfile(source / name, helpers / name)
+        (helpers / name).chmod(0o755)
+    for name in AGENT_TOOL_NOTICES:
+        shutil.copyfile(source / name, notices / name)
 
 
 def resolve_ripgrep_archive():
@@ -480,7 +496,7 @@ def verify(app, version, development):
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
     helpers = BUNDLED_HELPER_BINARIES
     if os.environ.get("OKOU_AGENT_TOOLS") or (app / "Contents/Resources/AgentTools").exists():
-        helpers += BINARIES
+        helpers += AGENT_TOOL_BINARIES
     for helper_name in helpers:
         helper_path = app / "Contents/Helpers" / helper_name
         assert helper_path.is_file() and not helper_path.is_symlink(), helper_path

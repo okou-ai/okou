@@ -1694,7 +1694,7 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
           TARGET_TRIPLE: ${{ matrix.target }}
-        run: python3 desktop/scripts/agent_tools.py "$TARGET_TRIPLE"
+        run: python3 crates/okou-node/scripts/prepare-agent-tools.py "$TARGET_TRIPLE"
 
       - name: Build okou-node release binary
         env:
