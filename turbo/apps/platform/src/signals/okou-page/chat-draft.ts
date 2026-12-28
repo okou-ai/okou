@@ -15,7 +15,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { resetSignal, waitLoopUntil } from "../utils.ts";
+import { resetSignal, waitLoopUntil, withAbortAfter } from "../utils.ts";
 import {
   createImageLoadSignals,
   type ImageLoadSignals,
@@ -397,22 +397,24 @@ const uploadMultipart$ = command(
         return !canRetryTransfer(item);
       }) ?? failures[0];
     if (failure) {
-      const cleanupSignal = AbortSignal.any([
+      const cleanup = withAbortAfter(
+        5000,
+        (cleanupSignal) => {
+          return accept(
+            client.abortMultipart({
+              body: {
+                id: prepared.id,
+                filename: prepared.filename,
+                uploadId: multipart.uploadId,
+              },
+              fetchOptions: { signal: cleanupSignal },
+            }),
+            [200, 404],
+            cleanupSignal,
+            { showErrorToast: false },
+          );
+        },
         signal,
-        AbortSignal.timeout(5000),
-      ]);
-      const cleanup = accept(
-        client.abortMultipart({
-          body: {
-            id: prepared.id,
-            filename: prepared.filename,
-            uploadId: multipart.uploadId,
-          },
-          fetchOptions: { signal: cleanupSignal },
-        }),
-        [200, 404],
-        cleanupSignal,
-        { showErrorToast: false },
       );
       return await finishFailedTransfer(file, failure, signal, cleanup);
     }
