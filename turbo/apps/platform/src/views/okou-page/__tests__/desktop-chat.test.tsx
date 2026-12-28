@@ -217,7 +217,7 @@ function computerWindow() {
 }
 
 test("Mac chat starts without permissions and opens setup only from Computer", async () => {
-  const { open } = computerWindow();
+  const { open, update } = computerWindow();
   await setupPage({ context, path: "/" });
   await findComposerEditor();
   expect(open).not.toHaveBeenCalled();
@@ -231,7 +231,10 @@ test("Mac chat starts without permissions and opens setup only from Computer", a
   expect(
     screen.queryByText(/Start a chat on a connected device/),
   ).not.toBeInTheDocument();
-  for (const label of ["Set up", "Install…", "Logs", "Settings"]) {
+  expect(
+    queryFastControl("button", "Install…", region),
+  ).not.toBeInTheDocument();
+  for (const label of ["Set up", "Set up Chrome", "Logs", "Settings"]) {
     click(await findFastControl("button", label, region));
   }
   expect(open.mock.calls).toStrictEqual([
@@ -240,6 +243,15 @@ test("Mac chat starts without permissions and opens setup only from Computer", a
     ["logs"],
     ["settings"],
   ]);
+  update({ permissionsReady: true, status: "connecting" });
+  await card.findByText("Connecting…");
+  expect(
+    queryFastControl("button", "Install…", region),
+  ).not.toBeInTheDocument();
+  update({ permissionsReady: true, status: "online" });
+  click(await findFastControl("button", "Install…", region));
+  expect(open).toHaveBeenLastCalledWith("chrome");
+  expect(open).toHaveBeenCalledTimes(5);
 });
 
 test("local registration moves one exact connection into This Mac and routes other viewers to Swift", async () => {

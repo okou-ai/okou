@@ -252,6 +252,7 @@ struct DesktopView: View {
       VStack(alignment: .leading, spacing: 3) {
         Text(title).fontWeight(.semibold)
         Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Spacer()
       Label(

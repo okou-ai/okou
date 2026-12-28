@@ -6480,6 +6480,7 @@
     "others": "내 다른 기기",
     "permissionHint": "화면 기록 및 손쉬운 사용 허용",
     "setUp": "설정",
+    "setUpChrome": "Chrome 설정",
     "title": "이 Mac",
     "updates": "업데이트 확인…",
     "version": "v{{version}}"

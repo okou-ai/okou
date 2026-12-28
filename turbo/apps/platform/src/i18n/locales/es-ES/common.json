@@ -6567,6 +6567,7 @@
     "others": "Mis otros dispositivos",
     "permissionHint": "Permitir la grabación de pantalla y la accesibilidad",
     "setUp": "Configurar",
+    "setUpChrome": "Configurar Chrome",
     "title": "Este Mac",
     "updates": "Buscar actualizaciones…",
     "version": "v{{version}}"

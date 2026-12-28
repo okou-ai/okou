@@ -6480,6 +6480,7 @@
     "others": "我的其他裝置",
     "permissionHint": "允許螢幕錄製和輔助使用",
     "setUp": "設定",
+    "setUpChrome": "設定 Chrome",
     "title": "這台 Mac",
     "updates": "檢查更新…",
     "version": "v{{version}}"

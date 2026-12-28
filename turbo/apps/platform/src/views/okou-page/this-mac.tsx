@@ -256,11 +256,15 @@ function MacSetupAction({
         }}
       >
         {t(($) => {
-          return ready
-            ? $.thisMac.manage
-            : chrome
-              ? $.thisMac.install
-              : $.thisMac.setUp;
+          if (ready) {
+            return $.thisMac.manage;
+          }
+          if (!chrome) {
+            return $.thisMac.setUp;
+          }
+          return mac.status === "online"
+            ? $.thisMac.install
+            : $.thisMac.setUpChrome;
         })}
       </Button>
     </div>
