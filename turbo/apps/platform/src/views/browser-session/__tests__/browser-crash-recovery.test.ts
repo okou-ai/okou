@@ -1,7 +1,10 @@
+import type { Event as SentryEvent } from "@sentry/react";
 import { screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { initSentry } from "../../../lib/sentry.ts";
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import type { SentryMock } from "../../../test/mocks/sentry-behavior.ts";
 import {
   expectStreamingAt,
   crashReport,
@@ -13,6 +16,42 @@ import {
   firstUrl,
   input,
 } from "./scoped-browser-transport-fixtures.ts";
+import {
+  online,
+  primary,
+  replaceEndpoint,
+} from "./browser-automatic-recovery-test-helpers.ts";
+
+interface BrowserRecord {
+  name: string;
+  "attributes.custom": Record<string, unknown>;
+}
+const records = vi.hoisted(() => {
+  return [] as BrowserRecord[];
+});
+vi.mock("@axiomhq/js", () => {
+  return {
+    Axiom: class {
+      ingest(_dataset: string, batch: BrowserRecord[]) {
+        records.push(...batch);
+      }
+    },
+  };
+});
+function events(name: string) {
+  return records
+    .filter((record) => {
+      return record.name === name;
+    })
+    .map((record) => {
+      return record["attributes.custom"];
+    });
+}
+function reloadOutcomes() {
+  return events("browser.crash.reload").map((attrs) => {
+    return attrs["okou.client.outcome"];
+  });
+}
 
 const context = testContext();
 const reload = () => {
@@ -124,6 +163,9 @@ test("browser-page-crash-005 A crash during startup offers only Reload and a lat
   expect(screen.getByLabelText("Address")).toHaveValue(recovered);
   expect(input()).toBeEnabled();
   expect(reports).toMatchObject([crashReport]);
+  expect(reports[0]?.context).toMatchObject({
+    contexts: { browser_crash: { established: false } },
+  });
   expect(
     [...cdp.requests].reverse().find((request) => {
       return (
@@ -138,13 +180,16 @@ const other = "other-page";
 const crashedTabUrl = "https://example.com";
 const otherUrl = "https://other.example";
 async function twoTabs() {
+  records.length = 0;
   const { cdp, openPage } = arrangeNativePage(context, {
     targets: [
       { targetId: first, title: "Example", url: crashedTabUrl, windowId: 101 },
       { targetId: other, title: "Other", url: otherUrl, windowId: 101 },
     ],
   });
-  await openPage();
+  await openPage(context, {
+    VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "browser-test",
+  });
   await expectStreamingAt(crashedTabUrl);
   return cdp;
 }
@@ -251,7 +296,9 @@ test("browser-page-crash-021 Closing a crashed middle tab selects its right neig
   expect(reports).toMatchObject([crashReport]);
 });
 test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
-  const { reports } = context.mocks.sentry();
+  const sentry = context.mocks.sentry();
+  const { reports } = sentry;
+  initSentry();
   const cdp = await twoTabs();
   cdp.crash(first, "session");
   await screen.findByText("Browser view unavailable");
@@ -260,6 +307,7 @@ test("browser-page-crash-016 A second crash during Reload has its own report and
   const frameTree = cdp.holdNext("Page.getFrameTree", first);
   click(reload());
   await frameTree.received;
+  expect(reloadOutcomes()).toStrictEqual(["started"]);
   cdp.crash(first, "session");
   await waitFor(() => {
     expect(reload()).toBeEnabled();
@@ -269,7 +317,78 @@ test("browser-page-crash-016 A second crash during Reload has its own report and
   click(reload());
   await expectStreamingAt(crashedTabUrl);
   expect(reports).toMatchObject([crashReport, crashReport]);
+  expect(reloadOutcomes()).toStrictEqual([
+    "started",
+    "error",
+    "started",
+    "success",
+  ]);
+  const [attempt, failed, retry] = events("browser.crash.reload");
+  const firstId = attempt?.["okou.browser.crash_id"];
+  const secondId = retry?.["okou.browser.crash_id"];
+  expect(secondId).not.toBe(firstId);
+  expect(failed?.["okou.browser.next_crash_id"]).toBe(secondId);
+  const delivered = await processCrashReports(sentry);
+  expect(delivered).toMatchObject([
+    { contexts: { browser_crash: { id: firstId } } },
+    { contexts: { browser_crash: { id: secondId } } },
+    { message: "Unrelated failure" },
+  ]);
+  for (const event of delivered) {
+    expect(event.fingerprint).toBeUndefined();
+  }
 });
+
+// Page mocks capture exceptions before Sentry's own deduplication. Run those
+// exceptions through the installed SDK with an isolated, in-memory transport.
+async function processCrashReports({ reports, initializations }: SentryMock) {
+  const sdk = await vi.importActual<typeof import("@sentry/react")>(
+    import.meta.resolve("@sentry/react"),
+  );
+  const { integrations, beforeSend } = initializations[0]!.options!;
+  const defaults = [sdk.dedupeIntegration()];
+  const client = new sdk.BrowserClient({
+    dsn: "https://public@example.invalid/1",
+    transport() {
+      return {
+        send() {
+          return Promise.resolve({});
+        },
+        flush() {
+          return Promise.resolve(true);
+        },
+      };
+    },
+    beforeSend,
+    stackParser: sdk.defaultStackParser,
+    integrations:
+      typeof integrations === "function"
+        ? integrations(defaults)
+        : [...defaults, ...(integrations ?? [])],
+  });
+  const delivered: SentryEvent[] = [];
+  client.on("beforeSendEvent", (event) => {
+    delivered.push(event);
+  });
+  client.init();
+  for (const report of reports) {
+    if (
+      report.type === "exception" &&
+      report.context &&
+      "contexts" in report.context
+    ) {
+      const exception = await client.eventFromException(report.error);
+      const { contexts } = report.context;
+      client.captureEvent({ ...exception, contexts });
+      client.captureEvent({ ...exception, contexts });
+    }
+  }
+  client.captureMessage("Unrelated failure");
+  client.captureMessage("Unrelated failure");
+  await client.close();
+  return delivered;
+}
+
 async function reloadWithPendingInput() {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
@@ -419,6 +538,16 @@ test("browser-page-crash-012 The failed Reload belongs to the crashed tab and th
   cdp.failNext("Page.reload", "Reload declined for Example");
   click(screen.getByText("Reload", { selector: "button" }));
   await screen.findByText(/The browser action could not be completed/);
+  expect(reloadOutcomes()).toStrictEqual(["started", "error"]);
+  expect(events("browser.target.termination")).toMatchObject([
+    {
+      "okou.browser.crash_id": events("browser.crash.reload")[0]?.[
+        "okou.browser.crash_id"
+      ],
+      "okou.browser.termination_status": "crashed",
+      "okou.browser.error_code": 5,
+    },
+  ]);
   expect(tabCrashAddressInput()).toBeDisabled();
   click(browserTab("Other")!);
   await expectStreamingAt(otherUrl);
@@ -431,6 +560,12 @@ test("browser-page-crash-012 The failed Reload belongs to the crashed tab and th
   await expectStreamingAt(otherUrl);
   await navigateTo(cdp, other, "https://other.example/recovered");
   expect(cdp.connections()).toBe(opened);
+  expect(reloadOutcomes()).toStrictEqual([
+    "started",
+    "error",
+    "started",
+    "success",
+  ]);
 });
 test("browser-page-crash-010 Releasing an abandoned attachment closes it without disturbing the successor tab", async () => {
   const cdp = await twoTabs();
@@ -450,6 +585,7 @@ test("browser-page-crash-010 Releasing an abandoned attachment closes it without
   });
   expect(browserTab("Other")!).toHaveAttribute("aria-selected", "true");
   await expectStreamingAt(otherUrl);
+  expect(reloadOutcomes()).toStrictEqual(["started", "aborted"]);
   expect(
     cdp.requests.filter((r) => {
       return r.method === "Page.reload";
@@ -505,4 +641,228 @@ test("browser-page-crash-013 Pausing a pending reload abandons its attachment an
   click(screen.getByText("Reload", { selector: "button" }));
   await expectStreamingAt(crashedTabUrl);
   expect(cdp.connections()).toBe(opened);
+  expect(reloadOutcomes()).toStrictEqual([
+    "started",
+    "aborted",
+    "started",
+    "success",
+  ]);
+  const [initial, , retry] = events("browser.crash.reload");
+  expect(initial?.["okou.browser.attempt_id"]).not.toBe(
+    retry?.["okou.browser.attempt_id"],
+  );
+});
+
+test("browser-page-crash-027 Late termination evidence joins one crash and a hidden Reload waits for a usable frame", async () => {
+  const { reports } = context.mocks.sentry();
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  expect(reports).toMatchObject([crashReport]);
+  expect(events("browser.target.termination")).toStrictEqual([]);
+  const termination = {
+    targetId: first,
+    status: "oom",
+    errorCode: 0,
+    detail: "private-page",
+  };
+  cdp.event("Target.targetCrashed", termination);
+  cdp.event("Target.targetCrashed", termination);
+  const reply = cdp.holdNext("Page.reload");
+  click(reload());
+  await reply.received;
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await reply.release();
+  const session = cdp.requests.find((request) => {
+    return request.method === "Page.reload";
+  })?.sessionId;
+  await waitFor(() => {
+    expect(cdp.detached).toContain(session);
+  });
+  expect(reloadOutcomes()).toStrictEqual(["started"]);
+  const frame = cdp.holdTargetFrames(first);
+  visibility.changeTo("visible");
+  await frame.received;
+  expect(reloadOutcomes()).toStrictEqual(["started"]);
+  frame.release();
+  await expectStreamingAt(crashedTabUrl);
+  expect(reloadOutcomes()).toStrictEqual(["started", "success"]);
+  const attempts = events("browser.crash.reload");
+  const id = attempts[0]?.["okou.browser.crash_id"];
+  const attemptId = attempts[0]?.["okou.browser.attempt_id"];
+  expect(id).toBeTypeOf("string");
+  expect(attemptId).toBeTypeOf("string");
+  expect(attempts[1]).toMatchObject({
+    "okou.browser.crash_id": id,
+    "okou.browser.attempt_id": attemptId,
+  });
+  expect(reports).toMatchObject([
+    {
+      context: {
+        contexts: {
+          browser_crash: {
+            id,
+            established: true,
+            instanceId: "a0000000-0000-4000-a000-000000000872",
+            primaryWindowId: 101,
+          },
+        },
+      },
+    },
+  ]);
+  const evidence = events("browser.target.termination");
+  expect(evidence).toStrictEqual([
+    {
+      "okou.client.outcome": "error",
+      "okou.client.runtime": "window",
+      "okou.browser.crash_id": id,
+      "okou.browser.termination_status": "oom",
+      "okou.browser.error_code": 0,
+    },
+  ]);
+  expect(JSON.stringify([reports, evidence, attempts])).not.toMatch(
+    /private-page|example-page|example\.com|cdp\.example|sessionId|targetId/,
+  );
+});
+
+test("browser-page-crash-028 A healthy Inspector reply discards stale evidence and arbitrary protocol fields stay private", async () => {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  const check = cdp.holdNext("Inspector.enable");
+  cdp.event("Target.targetCrashed", {
+    targetId: first,
+    status: "killed",
+    errorCode: 7,
+  });
+  await check.received;
+  await check.release();
+  const address = "https://example.com/healthy";
+  await navigateTo(cdp, first, address);
+  expect(reports).toStrictEqual([]);
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  cdp.event("Target.targetCrashed", {
+    targetId: other,
+    status: "oom",
+    errorCode: 1,
+  });
+  cdp.event("Target.targetCrashed", {
+    targetId: first,
+    status: "private-page",
+    errorCode: 1.5,
+  });
+  click(reload());
+  await expectStreamingAt(address);
+  expect(reports).toMatchObject([crashReport]);
+  expect(events("browser.target.termination")).toStrictEqual([]);
+  expect(
+    JSON.stringify([reports, events("browser.crash.reload")]),
+  ).not.toContain("private-page");
+});
+
+test("browser-page-crash-029 The selected image session can confirm a pending control connection recheck", async () => {
+  const { reports } = context.mocks.sentry();
+  records.length = 0;
+  const viewer = scopedViewer(context);
+  await viewer.start(true, {
+    VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "browser-test",
+  });
+  const { cdp } = viewer;
+  const frame = cdp.requests
+    .filter((request) => {
+      return request.method === "Page.startScreencast";
+    })
+    .at(-1)!.sessionId!;
+  const check = cdp.holdNext("Inspector.enable");
+  cdp.event("Target.targetCrashed", {
+    targetId: viewer.first,
+    status: "crashed",
+    errorCode: -9,
+  });
+  await check.received;
+  expect(cdp.detached).not.toContain(frame);
+  cdp.event("Inspector.targetCrashed", {}, frame);
+  await screen.findByText("Browser view unavailable");
+  await check.release();
+  expect(reports).toMatchObject([crashReport]);
+  expect(events("browser.target.termination")).toMatchObject([
+    {
+      "okou.browser.termination_status": "crashed",
+      "okou.browser.error_code": -9,
+    },
+  ]);
+});
+
+test("browser-page-crash-030 A second exit before the Reload reply cannot explain the original crash", async () => {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  const reply = cdp.holdNext("Page.reload", first);
+  click(reload());
+  await reply.received;
+  cdp.crash(first, "target");
+  await reply.release();
+  await waitFor(() => {
+    expect(reports).toMatchObject([crashReport, crashReport]);
+    expect(reload()).toBeEnabled();
+  });
+  expect(reloadOutcomes()).toStrictEqual(["started", "error"]);
+  expect(events("browser.target.termination")).toStrictEqual([]);
+});
+
+test("browser-page-crash-031 Reload after an endpoint refresh links to the original crash report", async () => {
+  records.length = 0;
+  const live = await online(context, [primary], {
+    VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "browser-test",
+  });
+  live.cdp.crash(primary.targetId, "both");
+  await screen.findByText("Browser view unavailable");
+  const attached = live.cdp.holdNext("Target.attachToTarget", primary.targetId);
+  await replaceEndpoint(context, live);
+  await attached.received;
+  await attached.release();
+  const button = await screen.findByText("Reload", { selector: "button" });
+  live.cdp.event("Target.targetCrashed", {
+    targetId: primary.targetId,
+    status: "killed",
+    errorCode: 8,
+  });
+  click(button);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+  expect(reloadOutcomes()).toStrictEqual(["started", "success"]);
+  const id = events("browser.crash.reload")[0]?.["okou.browser.crash_id"];
+  expect(live.errors.reports[0]?.context).toMatchObject({
+    contexts: { browser_crash: { id, established: true } },
+  });
+  expect(events("browser.target.termination")).toMatchObject([
+    { "okou.browser.crash_id": id, "okou.browser.error_code": 5 },
+  ]);
+});
+
+test("browser-page-crash-032 Late exit evidence during Reload preparation is recorded once without interrupting recovery", async () => {
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  const attachment = cdp.holdNext("Target.attachToTarget", first);
+  click(reload());
+  await attachment.received;
+
+  const exit = { targetId: first, status: "crashed", errorCode: 5 };
+  cdp.event("Target.targetCrashed", exit);
+  cdp.event("Target.targetCrashed", exit);
+  await attachment.release();
+  await expectStreamingAt(crashedTabUrl);
+
+  expect(reloadOutcomes()).toStrictEqual(["started", "success"]);
+  const [attempt] = events("browser.crash.reload");
+  expect(events("browser.target.termination")).toMatchObject([
+    {
+      "okou.browser.crash_id": attempt?.["okou.browser.crash_id"],
+      "okou.browser.error_code": 5,
+    },
+  ]);
 });

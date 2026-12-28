@@ -39,6 +39,28 @@ function pageTemplate(url: string): string {
   );
 }
 
+type Integration = ReturnType<typeof Sentry.getDefaultIntegrations>[number];
+
+function distinguishBrowserCrashes(integration: Integration): Integration {
+  if (integration.name !== "Dedupe" || !integration.processEvent) {
+    return integration;
+  }
+  const dedupe = integration.processEvent.bind(integration);
+  return {
+    ...integration,
+    processEvent(event, hint, client) {
+      const id = event.contexts?.browser_crash?.id;
+      if (typeof id !== "string") {
+        return dedupe(event, hint, client);
+      }
+      // Distinct crashes share a stack and message. Compare by crash ID locally
+      // without sending a per-crash fingerprint that would split Sentry issues.
+      const comparison = { ...event, fingerprint: [id] };
+      return dedupe(comparison, hint, client) === null ? null : event;
+    },
+  };
+}
+
 function createPlatformSentryOptions(): BrowserOptions {
   const runtimeConfig = resolvePlatformRuntimeConfig();
 
@@ -75,14 +97,16 @@ function createPlatformSentryOptions(): BrowserOptions {
       /^UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:[0-9].*, MethodName:update, ParamCount:4$/iu,
     ],
 
-    // Drop page errors only when every frame comes from third-party code;
-    // errors containing our application frames still report.
-    integrations: [
-      Sentry.thirdPartyErrorFilterIntegration({
-        behaviour: "drop-error-if-exclusively-contains-third-party-frames",
-        filterKeys: [SENTRY_APPLICATION_KEY],
-      }),
-    ],
+    integrations(defaults) {
+      return [
+        ...defaults.map(distinguishBrowserCrashes),
+        // Errors containing our application frames still report.
+        Sentry.thirdPartyErrorFilterIntegration({
+          behaviour: "drop-error-if-exclusively-contains-third-party-frames",
+          filterKeys: [SENTRY_APPLICATION_KEY],
+        }),
+      ];
+    },
 
     initialScope: {
       tags: {

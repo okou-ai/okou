@@ -15,6 +15,7 @@ import {
   type TargetInventory,
 } from "./target-inventory.ts";
 import { layoutTabs, type TabSpace } from "./tab-layout.ts";
+import { createCrashReloadTelemetry } from "./crash-reload.ts";
 import type {
   ViewerCaptureOptions,
   ViewerError,
@@ -418,10 +419,12 @@ function createModelTransitions(
     atoms;
   const imageTransition$ = createImageTransitions(atoms, publication);
   const snapshotTransition$ = createSnapshotTransitions(atoms, publication);
+  const crashReload = createCrashReloadTelemetry();
   const transition$ = command(({ get, set }, event: ViewerTransition) => {
     if ("owner" in event) {
       const decision = set(imageTransition$, event);
       if (decision.accepted) {
+        set(crashReload.observe$, event);
         set(changed$);
       }
       return decision;
@@ -456,11 +459,12 @@ function createModelTransitions(
       set(observeAddressTarget$, event.targetId);
     }
     set(snapshotTransition$, event);
+    set(crashReload.observe$, event);
     set(changed$);
     set(toolbarChanged$);
     return undefined;
   });
-  return { transition$ };
+  return { transition$, crashReload };
 }
 
 function createFaviconActions(atoms: ModelAtoms) {

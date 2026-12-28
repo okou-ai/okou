@@ -16,6 +16,13 @@ export type ViewerStatus =
 export type EvaluationPhase =
   "capture-clock" | "display-metrics" | "favicon" | "caret" | "selection";
 
+export interface CrashObservation {
+  readonly id: string;
+  readonly instanceId: string;
+  readonly primaryWindowId: number;
+  readonly established: boolean;
+}
+
 export interface ViewerError {
   readonly kind:
     | "configuration"
@@ -44,6 +51,7 @@ export interface ViewerError {
   readonly bridge?: BridgeDiagnostics;
   readonly connection?: CdpConnectionObservation;
   readonly window?: CdpWindowObservation;
+  readonly crash?: CrashObservation;
   readonly frame?: CdpFrameObservation;
   readonly http?: { readonly status: number; readonly code: string };
 }

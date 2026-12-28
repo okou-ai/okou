@@ -45,7 +45,9 @@ import { createCaptureQualitySignals } from "./capture-quality.ts";
 import { createFrameRateSignals } from "./frame-rate.ts";
 import {
   createViewerRecovery,
+  reportedCrash,
   sameRecoveryBinding,
+  type RecoveryReports,
   type RecoveryTarget,
   type RecoveryView,
 } from "./recovery.ts";
@@ -197,6 +199,7 @@ interface RuntimeAtoms {
   readonly presentedFrame$: State<PresentedFrame | null>;
   readonly retiring$: State<ReadonlySet<NativeLease>>;
   readonly recoveryObserver$: State<(() => void) | null>;
+  readonly recoveryReports$: State<RecoveryReports | null>;
   readonly toolbarNotification$: State<{ readonly changed: () => void } | null>;
   readonly confirmedRequest$: State<
     Promise<BrowserConnection | null> | undefined
@@ -441,10 +444,22 @@ function createMountedNodeGraph(
 function createControllerGraph(
   context: RuntimeState,
   identity$: Computed<BrowserIdentity | null>,
+  nodes$: Computed<BrowserNodes | null>,
   native: ReturnType<typeof createNativeInput>,
 ) {
   const { model, installed$, authority$ } = context;
-  return computed((get): NativeLease | null => {
+  const recoveryScope$ = computed((get) => {
+    return {
+      nodes: get(nodes$),
+      binding: get(context.liveConnection$),
+      acquisition: get(context.acquisition$),
+      targetId: get(model.intent$).targetId,
+    };
+  });
+  const reportedCrash$ = computed((get) => {
+    return reportedCrash(get(context.recoveryReports$), get(recoveryScope$));
+  });
+  const controllerGraph$ = computed((get): NativeLease | null => {
     const identity = get(identity$);
     const installed = get(installed$);
     if (installed && sameIdentity(installed.identity, identity)) {
@@ -464,6 +479,7 @@ function createControllerGraph(
             {
               authority$,
               nativeHost: native,
+              reportedCrash$,
               selectionChanged$: context.beginAcquisition$,
               ...createFrameObservations(context, identity),
               preferredTargetId:
@@ -476,6 +492,7 @@ function createControllerGraph(
         }
       : null;
   });
+  return { controllerGraph$, recoveryScope$ };
 }
 
 function createDOMFocus(
@@ -608,7 +625,7 @@ function createDOMGraph(
     focus.release$,
     onPageInput$,
   );
-  const controllerGraph$ = createControllerGraph(context, identity$, native);
+  const controller = createControllerGraph(context, identity$, nodes$, native);
   const requireController$ = command(
     ({ get }, signal: AbortSignal): NativeLease => {
       signal.throwIfAborted();
@@ -635,7 +652,7 @@ function createDOMGraph(
     nodes$,
     focus,
     identity$,
-    controllerGraph$,
+    ...controller,
     selectedInput$,
     native,
     requireController$,
@@ -1745,16 +1762,12 @@ function createRuntimeRecovery(
     const lease = get(context.installed$);
     const controls = get(context.model.controls$);
     const snapshot = get(context.model.snapshot$);
-    const intent = get(context.model.intent$);
     const authorized = get(context.authority$) && lease !== null;
     return {
+      ...get(graph.recoveryScope$),
       paused: get(context.paused$),
       pending: get(context.pending$),
-      nodes: get(graph.nodes$),
-      binding: get(context.liveConnection$),
       retiredFailure: get(context.retiredFailure$),
-      acquisition: get(context.acquisition$),
-      targetId: intent.targetId,
       authorized,
       connected: lease !== null && get(lease.controller.connected$),
       usable:
@@ -1769,6 +1782,7 @@ function createRuntimeRecovery(
     view$,
     reset$: context.resetAutomatic$,
     observer$: context.recoveryObserver$,
+    reported$: context.recoveryReports$,
     notify$: context.recoveryChanged$,
     restoration$: context.recoveryTarget$,
     reconnect$: actions.reconnect$,
@@ -1787,6 +1801,7 @@ export function createBrowserRuntime(
     presentedFrame$: state(null),
     retiring$: state(new Set()),
     recoveryObserver$: state(null),
+    recoveryReports$: state(null),
     // Functions written directly to state are updaters, not stored callbacks.
     toolbarNotification$: state(null),
     confirmedRequest$: state(undefined),
