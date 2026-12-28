@@ -611,8 +611,8 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   }
 
   return (
-    <ChatPageHeader>
-      <div className="flex min-w-0 items-center gap-2 pr-3">
+    <ChatPageHeader className="mac-window:gap-x-10">
+      <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
         <ChatThreadHeaderTitle thread={thread} />
         <SettledChatThreadActions thread={thread}>
           <ChatThreadMutedButton thread={thread} />

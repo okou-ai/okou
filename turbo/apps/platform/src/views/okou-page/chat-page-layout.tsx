@@ -35,6 +35,7 @@ export function ChatPageHeader({
       className={cn(
         panelHeaderClassName,
         "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0",
+        "mac-drag:[app-region:drag] mac-drag:*:[app-region:no-drag]",
         className,
       )}
     >
