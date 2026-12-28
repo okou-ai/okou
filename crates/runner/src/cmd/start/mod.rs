@@ -709,8 +709,8 @@ async fn run_start_observed(
     };
     let guest_rpc = local_group_dir.is_none().then(|| {
         let mut runtime = crate::guest_rpc::Runtime::new(usage);
-        if let Some(browser) = browser {
-            runtime = runtime.with_browser(browser);
+        if let Some(browser) = &browser {
+            runtime = runtime.with_browser(Arc::clone(browser));
         }
         runtime.telemetry = runner_remote::telemetry::Sink::from_env(runner_client_session_id);
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
@@ -750,9 +750,8 @@ async fn run_start_observed(
             http.clone(),
             server.token,
             ApiProviderConfig {
-                browser_control: guest_rpc
-                    .clone()
-                    .map(|runtime| Arc::new(runtime) as Arc<dyn runner_provider::BrowserControl>),
+                browser_control: browser
+                    .map(|runtime| runtime as Arc<dyn runner_provider::BrowserControl>),
                 runner_identity,
                 group,
             },

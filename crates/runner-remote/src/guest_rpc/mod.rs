@@ -60,21 +60,12 @@ pub enum CleanupError {
     Owner,
 }
 
-#[derive(Clone)]
 pub struct Runtime {
     browser: Option<Arc<browser::BrowserRuntime>>,
     pub usage: Option<run_usage::Runtime>,
     pub telemetry: Option<crate::telemetry::Sink>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
-}
-
-impl runner_provider::BrowserControl for Runtime {
-    fn invalidate(&self, run_id: RunId, scope: runner_provider::BrowserInvalidation) -> bool {
-        self.browser
-            .as_ref()
-            .is_none_or(|runtime| runtime.invalidate(run_id, scope))
-    }
 }
 
 /// The stream and permit move together into a consumer. Host work may retain

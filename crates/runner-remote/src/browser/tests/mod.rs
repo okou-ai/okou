@@ -820,19 +820,19 @@ async fn invalidation_is_bound_to_run_and_instance_and_fences_inflight_startup()
         h.call("browser.diagnose", json!({})).await["data"]["lastProxyExit"],
         Value::Null
     );
-    assert!(h.runtime.invalidate(
+    assert!(h.owner.invalidate(
         RunId::new_v4(),
         BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
     ));
     assert!(
-        h.runtime
-            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()),)
+        h.owner
+            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()))
     );
     provider.release();
     assert_eq!(response(pending).await, sanitized());
     let mut peer = h.dial().await;
     send_version(&mut peer, 32).await;
-    assert!(h.runtime.invalidate(h.run_id, BrowserInvalidation::Run));
+    assert!(h.owner.invalidate(h.run_id, BrowserInvalidation::Run));
     within(provider.closed).await.unwrap();
     within(async {
         loop {
@@ -849,7 +849,7 @@ async fn invalidation_is_bound_to_run_and_instance_and_fences_inflight_startup()
 
     let pending = h.request("browser.use", json!({}), 6_000).await;
     let provider = h.connection().await;
-    assert!(h.runtime.invalidate(
+    assert!(h.owner.invalidate(
         h.run_id,
         BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
     ));
@@ -905,7 +905,7 @@ async fn invalidation_before_the_api_returns_is_checked_against_the_resolved_ins
     let h = Harness::with_authority_url(Some(server.url())).await;
     let old = h.request("browser.use", json!({}), 6_000).await;
     server.next_request("old Browser authority lookup").await;
-    assert!(h.runtime.invalidate(
+    assert!(h.owner.invalidate(
         h.run_id,
         BrowserInvalidation::Instance(INSTANCE.parse().unwrap()),
     ));
@@ -919,8 +919,8 @@ async fn invalidation_before_the_api_returns_is_checked_against_the_resolved_ins
     let new = h.request("browser.use", json!({}), 6_000).await;
     server.next_request("new Browser authority lookup").await;
     assert!(
-        h.runtime
-            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()),)
+        h.owner
+            .invalidate(h.run_id, BrowserInvalidation::Instance(Uuid::new_v4()))
     );
     release_new.send(()).unwrap();
     assert_eq!(response(new).await, sanitized());
@@ -947,7 +947,7 @@ async fn window_fences_survive_lookup_and_saturation_without_revoking_a_replacem
     let h = Harness::with_authority_url(Some(server.url())).await;
     let instance = INSTANCE.parse().unwrap();
     let invalidate = |window| {
-        h.runtime
+        h.owner
             .invalidate(h.run_id, BrowserInvalidation::Window(instance, window))
     };
     let old = h.request("browser.use", json!({}), 6_000).await;
