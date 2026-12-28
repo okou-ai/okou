@@ -67,7 +67,9 @@ export function HostedSiteAccessCard({
   const features = useLastLoadable(featureSwitches$);
   const pageSignal = useGet(pageSignal$);
   const [switching, switchAccount] = useLoadableSet(switchHostedSiteAccount$);
-  const busy = switching.state === "loading";
+  const busy =
+    switching.state === "loading" ||
+    (switching.state === "hasData" && switching.data === "redirecting");
   const email = user?.primaryEmailAddress?.emailAddress;
   const error =
     switching.state === "hasError"

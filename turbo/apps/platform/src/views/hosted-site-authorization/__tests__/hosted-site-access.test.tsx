@@ -238,6 +238,10 @@ test("a reader with one alternative must open the menu and choose that account",
     expect.objectContaining({ session: "editor-session" }),
   );
   expect(mockedClerk.openSignIn).not.toHaveBeenCalled();
+  // The old document still exists while the new page is loading.
+  expect(trigger).toBeDisabled();
+  expect(screen.getByText("Switching accounts…")).toBeInTheDocument();
+  expect(screen.queryByText("Try again", { selector: "a[href]" })).toBeNull();
 });
 
 test("closing the chooser leaves the account unchanged and selecting a later row switches only to that account", async () => {
@@ -279,6 +283,10 @@ test("a lone signed-in reader can use another login without a stale account choi
     );
   });
   expect(mockedClerk.setActive).not.toHaveBeenCalled();
+  expect(add).toBeEnabled();
+  expect(
+    screen.getByText("Try again", { selector: "a[href]" }),
+  ).toHaveAttribute("href", site + journalPath);
 });
 
 test("while switching, competing actions are unavailable until a failed switch settles", async () => {

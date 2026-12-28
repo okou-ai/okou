@@ -6,7 +6,11 @@ import { featureSwitches$ } from "./external/feature-switch.ts";
 import { ROUTES } from "./route-paths.ts";
 
 export const switchHostedSiteAccount$ = command(
-  async ({ get, set }, sessionId: string | null, signal: AbortSignal) => {
+  async (
+    { get, set },
+    sessionId: string | null,
+    signal: AbortSignal,
+  ): Promise<"idle" | "redirecting"> => {
     // The same card can also be embedded in a chat. Keep its original return.
     const destination = new URL(location.href);
     if (destination.pathname === ROUTES.hostedSiteAccess) {
@@ -14,7 +18,7 @@ export const switchHostedSiteAccount$ = command(
     }
     if (!sessionId) {
       await set(openClerkAddAccount$, destination.href, signal);
-      return;
+      return "idle";
     }
     const [switches, clerk] = await Promise.all([
       get(featureSwitches$),
@@ -31,6 +35,9 @@ export const switchHostedSiteAccount$ = command(
     ) {
       throw new Error("Account unavailable");
     }
+    // setActive can resolve before the browser replaces this document.
+    // Keep the picker locked only when Clerk handed off to a navigation.
+    let redirecting = false;
     await clerk.setActive({
       session: sessionId,
       navigate: ({ session, decorateUrl }) => {
@@ -41,7 +48,10 @@ export const switchHostedSiteAccount$ = command(
             })
           : destination.href;
         location.replace(decorateUrl(redirect));
+        redirecting = true;
       },
     });
+    signal.throwIfAborted();
+    return redirecting ? "redirecting" : "idle";
   },
 );
