@@ -3189,9 +3189,7 @@
     "busy": "Todos os computadores Okou estão ocupados",
     "buy": "Aumentar limite · {{price}} / mês",
     "capacityDescription": "Os computadores Okou podem navegar na web e executar código na nuvem. Apenas tarefas em andamento ocupam um computador. Quando a tarefa termina, o computador é liberado automaticamente.",
-    "cloud": "Computadores do Okou",
     "connect": "Conectar dispositivo",
-    "description": "O Okou pode trabalhar na nuvem ou usar os aplicativos e arquivos de um dispositivo conectado.",
     "deviceDescription": "Conecte um dispositivo para usar os apps e arquivos dele no chat.",
     "devices": "Dispositivos",
     "empty": "Nenhuma conversa ativa. Inicie uma conversa para dar uma tarefa ao Okou.",
@@ -3207,14 +3205,12 @@
     "manageComputers": "Gerenciar computadores",
     "members": "Ver uso",
     "mine": "Meus dispositivos",
-    "myHint": "Inicie uma conversa em um dispositivo conectado para usar aplicativos e arquivos locais.",
     "noneShared": "Nenhum dispositivo compartilhado com você",
     "okou": "Computadores Okou",
     "one": "Cada tarefa ativa requer um computador Okou. Tarefas concluídas não contam para o limite.",
     "other": "Outros",
     "others": "Outros membros",
     "plan": "Até {{slots}} computadores Okou ativos",
-    "privacy": "Todos na sua organização compartilham o Okou Cloud Computer, mas os dados de cada usuário ficam totalmente isolados. Compartilhar computadores na nuvem não permite que outros membros vejam seus dados ou conversas.",
     "purchase": "Execute mais tarefas ao mesmo tempo neste espaço de trabalho. Cobrança mensal.",
     "quantity_one": "{{count}} computador Okou",
     "quantity_many": "{{count}} Computadores Okou",
@@ -3226,15 +3222,9 @@
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
     "settings": "Computadores",
     "sharedPrivacy": "Os computadores na nuvem são compartilhados. Seus chats e arquivos continuam privados.",
-    "team": "Compartilhados comigo",
-    "teamHint": "Use os dispositivos compartilhados com você conforme as permissões concedidas.",
-    "title": "Computador",
     "unlimited": "{{active}} em uso · Sem limite",
-    "usage": "{{active}} / {{limit}} ativos no espaço de trabalho",
-    "view": "Ver computadores e dispositivos",
     "waitHint": "Todos os computadores na nuvem estão ocupados. As novas tarefas começam automaticamente quando um fica livre.",
-    "waiting": "Aguardando um computador Okou",
-    "working": "Trabalhando para você"
+    "waiting": "Aguardando um computador Okou"
   },
   "connectorChatAccess": {
     "accountAccess": "Acesso de {{account}}",
@@ -5483,14 +5473,6 @@
       "title": "Adicionar computadores na nuvem"
     },
     "redirecting": "Redirecionando...",
-    "status": {
-      "availableNow": "Disponível agora"
-    },
-    "tiers": {
-      "free": "Grátis",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "Fazer upgrade para {{plan}}",
       "features": {

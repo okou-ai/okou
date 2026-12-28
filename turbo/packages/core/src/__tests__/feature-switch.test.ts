@@ -92,7 +92,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
-    [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],

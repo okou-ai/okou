@@ -1,4 +1,3 @@
-import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -1626,30 +1625,6 @@ function DeviceActions() {
   );
 }
 
-function DeviceGroupHint({ received }: { readonly received: boolean }) {
-  const { t } = useTranslation();
-  const allowance = useLastResolved(computerAllowance$);
-  return (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
-      <p>
-        {t(($) => {
-          return received ? $.computers.teamHint : $.computers.myHint;
-        })}
-      </p>
-      {!received && allowance && (
-        <span className="text-xs tabular-nums">
-          {t(
-            ($) => {
-              return $.computers.registered;
-            },
-            { used: allowance.used, limit: allowance.limit },
-          )}
-        </span>
-      )}
-    </div>
-  );
-}
-
 export function ComputerGroups({
   devices,
   children,
@@ -1662,7 +1637,6 @@ export function ComputerGroups({
   readonly searching?: boolean;
 }) {
   const allowance = useLastResolved(computerAllowance$);
-  const separate = useGet(workspaceComputers$) || surface === "panel";
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1682,7 +1656,7 @@ export function ComputerGroups({
       value: "shared",
       items: shared,
       title: t(($) => {
-        return separate ? $.remoteDevices.sharedWithMe : $.computers.team;
+        return $.remoteDevices.sharedWithMe;
       }),
     },
   ];
@@ -1701,8 +1675,8 @@ export function ComputerGroups({
     >
       <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
         <TabsList
-          variant={separate ? "plain" : "default"}
-          indicator={separate}
+          variant="plain"
+          indicator
           activateOnFocus
           aria-label={t(($) => {
             return $.remoteDevices.title;
@@ -1716,10 +1690,7 @@ export function ComputerGroups({
                 value={value}
                 data-ownership={value}
                 disabled={searching && !items.length}
-                className={cn(
-                  "h-auto min-h-8 min-w-0 shrink whitespace-normal py-1",
-                  separate && "px-2 text-[13px] @lg:px-3 @lg:text-sm",
-                )}
+                className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
               >
                 {title}
                 <span className="text-xs tabular-nums">{items.length}</span>
@@ -1727,8 +1698,7 @@ export function ComputerGroups({
             );
           })}
         </TabsList>
-        {!separate && <DeviceActions />}
-        {separate && allowance && !searching && mine.length > 0 && (
+        {allowance && !searching && mine.length > 0 && (
           <span className="hidden text-xs text-muted-foreground tabular-nums @lg:group-has-[[data-ownership=mine][data-active]]/tabs:block">
             {t(
               ($) => {
@@ -1743,7 +1713,6 @@ export function ComputerGroups({
         const received = value === "shared";
         return (
           <TabsContent key={value} value={value} className="min-w-0">
-            {!separate && !searching && <DeviceGroupHint received={received} />}
             <DeviceGroupList
               items={items}
               received={received}
@@ -1786,7 +1755,6 @@ function ConnectFirstDevice() {
 }
 
 export function RemoteDeviceDirectory() {
-  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
@@ -1809,7 +1777,7 @@ export function RemoteDeviceDirectory() {
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
-      ) : separate && devices?.length === 0 ? (
+      ) : devices?.length === 0 ? (
         <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (
         <ComputerGroups
