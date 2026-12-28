@@ -1,6 +1,6 @@
 {
   "name": "Okou Development",
-  "image": "ghcr.io/okou-ai/vm0-dev:20261215",
+  "image": "ghcr.io/okou-ai/vm0-dev:20261225",
   "remoteUser": "vscode",
   "initializeCommand": "touch .devcontainer/.env.run",
   "runArgs": [
