@@ -23,7 +23,11 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 
-import { organizationAuthContext$ } from "../auth/auth-context";
+import {
+  remoteIdentity$,
+  agentCredential$,
+  sandboxActivity$,
+} from "../auth/remote";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
@@ -31,7 +35,6 @@ import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
   resolveGrantedNodeAccess$,
-  resolveRunThreadContext$,
 } from "../services/computer-use.service";
 import {
   verifyEd25519Hex,
@@ -110,8 +113,6 @@ type NodeAccess =
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
       readonly ownerSession?: boolean;
-      /** The calling run, for agent tokens. */
-      readonly runId: string | null;
     }
   | { readonly status: "denied"; readonly response: NodeAccessDenied };
 
@@ -121,7 +122,7 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
+const features$ = createUserFeatureSwitchContext(remoteIdentity$);
 
 const resolveNodeAccess$ = command(
   async (
@@ -133,8 +134,7 @@ const resolveNodeAccess$ = command(
       | { kind: "dial" | "renew"; service: ComputerService; chrome: boolean }
       | { kind: "grant"; operation: "terminal" | "agent" | "desktop" },
   ): Promise<NodeAccess> => {
-    const auth = get(organizationAuthContext$);
-    const runId = auth.tokenType === "agent" ? auth.runId : null;
+    const auth = get(remoteIdentity$);
     const params = {
       orgId: auth.orgId,
       userId: auth.userId,
@@ -165,7 +165,7 @@ const resolveNodeAccess$ = command(
               resolveGrantedNodeAccess$,
               {
                 ...params,
-                runId,
+                credentialActive: get(agentCredential$)?.active,
                 chrome,
                 service: options.service,
                 targetHostId: connectionId.toLowerCase(),
@@ -204,7 +204,6 @@ const resolveNodeAccess$ = command(
         "accessDeadline" in access ? access.accessDeadline : undefined,
       serviceSessions: access.serviceSessions,
       ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
-      runId,
     };
   },
 );
@@ -313,7 +312,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     return undefined;
   }
   const { bridge } = body.data;
-  const auth = get(organizationAuthContext$);
+  const auth = get(remoteIdentity$);
   if (
     auth.tokenType !== "session" ||
     get(queryOf(nodeTunnelContract.connectV3)).service !== "control"
@@ -358,7 +357,7 @@ const deviceRoutes$ = command(
       }
       return { relayUrls: [], directAddrs: [] };
     }
-    const { userId, orgId, tokenType } = get(organizationAuthContext$);
+    const { userId, orgId, tokenType } = get(remoteIdentity$);
     const relay = await set(
       resolveIrohRelaySession$,
       { userId, orgId, targetRelayUrls: transport.relayUrls },
@@ -392,10 +391,7 @@ const requestedAccess$ = command(
       return { response: deviceAccessRequired };
     }
     if (
-      hasDisallowedBrowserServices(
-        get(organizationAuthContext$).tokenType,
-        services,
-      )
+      hasDisallowedBrowserServices(get(remoteIdentity$).tokenType, services)
     ) {
       return { response: servicesNotAllowed };
     }
@@ -416,6 +412,16 @@ const requestedAccess$ = command(
   },
 );
 
+function effectiveDeadline(
+  grant: number | undefined,
+  credential: number | undefined,
+) {
+  if (grant === undefined) {
+    return credential;
+  }
+  return credential === undefined ? grant : Math.min(grant, credential);
+}
+
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -424,7 +430,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const auth = get(organizationAuthContext$);
+  const auth = get(remoteIdentity$);
   if (!("connectionId" in body.data)) {
     return deviceAccessRequired;
   }
@@ -477,15 +483,11 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return routes;
   }
   const managed = access.managed === true;
+  const { browserSessionId, expiresAt } = get(agentCredential$) ?? {};
   const thread =
-    access.runId && !managed && !renewEndpoint
-      ? await set(
-          resolveRunThreadContext$,
-          { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
-          signal,
-        )
-      : null;
+    !managed && !renewEndpoint ? await get(sandboxActivity$) : null;
   signal.throwIfAborted();
+  const deadline = effectiveDeadline(access.accessDeadline, expiresAt);
 
   const { ticket, ticketExp } = signNodeTicket({
     nodeId: access.hostId,
@@ -493,10 +495,10 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: grantedServices,
     service,
-    chromeRunId: access.runId,
+    browserSessionId,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
-    accessDeadline: access.accessDeadline,
+    accessDeadline: deadline,
     accessVersion: access.accessVersion,
     endpointId: targetEndpointId,
     bridge: bridgeNonce
@@ -537,7 +539,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { connectionId, operation, sessionId } = body.data;
   const terminal = operation !== "desktop";
-  const auth = get(organizationAuthContext$);
+  const auth = get(remoteIdentity$);
   // Audit each interactive grant at issuance.
   const recordAccess = async (
     status: number,
@@ -633,7 +635,8 @@ const retiredPairStream$ = command(({ set }, _signal: AbortSignal) => {
 const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  accept: ["session", "agent"],
+  accept: ["session", "agent", "remote-agent"],
+  remoteAgent: true,
   agentAccess: "computer-use:shell:write",
 } as const;
 

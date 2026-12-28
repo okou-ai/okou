@@ -24,6 +24,7 @@ export enum FeatureSwitchKey {
   DesktopWebChat = "desktopWebChat",
   DesktopOnboarding = "desktopOnboarding",
   DesktopComputers = "desktopComputers",
+  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",

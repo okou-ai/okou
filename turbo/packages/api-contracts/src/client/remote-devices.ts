@@ -42,6 +42,17 @@ export const remoteDevicesContract: ClientDescriptor<
       503: true,
     },
   },
+  listForAgent: {
+    method: "GET",
+    path: "/api/remote-devices/agent-directory",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   listForRun: {
     method: "GET",
     path: "/api/run/remote-devices/directory",
@@ -86,6 +97,51 @@ export const remoteDevicesContract: ClientDescriptor<
       403: true,
       404: true,
       503: true,
+    },
+  },
+  createAgentSession: {
+    method: "POST",
+    path: "/api/remote-devices/agent-sessions",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  requestAccess: {
+    method: "POST",
+    path: "/api/remote-devices/approval-requests",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  accessRequest: {
+    method: "GET",
+    path: "/api/remote-devices/approval-requests/:actionId",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  decideAccess: {
+    method: "POST",
+    path: "/api/remote-devices/approval-requests/:actionId",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
     },
   },
   requestBatch: {
