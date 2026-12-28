@@ -1,15 +1,21 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
+import androidx.lifecycle.viewModelScope
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -35,6 +41,21 @@ internal class ThisPhoneCatalogPlanTest {
         override fun clear() {
             stored = null
         }
+    }
+
+    private fun TestScope.testPhone(
+        identity: StoredAndroidHostIdentity?,
+        dispatcher: CoroutineDispatcher = StandardTestDispatcher(testScheduler),
+    ): ThisPhone {
+        val host =
+            AndroidNodeHostController(
+                AndroidNodeHostControllerTest.FakeHostApi(),
+                AndroidNodeHostControllerTest.FakeHostEngine(),
+                MemoryIdentityStore(identity),
+                { AndroidHostDeviceInfo("Pixel 9", "1.0.0", "Android 15") },
+                dispatcher = dispatcher,
+            )
+        return ThisPhone(host) { testScheduler.currentTime }
     }
 
     private fun phoneDevice(
@@ -158,21 +179,45 @@ internal class ThisPhoneCatalogPlanTest {
     }
 
     @Test
+    fun remoteDeleteCannotRetryAfterTheDeviceBecomesThisPhone() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val phone = testPhone(identity = null)
+        val device = phoneDevice("host-1", "Pixel 9")
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        service.listDevicesHandler = { listOf(device) }
+        service.deleteHandler = { throw httpError(429, retryAfter = 9) }
+        val model =
+            RemoteDeviceDirectoryModel(
+                service,
+                { true },
+                snapshotClock = testScheduler.timeSource,
+                phone = phone,
+                onSessionFailure = { throw it },
+            )
+        try {
+            runStep { model.setOpen(true) }
+            var result: RemoteDeviceMutationResult? = null
+            runStep { model.deleteDevice(device.id) { result = it } }
+            assertEquals(listOf(device.id), service.deleteCalls)
+            runStep { phone.start(null) }
+            assertEquals(device.id, phone.link.value.linkedId)
+            advanceTimeBy(9_000)
+            runCurrent()
+            assertEquals(listOf(device.id), service.deleteCalls)
+            assertEquals(RemoteDeviceMutationResult.Cancelled, result)
+            assertTrue(model.uiState.value.pendingDeleteDeviceIds.isEmpty())
+        } finally {
+            model.viewModelScope.cancel()
+            runStep { phone.close() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun directoryModelSkipsHostPresenceForThisPhoneWhileProbingOtherDevices() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val api = AndroidNodeHostControllerTest.FakeHostApi()
-            val engine = AndroidNodeHostControllerTest.FakeHostEngine()
-            val store = MemoryIdentityStore(StoredAndroidHostIdentity("install-1", "phone-1"))
-            val host =
-                AndroidNodeHostController(
-                    api,
-                    engine,
-                    store,
-                    { AndroidHostDeviceInfo("Pixel 9", "1.0.0", "Android 15") },
-                    dispatcher = StandardTestDispatcher(testScheduler),
-                )
-            val phone = ThisPhone(host)
+            val phone = testPhone(StoredAndroidHostIdentity("install-1", "phone-1"))
             val service = RemoteDeviceDirectoryFixture.FakeService()
             val mac = macDevice()
             val thisPhone = phoneDevice("phone-1", "Pixel 9")
@@ -223,18 +268,8 @@ internal class ThisPhoneCatalogPlanTest {
         val phoneDispatcher = StandardTestDispatcher()
         Dispatchers.setMain(mainDispatcher)
         try {
-            val api = AndroidNodeHostControllerTest.FakeHostApi()
-            val engine = AndroidNodeHostControllerTest.FakeHostEngine()
-            val store = MemoryIdentityStore(StoredAndroidHostIdentity("install-1", "phone-1"))
-            val host =
-                AndroidNodeHostController(
-                    api,
-                    engine,
-                    store,
-                    { AndroidHostDeviceInfo("Pixel 9", "1.0.0", "Android 15") },
-                    dispatcher = phoneDispatcher,
-                )
-            val phone = ThisPhone(host)
+            val phone =
+                testPhone(StoredAndroidHostIdentity("install-1", "phone-1"), phoneDispatcher)
             val service = RemoteDeviceDirectoryFixture.FakeService()
             val mac = macDevice()
             val thisPhone = phoneDevice("phone-1", "Pixel 9")
