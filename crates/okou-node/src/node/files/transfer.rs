@@ -131,6 +131,27 @@ impl Stamp {
 }
 
 impl Destination {
+    /// Existing contents are optional and only need to support sequential reads.
+    async fn open_basis(&self) -> super::Result<Option<tokio::fs::File>> {
+        let Some(old) = &self.existing else {
+            return Ok(None);
+        };
+        match tokio::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.path)
+            .await
+        {
+            Ok(file) => {
+                verify_version(old, &file.metadata().await?)?;
+                Ok(Some(file))
+            }
+            // A write-only file may still be replaced under normal publication rules.
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     fn comparison_stamp(&self) -> Option<Stamp> {
         let meta = self.existing.as_ref()?;
         let stamp = Stamp::from(meta);
@@ -392,7 +413,7 @@ async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
 }
 
 fn verify_version(before: &Metadata, current: &Metadata) -> super::Result<()> {
-    if FileVersion::from(current).token() != FileVersion::from(before).token() {
+    if FileVersion::from(current) != FileVersion::from(before) {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
     Ok(())

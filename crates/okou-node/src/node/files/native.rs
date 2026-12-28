@@ -680,21 +680,25 @@ impl Destination {
     pub async fn inspect(path: PathBuf) -> Result<Self> {
         tokio::task::spawn_blocking(move || {
             let directory = pin_destination(&path)?;
-            let existing = match fs::symlink_metadata(&path) {
-                Ok(meta) if meta.is_file() => Some(meta),
-                Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
-                Ok(_) => return Err(Error::BadRequest("Destination is not a regular file")),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e.into()),
-            };
-            Ok(Self {
-                path,
-                existing,
-                directory,
-            })
+            Self::inspect_in(path, directory)
         })
         .await
         .map_err(io::Error::from)?
+    }
+
+    pub fn inspect_in(path: PathBuf, directory: fs::File) -> Result<Self> {
+        let existing = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => Some(meta),
+            Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
+            Ok(_) => return Err(Error::BadRequest("Destination is not a regular file")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Self {
+            path,
+            existing,
+            directory,
+        })
     }
 
     pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {

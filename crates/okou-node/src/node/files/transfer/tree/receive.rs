@@ -174,22 +174,9 @@ impl Tree {
                 Entry::File { name, file } => {
                     file.attributes()?;
                     let (path, directory) = self.target(name)?;
-                    let existing = match fs::symlink_metadata(&path) {
-                        Ok(meta) if meta.is_file() => Some(meta),
-                        Ok(_) => {
-                            return Err(Error::BadRequest("Destination is not a regular file"));
-                        }
-                        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
-                        Err(err) => return Err(err.into()),
-                    };
-                    pending.files.push((
-                        Destination {
-                            path,
-                            directory,
-                            existing,
-                        },
-                        file,
-                    ));
+                    pending
+                        .files
+                        .push((Destination::inspect_in(path, directory)?, file));
                 }
             }
         }
@@ -200,17 +187,11 @@ impl Tree {
 // A sequential provider can return no basis. A missing or unreadable basis
 // always means a regular staged copy, never a metadata-only guess.
 async fn compare(dest: &Destination, hash: [u8; 32]) -> Result<Decision, TransferError> {
-    let old = dest
-        .existing
-        .as_ref()
-        .ok_or(Error::BadRequest("Missing comparison file"))?;
-    Ok(
-        if stream::destination_digest(&dest.path, old).await? == Some(hash) {
-            Decision::Skip
-        } else {
-            Decision::Copy
-        },
-    )
+    Ok(if stream::destination_digest(dest).await? == Some(hash) {
+        Decision::Skip
+    } else {
+        Decision::Copy
+    })
 }
 
 async fn decide(
@@ -292,11 +273,18 @@ async fn receive_batch(
     }
     stats.skipped += skipped.len() as u64;
     stats.files += (skipped.len() + staged.len()) as u64;
-    for dest in skipped {
-        let old = dest
-            .existing
-            .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
-        verify_version(&old, &tokio::fs::symlink_metadata(dest.path).await?)?;
+    if !skipped.is_empty() {
+        tokio::task::spawn_blocking(move || {
+            for dest in skipped {
+                let old = dest
+                    .existing
+                    .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
+                verify_version(&old, &fs::symlink_metadata(dest.path)?)?;
+            }
+            Ok::<_, Error>(())
+        })
+        .await
+        .map_err(io::Error::other)??;
     }
     // Each file keeps its own precondition and sync. A later failure cannot
     // roll back an already published sibling.

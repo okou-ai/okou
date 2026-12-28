@@ -86,6 +86,30 @@ async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
 }
 
 #[tokio::test]
+async fn skip_checks_the_destination_again_at_commit() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("target");
+    fs::write(&target, b"old").unwrap();
+    fs::File::open(&target)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1710000000, 12))
+        .unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(&mut peer, &vec![file("")]).await.unwrap();
+        let decisions: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(decisions, json!({"decisions":["skip"]}));
+        fs::write(&target, b"other").unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let receipt: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(receipt["failed"]["partial"], true);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, target.clone(), None), send);
+    assert!(matches!(result,Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")));
+    assert_eq!(fs::read(target).unwrap(), b"other");
+}
+
+#[tokio::test]
 async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tree");
