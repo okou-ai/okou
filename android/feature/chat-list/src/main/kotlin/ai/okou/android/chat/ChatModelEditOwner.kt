@@ -63,6 +63,8 @@ internal class ChatModelEditOwner(
     private class StaleConversationModelEdit : Exception()
 
     private suspend fun saveConversationModelEdits(threadId: String) {
+        // A later success may omit effort or speed. After an uncertain write, send the
+        // remaining choices in this queue even when they match the local snapshot.
         var hasUnresolvedWrite = false
         while (true) {
             requireCurrent()
@@ -85,10 +87,8 @@ internal class ChatModelEditOwner(
             val hasMore =
                 projection.beginModelWrite(threadId, edit.request).use { write ->
                     when (val outcome = sendConversationModelEdit(threadId, edit)) {
-                        is CoalescedWriteAttempt.Confirmed -> {
-                            hasUnresolvedWrite = false
+                        is CoalescedWriteAttempt.Confirmed ->
                             finishConversationModelWrite(threadId, write, failure = null)
-                        }
                         CoalescedWriteAttempt.Superseded ->
                             dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true)
                         is CoalescedWriteAttempt.Rejected,

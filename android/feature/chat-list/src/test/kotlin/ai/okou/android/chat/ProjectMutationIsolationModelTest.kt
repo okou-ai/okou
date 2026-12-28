@@ -644,7 +644,7 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
         }
     }
 
-    private fun withQueuedMedium(
+    private fun withHighInFlight(
         loseHighResponse: Boolean = false,
         holdB: CompletableDeferred<Unit>? = null,
         block: TestScope.(ModelService, ChatListModel, CompletableDeferred<Unit>) -> Unit,
@@ -663,13 +663,13 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
             runStep { model.editModel("a", Effort.HIGH) }
             assertEquals(Effort.HIGH, service.requests.single().reasoningEffort)
-            model.editModel("a", Effort.MEDIUM)
             block(service, model, holdHigh)
         }
     }
 
     @Test
-    fun switchingAwayAndBackPreservesTheQueuedEffort() = withQueuedMedium { service, model, high ->
+    fun switchingAwayAndBackPreservesTheQueuedEffort() = withHighInFlight { service, model, high ->
+        model.editModel("a", Effort.MEDIUM)
         model.selectModel("b")
         assertNull(model.displayedChat.effortOf("b"))
         model.selectModel("a")
@@ -688,7 +688,8 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
     @Test
     fun returningWhileTheSwitchIsInFlightDropsAnEffortNoLongerOffered() {
         val holdB = gate()
-        withQueuedMedium(holdB = holdB) { service, model, high ->
+        withHighInFlight(holdB = holdB) { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
             model.selectModel("b")
             release(high)
             assertEquals(listOf("a", "b"), service.models)
@@ -708,21 +709,35 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
     }
 
     @Test
-    fun returningAfterAnUncertainWriteExplicitlyRestoresTheQueuedEffort() =
-        withQueuedMedium(loseHighResponse = true) { service, model, high ->
-            model.selectModel("b")
-            model.selectModel("a")
-            release(high)
+    fun returningAfterAnUncertainWriteExplicitlyRestoresTheQueuedEffort() {
+        fun checkReturn(chooseBeforeSwitch: Boolean) =
+            withHighInFlight(loseHighResponse = true) { service, model, high ->
+                if (chooseBeforeSwitch) model.editModel("a", Effort.MEDIUM)
+                model.selectModel("b")
+                model.selectModel("a")
+                if (!chooseBeforeSwitch) model.editModel("a", Effort.MEDIUM)
+                assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+                release(high)
 
-            assertEquals(listOf("a", "a"), service.models)
-            assertEquals(Effort.MEDIUM, service.requests.last().reasoningEffort)
-            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
-            assertNull(model.edits)
-        }
+                // A return without an effort only confirms the model and Standard speed.
+                val efforts =
+                    if (chooseBeforeSwitch) listOf(Effort.HIGH, Effort.MEDIUM)
+                    else listOf(Effort.HIGH, null, Effort.MEDIUM)
+                assertEquals(efforts, service.requests.map { it.reasoningEffort })
+                assertTrue(service.models.all { it == "a" })
+                assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+                model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
+                assertNull(model.edits)
+            }
+
+        checkReturn(chooseBeforeSwitch = true)
+        checkReturn(chooseBeforeSwitch = false)
+    }
 
     @Test
     fun aNewerEffortReplacesTheRestoredChoiceBeforeDispatch() =
-        withQueuedMedium { service, model, high ->
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
             model.selectModel("b")
             model.selectModel("a")
             model.editModel("a", Effort.LOW)
@@ -737,7 +752,8 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
     @Test
     fun anEffortThatResetsSpeedSupersedesFastQueuedAfterReturning() =
-        withQueuedMedium { service, model, high ->
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
             model.selectModel("b")
             model.selectModel("a")
             model.editModel("a", fast = true)
@@ -759,7 +775,8 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
     @Test
     fun anEffortWithoutSpeedKeepsFastQueuedAfterReturning() =
-        withQueuedMedium { service, model, high ->
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
             model.selectModel("b")
             model.selectModel("a")
             model.editModel("a", fast = true)
@@ -902,7 +919,8 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
     @Test
     fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() =
-        withQueuedMedium { service, model, high ->
+        withHighInFlight { service, model, high ->
+            model.editModel("a", Effort.MEDIUM)
             model.editModel("a", fast = true)
             model.selectModel("b")
             assertEquals("b", model.displayedChat.selectedModel)
@@ -953,24 +971,18 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
 
     @Test
     fun revertingDuringThrottledRetrySettlesWithoutExtraWriteButConvergesAfterUncertainWrite() {
-        var mode = "seed"
-        val holdUncertain = gate()
+        var holdUncertain: CompletableDeferred<Unit>? = null
         modelEditTest({ request ->
-            when (mode) {
-                "seed" -> Unit
-                "throttle" -> httpFail(429, 10L)
-                "uncertain" ->
-                    if (request.codexServiceTier == Present(Tier.FAST)) {
-                        holdUncertain.await()
-                        throw ApiFailure.Network(SocketTimeoutException())
-                    }
+            if (request.codexServiceTier == Present(Tier.FAST)) {
+                val hold = holdUncertain ?: httpFail(429, 10L)
+                hold.await()
+                throw ApiFailure.Network(SocketTimeoutException())
             }
         }) { service, model ->
             runStep { model.selectModel("gpt-test") }
             service.requests.clear()
 
             // Toggle Fast on -> 429 backoff -> toggle back to Standard -> settles silently.
-            mode = "throttle"
             runStep { model.editModel("gpt-test", fast = true) }
             assertEquals(1, service.requests.size)
 
@@ -980,15 +992,26 @@ internal class ConversationModelEditTest : ChatListTestFixture() {
             assertEquals(1, service.requests.size)
             assertAllNull(model.confirmedChat.serviceTier, model.edits)
 
-            // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends follow-up.
-            service.requests.clear()
-            mode = "uncertain"
-            runStep { model.editModel("gpt-test", fast = true) }
-            model.editModel("gpt-test", fast = false)
-            release(holdUncertain)
-            assertEquals(2, service.requests.size)
-            assertEquals(Present(null), service.requests.last().codexServiceTier)
-            assertNull(model.confirmedChat.serviceTier)
+            fun checkTimeout(changeEffort: Boolean) {
+                service.requests.clear()
+                val hold = gate()
+                holdUncertain = hold
+                runStep { model.editModel("gpt-test", fast = true) }
+                if (changeEffort) model.editModel("gpt-test", Effort.LOW)
+                model.editModel("gpt-test", fast = false)
+                release(hold)
+
+                val tiers =
+                    if (changeEffort) listOf(Present(Tier.FAST), Absent, Present(null))
+                    else listOf(Present(Tier.FAST), Present(null))
+                assertEquals(tiers, service.requests.map { it.codexServiceTier })
+                assertNull(model.confirmedChat.serviceTier)
+                model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
+                assertNull(model.edits)
+            }
+
+            checkTimeout(changeEffort = false)
+            checkTimeout(changeEffort = true)
         }
     }
 
