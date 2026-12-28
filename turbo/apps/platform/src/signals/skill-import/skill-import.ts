@@ -28,13 +28,12 @@ interface ImportSession {
 
 export function createSkillImportSignals(onCopied$?: Command<void, []>) {
   const credentials$ = state<ImportSession | null>(null);
-  const opening$ = state(false);
+  // The opener (route or dialog command) and the mounted prompt share the
+  // same POST receipt. Only successfully issued credentials can be reused.
+  const issuance$ = state<Promise<void> | undefined>(undefined);
   const session$ = computed((get) => {
     const session = get(credentials$);
     return session?.owner === get(skillImportOwner$) ? session : null;
-  });
-  const preparing$ = computed((get) => {
-    return get(opening$);
   });
   const resultsVersion$ = state(0);
   const imported$ = computed(async (get) => {
@@ -122,12 +121,9 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       ) {
         set(reloadImported$);
       } else {
-        set(opening$, true);
-        await set(issue$, provider, onboardingImportKey, signal).finally(() => {
-          if (!signal.aborted) {
-            set(opening$, false);
-          }
-        });
+        const issuance = set(issue$, provider, onboardingImportKey, signal);
+        set(issuance$, issuance);
+        await issuance;
         signal.throwIfAborted();
         if (!get(session$)) {
           return;
@@ -144,7 +140,15 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       );
     },
   );
-  return { session$, preparing$, imported$, copyPrompt$, start$ };
+  return {
+    session$,
+    issuance$: computed((get) => {
+      return get(issuance$);
+    }),
+    imported$,
+    copyPrompt$,
+    start$,
+  };
 }
 
 export type SkillImportSignals = ReturnType<typeof createSkillImportSignals>;

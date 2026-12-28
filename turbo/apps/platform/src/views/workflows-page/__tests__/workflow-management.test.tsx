@@ -26,6 +26,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { now } from "../../../lib/time.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -36,7 +37,7 @@ import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 const context = testContext();
 const skillImportRoute = "/workflows?source=skill-import";
 
-async function openSkillImportPage() {
+async function openSkillImportPage(expiresAt = "2099-01-01T00:00:00.000Z") {
   const uploads: WorkflowDetailResponse[] = [];
   serveWorkflows(context, () => {
     return uploads;
@@ -47,7 +48,7 @@ async function openSkillImportPage() {
       token:
         "vm0_skillimport_" + body.provider + "_local_" + crypto.randomUUID(),
       uploadUrl: "https://api.okou.test/api/skill-import/skills",
-      expiresAt: "2099-01-01T00:00:00.000Z",
+      expiresAt,
       limits: SKILL_IMPORT_LIMITS,
     });
   });
@@ -238,6 +239,27 @@ test("skill-import-dialog-001 / skill-import-dialog-002 / skill-import-dialog-01
   ).toBe(originalPrompt);
 });
 
+test("reopening an import with under five minutes left replaces the prompt", async () => {
+  const { trigger } = await openSkillImportPage(
+    new Date(now() + 4 * 60_000).toISOString(),
+  );
+  async function showPrompt(dialog: HTMLElement) {
+    click(await findFastControl("button", "Show full prompt", dialog));
+    const prompt = await within(dialog).findByRole("region", {
+      name: "Skill import prompt",
+    });
+    return prompt.textContent;
+  }
+  const first = await openImportDialog(trigger);
+  const original = await showPrompt(first);
+  click(await findFastControl("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  const reopened = await openImportDialog(trigger);
+  await expect(showPrompt(reopened)).resolves.not.toBe(original);
+});
+
 test("a failed import session offers no copy action and reopening starts a fresh session", async () => {
   const { trigger } = await openSkillImportPage();
   let attempts = 0;
@@ -305,6 +327,8 @@ test("switching tools retires the unfinished prompt and reads only the new sessi
   );
   const dialog = await openImportDialog(trigger);
   const original = await started.promise;
+  await within(dialog).findByText("Opening your import session…");
+  expect(queryFastControl("button", "Copy prompt", dialog)).toBeNull();
   click(await findFastControl("radio", "Codex", dialog));
   click(await findFastControl("button", "Show full prompt", dialog));
   const prompt = await within(dialog).findByRole("region", {
