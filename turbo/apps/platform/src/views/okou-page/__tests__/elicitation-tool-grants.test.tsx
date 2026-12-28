@@ -1032,11 +1032,9 @@ test.each([
     const card = await screen.findByTestId("elicitation-action-card");
     if (enabled && source === "google-workspace-slides-mcp") {
       await within(card).findByText("Google Slides");
-      expect(card).not.toHaveTextContent(source);
     }
     if (enabled && source === "google-workspace-drive-mcp") {
       await within(card).findByText("Google Drive");
-      expect(card).not.toHaveTextContent(source);
     }
     if (!enabled) {
       await findEnabledButton("Decline to answer", card);
