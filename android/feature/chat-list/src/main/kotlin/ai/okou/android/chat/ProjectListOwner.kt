@@ -574,11 +574,11 @@ internal class ProjectListOwner(
     }
 
     internal fun renameProject(id: String, input: String): RenameSubmission? {
-        val name = input.trim()
+        val name = input.trimJsWhitespace()
         if (
             name.isEmpty() ||
                 !name.hasAtMostCodePoints(ProjectNameLimit) ||
-                state.rows.none { it.id == id && it.name.trim() != name }
+                state.rows.none { it.id == id && it.name.trimJsWhitespace() != name }
         )
             return null
         val rename = ProjectRename(id, name, newProjectOperationId(wallMillis()))
