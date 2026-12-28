@@ -527,6 +527,23 @@ describe("node tunnel session", () => {
     expect(close).toHaveBeenCalledExactlyOnceWith("handshake failed", "abort");
   });
 
+  it("preserves the transport error when the link closes before the control stream acknowledgement", async () => {
+    const peer = fakeNode();
+    const failure = new NodeTunnelError("internal", "Bridge disconnected");
+    const started = start({
+      closed: peer.closed,
+      close: peer.close.bind(peer),
+      streamCount: 0,
+      openFailure: failure,
+      async open() {
+        await peer.closed;
+        throw failure;
+      },
+    });
+    peer.close("Bridge disconnected");
+    await expect(started).rejects.toBe(failure);
+  });
+
   it.each(["owner", "peer"])(
     "releases a late control stream after %s shutdown without sending hello",
     async (source) => {

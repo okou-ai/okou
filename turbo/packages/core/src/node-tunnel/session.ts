@@ -275,6 +275,8 @@ export interface StreamChannel {
 
 export interface NativeTunnelLink {
   readonly closed: Promise<string>;
+  /** The transport may already have failed open() when closed settles first. */
+  readonly openFailure?: NodeTunnelError | undefined;
   close(reason: string, mode?: "normal" | "abort"): void;
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
@@ -314,6 +316,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
           );
           return;
         }
+        const openFailure = this.abortOpen && link.openFailure;
         const stage = this.abortOpen
           ? "while opening the control stream"
           : this.pending
@@ -322,7 +325,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
         this.close(
           "handshake failed",
           "abort",
-          handshakeClosed(reason.startsWith("aborted by peer: "), stage),
+          openFailure ??
+            handshakeClosed(reason.startsWith("aborted by peer: "), stage),
         );
       },
       () => {
