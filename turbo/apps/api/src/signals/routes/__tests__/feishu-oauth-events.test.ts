@@ -1499,6 +1499,31 @@ describe("feishu integration", () => {
     });
   });
 
+  it("returns a signed-out member to Feishu settings without exchanging the code", async () => {
+    const { member } = await installBotWithMember("feishu");
+    const exchanges = acceptFeishuAuthorization("feishu", `ou_${randomUUID()}`);
+    const authorize = await startAuthorization(
+      await memberConnectUrl("feishu", member),
+    );
+    const result = await accept(
+      oauthClient().callback({
+        headers: {},
+        query: {
+          state: authorize.searchParams.get("state") ?? "",
+          code: "member-oauth-code",
+          responseMode: "json",
+        },
+      }),
+      [200],
+    );
+    const redirect = new URL(result.body.redirectUrl);
+    expect(redirect.origin + redirect.pathname).toBe(
+      `${ORIGINS.app}/settings/feishu`,
+    );
+    expect(redirect.searchParams.get("error")).toBeTruthy();
+    expect(exchanges).toHaveLength(0);
+  });
+
   it("feishu-oauth-events-002 keeps Feishu OAuth on the configured app and API origins", async () => {
     useSeparateOrigins();
     const bot = await installFeishuBot();
