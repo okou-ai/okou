@@ -160,7 +160,9 @@ can generate one summary for all candidates. Each sender rechecks the recipient
 before delivery. Give the tail the same target-specific `GCP_MTLS` and production
 `APNS` bindings as the API. Failed Runs and standalone Node delivery stay inline.
 
-The minute background-job cron picks up missed wake-ups in bounded batches.
+The minute background-job cron picks up at most four missed wake-ups per pass.
+It takes the oldest unexpired notifications first and uses any remaining slots
+to discard expired jobs.
 Both consumers atomically remove a pending job and read the original events.
 They discard jobs older than one hour and recheck ownership and notification
 settings. Delivery is best effort. A crash after removal can lose an alert.

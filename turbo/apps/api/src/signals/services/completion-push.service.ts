@@ -2,11 +2,23 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { and, asc, eq, gt, or, sql, isNotNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DatabaseError } from "pg";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
+import { nowDateSql } from "../../lib/time";
 import {
   hasChatLaunchTail,
   publishCompletionPush,
@@ -30,6 +42,10 @@ const pending = and(
   eq(backgroundJobs.handlerVersion, job.handlerVersion),
   eq(backgroundJobs.status, "pending"),
 );
+
+function completionPushCutoff(clock = backgroundJobDatabaseNow) {
+  return sql`${nowDateSql(clock)} - interval '1 hour'`;
+}
 
 interface CompletionPush {
   readonly runId: string;
@@ -168,10 +184,7 @@ const takeCompletionPush$ = command(
       .where(
         and(
           // Discard stale work after the same one-hour horizon as APNs and FCM.
-          gt(
-            taken.createdAt,
-            sql`${backgroundJobDatabaseNow} - interval '1 hour'`,
-          ),
+          gt(taken.createdAt, completionPushCutoff()),
           eq(chatThreads.hidden, false),
           eq(chatThreads.archived, false),
           eq(chatThreads.muted, false),
@@ -215,12 +228,35 @@ export const consumeCompletionPush$ = command(
 // Take each job only as it starts so interruption leaves the rest pending.
 export const processPendingCompletionPushes$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const jobs = await get(db$)
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(pending)
-      .orderBy(asc(backgroundJobs.availableAt), asc(backgroundJobs.id))
-      .limit(4);
+    const db = get(db$);
+    const limit = 4;
+    const cutoff = completionPushCutoff(
+      sql`(statement_timestamp() AT TIME ZONE 'UTC')`,
+    );
+    // These one-shot jobs are available at enqueue and never rescheduled.
+    // Bound both index scans before sorting so a stale backlog can only
+    // occupy spare slots after the oldest live notifications.
+    const { availableAt } = backgroundJobs;
+    const oldest = (range: SQL) => {
+      return db
+        .select({ id: backgroundJobs.id, availableAt })
+        .from(backgroundJobs)
+        .where(and(pending, range))
+        .orderBy(asc(availableAt), asc(backgroundJobs.id))
+        .limit(limit);
+    };
+    const candidates = oldest(gt(availableAt, cutoff))
+      .unionAll(oldest(lte(availableAt, cutoff)))
+      .as("candidates");
+    const jobs = await db
+      .select({ id: candidates.id })
+      .from(candidates)
+      .orderBy(
+        desc(gt(candidates.availableAt, cutoff)),
+        asc(candidates.availableAt),
+        asc(candidates.id),
+      )
+      .limit(limit);
     signal.throwIfAborted();
     // Tail can take a later candidate while cron is sending an earlier one.
     let processed = 0;

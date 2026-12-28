@@ -694,6 +694,14 @@ describe("usage compaction", () => {
       expect((await recover()).body.processed).toBe(0);
       expect(send).toHaveBeenCalledTimes(3);
       expect(apns.requests).toHaveLength(0);
+
+      // A late sweep must discard an expired notification without sending it.
+      await settleUnpricedTurn("Missed notification");
+      await withMockNowForTest(now() + 2 * 60 * 60 * 1000, async () => {
+        expect((await recover()).body.processed).toBe(0);
+        await host.tail([trace]);
+      });
+      expect(send).toHaveBeenCalledTimes(3);
     },
   );
 });
