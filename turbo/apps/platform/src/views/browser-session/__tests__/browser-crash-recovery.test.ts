@@ -1,7 +1,10 @@
+import type { Event as SentryEvent } from "@sentry/react";
 import { screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { initSentry } from "../../../lib/sentry.ts";
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import type { SentryMock } from "../../../test/mocks/sentry-behavior.ts";
 import {
   expectStreamingAt,
   crashReport,
@@ -293,7 +296,9 @@ test("browser-page-crash-021 Closing a crashed middle tab selects its right neig
   expect(reports).toMatchObject([crashReport]);
 });
 test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
-  const { reports } = context.mocks.sentry();
+  const sentry = context.mocks.sentry();
+  const { reports } = sentry;
+  initSentry();
   const cdp = await twoTabs();
   cdp.crash(first, "session");
   await screen.findByText("Browser view unavailable");
@@ -323,12 +328,67 @@ test("browser-page-crash-016 A second crash during Reload has its own report and
   const secondId = retry?.["okou.browser.crash_id"];
   expect(secondId).not.toBe(firstId);
   expect(failed?.["okou.browser.next_crash_id"]).toBe(secondId);
-  expect(reports).toMatchObject(
-    [firstId, secondId].map((id) => {
-      return { context: { contexts: { browser_crash: { id } } } };
-    }),
-  );
+  const delivered = await processCrashReports(sentry);
+  expect(delivered).toMatchObject([
+    { contexts: { browser_crash: { id: firstId } } },
+    { contexts: { browser_crash: { id: secondId } } },
+    { message: "Unrelated failure" },
+  ]);
+  for (const event of delivered) {
+    expect(event.fingerprint).toBeUndefined();
+  }
 });
+
+// Page mocks capture exceptions before Sentry's own deduplication. Run those
+// exceptions through the installed SDK with an isolated, in-memory transport.
+async function processCrashReports({ reports, initializations }: SentryMock) {
+  const sdk = await vi.importActual<typeof import("@sentry/react")>(
+    import.meta.resolve("@sentry/react"),
+  );
+  const { integrations, beforeSend } = initializations[0]!.options!;
+  const defaults = [sdk.dedupeIntegration()];
+  const client = new sdk.BrowserClient({
+    dsn: "https://public@example.invalid/1",
+    transport() {
+      return {
+        send() {
+          return Promise.resolve({});
+        },
+        flush() {
+          return Promise.resolve(true);
+        },
+      };
+    },
+    beforeSend,
+    stackParser: sdk.defaultStackParser,
+    integrations:
+      typeof integrations === "function"
+        ? integrations(defaults)
+        : [...defaults, ...(integrations ?? [])],
+  });
+  const delivered: SentryEvent[] = [];
+  client.on("beforeSendEvent", (event) => {
+    delivered.push(event);
+  });
+  client.init();
+  for (const report of reports) {
+    if (
+      report.type === "exception" &&
+      report.context &&
+      "contexts" in report.context
+    ) {
+      const exception = await client.eventFromException(report.error);
+      const { contexts } = report.context;
+      client.captureEvent({ ...exception, contexts });
+      client.captureEvent({ ...exception, contexts });
+    }
+  }
+  client.captureMessage("Unrelated failure");
+  client.captureMessage("Unrelated failure");
+  await client.close();
+  return delivered;
+}
+
 async function reloadWithPendingInput() {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
