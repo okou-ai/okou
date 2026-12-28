@@ -271,15 +271,14 @@ test.each([
     const frame = previewLink.parentElement;
     const slide = frame?.closest<HTMLElement>("[style*='transform']");
 
-    expect(previewLink.contains(quoteButton)).toBe(false);
+    expect(previewLink).not.toContainElement(quoteButton);
     expect(frame).not.toBeNull();
     expect(frame).not.toBe(slide);
     expect(quoteButton.parentElement).toBe(frame);
-    if (imagePreviewMode) {
-      expect(
-        getAction("button", "Enlarge image").closest("div")?.parentElement,
-      ).toBe(frame);
-    }
+    expect(
+      queryAction("button", "Enlarge image")?.closest("div")?.parentElement ??
+        null,
+    ).toBe(imagePreviewMode ? frame : null);
 
     click(quoteButton);
     await waitFor(() => {
