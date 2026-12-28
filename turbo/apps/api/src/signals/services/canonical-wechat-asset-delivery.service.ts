@@ -39,7 +39,11 @@ function failureDetails(error: unknown) {
       ? { statusCode: error.statusCode }
       : {}),
     ...(error instanceof WechatRequestError
-      ? { providerRet: error.ret, providerErrorCode: error.errcode }
+      ? {
+          providerRet: error.ret,
+          providerErrorCode: error.errcode,
+          providerErrorMessage: error.errmsg,
+        }
       : {}),
   };
 }
