@@ -1,3 +1,4 @@
+import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
 import type { ConnectorCheckDiagnosticResult } from "@okouai/api-contracts/contracts/connector-check";
 import {
   GMAIL_MCP_ENDPOINT,
@@ -28,6 +29,17 @@ type WorkspaceMcpSlug = keyof typeof workspaceServices;
 
 export function isWorkspaceService(slug: string): slug is WorkspaceMcpSlug {
   return Object.hasOwn(workspaceServices, slug);
+}
+
+export function isWorkspaceRoute(route: McpConnector, slug: string) {
+  return (
+    isWorkspaceService(slug) &&
+    route.slug === slug &&
+    route.target.kind === "builtin" &&
+    route.target.connectorSlug === slug &&
+    route.endpoint === workspaceServices[slug].endpoint &&
+    route.connectionStatus === "connected"
+  );
 }
 
 export function requiresWorkspaceService(
@@ -98,7 +110,7 @@ export async function workspaceMcpGuidance(
   status: "ready" | "setup" | "unavailable";
   guidance: string;
 }> {
-  const { name: service, endpoint } = workspaceServices[slug];
+  const { name: service } = workspaceServices[slug];
   if (
     account?.state === "context-unavailable" ||
     account?.state === "metadata-unavailable"
@@ -135,11 +147,8 @@ export async function workspaceMcpGuidance(
     routes.length > 0 &&
     routes.every((route) => {
       return (
-        route.target.kind === "builtin" &&
-        route.target.connectorSlug === slug &&
-        route.endpoint === endpoint &&
-        route.connectionId === account.connectionId &&
-        route.connectionStatus === "connected"
+        isWorkspaceRoute(route, slug) &&
+        route.connectionId === account.connectionId
       );
     });
   if (!available) {

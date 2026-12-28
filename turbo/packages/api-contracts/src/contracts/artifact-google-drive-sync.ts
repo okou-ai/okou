@@ -11,9 +11,13 @@ import {
 export const chatThreadArtifactGoogleDriveRecoverySchema = discriminatedUnion(
   "action",
   [
-    object({ action: literal("connect") }),
+    object({
+      action: literal("connect"),
+      connectorSlug: literal("google-workspace-drive-mcp").optional(),
+    }),
     object({
       action: literal("reconnect"),
+      connectorSlug: literal("google-workspace-drive-mcp").optional(),
       connectionId: uuid(),
     }),
     object({ action: literal("unavailable") }),

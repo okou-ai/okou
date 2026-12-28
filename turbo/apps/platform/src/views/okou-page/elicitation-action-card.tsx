@@ -90,6 +90,7 @@ import {
 } from "./provider-approval-summary.tsx";
 import {
   gmailActionName,
+  approvalConnectorName,
   isGmail,
   workspaceAction,
 } from "./google-approval-copy.ts";
@@ -516,11 +517,12 @@ function useGrantSummary(
   const { t } = useTranslation();
   const { slug, toolName } = grant.target;
   const gmail = isGmail(slug);
+  const remediation = useGoogleRemediation(slug);
   const name = gmail
     ? t(($) => {
         return $.chat.elicitation.gmail.name;
       })
-    : (metadata?.label ?? slug);
+    : approvalConnectorName(slug, metadata?.label, remediation);
   const description =
     (gmail && gmailActionName(toolName, t)) ||
     metadata?.permissions.find((item) => {

@@ -31,6 +31,7 @@ export const artifactGoogleDriveContract = c.router({
       403: apiErrorSchema.extend({
         recovery: object({
           action: literal("reconnect"),
+          connectorSlug: literal("google-workspace-drive-mcp").optional(),
           connectionId: uuid(),
         }).optional(),
       }),

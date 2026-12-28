@@ -52,11 +52,7 @@ import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-artifact-export.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
-import {
-  artifactGoogleDriveCatalogItem$,
-  inactiveArtifactGoogleDriveCatalogItem$,
-  needsArtifactGoogleDriveCatalog,
-} from "../../signals/artifact-preview-actions.ts";
+import { artifactDriveCatalog } from "../../signals/artifact-preview-actions.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -70,7 +66,6 @@ import { copyAttachmentLinkToClipboard } from "./attachment-url.ts";
 import type { ZoomableImageControls } from "./zoomable-image-canvas.tsx";
 import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
 
-const GOOGLE_DRIVE_CONNECTOR_SLUG = "google-drive";
 function siteSlugFromUrl(value: string): string | null {
   if (!URL.canParse(value)) {
     return null;
@@ -275,10 +270,10 @@ function useGoogleDriveAvailability(
   const accountReady = completedOperation?.recovery
     ? false
     : completedOperation?.ready === true || syncTarget?.accountReady === true;
-  const catalogItem$ =
-    enabled && needsArtifactGoogleDriveCatalog({ accountReady, recovery })
-      ? artifactGoogleDriveCatalogItem$
-      : inactiveArtifactGoogleDriveCatalogItem$;
+  const { slug, item$: catalogItem$ } = artifactDriveCatalog(
+    enabled && !accountReady,
+    recovery,
+  );
   const catalogItemLoadable = useLoadable(catalogItem$);
   const lastCatalogItem = useLastResolved(catalogItem$);
   const catalogItem =
@@ -287,7 +282,7 @@ function useGoogleDriveAvailability(
       : catalogItemLoadable.state === "loading"
         ? lastCatalogItem
         : undefined;
-  const googleDriveConnector = catalogItem ?? null;
+  const googleDriveConnector = catalogItem?.slug === slug ? catalogItem : null;
   const googleDriveAuthMethod =
     googleDriveConnector === null
       ? null
@@ -457,7 +452,7 @@ function useGoogleDriveMenuAction(
       connectGoogleDrive(
         {
           connect: {
-            connectorSlug: GOOGLE_DRIVE_CONNECTOR_SLUG,
+            connectorSlug: availability.googleDriveConnector.slug,
             method: availability.googleDriveAuthMethod,
             origin: availability.scopeRequired
               ? {

@@ -1,6 +1,7 @@
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/client/google-drive-picker";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state, type Command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
@@ -19,6 +20,7 @@ import {
 } from "../../lib/google-drive-picker.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { locale$ } from "../locale.ts";
 import { isAbortError, resetSignal } from "../utils.ts";
@@ -74,10 +76,13 @@ const pickerPreference$ = computed(async (get) => {
   );
 });
 
-async function loadPickerAccounts(client: ApiClientFactory) {
+async function loadPickerAccounts(
+  client: ApiClientFactory,
+  connectorSlug: string,
+) {
   const result = await accept(
     client(chatConnectorAccessContract).memberOverviewTarget({
-      query: { kind: "builtin", connectorSlug: "google-drive" },
+      query: { kind: "builtin", connectorSlug },
     }),
     [200],
     undefined,
@@ -315,7 +320,16 @@ function createPickerData() {
     if (get(requests$) === 0 || !get(authenticatedSessionKey$)) {
       return null;
     }
-    return await loadPickerAccounts(get(apiClient$));
+    const client = get(apiClient$);
+    const switches = await get(featureSwitches$);
+    const workspaceEnabled = switches[googleRemediationSwitch("google-drive")];
+    const [legacy, workspace] = await Promise.all([
+      loadPickerAccounts(client, "google-drive"),
+      workspaceEnabled
+        ? loadPickerAccounts(client, "google-workspace-drive-mcp")
+        : [],
+    ]);
+    return { accounts: [...legacy, ...workspace], workspaceEnabled };
   });
   // Reopening Add can retry a failed request. Share both pending and
   // successful configuration reads only within the current session.
@@ -351,22 +365,25 @@ function createPickerData() {
   const accountChoice$ = computed(
     async (get): Promise<PickerAccountSelection> => {
       const temporary = get(temporaryDriveAccounts$);
-      const [accounts, preference] = await Promise.all([
+      const [saved, preference] = await Promise.all([
         get(accounts$),
         get(pickerPreference$),
       ]);
+      const accounts = saved?.accounts ?? null;
       const remembered = preference ? get(preference.get$) : null;
       const temporaryAccounts =
         temporary?.accounts.filter(usableTemporaryAuthorization) ?? [];
       const selectedTemporary = temporaryAccounts.find((account) => {
         return account.id === temporary?.selectedId;
       });
-      // Both sources get their email from Google. Reuse the saved connection
-      // once the same account appears there, keeping the user's selection.
+      // A matching email cannot identify which of two independent grants
+      // the member wants. Keep temporary sessions distinct during rollout.
       const savedByEmail = new Map(
-        accounts?.map((account) => {
-          return [account.externalEmail.toLowerCase(), account] as const;
-        }),
+        saved?.workspaceEnabled
+          ? []
+          : accounts?.map((account) => {
+              return [account.externalEmail.toLowerCase(), account] as const;
+            }),
       );
       const savedForTemporary = selectedTemporary
         ? savedByEmail.get(selectedTemporary.email.toLowerCase())

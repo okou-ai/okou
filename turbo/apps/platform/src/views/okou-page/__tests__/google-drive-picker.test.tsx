@@ -4,6 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
@@ -314,6 +315,58 @@ async function cancelGooglePicker() {
   click(await findFastControl("button", "Cancel", await findGooglePicker()));
 }
 
+test("Drive Picker uses the selected Workspace account alongside the original connection", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ query, respond }) => {
+      if (query.kind !== "builtin") {
+        throw new Error("Expected a saved Drive connector");
+      }
+      const { connectorSlug } = query;
+      expect(["google-drive", "google-workspace-drive-mcp"]).toContain(
+        connectorSlug,
+      );
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug },
+          label: "Google Drive",
+          icon: null,
+          hasPermissions: false,
+          accounts:
+            connectorSlug === "google-drive" ? [personalDrive] : [workDrive],
+        },
+      ]);
+    },
+  );
+  context.mocks.api(
+    googleDrivePickerContract.getSession,
+    ({ body, respond }) => {
+      expect(body.connectionId).toBe(workDrive.connectionId);
+      return respond(200, {
+        kind: "ready",
+        connectionId: workDrive.connectionId,
+        accessToken: "workspace-token",
+        expiresAt: "2027-01-01T00:00:00.000Z",
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  await clickUploadFromDrive();
+  await expect(
+    findDriveAccount(personalDrive.externalEmail),
+  ).resolves.toBeVisible();
+  click(await findDriveAccount(workDrive.externalEmail));
+  await cancelGooglePicker();
+  expect(sdk.accessTokens).toStrictEqual(["workspace-token"]);
+  expect(sdk.initTokenClient).not.toHaveBeenCalled();
+});
+
 test("saved Drive accounts open with server authorization and preserve keyboard switching", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();
@@ -619,6 +672,52 @@ test("a Drive account list opened while accounts load stays open as the row spli
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveAttribute("aria-checked", "true");
+});
+
+test("a matching email never silently replaces a temporary Picker grant with Workspace Drive", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  mockGoogleDriveIdentity({ [accountB]: personalDrive.externalEmail });
+  let linked = false;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ query, respond }) => {
+      const connectorSlug = "google-workspace-drive-mcp";
+      return respond(
+        200,
+        linked &&
+          query.kind === "builtin" &&
+          query.connectorSlug === connectorSlug
+          ? [
+              {
+                target: { kind: "builtin", connectorSlug },
+                label: "Google Drive",
+                icon: null,
+                hasPermissions: false,
+                accounts: [personalDrive],
+              },
+            ]
+          : [],
+      );
+    },
+  );
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  await launchPicker();
+  await cancelGooglePicker();
+  linked = true;
+  const menu = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", menu));
+  const driveMenu = await findDriveMenu();
+  await waitFor(() => {
+    expect(queryAllByRoleFast("menuitemradio", driveMenu)).toHaveLength(2);
+  });
+  click(await findFastControl("menuitem", "Upload from Google Drive", menu));
+  await cancelGooglePicker();
+  expect(sdk.accessTokens).toStrictEqual([accountB, accountB]);
 });
 
 test("linking a temporarily authorized Drive account shows one selected row and reuses the connection", async () => {

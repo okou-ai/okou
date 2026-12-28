@@ -119,6 +119,24 @@ export function gmailActionQuestion(
   }
 }
 
+// A member may open a confirmation before its catalog metadata resolves.
+export function approvalConnectorName(
+  slug: string | undefined,
+  label: string | undefined,
+  remediation: boolean,
+) {
+  if (!remediation || (label && label !== slug)) {
+    return label ?? slug;
+  }
+  if (slug === "google-workspace-drive-mcp") {
+    return "Google Drive";
+  }
+  if (slug === "google-workspace-slides-mcp") {
+    return "Google Slides";
+  }
+  return slug;
+}
+
 export function isGmail(slug: string) {
   return slug === "google-gmail-mcp" || slug === "gmail";
 }

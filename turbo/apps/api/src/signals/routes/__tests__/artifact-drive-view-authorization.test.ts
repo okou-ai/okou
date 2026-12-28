@@ -120,17 +120,21 @@ async function upload(
   return { params: referenceParams(completed.body.url), fileId: staged.id };
 }
 
-async function connectDrive(actor: ApiTestUser, label: string) {
+async function connectDrive(
+  actor: ApiTestUser,
+  label: string,
+  connectorSlug = "google-drive",
+) {
   const email = `${label}@example.test`;
   mockGoogleDriveConnectorOAuth({
     userInfo: { id: label, email, name: label },
   });
-  const started = await connections.startOauth(actor, "google-drive", "oauth");
+  const started = await connections.startOauth(actor, connectorSlug, "oauth");
   const state = new URL(started.authorizationUrl).searchParams.get("state");
   if (!state) {
     throw new Error("Expected Google Drive OAuth state");
   }
-  const result = await connections.completeOauthCallbackResult("google-drive", {
+  const result = await connections.completeOauthCallbackResult(connectorSlug, {
     code: label,
     state,
   });
@@ -139,7 +143,7 @@ async function connectDrive(actor: ApiTestUser, label: string) {
     connectorAccounts.oauthCompletion({
       headers: session(actor),
       params: { attemptId: started.oauthAttemptId },
-      query: { kind: "builtin", connectorSlug: "google-drive" },
+      query: { kind: "builtin", connectorSlug },
     }),
     [200],
   );
@@ -499,3 +503,96 @@ test(
     ]);
   },
 );
+
+test("manual saves use a Workspace Drive connection without a second login and reject stale targets", async () => {
+  const actor = bdd.user();
+  installSharedThreadStorage(context);
+  await connections.updateFeatureSwitches(actor, {
+    _googleDriveOAuthRemediation: true,
+  });
+  const file = await upload(session(actor), {
+    filename: "report.csv",
+    contentType: "text/csv",
+    bytes: "Date,Cost\nApril,5\n",
+  });
+  const entry = await accept(
+    refs.ownerArtifact({ headers: session(actor), params: file.params }),
+    [200],
+  );
+  const params = { artifactId: entry.body.artifactId };
+  const view = await chat.createThread(actor, { title: "Drive save" });
+  const query = { chatThreadId: view.id };
+  const status = async () => {
+    const detail = await accept(
+      catalog.get({ headers: session(actor), params, query }),
+      [200],
+    );
+    return detail.body;
+  };
+  const save = (connectionId: string) => {
+    return driveUploads.uploadFromChat({
+      headers: session(actor),
+      params,
+      body: { ...query, connectionId, mode: "original" },
+    });
+  };
+  const connectorSlug = "google-workspace-drive-mcp";
+  await expect(status()).resolves.toMatchObject({
+    googleDriveSync: {
+      status: "disconnected",
+      recovery: { action: "connect", connectorSlug },
+    },
+  });
+  const workspace = await connectDrive(actor, "workspace", connectorSlug);
+  const list = mockGoogleDriveFilesList(() => {
+    return { status: 200, files: [] };
+  });
+  await expect(status()).resolves.toMatchObject({
+    googleDriveConnectionId: workspace,
+    googleDriveSync: { status: "not_synced" },
+  });
+  expect(list.authorizationHeaders).toStrictEqual([
+    "Bearer drive-access-workspace",
+  ]);
+  const refused = mockGoogleDriveArtifactUpload(
+    { id: "refused", name: "report.csv" },
+    {
+      sessionResponse: () => {
+        return Response.json(
+          { error: { errors: [{ reason: "insufficientPermissions" }] } },
+          { status: 403 },
+        );
+      },
+    },
+  );
+  const denied = await accept(save(workspace), [403]);
+  expect(denied.body.recovery).toStrictEqual({
+    action: "reconnect",
+    connectorSlug,
+    connectionId: workspace,
+  });
+  expect(refused.bodies).toStrictEqual([]);
+  const provider = mockGoogleDriveArtifactUpload({
+    id: "workspace-save",
+    name: "report.csv",
+  });
+  await accept(save(workspace), [200]);
+  const legacy = await connectDrive(actor, "legacy");
+  await accept(save(workspace), [400]);
+  await runSelections.select(actor, view.id, {
+    target: { kind: "builtin", connectorSlug },
+    connectionId: workspace,
+  });
+  await accept(save(legacy), [400]);
+  await accept(save(workspace), [200]);
+  await connections.updateFeatureSwitches(actor, {
+    _googleDriveOAuthRemediation: false,
+  });
+  await accept(save(workspace), [400]);
+  await accept(save(legacy), [200]);
+  expect(provider.authorizationHeaders).toStrictEqual([
+    "Bearer drive-access-workspace",
+    "Bearer drive-access-workspace",
+    "Bearer drive-access-legacy",
+  ]);
+});

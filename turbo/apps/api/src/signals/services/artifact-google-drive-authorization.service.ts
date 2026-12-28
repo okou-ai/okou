@@ -1,4 +1,5 @@
 import { command, computed } from "ccstate";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { httpError } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
@@ -43,24 +44,66 @@ export const driveArtifactRestriction$ = computed(async (get) => {
   );
 });
 
+type DriveSlug = "google-drive" | typeof DRIVE_MCP;
+
+export function isDriveSlug(slug: string | null): slug is DriveSlug {
+  return slug === "google-drive" || slug === DRIVE_MCP;
+}
+
+function chatDriveSlug(
+  rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
+): DriveSlug {
+  // Preserve the existing destination when both connectors have a default
+  // or both are pinned. A pinned account takes priority over any default.
+  const original = rows.find((row) => {
+    return row.connectorSlug === "google-drive";
+  });
+  if (!original) {
+    return DRIVE_MCP;
+  }
+  const workspacePinned = rows.some((row) => {
+    return row.connectorSlug === DRIVE_MCP && row.selectedConnectionId;
+  });
+  return !original.selectedConnectionId && workspacePinned
+    ? DRIVE_MCP
+    : "google-drive";
+}
+
+// Only called for credentials loaded with the exact Drive slug and account ID.
+export function driveTokenEnvironmentName(slug: string) {
+  return slug === DRIVE_MCP ? "GOOGLE_DRIVE_MCP_TOKEN" : "GOOGLE_DRIVE_TOKEN";
+}
+
 export type DriveConnectorAccountResolution =
-  | { readonly type: "resolved"; readonly connectorId: string }
-  | { readonly type: "connect" }
+  | {
+      readonly type: "resolved";
+      readonly connectorId: string;
+      readonly connectorSlug: DriveSlug;
+    }
+  | { readonly type: "connect"; readonly connectorSlug?: typeof DRIVE_MCP }
   | { readonly type: "unavailable" };
 
 export const chatGoogleDriveAccount$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly orgId: string;
       readonly userId: string;
       readonly threadId: string;
+      readonly featureSwitchContext: FeatureSwitchContext;
       readonly connectionId?: string;
       readonly runId?: string;
     },
     signal: AbortSignal,
   ): Promise<DriveConnectorAccountResolution> => {
     const { orgId, userId, threadId, runId } = args;
+    const auth = get(organizationAuthContext$);
+    const allowDriveMcp =
+      !runId &&
+      auth.tokenType === "session" &&
+      auth.userId === userId &&
+      auth.orgId === orgId &&
+      workspaceMcpOnly(args.featureSwitchContext, DRIVE_MCP);
     const rows = await set(writeDb$)
       .select()
       .from(
@@ -68,26 +111,52 @@ export const chatGoogleDriveAccount$ = command(
           runId
             ? { kind: "run", runId, orgId, userId }
             : { kind: "chat", chatThreadId: threadId, orgId, userId },
-          "google-drive",
+          allowDriveMcp
+            ? [
+                { kind: "builtin", connectorSlug: "google-drive" },
+                { kind: "builtin", connectorSlug: DRIVE_MCP },
+              ]
+            : "google-drive",
         ).as("drive_chat_accounts"),
       );
     signal.throwIfAborted();
     if (!rows.length) {
       return !runId && (await set(ownedGoogleDriveThreadContext$, args, signal))
-        ? { type: "connect" }
+        ? {
+            type: "connect",
+            ...(allowDriveMcp ? { connectorSlug: DRIVE_MCP } : {}),
+          }
         : { type: "unavailable" };
     }
-    const [current] = chatConnectorExecutionFromRows(rows).selections;
-    if (
-      rows[0]?.chatThreadId !== threadId ||
-      !current ||
-      (args.connectionId && args.connectionId !== current.connectionId)
-    ) {
-      return { type: "unavailable" };
-    }
-    return { type: "resolved", connectorId: current.connectionId };
+    return resolveChatDriveAccount(rows, args, allowDriveMcp);
   },
 );
+
+function resolveChatDriveAccount(
+  rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
+  args: { readonly threadId: string; readonly connectionId?: string },
+  allowDriveMcp: boolean,
+): DriveConnectorAccountResolution {
+  const connectorSlug = allowDriveMcp ? chatDriveSlug(rows) : "google-drive";
+  const chosen = rows.filter((row) => {
+    return row.connectorSlug === connectorSlug;
+  });
+  const [current] = chatConnectorExecutionFromRows(chosen).selections;
+  const pinned = allowDriveMcp && chosen[0]?.selectedConnectionId;
+  if (
+    rows[0]?.chatThreadId !== args.threadId ||
+    !current ||
+    (pinned && pinned !== current.connectionId) ||
+    (args.connectionId && args.connectionId !== current.connectionId)
+  ) {
+    return { type: "unavailable" };
+  }
+  return {
+    type: "resolved",
+    connectorId: current.connectionId,
+    connectorSlug,
+  };
+}
 
 /** Validate the current view before using its account or agent context. */
 export const ownedGoogleDriveThreadContext$ = command(

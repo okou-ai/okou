@@ -1891,6 +1891,9 @@ describe("FW-6: Test OAuth token resolution", () => {
       const prompt = execution.appendSystemPrompt;
       expect(prompt?.includes("google-workspace-drive-mcp")).toBe(drive);
       expect(prompt?.includes("google-workspace-slides-mcp")).toBe(slides);
+      expect(prompt?.includes("An existing link needs no Drive search")).toBe(
+        slides,
+      );
       expect(
         prompt?.includes(
           "Never use direct REST, scripts or bearer tokens for Gmail data.",

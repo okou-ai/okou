@@ -86,7 +86,7 @@ const workbookType =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const sheetsType = "application/vnd.google-apps.spreadsheet";
 type SaveMode = "original" | "google";
-function spreadsheetBoundary() {
+function spreadsheetBoundary(connectorSlug?: "google-workspace-drive-mcp") {
   const fileId = crypto.randomUUID();
   const artifactId = crypto.randomUUID();
   const file = {
@@ -123,7 +123,10 @@ function spreadsheetBoundary() {
       ...detail,
       googleDriveConnectionId: access.needsConnection ? undefined : account,
       googleDriveSync: access.needsConnection
-        ? { status: "disconnected", recovery: { action: "connect" } }
+        ? {
+            status: "disconnected",
+            recovery: { action: "connect", connectorSlug },
+          }
         : { status: "not_synced" },
     });
   });
@@ -383,59 +386,73 @@ test("markdown-table-export-014 exporting in reverse order produces two independ
     }),
   );
 });
-test("markdown-table-export-017 a newly connected Drive account serves both destinations", async () => {
-  const { access, account, destination } = spreadsheetBoundary();
-  access.needsConnection = true;
-  const popup = Object.assign(context.mocks.browser.authWindow(), {
-    location: { href: "about:blank" },
-  });
-  const opened = context.mocks.browser.open(popup);
-  const auth = "https://accounts.example.org/table-export";
-  const attempt = crypto.randomUUID();
-  const completions = mockOAuthCompletions(context);
-  context.mocks.api(
-    connectorAccountsContract.connection,
-    ({ params, respond }) => {
-      expect(params.connectionId).toBe(account);
-      return respond(
-        200,
-        connectorAccountFixture(
-          { kind: "builtin", connectorSlug: "google-drive" },
-          { id: account },
-        ),
-      );
-    },
-  );
-  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
-    return respond(200, { connector: googleDriveCatalogItem("not-connected") });
-  });
-  context.mocks.api(
-    builtinConnectorOauthStartContract.start,
-    ({ params, body, respond }) => {
-      expect(params.connectorSlug).toBe("google-drive");
-      expect(body.account.intent).toBe("add");
-      completions.set(attempt, account);
-      return respond(200, { authorizationUrl: auth, oauthAttemptId: attempt });
-    },
-  );
-  await table(forecast);
-  destination.links.original = "https://drive.example.org/native-copy";
-  await saveTo("original");
-  click(await findAction("button", "Connect"));
-  await waitFor(() => {
-    return expect(popup.location.href).toBe(auth);
-  });
-  access.needsConnection = false;
-  context.mocks.ably.trigger("connector:changed", {
-    connectorSlug: "google-drive",
-  });
-  await savedLink("original", destination.links.original);
-  destination.links.google = "https://sheets.example.org/converted";
-  await saveTo("google");
-  await savedLink("google", destination.links.google);
+test.each(["google-drive", "google-workspace-drive-mcp"] as const)(
+  "markdown-table-export-017 a newly connected %s account serves both destinations",
+  async (connectorSlug) => {
+    const { access, account, destination } = spreadsheetBoundary(
+      connectorSlug === "google-drive" ? undefined : connectorSlug,
+    );
+    access.needsConnection = true;
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const auth = "https://accounts.example.org/table-export";
+    const attempt = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, respond }) => {
+        expect(params.connectionId).toBe(account);
+        return respond(
+          200,
+          connectorAccountFixture(
+            { kind: "builtin", connectorSlug },
+            { id: account },
+          ),
+        );
+      },
+    );
+    context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+      expect(params.connectorSlug).toBe(connectorSlug);
+      return respond(200, {
+        connector: {
+          ...googleDriveCatalogItem("not-connected"),
+          slug: connectorSlug,
+        },
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ params, body, respond }) => {
+        expect(params.connectorSlug).toBe(connectorSlug);
+        expect(body.account.intent).toBe("add");
+        completions.set(attempt, account);
+        return respond(200, {
+          authorizationUrl: auth,
+          oauthAttemptId: attempt,
+        });
+      },
+    );
+    await table(forecast);
+    destination.links.original = "https://drive.example.org/native-copy";
+    await saveTo("original");
+    click(await findAction("button", "Connect"));
+    await waitFor(() => {
+      return expect(popup.location.href).toBe(auth);
+    });
+    access.needsConnection = false;
+    context.mocks.ably.trigger("connector:changed", {
+      connectorSlug,
+    });
+    await savedLink("original", destination.links.original);
+    destination.links.google = "https://sheets.example.org/converted";
+    await saveTo("google");
+    await savedLink("google", destination.links.google);
 
-  expect(opened.calls).toHaveLength(1);
-});
+    expect(opened.calls).toHaveLength(1);
+  },
+);
 
 test("markdown-table-export-021 alternating destinations preserves each table's artifact identity", async () => {
   const ids = [crypto.randomUUID(), crypto.randomUUID()],

@@ -88,8 +88,11 @@ import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
 import {
   ownedGoogleDriveArtifact$,
   chatGoogleDriveAccount$,
+  driveTokenEnvironmentName,
   type DriveConnectorAccountResolution,
 } from "./artifact-google-drive-authorization.service";
+
+import { DRIVE_MCP } from "./google-workspace-access";
 
 const log = logger("api:google-drive-artifact-sync");
 
@@ -104,7 +107,6 @@ const GOOGLE_DRIVE_FILE_APP_PROPERTY = "vm0FileId";
 const GOOGLE_DRIVE_CATALOG_ARTIFACT_APP_PROPERTY = "okouArtifactId";
 // Unfinished historical imports must not be reported as successful uploads.
 const GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY = "okouTextImport";
-const GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_DRIVE_TOKEN";
 
 const driveFileSchema = zObject({
   id: string(),
@@ -265,6 +267,23 @@ function isDriveScopeInsufficient(
   );
 }
 
+type DriveReconnect = Extract<
+  ChatThreadArtifactGoogleDriveRecovery,
+  { action: "reconnect" }
+>;
+
+function driveReconnect(
+  connection: BuiltinConnectorCredentialConnection,
+): DriveReconnect {
+  return {
+    action: "reconnect" as const,
+    connectionId: connection.connectorId,
+    ...(connection.connectorSlug === DRIVE_MCP
+      ? { connectorSlug: DRIVE_MCP }
+      : {}),
+  };
+}
+
 const loadDriveConnection$ = command(
   async (
     { set },
@@ -272,22 +291,23 @@ const loadDriveConnection$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
       readonly orgId: string;
       readonly userId: string;
-    } & ({ readonly threadId: string } | { readonly connectorId: string }),
+      readonly resolution: DriveConnectorAccountResolution;
+    },
     signal: AbortSignal,
   ): Promise<DriveConnectionLoadResult> => {
-    const resolution: DriveConnectorAccountResolution =
-      "connectorId" in args
-        ? { type: "resolved", connectorId: args.connectorId }
-        : await set(chatGoogleDriveAccount$, args, signal);
+    const { resolution } = args;
     signal.throwIfAborted();
     if (resolution.type !== "resolved") {
       return {
         type: "disconnected",
-        recovery: { action: resolution.type },
+        recovery:
+          resolution.type === "connect" && resolution.connectorSlug
+            ? { action: "connect", connectorSlug: resolution.connectorSlug }
+            : { action: resolution.type },
       };
     }
     const catalogPlan = connectorRuntimeAuthSelectionReadPlan({
-      connectorSlugs: ["google-drive"],
+      connectorSlugs: [resolution.connectorSlug],
     });
     const rows = await set(writeDb$)
       .select(catalogPlan.columns)
@@ -304,7 +324,7 @@ const loadDriveConnection$ = command(
       snapshot,
       orgId: args.orgId,
       userId: args.userId,
-      connectorSlug: "google-drive",
+      connectorSlug: resolution.connectorSlug,
       connectorId: resolution.connectorId,
     });
     signal.throwIfAborted();
@@ -315,18 +335,21 @@ const loadDriveConnection$ = command(
       };
     }
     const connection = loaded.connection;
-    if (connection.needsReconnect) {
+    if (
+      connection.needsReconnect ||
+      (connection.connectorSlug === DRIVE_MCP &&
+        !connection.oauthScopes?.includes(
+          "https://www.googleapis.com/auth/drive",
+        ))
+    ) {
       return {
         type: "disconnected",
-        recovery: {
-          action: "reconnect",
-          connectionId: connection.connectorId,
-        },
+        recovery: driveReconnect(connection),
       };
     }
     const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
       connection,
-      GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME,
+      driveTokenEnvironmentName(connection.connectorSlug),
     );
     if (accessTokenValueRef === null) {
       return {
@@ -378,7 +401,9 @@ const refreshDriveAccessToken$ = command(
         featureSwitchContext: args.featureSwitchContext,
         orgId: args.orgId,
         userId: args.userId,
-        runtimeEnvironmentName: GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME,
+        runtimeEnvironmentName: driveTokenEnvironmentName(
+          args.connection.connectorSlug,
+        ),
         persist: {},
       },
       signal,
@@ -586,14 +611,19 @@ export const googleDriveArtifactStatusLookup$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const owner = {
+      orgId: args.orgId,
+      userId: args.userId,
+      featureSwitchContext,
+    };
+    const resolution = await set(
+      chatGoogleDriveAccount$,
+      { ...owner, threadId: args.threadId },
+      signal,
+    );
     const connection = await set(
       loadDriveConnection$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        threadId: args.threadId,
-        featureSwitchContext,
-      },
+      { ...owner, resolution },
       signal,
     );
     signal.throwIfAborted();
@@ -631,10 +661,7 @@ export const googleDriveArtifactStatusLookup$ = command(
       if (refreshed?.type === "reconnect-required") {
         return {
           type: "disconnected",
-          recovery: {
-            action: "reconnect",
-            connectionId: tokens.connection.connectorId,
-          },
+          recovery: driveReconnect(tokens.connection),
         };
       }
       listed =
@@ -1676,7 +1703,7 @@ type SyncArtifactArgs = {
 type NotFoundResponse = ReturnType<typeof notFound>;
 type BadRequestResponse = ReturnType<typeof badRequestMessage>;
 
-function driveScopeRequired(connectionId: string) {
+function driveScopeRequired(recovery: DriveReconnect) {
   return {
     status: 403 as const,
     body: {
@@ -1685,7 +1712,7 @@ function driveScopeRequired(connectionId: string) {
         message:
           "Reconnect Google Drive and allow Drive access before uploading artifacts. No file was uploaded.",
       },
-      recovery: { action: "reconnect" as const, connectionId },
+      recovery,
     },
   };
 }
@@ -1754,7 +1781,7 @@ export const syncArtifactToGoogleDrive$ = command(
     }
     const resolution = await set(
       chatGoogleDriveAccount$,
-      { ...args, threadId: args.chatThreadId },
+      { ...args, threadId: args.chatThreadId, featureSwitchContext },
       signal,
     );
     signal.throwIfAborted();
@@ -1768,13 +1795,19 @@ export const syncArtifactToGoogleDrive$ = command(
       {
         orgId: args.orgId,
         userId: args.userId,
-        connectorId: resolution.connectorId,
+        resolution,
         featureSwitchContext,
       },
       signal,
     );
     signal.throwIfAborted();
     if (connection.type === "disconnected") {
+      if (
+        connection.recovery.action === "reconnect" &&
+        connection.recovery.connectorSlug === DRIVE_MCP
+      ) {
+        return driveScopeRequired(connection.recovery);
+      }
       return badRequestMessage("Connect Google Drive before syncing artifacts");
     }
 
@@ -1845,12 +1878,12 @@ async function finishDriveUpload(
   args: {
     readonly upload: DriveUploadResponse;
     readonly accessToken: string;
-    readonly connectionId: string;
+    readonly recovery: DriveReconnect;
     readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
   },
   signal: AbortSignal,
 ): Promise<DriveSyncResponse> {
-  const { upload, accessToken, connectionId, conversionTarget } = args;
+  const { upload, accessToken, recovery, conversionTarget } = args;
   const { response } = upload;
   const mode = conversionTarget ? "google" : "original";
   if (!response.ok) {
@@ -1881,7 +1914,7 @@ async function finishDriveUpload(
         providerReasons,
         attempt: upload.attempt,
       });
-      return driveScopeRequired(connectionId);
+      return driveScopeRequired(recovery);
     }
     if (
       response.status === 403 &&
@@ -2120,14 +2153,14 @@ const uploadResolvedArtifact$ = command(
       return badRequestMessage("Google Drive upload failed with HTTP 401");
     }
     if (result.type === "scope-required") {
-      return driveScopeRequired(tokens.connection.connectorId);
+      return driveScopeRequired(driveReconnect(tokens.connection));
     }
 
     return await finishDriveUpload(
       {
         upload: result.value,
         accessToken,
-        connectionId: tokens.connection.connectorId,
+        recovery: driveReconnect(tokens.connection),
         conversionTarget: target,
       },
       signal,

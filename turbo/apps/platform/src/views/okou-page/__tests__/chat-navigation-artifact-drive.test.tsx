@@ -100,7 +100,10 @@ const documentResult = {
   webViewLink: docsUrl,
 } as const;
 
-function authorization(intent: "add" | "reconnect") {
+function authorization(
+  intent: "add" | "reconnect",
+  connectorSlug = "google-drive",
+) {
   const attempt = crypto.randomUUID();
   const popup = Object.assign(context.mocks.browser.authWindow(), {
     location: { href: "about:blank" },
@@ -111,11 +114,16 @@ function authorization(intent: "add" | "reconnect") {
   const pendingReceipt = context.mocks.deferred<void>();
   const target = {
     kind: "builtin" as const,
-    connectorSlug: "google-drive" as const,
+    connectorSlug,
   };
   context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
     return params.connectorSlug === target.connectorSlug
-      ? respond(200, { connector: googleDriveCatalogItem("not-connected") })
+      ? respond(200, {
+          connector: {
+            ...googleDriveCatalogItem("not-connected"),
+            slug: connectorSlug,
+          },
+        })
       : respond(404, {
           error: { code: "NOT_FOUND", message: "Unknown connector" },
         });
@@ -697,9 +705,13 @@ test.each([
 test("chat-navigation-artifact-drive-017 the repaired Drive account receives both versions from one preview", async () => {
   const file = installArtifactConversation("shipping-note.txt", {
     status: "disconnected",
-    recovery: { action: "reconnect", connectionId: account },
+    recovery: {
+      action: "reconnect",
+      connectionId: account,
+      connectorSlug: "google-workspace-drive-mcp",
+    },
   });
-  const grant = authorization("reconnect");
+  const grant = authorization("reconnect", "google-workspace-drive-mcp");
   const files: string[] = [];
   context.mocks.api(
     artifactGoogleDriveContract.uploadFromChat,
