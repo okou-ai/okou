@@ -11,6 +11,7 @@ import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "./remote-device-directory.ts";
+import { createResourceMonitor } from "./node-resources.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   detach,
@@ -19,6 +20,14 @@ import {
   resetSignal,
   waitForAnimationFrame,
 } from "./utils.ts";
+
+export const standaloneResources = createResourceMonitor("standalone");
+
+export const revealSession$ = onRef(
+  command((_context, button: HTMLButtonElement, _signal: AbortSignal) => {
+    button.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }),
+);
 
 export interface TerminalStream {
   element: HTMLDivElement;
@@ -29,7 +38,8 @@ export interface TerminalStream {
 export type StreamPhase = "connecting" | "disconnected" | "denied";
 
 export function createTerminalStream(
-  target: "agent" | "terminal" | "standalone",
+  target: "agent" | "terminal",
+  location: "standalone" | "sidebar",
   run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
   resetView$: Command<void, [StreamPhase]>,
 ) {
@@ -81,9 +91,9 @@ export function createTerminalStream(
 
       let phase: StreamPhase = "disconnected";
       async function open() {
-        // A standalone link can refer to a host outside the sidebar directory.
-        // Both paths still require reverification and a signed stream grant.
-        if (target !== "standalone") {
+        // Only standalone shells can target a host outside the directory.
+        // Agent links require the same capability and feature switch as the sidebar.
+        if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
           const enabled =
@@ -104,7 +114,7 @@ export function createTerminalStream(
         const response = await set(
           openBrowserStream$,
           connectionId,
-          target === "standalone" ? "terminal" : target,
+          target,
           signal,
         );
         if (response.status !== 200) {
@@ -120,7 +130,15 @@ export function createTerminalStream(
         }
         const owner = set(resetStream$, signal);
         owner.addEventListener("abort", close, { once: true });
-        await set(run$, { element, ...response.body }, owner);
+        const reader = set(run$, { element, ...response.body }, owner);
+        if (location === "standalone") {
+          await Promise.all([
+            reader,
+            set(standaloneResources.start$, connectionId, owner),
+          ]);
+        } else {
+          await reader;
+        }
       }
       await open().finally(() => {
         if (!signal.aborted) {

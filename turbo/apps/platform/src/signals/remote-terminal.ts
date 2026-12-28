@@ -20,7 +20,6 @@ import {
   replacePanelParams$,
   replaceSearchParams$,
 } from "./route.ts";
-import { createResourceMonitor } from "./node-resources.ts";
 
 export const terminalConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("terminal")).data;
@@ -41,7 +40,6 @@ function initial(): View {
 type Action = TerminalAction & { type: "create" | "attach" | "end" };
 type Selection = "open" | "exit";
 interface TerminalNavigation {
-  dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   cwd$: Computed<string | undefined>;
   empty$: Command<void, []>;
@@ -177,9 +175,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     },
   );
   const run$ = createTerminalReader(sessions, retain$, sidebar);
-  const resources = sidebar?.dashboard ?? createResourceMonitor("standalone");
   const connection = createTerminalStream(
-    sidebar ? "terminal" : "standalone",
+    "terminal",
+    sidebar ? "sidebar" : "standalone",
     run$,
     resetView$,
   );
@@ -188,7 +186,6 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     terminalView$: view$,
     terminalAction$,
     ensureSession$,
-    resources,
     sync$: command(
       ({ get, set }, connectionId: string, signal: AbortSignal) => {
         if (!get(connection.opened$)) {

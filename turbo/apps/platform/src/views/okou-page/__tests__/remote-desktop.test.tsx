@@ -1730,6 +1730,12 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   const restored = await findFastControl("tab", /Agent.*two/);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   const panel = screen.getByRole("region", { name: "Build Mac" });
+  await expect(
+    findFastControl("link", "Open in a new tab", panel),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
+  );
   click(await findFastControl("button", "Toggle full screen", panel));
   click(restored);
   const create = await findFastControl("menuitem", "New session", panel);
@@ -2132,34 +2138,94 @@ test("typing after another viewer takes the shell reclaims it before the first k
   });
 });
 
-test("the standalone terminal reconnects to the shell selected in the URL", async () => {
-  const connectionId = crypto.randomUUID();
-  mockDevice(connectionId);
-  context.mocks.browser.secureContext();
-  context.mocks.browser.visibilityState("visible");
-  const ids = [crypto.randomUUID(), crypto.randomUUID()];
-  const requests: unknown[] = [];
-  const { disconnect } = arrangeDesktop({ ids, requests });
-  await setupPage({
-    context,
-    path: `/computers?terminal=${connectionId}&session=${ids[1]}`,
-  });
-  click(await findFastControl("button", "Build"));
-  await waitFor(() => {
-    expect(new URLSearchParams(location.search).get("session")).toBe(ids[0]);
-  });
-  disconnect();
-  click(await findFastControl("button", "Reconnect"));
-  await findFastControl("button", "Logs");
-  expect(requests).toStrictEqual(
-    [ids[1], ids[0], ids[0]].flatMap((id) => {
-      return [
-        { type: "attach", id },
-        { type: "take", id },
-      ];
-    }),
-  );
-});
+test.each(["terminal", "agent"])(
+  "the standalone %s header switches sessions and reconnects to the selection",
+  async (kind) => {
+    const connectionId = crypto.randomUUID();
+    const agent = kind === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const ids = agent
+      ? ["one", "two"]
+      : [crypto.randomUUID(), crypto.randomUUID()];
+    const requests: unknown[] = [];
+    const { disconnect } = arrangeDesktop({ ids, requests, agent });
+    const query = agent ? "localAgent" : "terminal";
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&${query}=${connectionId}&session=${ids[1]}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    const region = await screen.findByRole("region", {
+      name: agent ? "Agent" : "Terminal",
+    });
+    const header = (await within(region).findByText("Build Mac")).closest(
+      "header",
+    )!;
+    const first = agent ? "one" : "Build";
+    const second = agent ? "two" : "Logs";
+    await expect(
+      findFastControl("button", second, header),
+    ).resolves.toHaveAttribute("aria-pressed", "true");
+    expect(
+      queryFastControl(
+        "button",
+        agent ? "New session" : "New terminal",
+        header,
+      ),
+    ).toBeInTheDocument();
+    click(await findFastControl("button", first, header));
+    await waitFor(() => {
+      expect(queryFastControl("button", first, header)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(new URLSearchParams(location.search).get("session")).toBe(ids[0]);
+    });
+    disconnect();
+    click(await findFastControl("button", "Reconnect"));
+    await findFastControl("button", second, header);
+    expect(requests).toStrictEqual(
+      agent
+        ? [
+            { type: "list" },
+            { type: "attach", name: "two" },
+            { type: "attach", name: "one" },
+            { type: "list" },
+            { type: "attach", name: "one" },
+          ]
+        : [ids[1], ids[0], ids[0]].flatMap((id) => {
+            return [
+              { type: "attach", id },
+              { type: "take", id },
+            ];
+          }),
+    );
+    click(await findFastControl("button", "Disconnect", header));
+    await waitFor(() => {
+      expect(region).not.toBeInTheDocument();
+    });
+    expect(location.search).toBe("?scope=remote-control");
+  },
+);
+
+test.each([true, false])(
+  "the standalone Agent requires both agent gates (capable: %s)",
+  async (capable) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, capable);
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids: [], requests, agent: true });
+    await setupPage({
+      context,
+      path: `/computers?localAgent=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
+    });
+    await screen.findByText("Access denied.");
+    expect(requests).toStrictEqual([]);
+  },
+);
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
   const connectionId = crypto.randomUUID();

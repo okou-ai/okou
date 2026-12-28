@@ -6,6 +6,8 @@ import {
   closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
+import { agentConnection$ } from "../../signals/remote-agent.ts";
+import { StandaloneAgent } from "./remote-agent.tsx";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
@@ -934,6 +936,7 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
+  const agentId = useGet(agentConnection$);
   const mac = useGet(thisMac$);
   const close = useSet(closeRemotePanel$);
   const target = terminalId ?? desktopId;
@@ -948,6 +951,9 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   }
   if (terminalId) {
     return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+  }
+  if (agentId) {
+    return <StandaloneAgent key={agentId} connectionId={agentId} />;
   }
   if (desktopId) {
     return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
