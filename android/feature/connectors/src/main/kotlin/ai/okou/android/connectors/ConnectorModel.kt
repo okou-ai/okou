@@ -1061,7 +1061,16 @@ class ConnectorModel(
         val id = reviewed.accountId
         val target = state.currentAccount(id) ?: return
         authorization.change(target, ConnectorResult.Disconnected) {
-            service.disconnect(target.target, id)
+            try {
+                service.disconnect(target.target, id)
+            } catch (error: ApiFailure.Http) {
+                // A concurrent chat selection can reject a custom disconnect with HTTP 400.
+                if (target.target is ConnectorTarget.Custom && error.status == 400) {
+                    currentCoroutineContext().ensureActive()
+                    refreshImpact()
+                }
+                throw error
+            }
             replaceAccount(target, id) { null }
         }
     }

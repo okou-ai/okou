@@ -182,7 +182,9 @@ connectors).
     error in the dialog. Keep Cancel available and `Disconnect account`
     disabled until the check succeeds for that account. A confirmed zero
     allows disconnect without a count line. Show positive counts before
-    accepting confirmation.
+    accepting confirmation. If a chat selection changes during a custom
+    account disconnect and the service rejects it, check usage again before
+    allowing another attempt. Only the user can retry the disconnect.
   - **Optimistic policy writes:** Selecting a policy displays immediately
     (projecting remaining duration for timed grants until server confirmation)
     and saves silently in the background without locking Rename, Disconnect,
