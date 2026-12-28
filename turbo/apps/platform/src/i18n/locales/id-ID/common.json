@@ -41,6 +41,7 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
+    "liveStatsUnavailable": "Statistik real-time tidak tersedia.",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "plan": {

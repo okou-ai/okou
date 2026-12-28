@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import {
   createIrohWasmDialer,
+  tryConnectBrowserSession,
   validateBrowserIrohRelayUrl,
   type WasmBiStreamLike,
   type WasmConnectionLike,
@@ -166,6 +167,35 @@ describe("createIrohWasmDialer", () => {
       expect(conn.close).toHaveBeenCalledExactlyOnceWith("aborted");
     },
   );
+
+  it("propagates a session handshake timeout after the QUIC dial succeeds", async () => {
+    const { target, ticket, signal } = controllerParams(
+      new AbortController().signal,
+    );
+    const { stream } = makeMockBiStream([
+      frameJson({ type: "error", code: "timeout", message: "timed out" }),
+    ]);
+    const pureBrowserDialer = createIrohWasmDialer({
+      loadWasm: () => {
+        return Promise.resolve();
+      },
+      connectFn: () => {
+        return Promise.resolve(connection(stream));
+      },
+    });
+    await expect(
+      tryConnectBrowserSession({
+        connect: {
+          target,
+          ticket,
+          ticketExp: Math.floor(Date.now() / 1000) + 60,
+        },
+        signal,
+        client: CLIENT,
+        pureBrowserDialer,
+      }),
+    ).rejects.toMatchObject({ code: "timeout", message: "timed out" });
+  });
 
   it("keeps reading after local FIN and releases a reset stream once", async () => {
     let send!: (chunk: Uint8Array) => void;

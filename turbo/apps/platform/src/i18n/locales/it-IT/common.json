@@ -42,6 +42,7 @@
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
+    "liveStatsUnavailable": "Le statistiche in tempo reale non sono disponibili.",
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "plan": {

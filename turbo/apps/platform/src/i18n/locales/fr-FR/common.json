@@ -42,6 +42,7 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
+    "liveStatsUnavailable": "Les statistiques en temps réel sont indisponibles.",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "plan": {

@@ -250,11 +250,21 @@ function LiveUsage({
 }: {
   activity: ChatPanelSignals["agentActivity"];
 }) {
+  const { t } = useTranslation();
   const usage = useGet(activity.usage$);
   const harness = useGet(activity.harness$);
+  const timedOut = useGet(activity.timedOut$);
   return (
     <div className="space-y-1.5">
-      {usage ? <UsageRows {...usage} /> : <UsageSkeleton />}
+      {timedOut ? (
+        <p role="status" className="text-muted-foreground">
+          {t(($) => {
+            return $.agentContext.liveStatsUnavailable;
+          })}
+        </p>
+      ) : null}
+      {usage ? <UsageRows {...usage} /> : null}
+      {!usage && !timedOut ? <UsageSkeleton /> : null}
       {harness ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">

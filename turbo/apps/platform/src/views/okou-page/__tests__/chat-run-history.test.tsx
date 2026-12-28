@@ -633,6 +633,97 @@ function speedSample(value: number) {
   };
 }
 
+test("a statistics dial timeout stops loading until the user opens a fresh subscription", async () => {
+  const run = crypto.randomUUID();
+  const events = [input(run, 1, "Read logs"), output(run, 2, "Reading logs")];
+  const network = context.mocks.browser.networkState(true);
+  const node = mockLiveDiagnostics(run, speedSample(35));
+  const dial = node.stallNextDial();
+  await show(events, [run]);
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await dial.started;
+  expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+
+  dial.timeOut();
+  await panel.findByText("Live statistics are unavailable.");
+  expect(panel.queryByRole("status", { name: "Loading" })).toBeNull();
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  events.push(output(run, 3, "Checking results"));
+  publishRunUpdate();
+  await screen.findByText("Checking results");
+  expect(
+    panel.getByText("Live statistics are unavailable."),
+  ).toBeInTheDocument();
+  expect(node.activeConnections()).toBe(0);
+
+  await user.keyboard("{Escape}");
+  await user.click(await findEnabledButton("Thinking...", pane));
+  await within(await screen.findByRole("dialog")).findByText("35.0 t/s");
+});
+
+test("a cancelled statistics dial can time out after a fresh subscription connects", async () => {
+  const run = crypto.randomUUID();
+  const connected =
+    context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+  const node = mockLiveDiagnostics(run, speedSample(24), connected.resolve);
+  const dial = node.stallNextDial();
+  await show(
+    [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  await dial.started;
+  await user.keyboard("{Escape}");
+  mockNow(now() + 60_000, context.signal);
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("24.0 t/s");
+  const send = await connected.promise;
+  dial.timeOut();
+  send(speedSample(36));
+  await panel.findByText("36.0 t/s");
+  expect(panel.queryByText("Live statistics are unavailable.")).toBeNull();
+});
+
+test("a timeout after the statistics stream ends keeps the last sample", async () => {
+  const network = context.mocks.browser.networkState(true);
+  const run = crypto.randomUUID();
+  const connected = context.mocks.deferred<() => void>();
+  const node = mockLiveDiagnostics(run, speedSample(18), (_send, close) => {
+    connected.resolve(close);
+  });
+  await show(
+    [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("18.0 t/s");
+  const close = await connected.promise;
+  network.changeTo(false);
+  close();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+
+  const dial = node.stallNextDial();
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(true);
+  await dial.started;
+  dial.timeOut();
+  await panel.findByText("Live statistics are unavailable.");
+  expect(panel.getByText("18.0 t/s")).toBeInTheDocument();
+});
+
 test("a new run never displays the previous run's speed with a stale Thread publisher", async () => {
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();

@@ -41,6 +41,7 @@
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
+    "liveStatsUnavailable": "실시간 통계를 사용할 수 없습니다.",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "plan": {

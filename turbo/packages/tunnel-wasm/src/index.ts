@@ -2,10 +2,13 @@ import {
   NodeTunnelError,
   type NativeTunnelLink,
   type IrohNetworkStats,
+  type NodeTunnelSession,
 } from "@okouai/core/node-tunnel/session";
-import type {
-  PureBrowserIrohDialParams,
-  PureBrowserIrohDialer,
+import {
+  connectNodeTunnelV3,
+  type ConnectNodeTunnelV3Options,
+  type PureBrowserIrohDialParams,
+  type PureBrowserIrohDialer,
 } from "@okouai/core/node-tunnel/v3/client";
 import {
   ByteStreamChannel,
@@ -435,6 +438,22 @@ export function createIrohWasmDialer(
     }
     return wrapConnection(conn, params.target.endpointId);
   };
+}
+
+/** Let subscription owners handle a dial timeout separately from session errors. */
+export async function tryConnectBrowserSession(
+  options: Omit<ConnectNodeTunnelV3Options, "loopback">,
+): Promise<NodeTunnelSession | "timed-out"> {
+  try {
+    return (await connectNodeTunnelV3(options)).session;
+  } catch (error) {
+    options.signal.throwIfAborted();
+    // connectIrohTunnel rejects with a JS string. Keep peer and handshake errors distinct.
+    if (error === "iroh-wasm QUIC connect failed: timed out") {
+      return "timed-out";
+    }
+    throw error;
+  }
 }
 
 export type { WasmIrohBiStream, WasmIrohConnection };
