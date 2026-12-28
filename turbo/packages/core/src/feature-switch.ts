@@ -325,17 +325,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: true,
   },
-  [FeatureSwitchKey.PresentationColorSwatches]: {
+  [FeatureSwitchKey.PresentationColorThemes]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Preview a presentation template by clicking its color swatches.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationColorThemeSync]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Remember confirmed presentation color themes in local storage and sync template card covers, swatches, and direct selection.",
+      "Preview presentation templates from card color swatches, remember confirmed themes in local storage, and sync template card covers, swatches, and direct selection.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

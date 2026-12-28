@@ -154,8 +154,7 @@ test.each([false, true])(
       path: "/",
       host: "app.okou.ai",
       featureSwitches: {
-        [FeatureSwitchKey.PresentationColorSwatches]: true,
-        [FeatureSwitchKey.PresentationColorThemeSync]: true,
+        [FeatureSwitchKey.PresentationColorThemes]: true,
         [FeatureSwitchKey.PresentationTemplatePage]: page,
       },
     });
@@ -226,8 +225,7 @@ test.each([false, true])(
   async (page) => {
     serveDeck(context, "<section data-slide>Revenue</section>");
     const featureSwitches = {
-      [FeatureSwitchKey.PresentationColorSwatches]: true,
-      [FeatureSwitchKey.PresentationColorThemeSync]: true,
+      [FeatureSwitchKey.PresentationColorThemes]: true,
       [FeatureSwitchKey.PresentationTemplatePage]: page,
     };
     await setupPage({
@@ -285,11 +283,10 @@ test.each([false, true])(
   },
 );
 
-test("when presentationColorThemeSync is disabled, confirmed theme does not mutate card swatch, cover, or persist across reload", async () => {
+test("when presentationColorThemes is disabled, color swatches are hidden and confirmed theme does not mutate card cover or persist across reload", async () => {
   serveDeck(context, "<section data-slide>Revenue</section>");
   const featureSwitches = {
-    [FeatureSwitchKey.PresentationColorSwatches]: true,
-    [FeatureSwitchKey.PresentationColorThemeSync]: false,
+    [FeatureSwitchKey.PresentationColorThemes]: false,
   };
   await setupPage({
     context,
@@ -299,11 +296,10 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
   });
   click(await findAction("button", "Presentation"));
   const card = await findAction("button", deck.title);
-  const colors = await findAction("button", "Color Play · " + deck.title);
-  const initialSwatches = swatchColors(colors);
+  expect(queryAction("button", "Color Play · " + deck.title)).toBeNull();
   const initialCover = card.querySelector("img")?.getAttribute("src");
 
-  click(colors);
+  click(card);
   const preview = await screen.findByRole("dialog");
   click(await findAction("button", "Deep dive", preview));
   click(getAction("button", "Use this template", preview));
@@ -311,7 +307,6 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  expect(swatchColors(colors)).toStrictEqual(initialSwatches);
   expect(card.querySelector("img")?.getAttribute("src")).toBe(initialCover);
 
   cleanup();
@@ -322,7 +317,7 @@ test("when presentationColorThemeSync is disabled, confirmed theme does not muta
     featureSwitches,
   });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Color Play · " + deck.title));
+  click(await findAction("button", deck.title));
   const reopened = await screen.findByRole("dialog");
   await expect(
     findAction("button", "Deep dive", reopened),
