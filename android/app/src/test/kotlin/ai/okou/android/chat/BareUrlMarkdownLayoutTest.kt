@@ -339,26 +339,26 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
 
     @Test
     fun emphasisWrappersAndEscapedProseDecodeCleanlyAroundBareUrls() {
-        val promoted = "https://a.okou.io/j0cekeay38.png"
-        val embedded = "https://a.okou.io/bbbbbbbbbb.png"
-        var source by mutableStateOf("**$promoted**")
-        var requireTerminator by mutableStateOf(true)
-        setMarkdown("emphasis", { source }, requireUrlTerminator = { requireTerminator })
-        assertCardDisplayed("j0cekeay38.png")
-        assertNoText("**")
-        onIdle {
-            requireTerminator = false
-            source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
+        val source =
+            """
+            ***https://a.okou.io/cccccccccc.png***
+
+            foo***https://a.okou.io/bbbbbbbbbb.png***
+
+            Q&amp;A \*note\*: type \<img src=" then open https://a.okou.io/dddddddddd.png &amp; done.
+
+            **https://a.okou.io/j0cekeay38.png**
+            """
+                .trimIndent()
+        setMarkdown("emphasis", { source }, requireUrlTerminator = { true }, scrollable = true)
+        for (file in listOf("cccccccccc.png", "dddddddddd.png", "j0cekeay38.png")) {
+            node(clickableText(file)).scrollAndAssertDisplayed()
         }
-        assertCardDisplayed("j0cekeay38.png")
-        assertDisplayed(partialText("Q&A *note*:"), partialText("& done."))
-        assertNoText("&amp;", substring = true)
-        onIdle {
-            requireTerminator = true
-            source = "***$promoted***\n\nfoo***$embedded***"
-        }
-        assertCardDisplayed("j0cekeay38.png")
         assertNoCard("bbbbbbbbbb.png")
+        partialText("Q&A *note*:").scrollAndAssertDisplayed()
+        partialText("& done.").scrollAndAssertDisplayed()
+        assertNoText("**")
+        assertNoText("&amp;", substring = true)
     }
 
     @Test

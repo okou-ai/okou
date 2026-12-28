@@ -267,11 +267,14 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     fun firstSendTucksTheSelectedChipAndRejectionBringsItBackWithoutMovingTheLayout() {
         val project = mutableStateOf<String?>("Research")
+        val applied = AtomicReference<String?>()
         showComposer(
             project,
             onSelect = { error("The exiting chip must not open the picker") },
             layoutDirection = LayoutDirection.Rtl,
-        )
+        ) {
+            applied.set(it)
+        }
         val hint = unmergedTag("composer_destination")
         val card = tag("card")
         val transcript = tag("transcript")
@@ -279,8 +282,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val initialCard = card.bounds()
         val initialTranscript = transcript.bounds()
         compose.runWithManualClock {
-            compose.runOnIdle { project.value = null }
-            advanceAndSettle(128)
+            setDestination(project, applied, null)
+            advance(96)
             val exitingBounds =
                 hint
                     .assertIsDisplayed()
@@ -294,8 +297,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             hint.performTouchInput { click() }
             advanceAndSettle(160)
             hint.assertDoesNotExist()
-            compose.runOnIdle { project.value = "Research" }
-            advanceAndSettle(80)
+            setDestination(project, applied, "Research")
+            advance(80)
             val returningBounds = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
             assertTrue(returningBounds.bottom > initialHint.bottom)
             advance(160)

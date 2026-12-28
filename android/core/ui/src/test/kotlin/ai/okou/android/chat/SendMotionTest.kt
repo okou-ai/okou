@@ -331,11 +331,11 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 motion.takeOff(plainText = true, opensConversation = false)
                 assertTrue(motion.claim("sent"))
             }
-            // The landing width is recorded in onPlaced, after the destination is composed.
-            compose.drawFrame()
             val flight = checkNotNull(motion.flight)
             assertNotNull(flight.departure)
-            assertTrue(flight.bubbleWidthPx > 0)
+            // Wait for onPlaced within the same-page send's six-frame startup window.
+            repeat(4) { if (flight.bubbleWidthPx == 0) compose.drawFrame() }
+            assertTrue("Expected a laid-out destination", flight.bubbleWidthPx > 0)
             compose.runOnIdle { motion.begin(0f) { 0f } }
             compose.mainClock.advanceTimeUntil { motion.fraction >= 0.4f }
             assertNotNull(motion.flight)
