@@ -324,6 +324,9 @@ export function createScreen(
     size(cols: number, rows: number) {
       screen?.term.resize(cols, rows);
     },
+    resize() {
+      screen?.resize();
+    },
     async fit(focus = false) {
       if (!screen || document.hidden || !active()) {
         return;

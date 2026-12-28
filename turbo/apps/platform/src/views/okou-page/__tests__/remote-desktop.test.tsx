@@ -24,6 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { FitAddon } from "ghostty-web";
 import {
   click,
   queryAllByRoleFast,
@@ -2124,6 +2125,49 @@ test("a folded terminal starts only on first reveal and keeps its shell across f
     expect(selected).toBeVisible();
   });
   expect(requests).toStrictEqual([{ type: "create" }]);
+});
+
+test("returning to a retained shell fits the space that changed while its tab was hidden", async () => {
+  const connectionId = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [id], requests, onStream: stream.resolve });
+  const large = { cols: 168, rows: 55 };
+  const small = { cols: 85, rows: 53 };
+  const fit = vi
+    .spyOn(FitAddon.prototype, "proposeDimensions")
+    .mockReturnValue(large);
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  const keyboard = await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
+  await publish({ type: "control", control: true });
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...large });
+  });
+  await publish({ type: "size", ...large });
+  click(await findFastControl("tab", "Dashboard"));
+  await waitFor(() => {
+    expect(keyboard).not.toBeVisible();
+  });
+  fit.mockReturnValue(small);
+  fireEvent.resize(window);
+  expect(requests).toHaveLength(2);
+  click(await findFastControl("tab", "Build"));
+  await waitFor(() => {
+    expect(keyboard).toBeVisible();
+    expect(requests).toStrictEqual([
+      { type: "attach", id },
+      { type: "resize", id, ...large },
+      { type: "resize", id, ...small },
+    ]);
+  });
 });
 
 test.each([true, false])(
