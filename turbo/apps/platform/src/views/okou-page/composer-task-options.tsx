@@ -80,9 +80,19 @@ function TaskSwitch({
         {items.map(({ value, label }) => {
           const Icon = COMPOSER_CREATE_ICONS[value];
           return (
-            <SelectItem key={value} value={value} label={label}>
-              <Icon aria-hidden />
-              {label}
+            <SelectItem
+              key={value}
+              value={value}
+              label={label}
+              className="min-h-11"
+            >
+              <span className="flex items-center gap-3">
+                <Icon
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                {label}
+              </span>
             </SelectItem>
           );
         })}
