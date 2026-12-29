@@ -218,10 +218,11 @@ public struct ForYouFeed: Sendable {
   /// Recovery or another client may already have enabled the schedule.
   public func enableAutomation(_ event: ForYouAutomation) async throws {
     struct Automation: Decodable { let enabled: Bool }
-    let path = "/api/workflow-automations/\(event.automationId)"
-    let automation: Automation = try await client.request(path)
+    let automation: Automation = try await client.request(
+      "/api/workflow-automations/\(event.automationId)")
     if !automation.enabled {
-      try await client.data("\(path)/enable", method: "POST")
+      try await client.data(
+        "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
     }
   }
 
