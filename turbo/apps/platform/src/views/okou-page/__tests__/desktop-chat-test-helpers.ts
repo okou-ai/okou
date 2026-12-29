@@ -16,7 +16,7 @@ export function desktop(
       return Promise.resolve(true);
     }),
     failed: vi.fn<() => void>(),
-    manageAccount: vi.fn<() => void>(),
+    manageAccount: vi.fn<NonNullable<Window["okouDesktop"]>["manageAccount"]>(),
     onRefreshCheck: (check: () => Promise<boolean>) => {
       checks.add(check);
       return () => {

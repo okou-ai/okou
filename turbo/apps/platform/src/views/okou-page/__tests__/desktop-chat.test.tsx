@@ -7,6 +7,7 @@ import {
   openAccountMenu,
   setupAddAccountPage,
 } from "./sidebar-account-test-helpers.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -77,19 +78,32 @@ import {
 
 const context = testContext();
 
-test("the Mac window verifies the owner and directs workspace changes to Desktop", async () => {
+test("the Mac window sends the selected workspace to its verified owner", async () => {
   const bridge = desktop();
   await directory(context, () => {
     return Promise.resolve();
   });
   const menu = await switchMenu();
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
-  click(await within(menu).findByText(design.name));
-  expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
+  click(await findFastControl("menuitem", design.name, menu));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([
+    ["switchWorkspace", design.id],
+  ]);
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
   const trigger = await switchButton();
   expect(
     within(trigger).getByRole("img", { name: acme.name }),
   ).toBeInTheDocument();
+});
+
+test("Sign out from the avatar menu signs out the Mac instead of the embedded session", async () => {
+  const bridge = desktop();
+  await setupAddAccountPage(context);
+  const menu = await openAccountMenu();
+  expect(bridge.manageAccount).not.toHaveBeenCalled();
+  click(await findFastControl("menuitem", "Sign out", menu));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([["signOut"]]);
+  expect(mockedClerk.signOut).not.toHaveBeenCalled();
 });
 
 test("connector recovery asks Desktop to manage the account only on a click", async () => {
@@ -98,7 +112,7 @@ test("connector recovery asks Desktop to manage the account only on a click", as
   const button = await findButton("Switch account");
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
-  expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([[]]);
 });
 
 test("confirmation keeps the provider in Desktop's cookie partition and a blocked popup leaves the request usable", async () => {
@@ -324,8 +338,6 @@ function macSettings() {
     screenRecording: true,
     accessUpdating: false,
     profiles: [],
-    email: "alex@example.test",
-    workspace: "Acme",
     antigravity: false,
     syncing: false,
   };
@@ -357,14 +369,14 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   ).resolves.toHaveAttribute("aria-current", "page");
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
   await view.findByText("Local Mac");
-  expect(view.getByText("alex@example.test")).toBeInTheDocument();
+  expect(view.queryByText("Account")).not.toBeInTheDocument();
+  expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
+  expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
   for (const label of [
     "Go offline",
     "Open logs",
     "Sync subscription",
-    "Switch workspace",
-    "Sign out",
     "Check for updates…",
   ]) {
     click(await findFastControl("button", label, settings));
@@ -374,8 +386,6 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     ["offline"],
     ["logs"],
     ["confirmSync"],
-    ["confirmWorkspace"],
-    ["confirmSignOut"],
     ["updates"],
   ]);
   click(await findFastControl("button", /Agent access.*3h left/u, settings));

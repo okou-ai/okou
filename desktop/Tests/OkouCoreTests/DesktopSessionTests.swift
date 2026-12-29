@@ -157,6 +157,22 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatAccountRequestsRequireOneCurrentWorkspaceAndAnExplicitSwitchTarget() {
+    let change = #"{"action":"switchWorkspace","currentOrgId":"org_A","organizationId":"org_B"}"#
+    let request = DesktopChatRequest.parse(change)
+    XCTAssertEqual(request?.action, .switchWorkspace)
+    XCTAssertEqual(request?.currentOrgId, "org_A")
+    XCTAssertEqual(request?.organizationId, "org_B")
+    for invalid in ["org_A", "org_", "user_B", "../org_B", "org_" + String(repeating: "a", count: 65)] {
+      XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "org_B", with: invalid)))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","currentOrgId":"org_A"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","organizationId":"org_B"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "switchWorkspace", with: "signOut")))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"logs","currentOrgId":"org_A"}"#))
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"signOut","currentOrgId":"org_A"}"#)?.action, .signOut)
+  }
+
   func testAgentWindowRequiresANamedSessionOnOneComputer() {
     let id = UUID().uuidString
     func request(_ name: String, action: String = "agent") -> DesktopChatRequest? {

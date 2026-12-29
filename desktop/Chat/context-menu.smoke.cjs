@@ -10,9 +10,12 @@ const electron = require("electron");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
-const { configureNavigation, canNavigate, settingsMenuItem } = require(
-  path.join(bundle, "policy.cjs"),
-);
+const {
+  accountRequest,
+  configureNavigation,
+  canNavigate,
+  settingsMenuItem,
+} = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
 const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
 <img src="/thumb.png" draggable="false">
@@ -127,6 +130,56 @@ async function checkSettings(wc) {
   );
 }
 
+async function checkAccountMenu(wc) {
+  const requests = [];
+  const record = (_, action, target) => {
+    requests.push(accountRequest(action, "org_A", target));
+  };
+  electron.ipcMain.on("chat:account", record);
+  await wc.executeJavaScript(`
+    const account = window.okouDesktop.manageAccount;
+    account("signOut");
+    const entry = document.createElement("button");
+    entry.setAttribute("role", "menuitem");
+    entry.dataset.macAccount = "org_B";
+    entry.style.cssText = "position:fixed;top:0;left:0;width:120px;height:50px";
+    document.body.append(entry);
+    entry.onclick = () => account("switchWorkspace", "org_B");
+    entry.click();
+    entry.onclick = () => {
+      if (entry.dataset.macAccount === "org_B") {
+        account("switchWorkspace", "org_C");
+        account("switchWorkspace", "org_B");
+        entry.dataset.macAccount = "signOut";
+      } else {
+        account("signOut");
+      }
+      account("signOut");
+      window.okouDesktop.computer.open("logs");
+    };
+  `);
+  for (let i = 0; i < 2; i++) {
+    const marker = once(electron.ipcMain, "chat:open");
+    const click = { x: 50, y: 20, button: "left", clickCount: 1 };
+    wc.sendInputEvent({ ...click, type: "mouseDown" });
+    wc.sendInputEvent({ ...click, type: "mouseUp" });
+    assert.equal((await marker)[1], "logs");
+  }
+  electron.ipcMain.removeListener("chat:account", record);
+  await wc.executeJavaScript("entry.remove()");
+  assert.deepEqual(requests, [
+    {
+      action: "switchWorkspace",
+      currentOrgId: "org_A",
+      organizationId: "org_B",
+    },
+    { action: "signOut", currentOrgId: "org_A" },
+  ]);
+  console.log(
+    "Each real menu click sends only the selected Mac account action",
+  );
+}
+
 async function checkVideoFullscreen(win) {
   const wc = win.webContents;
   const entered = once(win, "enter-full-screen");
@@ -221,6 +274,7 @@ async function run() {
   win.focus();
   await checkNavigation(win);
   await checkSettings(wc);
+  await checkAccountMenu(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(

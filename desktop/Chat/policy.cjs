@@ -177,6 +177,21 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
+// The current workspace comes from the verified handoff, never the page.
+function accountRequest(action, currentOrgId, organizationId) {
+  if (action === "signOut" && organizationId === undefined) {
+    return { action, currentOrgId };
+  }
+  if (
+    action !== "switchWorkspace" ||
+    typeof organizationId !== "string" ||
+    !/^org_[A-Za-z0-9]{1,64}$/.test(organizationId) ||
+    organizationId === currentOrgId
+  )
+    return null;
+  return { action, currentOrgId, organizationId };
+}
+
 // Only typed device and session targets can cross the native pipe.
 function computerRequest(action, connectionId, sessionId) {
   const validId = (id) =>
@@ -237,6 +252,7 @@ function settingsMenuItem(click) {
 }
 
 module.exports = {
+  accountRequest,
   settingsMenuItem,
   configureNavigation,
   computerRequest,
