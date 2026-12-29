@@ -539,7 +539,7 @@ final class DesktopModel: ObservableObject {
       defer { self.signingIn = false }
       self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth()
+        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
       }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()

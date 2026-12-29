@@ -37,6 +37,12 @@ These checks do not prove interactive login, permissions, or remote commands.
 Use the actual packaged app for these cases:
 
 - Signed-out users complete native sign-in and workspace selection.
+- With Safari and Chrome each set as the default browser, sign in to the Web
+  app in a normal window first. Start Desktop sign-in from a signed-out profile
+  and verify that the browser prompts for a separate sign-in. With
+  `desktopWebChat` enabled, confirm that chat opens for the same account
+  without another prompt. Reload the original tab after Desktop sign-in and
+  again after Desktop sign-out. The Web account must remain signed in both times.
 - Electron upgrade users start signed out and retain their installation ID.
 - Subsequent native launches and updates retain the new native session.
 - Accessibility, Screen Recording, and browser Automation display their actual
