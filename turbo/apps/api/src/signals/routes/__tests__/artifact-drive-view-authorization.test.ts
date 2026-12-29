@@ -743,7 +743,7 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
   }
   const proposed = calls.at(-1)?.arguments;
   expect(proposed?.disableConversionToGoogleType).toBeFalsy();
-  expect(proposed?.base64Content).toEqual(expect.any(String));
+  expect(proposed?.base64Content).toBeTypeOf("string");
   mockNow(now() + 60_000);
   await accept(
     save(workspace, {
