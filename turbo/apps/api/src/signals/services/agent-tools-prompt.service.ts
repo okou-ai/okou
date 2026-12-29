@@ -79,6 +79,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     "discord",
     "phone",
     "whatsapp",
+    "email",
     ...(args.wechatEnabled ? ["wechat"] : []),
     ...(args.larkEnabled ? ["lark"] : []),
   ];

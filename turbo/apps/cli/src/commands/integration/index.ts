@@ -20,8 +20,31 @@ import { getPlatformOrigin } from "../../lib/platform-url";
 import { finalizeActionUrl } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 
+const PHONE_ALIASES = ["sms", "imessage", "phone"];
+const CHANNEL_USES: Record<IntegrationChannel, string> = {
+  email: "Start a chat by sending or forwarding an email to Okou.",
+  agentphone: `SMS alerts and iMessage chats (also accepts ${PHONE_ALIASES.join(", ")}).`,
+  whatsapp: "Receive messages and files on your linked WhatsApp account.",
+  slack: "Talk to Okou in channels, threads and direct messages.",
+  discord: "Talk to Okou in server channels, threads and direct messages.",
+  teams: "Message Okou in Microsoft Teams chats and channels.",
+  telegram: "Message the Okou bot in chats and forum topics.",
+  wechat: "Chat directly with Okou on WeChat.",
+  feishu: "Exchange messages and files with the Feishu bot.",
+  lark: "Exchange messages and files with the Lark bot.",
+  github: "Mention Okou on issues and pull requests.",
+};
+
+const channelHelp = [
+  "\nChannels:",
+  ...INTEGRATION_CHANNELS.map((channel) => {
+    return `  ${channel.padEnd(12)}${CHANNEL_USES[channel]}`;
+  }),
+  `\nWorkspace settings control access to ${Object.keys(INTEGRATION_SWITCHES).join(", ")}.`,
+].join("\n");
+
 function resolveChannel(name: string): IntegrationChannel {
-  if (name === "sms" || name === "phone" || name === "imessage") {
+  if (PHONE_ALIASES.includes(name)) {
     return "agentphone";
   }
   const channel = INTEGRATION_CHANNELS.find((candidate) => {
@@ -51,10 +74,7 @@ export function createIntegrationCommand(): Command {
     .description(
       "Get a channel setup link. Web Chat renders it as a message card.",
     )
-    .argument(
-      "<channel>",
-      [...INTEGRATION_CHANNELS, "sms", "imessage", "phone"].join(", "),
-    )
+    .argument("<channel>", "Channel to connect (see below)")
     .option(
       "--callback-prompt <prompt>",
       "Next user message after connection (required in Web Chat, max 200 characters)",
@@ -62,9 +82,11 @@ export function createIntegrationCommand(): Command {
     .option("--json", "Print the link as JSON")
     .addHelpText(
       "after",
-      `
+      `${channelHelp}
+
 Examples:
   okou integration connect sms --callback-prompt "Continue setting up my text alerts."
+  okou integration connect email --callback-prompt "Show me how to forward a thread to Okou."
   okou integration connect discord --callback-prompt "Continue setting up Discord replies."
 
 Web Chat displays a phone QR code for SMS and iMessage. The user sends the
@@ -108,5 +130,6 @@ This command does not connect an account or send a message.`,
     );
   return new Command("integration")
     .description("Connect Okou messaging channels")
+    .addHelpText("after", channelHelp)
     .addCommand(connect);
 }
