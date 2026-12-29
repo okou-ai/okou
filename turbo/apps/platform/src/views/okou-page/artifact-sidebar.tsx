@@ -8,11 +8,16 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { ArrowLeft, X } from "lucide-react";
+
 import { useLoadable, useSet } from "ccstate-react";
 import {
-  panelHeaderClassName,
-  Button,
+  PanelHeader,
+  PanelHeading,
+  PanelTitle,
+  PanelSubtitle,
+  PanelBack,
+  PanelBody,
+  PanelClose,
   FullscreenPanel,
   useMediaQuery,
 } from "@okouai/ui";
@@ -34,7 +39,6 @@ import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
-  ArtifactActionSeparator,
   ArtifactDownloadMenu,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
@@ -224,9 +228,6 @@ export function ArtifactSidebarContent({
     <FullscreenPanel
       fullscreen={fullscreen}
       onExitFullscreen={toggleFullscreen}
-      className={
-        fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
-      }
       data-testid="artifact-sidebar"
       scrollAnchor={
         kind === "markdown"
@@ -265,7 +266,7 @@ export function ArtifactSidebarContent({
         onToggleFullscreen={toggleFullscreen}
         onClose={onClose}
       />
-      <div className="min-h-0 flex-1 overflow-hidden bg-background">
+      <PanelBody scrollable={false} className="bg-background">
         <ArtifactPreviewContent
           threadId={threadId}
           shareAvailable={artifactRef.shareAvailable}
@@ -284,7 +285,7 @@ export function ArtifactSidebarContent({
           text$={text$}
           unsupported={<ArtifactGenericBody filename={filename} />}
         />
-      </div>
+      </PanelBody>
       {imageThumbnails}
     </FullscreenPanel>
   );
@@ -336,99 +337,31 @@ function ArtifactSidebarHeader({
   const { t } = useTranslation();
 
   return (
-    <header className={panelHeaderClassName}>
+    <PanelHeader>
       {onBack && (
-        <Button
-          showTooltip
-          tooltipSide="bottom"
-          type="button"
+        <PanelBack
           onClick={onBack}
           aria-label={t(($) => {
             return $.artifacts.actions.backToAll;
           })}
-          variant="quiet"
-          size="icon-sm"
-          className="shrink-0"
-        >
-          <ArrowLeft size={16} />
-        </Button>
+        />
       )}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <span className="truncate">
+      <PanelHeading>
+        <div className="flex items-center gap-2">
+          <PanelTitle>
             <ArtifactTitle title={title} link={titleLink} />
-          </span>
+          </PanelTitle>
           {imagePosition && (
             <span
-              className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground"
+              className="shrink-0 text-xs tabular-nums text-muted-foreground"
               aria-live="polite"
             >
               {imagePosition}
             </span>
           )}
         </div>
-        {subtitle && (
-          <div className="mt-0.5 truncate text-xs text-muted-foreground">
-            {subtitle}
-          </div>
-        )}
-      </div>
-      <ArtifactSidebarActions
-        windowUrl={windowUrl}
-        actionsPending={actionsPending}
-        sharePending={sharePending}
-        managementAction={managementAction}
-        shareUrl={shareUrl}
-        artifactKind={artifactKind}
-        contentType={contentType}
-        fullscreen={fullscreen}
-        kind={kind}
-        onClose={onClose}
-        onToggleFullscreen={onToggleFullscreen}
-        shareAvailable={shareAvailable}
-        syncTarget={syncTarget}
-        filename={filename}
-        url={url}
-      />
-    </header>
-  );
-}
-
-function ArtifactSidebarActions({
-  windowUrl,
-  actionsPending,
-  sharePending,
-  managementAction,
-  shareUrl,
-  artifactKind,
-  contentType,
-  fullscreen,
-  kind,
-  onClose,
-  onToggleFullscreen,
-  shareAvailable,
-  syncTarget,
-  filename,
-  url,
-}: {
-  actionsPending: boolean;
-  sharePending: boolean;
-  windowUrl: string;
-  managementAction: ReactNode;
-  shareUrl?: string | null;
-  artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  contentType?: string | undefined;
-  fullscreen: boolean;
-  kind?: ArtifactRef["kind"];
-  onClose: () => void;
-  onToggleFullscreen: () => void;
-  shareAvailable: boolean;
-  syncTarget?: ArtifactDownloadSyncTarget;
-  filename: string;
-  url: string;
-}) {
-  return (
-    <div className="flex shrink-0 items-center gap-1">
+        {subtitle && <PanelSubtitle>{subtitle}</PanelSubtitle>}
+      </PanelHeading>
       <ArtifactPreviewActionGroup
         key={url}
         metadataPending={actionsPending}
@@ -437,6 +370,38 @@ function ArtifactSidebarActions({
         shareUrl={shareUrl}
         surface="sidebar"
         url={url}
+        fullscreen={
+          kind &&
+          artifactSupportsFullscreen(kind) && (
+            <SidebarFullscreenAction
+              testId="artifact-sidebar-fullscreen-toggle"
+              fullscreen={fullscreen}
+              onToggleFullscreen={onToggleFullscreen}
+            />
+          )
+        }
+        openWindow={
+          url &&
+          !sharePending && (
+            <ArtifactWindowAction
+              url={windowUrl}
+              publication={
+                artifactKind === "hosted-site" ||
+                artifactKind === "presentation-html"
+              }
+              shareUrl={shareUrl}
+            />
+          )
+        }
+        close={
+          <PanelClose
+            onClick={onClose}
+            aria-label={t(($) => {
+              return $.artifacts.actions.closeArtifact;
+            })}
+            data-testid="artifact-sidebar-close"
+          />
+        }
       >
         {url && (
           <ArtifactSidebarPreviewActions
@@ -451,27 +416,8 @@ function ArtifactSidebarActions({
             url={url}
           />
         )}
-        <ArtifactActionSeparator />
-        {kind && artifactSupportsFullscreen(kind) && (
-          <SidebarFullscreenAction
-            testId="artifact-sidebar-fullscreen-toggle"
-            fullscreen={fullscreen}
-            onToggleFullscreen={onToggleFullscreen}
-          />
-        )}
-        {url && !sharePending && (
-          <ArtifactWindowAction
-            url={windowUrl}
-            publication={
-              artifactKind === "hosted-site" ||
-              artifactKind === "presentation-html"
-            }
-            shareUrl={shareUrl}
-          />
-        )}
       </ArtifactPreviewActionGroup>
-      <ArtifactCloseAction onClose={onClose} />
-    </div>
+    </PanelHeader>
   );
 }
 
@@ -524,26 +470,6 @@ function ArtifactSidebarPreviewActions({
       />
       {managementAction}
     </>
-  );
-}
-
-function ArtifactCloseAction({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      type="button"
-      onClick={onClose}
-      aria-label={t(($) => {
-        return $.artifacts.actions.closeArtifact;
-      })}
-      data-testid="artifact-sidebar-close"
-      variant="quiet"
-      size="icon-sm"
-    >
-      <X size={16} />
-    </Button>
   );
 }
 

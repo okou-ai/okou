@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { panelHeaderClassName, cn } from "@okouai/ui";
+import { PanelBody, PanelHeader, PanelFooter, cn } from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 
 /** Shared geometry for discovery pages and conversation panes. */
@@ -15,10 +15,13 @@ export function ChatPageLayout({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {header}
-      <div className="isolate relative flex min-h-0 flex-1 flex-col">
+      <PanelBody
+        scrollable={false}
+        className="isolate relative flex flex-col overflow-visible"
+      >
         {children}
         {footer}
-      </div>
+      </PanelBody>
     </div>
   );
 }
@@ -31,15 +34,14 @@ export function ChatPageHeader({
   readonly className?: string;
 }) {
   return (
-    <header
+    <PanelHeader
       className={cn(
-        panelHeaderClassName,
         "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0",
         className,
       )}
     >
       {children}
-    </header>
+    </PanelHeader>
   );
 }
 
@@ -51,7 +53,7 @@ export function ChatComposerFooter({
   readonly ref?: Ref<HTMLElement>;
 }) {
   return (
-    <footer data-chat-composer ref={ref} className="relative shrink-0">
+    <PanelFooter data-chat-composer ref={ref} className="relative">
       <div
         className={cn(
           "overflow-y-auto [scrollbar-gutter:stable] px-4 pb-safe-or-4 pt-3 sm:px-6",
@@ -60,6 +62,6 @@ export function ChatComposerFooter({
       >
         <div className="mx-auto max-w-[900px]">{children}</div>
       </div>
-    </footer>
+    </PanelFooter>
   );
 }

@@ -1,4 +1,4 @@
-import { cn, panelSurfaceClassName } from "@okouai/ui";
+import { Panel, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import {
@@ -21,17 +21,17 @@ export function RemoteViewport({
   const fullscreen = useGet(viewport.active$);
   const mount = useSet(viewport.mount$);
   return (
-    <section
+    <Panel
+      render={<section />}
       ref={embedded ? undefined : mount}
       aria-label={label}
       className={cn(
-        panelSurfaceClassName,
         "@container",
         !sidebar && "flex-1",
         !embedded && fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
       )}
     >
       {children}
-    </section>
+    </Panel>
   );
 }

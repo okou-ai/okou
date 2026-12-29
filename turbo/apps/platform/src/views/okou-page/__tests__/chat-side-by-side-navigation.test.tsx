@@ -193,7 +193,17 @@ test("chat-navigation-artifact-sidebar-011 fullscreen and list navigation keep t
   const link = await findAction("link", "Open in a new window", reopened);
   expect(link).toHaveAttribute("href", launchUrl);
   expect(link).toHaveAttribute("target", "_blank");
-  click(await findAction("button", "Enter fullscreen", reopened));
+  const expand = await findAction("button", "Enter fullscreen", reopened);
+  const close = await findAction("button", "Close artifact", reopened);
+  for (const [before, after] of [
+    [expand, link],
+    [link, close],
+  ] as const) {
+    expect(
+      before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  click(expand);
   await preview();
   expect(location.href).toBe(original);
   await userEvent.keyboard("{Escape}");
