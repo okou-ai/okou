@@ -142,6 +142,12 @@ Place filled `Enable` beside secondary `Dismiss`. On iOS, check AI data
 sharing consent before enabling. Keep progress on the initiating action.
 Confirm success with `Automation enabled` (a `circle-check` toast on iOS).
 
+If enabling succeeds but the reminder stays because dismissal failed, use
+`Automation enabled` as the heading and replace the pause details with
+`Couldn’t dismiss this reminder. Try again.` Keep the automation’s name and
+description. Offer only `Dismiss`, which retries clearing the reminder.
+Keep this confirmation when the same reminder refreshes.
+
 ### Purchased credit expiration
 
 Use `Purchased credits expire within 7 days` or `Purchased credits expire
@@ -180,6 +186,8 @@ Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
 - Check custom direction files, dictation and collapse. On Android compare
   denied access, a deleted chat and a rejected send. A changed suggestion
   must prompt again before sending without failed uploads.
-- Dismiss a suggestion, enable an automation and acknowledge expiring
-  credits. A failed action keeps the card usable.
+- Dismiss a suggestion and acknowledge expiring credits. A failed action
+  keeps the card usable.
+- Compare a failed enable with a failed dismissal after enabling. Refresh
+  the reminder and check that only the unfinished action needs a retry.
 - Compare initial failure, a failed refresh with cards and the caught-up state.

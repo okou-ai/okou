@@ -388,11 +388,11 @@ struct ForYouView: View {
         })
     case .automation(let event):
       ForYouAutomationView(
-        event: event, height: height,
+        event: event, confirmation: visit.enabledReminder, height: height,
         enable: {
-          requireAIDataSharing { run { await store.resolve(card, event: event, enable: true) } }
+          requireAIDataSharing { run { await store.enableAutomation(card) } }
         },
-        dismiss: { run { await store.resolve(card, event: event, enable: false) } })
+        dismiss: { run { await store.dismissEvent(card) } })
     case .creditExpiry(let event):
       ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
         VStack(alignment: .leading, spacing: OkouSpace.md) {
@@ -533,13 +533,14 @@ struct ForYouView: View {
   }
 }
 
-/// A haptic marks what was committed: a card handled, or a failure.
+/// A confirmed activation can precede settlement of its reminder.
 private struct ForYouHaptics: ViewModifier {
   let deck: ForYouStore.Deck
 
   func body(content: Content) -> some View {
     content
       .sensoryFeedback(.success, trigger: deck.handled.count, condition: Self.grew)
+      .sensoryFeedback(.success, trigger: deck.enabledReminder?.id, condition: Self.appeared)
       .sensoryFeedback(.error, trigger: deck.error, condition: Self.appeared)
   }
 

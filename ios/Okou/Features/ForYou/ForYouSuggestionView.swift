@@ -130,9 +130,10 @@ struct ForYouSuggestionView: View {
   }
 }
 
-/// A paused automation: why it stopped, which one it is, and the two ways to settle it.
+/// Keep the named automation visible while its reminder still needs dismissal.
 struct ForYouAutomationView: View {
   let event: ForYouAutomation
+  let confirmation: ForYouStore.EnabledReminder?
   /// The height the deck gives the card's content, or none to take its own.
   var height: CGFloat?
   let enable: () -> Void
@@ -150,11 +151,12 @@ struct ForYouAutomationView: View {
     ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
       heading
     } actions: {
-      // A card's actions are compact, side by side; Enable is its one commitment.
       HStack(spacing: OkouSpace.sm) {
-        Button("Enable", action: enable)
-          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
-          .accessibilityIdentifier("for-you-enable")
+        if confirmation == nil {
+          Button("Enable", action: enable)
+            .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
+            .accessibilityIdentifier("for-you-enable")
+        }
         Button("Dismiss", action: dismiss)
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
           .accessibilityIdentifier("for-you-event-dismiss")
@@ -172,15 +174,22 @@ struct ForYouAutomationView: View {
         .background(
           OkouColor.stateHover,
           in: RoundedRectangle(cornerRadius: OkouRadius.small, style: .continuous))
-      Text("Automation paused").font(.okou(.title3).weight(.semibold))
+      Text(confirmation?.title ?? String(localized: "Automation paused"))
+        .font(.okou(.title3).weight(.semibold))
         .accessibilityAddTraits(.isHeader)
-      Text(
-        """
-        We paused this automation after \(event.consecutiveFailures) consecutive run attempts \
-        didn’t complete successfully. This gives you time to review what happened before it \
-        runs again.
-        """
-      )
+      Group {
+        if let confirmation {
+          Text(confirmation.message)
+        } else {
+          Text(
+            """
+            We paused this automation after \(event.consecutiveFailures) consecutive run attempts \
+            didn’t complete successfully. This gives you time to review what happened before it \
+            runs again.
+            """
+          )
+        }
+      }
       .font(.okou(.body)).foregroundStyle(OkouColor.mutedForeground)
       .fixedSize(horizontal: false, vertical: true)
       VStack(alignment: .leading, spacing: OkouSpace.two) {
@@ -194,7 +203,7 @@ struct ForYouAutomationView: View {
       .padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.md)
       .modifier(OkouSurfaceStyle(radius: OkouRadius.control))
       // When it stopped and what happens next, as one quiet note under the automation.
-      if event.recoveryScheduled || pausedOn != nil {
+      if confirmation == nil, event.recoveryScheduled || pausedOn != nil {
         VStack(alignment: .leading, spacing: OkouSpace.two) {
           if event.recoveryScheduled {
             Text("An automatic recovery attempt was scheduled.")
