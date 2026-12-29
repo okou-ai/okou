@@ -2215,6 +2215,14 @@
         "whatsTheMove": "Qual è la mossa, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "Scrivi al bot per iniziare a chattare.",
+      "direct": "Scrivi a {{assistantName}} per iniziare a chattare.",
+      "email": "Invia o inoltra email a {{assistantName}}.",
+      "github": "Menziona {{assistantName}} in una issue o una pull request.",
+      "phone": "Puoi ricevere avvisi da {{assistantName}} via SMS e rispondere direttamente.",
+      "team": "Menziona {{assistantName}} in un canale o invia un messaggio diretto."
+    },
     "mail": {
       "attachmentAccessAction": "Autorizza e continua",
       "attachmentsFailed": "Impossibile caricare gli allegati. Riprova o apri il messaggio in Gmail.",

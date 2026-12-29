@@ -1,4 +1,4 @@
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 
 import { whatsappConnectionCodes } from "@okouai/db/schema/whatsapp";
 import { linkWhatsappIdentity$ } from "./whatsapp-link.service";
@@ -24,6 +24,7 @@ const AGENTPHONE_CONNECTION_CODE_HASH_DOMAIN = "agentphone-connection-code:v1";
 const AGENTPHONE_CONNECTION_CODE_GENERATION_ATTEMPTS = 5;
 
 export interface AgentPhoneConnectionCode {
+  readonly linkAttemptId?: string;
   readonly code: string;
   readonly expiresAt: Date;
 }
@@ -131,9 +132,13 @@ export const createAgentPhoneConnectionCode$ = command(
     const expiresAt = new Date(
       createdAt.getTime() + AGENTPHONE_CONNECTION_CODE_TTL_MS,
     );
+    // A replacement QR supersedes the last attempt. Rotate its public ID in
+    // the same upsert so an older chat cannot resume on the new code.
+    const attempt = args.channel === "whatsapp" ? {} : { id: randomUUID() };
     await db
       .insert(codes)
       .values({
+        ...attempt,
         codeHash,
         userId: args.userId,
         orgId: args.orgId,
@@ -144,6 +149,7 @@ export const createAgentPhoneConnectionCode$ = command(
       .onConflictDoUpdate({
         target: [codes.userId, codes.orgId],
         set: {
+          ...attempt,
           codeHash,
           expiresAt,
           consumedAt: null,
@@ -154,7 +160,7 @@ export const createAgentPhoneConnectionCode$ = command(
       });
 
     signal.throwIfAborted();
-    return { code, expiresAt };
+    return { code, expiresAt, linkAttemptId: attempt.id };
   },
 );
 

@@ -2198,6 +2198,14 @@
         "whatsTheMove": "क्या चाल है, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "चैट शुरू करने के लिए बॉट को मैसेज भेजें।",
+      "direct": "चैट शुरू करने के लिए {{assistantName}} को मैसेज भेजें।",
+      "email": "{{assistantName}} को ईमेल भेजें या फ़ॉरवर्ड करें।",
+      "github": "किसी इश्यू या पुल रिक्वेस्ट में {{assistantName}} को मेंशन करें।",
+      "phone": "अब आप {{assistantName}} के SMS अलर्ट पा सकते हैं और सीधे जवाब दे सकते हैं।",
+      "team": "चैनल में {{assistantName}} को मेंशन करें या सीधे मैसेज भेजें।"
+    },
     "mail": {
       "attachmentAccessAction": "अनुमति दें और आगे बढ़ें",
       "attachmentsFailed": "अटैचमेंट लोड नहीं हो सके। फिर से कोशिश करें या Gmail में ईमेल खोलें।",

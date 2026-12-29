@@ -2193,6 +2193,14 @@
         "whatsTheMove": "Mau ngapain, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "Kirim pesan ke bot untuk mulai mengobrol.",
+      "direct": "Kirim pesan ke {{assistantName}} untuk mulai mengobrol.",
+      "email": "Kirim atau teruskan email ke {{assistantName}}.",
+      "github": "Sebut {{assistantName}} di issue atau pull request.",
+      "phone": "Kamu bisa menerima SMS dari {{assistantName}} dan langsung membalasnya.",
+      "team": "Sebut {{assistantName}} di kanal atau kirim pesan langsung."
+    },
     "mail": {
       "attachmentAccessAction": "Izinkan dan lanjutkan",
       "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",

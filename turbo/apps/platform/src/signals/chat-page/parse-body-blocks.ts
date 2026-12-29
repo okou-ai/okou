@@ -1,4 +1,8 @@
 import { hostedPreviewRef } from "@okouai/core/hosted-site-preview";
+import {
+  parseIntegrationAction,
+  type IntegrationActionDescriptor,
+} from "./integration-action-block.ts";
 import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
 import { gmailAttachmentRequest } from "@okouai/api-contracts/validators/gmail-attachments";
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
@@ -101,6 +105,7 @@ import {
 export type BodyPreviewKind = ArtifactKind;
 
 export type CardDescriptorBlock =
+  | { type: "integration-action"; descriptor: IntegrationActionDescriptor }
   | {
       type: "subscription-reset";
       descriptor: SubscriptionResetDescriptor;
@@ -218,7 +223,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|options|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/chats\/[\da-fA-F-]+#gmail-|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|settings|elicitation|options|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/chats\/[\da-fA-F-]+#gmail-|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -633,6 +638,7 @@ function platformCard(
   context: ChatActionContext | undefined,
 ): CardDescriptorBlock | null {
   const action =
+    actionCard("integration-action", parseIntegrationAction(link, context)) ??
     actionCard(
       "connector-account-action",
       parseConnectorAccountActionUrl(link, context),

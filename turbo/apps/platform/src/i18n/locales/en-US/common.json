@@ -2198,6 +2198,14 @@
         "whatsTheMove": "What's the move, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "Message the bot to start a chat.",
+      "direct": "Send a message to {{assistantName}} to start a chat.",
+      "email": "Send or forward email to {{assistantName}}.",
+      "github": "Mention {{assistantName}} in an issue or pull request.",
+      "phone": "You can now receive and reply to text alerts from {{assistantName}}.",
+      "team": "Mention {{assistantName}} in a channel or send a direct message."
+    },
     "mail": {
       "attachmentAccessAction": "Allow and continue",
       "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",

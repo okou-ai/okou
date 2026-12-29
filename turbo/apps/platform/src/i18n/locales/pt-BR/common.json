@@ -2215,6 +2215,14 @@
         "whatsTheMove": "Qual é o plano, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "Envie uma mensagem ao bot para conversar.",
+      "direct": "Envie uma mensagem ao {{assistantName}} para conversar.",
+      "email": "Envie ou encaminhe e-mails ao {{assistantName}}.",
+      "github": "Mencione o {{assistantName}} em uma issue ou pull request.",
+      "phone": "Receba alertas do {{assistantName}} por SMS e responda diretamente.",
+      "team": "Mencione o {{assistantName}} em um canal ou envie uma mensagem direta."
+    },
     "mail": {
       "attachmentAccessAction": "Permitir e continuar",
       "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",

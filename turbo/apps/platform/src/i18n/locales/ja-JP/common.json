@@ -2193,6 +2193,14 @@
         "whatsTheMove": "{{userName}}さん、次は何をしますか？"
       }
     },
+    "integrationConnected": {
+      "bot": "ボットにメッセージを送ると会話を始められます。",
+      "direct": "{{assistantName}} にメッセージを送ると会話を始められます。",
+      "email": "{{assistantName}} にメールを送信または転送できます。",
+      "github": "Issue やプルリクエストで {{assistantName}} にメンションできます。",
+      "phone": "{{assistantName}} からの通知を SMS で受け取り、そのまま返信できます。",
+      "team": "チャンネルで {{assistantName}} にメンションするか、DM を送れます。"
+    },
     "mail": {
       "attachmentAccessAction": "許可して続ける",
       "attachmentsFailed": "添付ファイルを読み込めませんでした。もう一度試すか、Gmail でメールを開いてください。",
