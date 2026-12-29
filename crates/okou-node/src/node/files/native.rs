@@ -829,29 +829,30 @@ impl Destination {
     // With O_TMPFILE the kernel applies this directory's creation permissions
     // to the real file without exposing a staging name. linkat is exclusive.
     #[cfg(target_os = "linux")]
-    fn create_unnamed(
-        &self,
-        data: &[u8],
-        attrs: &FileAttributes,
-        cancelled: &CancellationToken,
-    ) -> Result<bool> {
-        use rustix::fs::{AtFlags, OFlags, linkat, openat};
+    fn stage_unnamed(&self, data: &[u8], attrs: &FileAttributes) -> Result<Option<fs::File>> {
+        use rustix::fs::{OFlags, openat};
         use rustix::io::Errno;
-        let dir = &self.directory.handle;
         let mut file = match openat(
-            dir,
+            &self.directory.handle,
             ".",
             OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
             attrs.mode,
         ) {
             Ok(fd) => fs::File::from(fd),
             // Linux filesystems differ in anonymous inode support.
-            Err(Errno::OPNOTSUPP | Errno::INVAL | Errno::ISDIR | Errno::NOENT) => return Ok(false),
+            Err(Errno::OPNOTSUPP | Errno::INVAL | Errno::ISDIR | Errno::NOENT) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
         std::io::Write::write_all(&mut file, data)?;
         file.set_modified(attrs.modified)?;
-        file.sync_all()?;
+        Ok(Some(file))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn link_unnamed(&self, file: fs::File, cancelled: &CancellationToken) -> Result<bool> {
+        use rustix::fs::{AtFlags, linkat};
+        use rustix::io::Errno;
+        let dir = &self.directory.handle;
         check_active(cancelled)?;
         check_parent(&self.path, dir)?;
         let name = self.path.file_name().ok_or(Error::PermissionDenied)?;
@@ -864,18 +865,13 @@ impl Destination {
         }
     }
 
-    // Process buffered entries directly on a batch worker.
-    pub(super) fn publish_bytes(
+    fn publish_named(
         self,
         data: &[u8],
         attrs: FileAttributes,
         cancelled: &CancellationToken,
     ) -> Result<()> {
         check_active(cancelled)?;
-        #[cfg(target_os = "linux")]
-        if self.existing.is_none() && self.create_unnamed(data, &attrs, cancelled)? {
-            return Ok(());
-        }
         let mode = self.mode();
         let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
         std::io::Write::write_all(&mut file, data)?;
@@ -889,6 +885,62 @@ impl Destination {
             .await
             .map_err(io::Error::from)?
     }
+}
+
+#[cfg(target_os = "linux")]
+fn start_writeback(file: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    // SAFETY: file owns the descriptor for this call. Zero length covers the
+    // entire file from offset zero. WRITE only starts I/O, never replaces fsync.
+    let rc = unsafe { libc::sync_file_range(file.as_raw_fd(), 0, 0, libc::SYNC_FILE_RANGE_WRITE) };
+    if rc == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        // The hint can be unavailable on a filesystem or blocked by seccomp.
+        Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM) => Ok(()),
+        _ => Err(error),
+    }
+}
+
+pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
+
+pub(super) fn publish_group(
+    files: impl ExactSizeIterator<Item = BufferedFile>,
+    cancelled: &CancellationToken,
+) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let (mut staged, grouped) = (Vec::with_capacity(files.len()), files.len() > 1);
+    for (dest, attrs, bytes) in files {
+        check_active(cancelled)?;
+        #[cfg(target_os = "linux")]
+        if dest.existing.is_none()
+            && let Some(file) = dest.stage_unnamed(&bytes, &attrs)?
+        {
+            if grouped {
+                start_writeback(&file)?;
+            }
+            staged.push((file, dest, attrs, bytes));
+            continue;
+        }
+        dest.publish_named(&bytes, attrs, cancelled)?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Finish the group's syncs before the links dirty the directory again.
+        for (file, ..) in &staged {
+            check_active(cancelled)?;
+            file.sync_all()?;
+        }
+        for (file, dest, attrs, bytes) in staged {
+            if !dest.link_unnamed(file, cancelled)? {
+                dest.publish_named(&bytes, attrs, cancelled)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Upload {

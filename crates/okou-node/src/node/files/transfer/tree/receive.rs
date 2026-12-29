@@ -420,7 +420,7 @@ async fn read_block(
 
 enum Pending {
     Single(Box<Upload>, FileAttributes),
-    Buffered(Vec<(Destination, FileAttributes, Bytes)>),
+    Buffered(Vec<native::BufferedFile>),
 }
 
 impl Pending {
@@ -429,22 +429,35 @@ impl Pending {
             Self::Single(stage, attrs) => return stage.finish(Some(attrs)).await.map(|_| ()),
             Self::Buffered(files) => files,
         };
-        // Each blocking job drains files from this batch. Stop assigning
-        // work on the first failure and settle every active rename.
-        let workers = files.len().min(PUBLICATIONS);
+        // Group new Linux files for writeback. Charge the whole group against
+        // the open-file budget, even while some of its syncs are still pending.
+        let group_size = if cfg!(target_os = "linux")
+            && files.iter().all(|(dest, ..)| dest.existing.is_none())
+        {
+            WRITEBACK_GROUP
+        } else {
+            1
+        };
+        let workers = files
+            .len()
+            .div_ceil(group_size)
+            .min(PUBLICATIONS / group_size);
+        // Stop assigning work on the first failure and settle active groups.
         let queue = Arc::new(Mutex::new(VecDeque::from(files)));
         let jobs = (0..workers).map(|_| {
             let queue = queue.clone();
             native::run_change(move |cancelled| {
+                let mut group = Vec::with_capacity(group_size);
                 loop {
-                    let next = queue
-                        .lock()
-                        .unwrap_or_else(|err| err.into_inner())
-                        .pop_front();
-                    let Some((dest, attrs, bytes)) = next else {
-                        return Ok(());
-                    };
-                    if let Err(error) = dest.publish_bytes(&bytes, attrs, cancelled) {
+                    {
+                        let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
+                        if queue.is_empty() {
+                            return Ok(());
+                        }
+                        let count = group_size.min(queue.len());
+                        group.extend(queue.drain(..count));
+                    }
+                    if let Err(error) = native::publish_group(group.drain(..), cancelled) {
                         queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
                         return Err(error);
                     }
@@ -463,6 +476,7 @@ struct Commit {
 }
 
 const PUBLICATIONS: usize = 48;
+const WRITEBACK_GROUP: usize = 16;
 
 impl Commit {
     async fn publish(self, caches: Option<&super::Caches>, stats: &mut Stats) -> files::Result<()> {
