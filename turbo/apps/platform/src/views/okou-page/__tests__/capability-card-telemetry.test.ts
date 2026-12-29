@@ -51,7 +51,7 @@ function mockCardLayout(cardRect: (card: HTMLElement) => DOMRect) {
   );
 }
 
-test("the first visible frame reports all four cards without a click or scroll", async () => {
+test("the first visible frame reports all three Home cards without a click or scroll", async () => {
   const events = captureCards();
   mockCardLayout(() => {
     return new DOMRect(0, 100, 420, 180);
@@ -59,7 +59,7 @@ test("the first visible frame reports all four cards without a click or scroll",
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   await screen.findByRole("region", { name: "Create" });
   await waitFor(() => {
-    expect(events("shown")).toHaveLength(4);
+    expect(events("shown")).toHaveLength(3);
   });
   fireEvent.resize(window);
   expect(
@@ -68,7 +68,7 @@ test("the first visible frame reports all four cards without a click or scroll",
         return entry?.card;
       })
       .sort(),
-  ).toStrictEqual(["create", "find_people", "research", "workflow"]);
+  ).toStrictEqual(["build", "create", "research"]);
   expect(events("clicked")).toStrictEqual([]);
 });
 
@@ -98,7 +98,7 @@ test("a foreground card records one impression until the user leaves the grid", 
     { surface: "home", card: "research", impression_id: expect.any(String) },
   ]);
   const [shown] = events("shown");
-  const back = await openCard("Research", "Explore");
+  const back = await openCard("Research", "Start research");
   expect(events("clicked")).toStrictEqual([{ ...shown, action: "explore" }]);
   click(back);
   await waitFor(() => {
@@ -120,7 +120,14 @@ test.each([
     card: "find_people",
     choices: [["Explore", "explore"]],
   },
-  { name: "Research", card: "research", choices: [["Explore", "explore"]] },
+  {
+    name: "Research",
+    card: "research",
+    choices: [
+      ["Start research", "explore"],
+      ["Find people", "find_people"],
+    ],
+  },
   {
     name: "Create",
     card: "create",
@@ -145,7 +152,15 @@ test.each([
   "$name distinguishes its cover from each choice",
   async ({ name, card, choices }) => {
     const events = captureCards();
-    await setupPage({ context, path: "/", host: "app.okou.ai" });
+    const inProject = card === "workflow" || card === "find_people";
+    if (inProject) {
+      const launch = project("Launch");
+      await projectEditor(context, [launch], {
+        path: "/projects/" + launch.id,
+      });
+    } else {
+      await setupPage({ context, path: "/", host: "app.okou.ai" });
+    }
     const back = await openCard(name);
     if (card === "workflow") {
       click(await findFastControl("tab", "Triggers"));
@@ -157,11 +172,11 @@ test.each([
       click(await openCard(name, button));
       actions.push(action);
     }
-    await screen.findByRole("region", { name: "Find people" });
+    await screen.findByRole("region", { name });
     expect(events("clicked")).toStrictEqual(
       actions.map((action) => {
         return {
-          surface: "home",
+          surface: inProject ? "project" : "home",
           card,
           action,
           impression_id: expect.any(String),

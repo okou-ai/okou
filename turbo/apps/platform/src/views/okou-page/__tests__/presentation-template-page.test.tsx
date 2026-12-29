@@ -211,8 +211,8 @@ test("presentation-template-page-007 opening and closing the page skips the home
   click(await findAction("button", "All capabilities"));
   await findAction("button", "Presentation");
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([]);
-  click(await findAction("button", "Scheduled tasks"));
-  await screen.findByRole("region", { name: "Schedule a task" });
+  click(await findAction("button", "Start research"));
+  await screen.findByText("Compare website traffic");
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);

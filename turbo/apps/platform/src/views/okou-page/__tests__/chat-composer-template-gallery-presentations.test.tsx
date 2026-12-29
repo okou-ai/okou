@@ -52,7 +52,7 @@ test("closing the presentation tray removes its controls and sends the draft as 
   const { sent, editor } = await presentationDraft();
   await screen.findByLabelText("Slide count");
   click(await findAction("button", "All capabilities"));
-  await screen.findByRole("region", { name: "Find people" });
+  await screen.findByRole("region", { name: "Build" });
   expect(screen.queryByLabelText("Slide count")).toBeNull();
   expect(screen.queryByLabelText("Remove Presentation")).toBeNull();
   expect(editor).toHaveTextContent(/^Our launch$/);

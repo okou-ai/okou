@@ -26,7 +26,6 @@ import type {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
-import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
@@ -133,8 +132,8 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Each card opens its suggestions from anywhere on its surface. The developer
- * landing names both actions because Research also hosts Find people.
+ * Each card opens its suggestions from anywhere on its surface. On Home,
+ * Research also hosts Find people, so both actions have explicit labels.
  */
 function ExploreCapabilityCard({
   signals,
@@ -360,9 +359,7 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // On the developer landing Build fills the left column and Research
-  // and Create share the right. Narrow layouts keep Build first.
-  const developer = useGet(developerGuideVisible$);
+  const showBuild = signals.taskChips.home.surface === "home";
   return (
     <div
       className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
@@ -371,7 +368,7 @@ function CapabilityCards({
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      {developer ? (
+      {showBuild ? (
         <BuildCapabilityCard signals={signals} />
       ) : (
         <ExploreCapabilityCard signals={signals} kind="search" />
@@ -379,14 +376,14 @@ function CapabilityCards({
       <ExploreCapabilityCard
         signals={signals}
         kind="research"
-        showPeople={developer}
+        showPeople={showBuild}
       />
       <section
         ref={setCreateCard}
         className={cn(
           CAPABILITY_CARD,
           "min-h-48",
-          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+          showBuild ? "@2xl:col-span-9" : "@2xl:col-span-10",
         )}
         aria-label={createTitle}
       >
@@ -413,7 +410,7 @@ function CapabilityCards({
             const button = (
               <Button
                 key={task}
-                className={developer ? "@2xl:px-2" : undefined}
+                className={showBuild ? "@2xl:px-2" : undefined}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
@@ -443,7 +440,7 @@ function CapabilityCards({
           <ChallengeTemplateEntry />
         </div>
       </section>
-      {!developer && <WorkflowCapabilityCard signals={signals} />}
+      {!showBuild && <WorkflowCapabilityCard signals={signals} />}
     </div>
   );
 }

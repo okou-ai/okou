@@ -3,7 +3,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboard
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
-import { queueDeveloperGuide$ } from "./onboarding-computer.ts";
+import { queueDeveloperCompose$ } from "./onboarding-computer.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
@@ -156,7 +156,7 @@ const completeAutomaticOnboarding$ = command(
         draft.provider !== null
       ) {
         set(captureSourceOnboardingCompleted$);
-        set(queueDeveloperGuide$);
+        set(queueDeveloperCompose$);
       }
       set(clearSourcesFirstDraft$);
     }
