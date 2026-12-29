@@ -401,7 +401,7 @@ test("A guide carried home from a chat opens all artifacts without the previous 
   const report = mockReportPreview();
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(200, {
-      artifacts: query.chatThreadId || query.projectId ? [] : [report],
+      artifacts: query.chatThreadId ? [] : [report],
       nextCursor: null,
     });
   });

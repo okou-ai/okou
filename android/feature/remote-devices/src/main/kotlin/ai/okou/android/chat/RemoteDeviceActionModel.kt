@@ -47,7 +47,7 @@ data class RemoteDeviceRequest(
     val callbackPrompt: String?,
     val service: RemoteDeviceService? = null,
     val batch: RemoteBatch? = null,
-) {
+) : RemoteDeviceConversationLink {
     val key: Pair<String, String>
         get() = threadId to actionId
 

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -60,14 +61,14 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val notice =
         when {
             entry.busy && entry.followup != FollowupState.Sending ->
-                ActionStatusNote(UiR.string.conversation_action_checking)
+                ActionStatusNote(CardsR.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)
             (entry.failed && status == null && !entry.isSettled) || canOpenProviderWithoutStatus ->
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
             showFollowupFailed ->
-                ActionStatusNote(UiR.string.chat_connector_followup_failed, error = true)
+                ActionStatusNote(CardsR.string.chat_connector_followup_failed, error = true)
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 ActionStatusNote(R.string.handoff_wallet_spend_pending)
             status == HandoffStatus.Pending ->
@@ -82,7 +83,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(R.string.handoff_wallet_failed, error = true)
             status == HandoffStatus.Stopped -> ActionStatusNote(R.string.handoff_wallet_stopped)
             status == HandoffStatus.Unavailable ->
-                ActionStatusNote(UiR.string.conversation_action_unavailable_title)
+                ActionStatusNote(CardsR.string.conversation_action_unavailable_title)
             else -> null
         }
     val planLabel =
@@ -97,7 +98,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val buttonLabel =
         when {
             settledFollowup != null -> null
-            status == HandoffStatus.Authorized -> UiR.string.conversation_action_continue
+            status == HandoffStatus.Authorized -> CardsR.string.conversation_action_continue
             canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
             status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
             request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
@@ -114,10 +115,10 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         status =
             stringResource(
                 when {
-                    loading -> UiR.string.conversation_approval_loading
+                    loading -> CardsR.string.conversation_approval_loading
                     sending -> UiR.string.composer_sending
                     notice != null -> notice.labelRes
-                    else -> buttonLabel ?: UiR.string.conversation_approval_waiting
+                    else -> buttonLabel ?: CardsR.string.conversation_approval_waiting
                 },
             ),
         testTag = "conversation_handoff",
@@ -132,7 +133,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                     ConversationApprovalDone(close)
                     return@ConversationApprovalSheet
                 }
-                val isContinueAction = buttonLabel == UiR.string.conversation_action_continue
+                val isContinueAction = buttonLabel == CardsR.string.conversation_action_continue
                 val idleLabel = stringResource(buttonLabel)
                 val sendingLabel = stringResource(UiR.string.composer_sending)
                 ConversationApprovalActions {
@@ -172,7 +173,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                     plan?.let { ConversationApprovalText(it) }
                     service?.let {
                         OkouApprovalDetailRow(
-                            stringResource(UiR.string.approval_service),
+                            stringResource(CardsR.string.approval_service),
                             it,
                         )
                     }

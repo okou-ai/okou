@@ -310,6 +310,7 @@
       "conversionUnconfirmed": "Die Google-Konvertierung konnte nicht bestätigt werden. Prüfe Drive vor einem erneuten Versuch.",
       "largeFileAccess": "Für diese Datei ist eine separate Verbindung zu Google Drive erforderlich. Verwende für den Upload dasselbe Google-Konto.",
       "openDocs": "In Google Docs öffnen",
+      "openDrive": "In Google Drive öffnen",
       "openSheets": "In Google Sheets öffnen",
       "openSlides": "In Google Slides öffnen",
       "pickerAccess": "Verbinde Google Drive, um Dateien aus diesem Konto auszuwählen.",
@@ -4660,21 +4661,6 @@
     },
     "prefillSendFailed": "Der Entwurf konnte nicht gesendet werden. Prüfe die ausgewählten Dateien und versuche es erneut.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Recherchiere im Web, finde Personen und erstelle Bilder mit Okou. Diese Tools sind standardmäßig aktiviert; du kannst sie jetzt oder später anpassen.",
-        "items": {
-          "image-generation": {
-            "description": "Erstelle eigene Bilder für Social Media, Kampagnen und Präsentationen.",
-            "name": "Bildgenerierung"
-          },
-          "web-search": {
-            "description": "Finde aktuelle Nachrichten und Fakten mit überprüfbaren Quellen.",
-            "name": "Websuche"
-          }
-        },
-        "listLabel": "Integrierte Fähigkeiten",
-        "title": "Mehr Möglichkeiten, deine Arbeit zu erledigen"
-      },
       "chatChannels": {
         "connectedTitle": "Dein Chat ist verbunden",
         "copy": "Nutze Okou in deinen gewohnten Chats, allein oder mit deinem Team. Du kannst auch hier weiterarbeiten und eine Chat-App später verbinden.",

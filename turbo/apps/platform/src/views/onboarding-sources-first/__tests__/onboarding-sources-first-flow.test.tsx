@@ -440,10 +440,6 @@ test("onboarding-sources-first-flow-009 the invited member receives the delayed 
   await screen.findByRole("heading", { name: "Keep Okou a message away" });
   click(await findAction("button", "Not now"));
   await waitFor(() => {
-    return expect(location.pathname).toBe("/onboarding/capabilities");
-  });
-  click(await findAction("button", "Continue"));
-  await waitFor(() => {
     return expect(location.pathname).toBe("/onboarding/ready");
   });
   expect(screen.queryByDisplayValue(prompt)).not.toBeInTheDocument();
@@ -545,10 +541,6 @@ test.each([
         click(await screen.findByText("Start with Okou"));
         click(await findAction("button", "Continue"));
         click(await findAction("button", "Not now"));
-        await screen.findByRole("heading", {
-          name: "More ways to get your work done",
-        });
-        click(await findAction("button", "Continue"));
       }
       const editor = await screen.findByLabelText("Your first task");
       expect(editor).toHaveValue(owner ? edited : proposed);

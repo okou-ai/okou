@@ -196,6 +196,42 @@ final class NativeEntryTests: XCTestCase {
     XCTAssertTrue(draft.text.hasSuffix("after 🌷"))
   }
 
+  func testTappingTheCompactFollowupOpensAnEmptyDraftUntilUseIsTapped() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let prompt =
+      "Turn this into a slide deck with detailed speaker notes for the board and a checklist "
+      + "covering the dates and owners for the entire rollout."
+    let host = UIHostingController(
+      rootView: MentionComposerHarness(conversation: chat, followup: prompt))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    let hint = try XCTUnwrap(input.followupHint)
+    try await eventually { !hint.isHidden }
+    host.view.layoutIfNeeded()
+
+    // Tap the trailing end of a long hint, where the compact chip used to accept it.
+    let container = try XCTUnwrap(input.superview)
+    let trailing = CGPoint(
+      x: container.bounds.maxX - OkouControl.minimumTarget / 2, y: container.bounds.midY)
+    let tap = try XCTUnwrap(container.hitTest(trailing, with: nil) as? UIControl)
+    tap.sendActions(for: .touchUpInside)
+    XCTAssertTrue(input.isFirstResponder)
+    XCTAssertEqual(chat.draft, "")
+
+    let use = hint.useButton
+    try await eventually { hint.hitTest(use.center, with: nil) === use }
+    // Tapping the line above the inline target must leave the suggestion unaccepted.
+    let above = CGPoint(x: use.center.x, y: try XCTUnwrap(input.font).lineHeight / 2)
+    (container.hitTest(above, with: nil) as? UIControl)?.sendActions(for: .touchUpInside)
+    XCTAssertEqual(chat.draft, "")
+    use.sendActions(for: .touchUpInside)
+    XCTAssertEqual(chat.draft, prompt)
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
+  }
+
   func testAcceptingAFollowupWithTabEditsTheDraftWithoutSendingIt() async throws {
     let fixture = AttachmentFlowFixture()
     let chat = fixture.conversation()

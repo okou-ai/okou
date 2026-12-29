@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.chat.GmailTriggerState.Unavailable
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.workflows.GmailTriggerRule
 import androidx.compose.foundation.layout.Column
@@ -45,7 +46,9 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
                 GmailTriggerState.Checking ->
                     ConversationActionSkeleton(card, "gmail-trigger-checking")
                 GmailTriggerState.Closed ->
-                    ConversationActionNote(stringResource(UiR.string.conversation_action_cancelled))
+                    ConversationActionNote(
+                        stringResource(CardsR.string.conversation_action_cancelled),
+                    )
                 is Unavailable -> GmailTriggerFailure(current) { model.check(card) }
                 is GmailTriggerState.RefreshFailed ->
                     GmailTriggerFailure(Unavailable.CheckFailed, current.retrying) {
@@ -59,14 +62,17 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
                         stringResource(R.string.gmail_trigger_created),
                         announced = true,
                     )
-                    followupStatusCopy(current.followup, UiR.string.chat_connector_followup_failed)
+                    followupStatusCopy(
+                            current.followup,
+                            CardsR.string.chat_connector_followup_failed,
+                        )
                         ?.let {
                             ConversationActionNote(it)
                         }
                     if (!current.followup.isReceipt) {
                         ConversationActionButtons {
                             OkouActionButton(
-                                label = stringResource(UiR.string.conversation_action_continue),
+                                label = stringResource(CardsR.string.conversation_action_continue),
                                 onClick = { model.continueChat(card, prompt) },
                                 enabled = current.followup.canSend,
                                 pending = current.followup == FollowupState.Sending,
@@ -87,7 +93,7 @@ private fun GmailTriggerFailure(
 ) {
     val message =
         when (problem) {
-            Unavailable.CheckFailed -> UiR.string.conversation_action_check_failed
+            Unavailable.CheckFailed -> CardsR.string.conversation_action_check_failed
             Unavailable.WrongMailbox -> R.string.gmail_trigger_wrong_mailbox
             Unavailable.MissingLabel -> R.string.gmail_trigger_missing_label
             Unavailable.ReviewRequired -> R.string.gmail_trigger_review_required
@@ -95,7 +101,7 @@ private fun GmailTriggerFailure(
         }
     val action =
         when (problem) {
-            Unavailable.Unconfirmed -> UiR.string.conversation_action_check_status
+            Unavailable.Unconfirmed -> CardsR.string.conversation_action_check_status
             Unavailable.CheckFailed -> UiR.string.okou_retry
             else -> R.string.gmail_trigger_review_again
         }

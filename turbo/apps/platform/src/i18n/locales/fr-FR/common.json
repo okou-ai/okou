@@ -311,6 +311,7 @@
       "conversionUnconfirmed": "La conversion Google n’a pas pu être confirmée. Vérifiez Drive avant de réessayer.",
       "largeFileAccess": "Ce fichier nécessite une connexion distincte à Google Drive. Utilisez le même compte Google pour l’importer.",
       "openDocs": "Ouvrir dans Google Docs",
+      "openDrive": "Ouvrir dans Google Drive",
       "openSheets": "Ouvrir dans Google Sheets",
       "openSlides": "Ouvrir dans Google Slides",
       "pickerAccess": "Connectez Google Drive pour sélectionner des fichiers de ce compte.",
@@ -4709,21 +4710,6 @@
     },
     "prefillSendFailed": "L’envoi a échoué. Vérifiez les fichiers sélectionnés et réessayez.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Faites des recherches sur le Web, trouvez des personnes et créez des images avec Okou. Ces outils sont activés par défaut ; vous pouvez les ajuster maintenant ou plus tard.",
-        "items": {
-          "image-generation": {
-            "description": "Créez des visuels pour vos publications, campagnes et présentations.",
-            "name": "Génération d’images"
-          },
-          "web-search": {
-            "description": "Trouvez des actualités et des faits récents avec des sources vérifiables.",
-            "name": "Recherche web"
-          }
-        },
-        "listLabel": "Capacités intégrées",
-        "title": "Plus de façons d’accomplir votre travail"
-      },
       "chatChannels": {
         "connectedTitle": "Votre messagerie est connectée",
         "copy": "Utilisez Okou dans vos discussions habituelles, seul ou en équipe. Vous pouvez continuer ici et connecter une application de messagerie plus tard.",

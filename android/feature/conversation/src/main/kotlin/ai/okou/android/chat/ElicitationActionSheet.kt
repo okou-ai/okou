@@ -5,6 +5,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsSheet
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
@@ -97,7 +98,7 @@ internal fun ElicitationActionSheet(
                         confirmPending = locked,
                     )
                     OkouActionButton(
-                        label = stringResource(UiR.string.conversation_action_cancel_request),
+                        label = stringResource(CardsR.string.conversation_action_cancel_request),
                         onClick = {
                             onDismiss()
                             model.cancelRequest(request, questionLabels)

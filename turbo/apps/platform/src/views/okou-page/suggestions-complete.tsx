@@ -321,7 +321,7 @@ export function SuggestionsComplete({
             <h3
               ref={focusTitle}
               tabIndex={-1}
-              className="text-lg font-semibold wrap-anywhere focus:outline-none"
+              className="text-lg font-semibold wrap-anywhere focus:outline-none mac-window:select-text"
             >
               {t(($) => {
                 return $.chat.agentSuggestions.homeCard.reflection;
@@ -343,7 +343,7 @@ export function SuggestionsComplete({
               <LetterStamp />
             </div>
           </div>
-          <p className="text-[15px] leading-[1.66] whitespace-pre-wrap wrap-anywhere">
+          <p className="text-[15px] leading-[1.66] whitespace-pre-wrap wrap-anywhere mac-window:select-text">
             {note.data.content}
           </p>
         </div>

@@ -310,6 +310,7 @@
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
       "openDocs": "Buka di Google Docs",
+      "openDrive": "Buka di Google Drive",
       "openSheets": "Buka di Google Sheets",
       "openSlides": "Buka di Google Slides",
       "pickerAccess": "Hubungkan Google Drive untuk memilih file dari akun ini.",
@@ -4636,21 +4637,6 @@
     },
     "prefillSendFailed": "Draf gagal dikirim. Periksa file yang dipilih dan coba lagi.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Riset web, temukan orang, dan buat gambar dengan Okou. Alat-alat ini aktif secara default; Anda bisa menyesuaikannya sekarang atau nanti.",
-        "items": {
-          "image-generation": {
-            "description": "Buat visual orisinal untuk postingan, kampanye, dan presentasi.",
-            "name": "Pembuatan gambar"
-          },
-          "web-search": {
-            "description": "Temukan berita dan fakta terbaru dengan sumber yang dapat diperiksa.",
-            "name": "Pencarian web"
-          }
-        },
-        "listLabel": "Kemampuan bawaan",
-        "title": "Lebih banyak cara menyelesaikan pekerjaan"
-      },
       "chatChannels": {
         "connectedTitle": "Chat Anda terhubung",
         "copy": "Gunakan Okou di chat sehari-hari, sendiri atau bersama tim. Anda bisa tetap bekerja di sini dan menghubungkan aplikasi chat nanti.",

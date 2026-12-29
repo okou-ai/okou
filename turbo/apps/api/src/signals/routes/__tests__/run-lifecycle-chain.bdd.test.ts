@@ -882,7 +882,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it(
-    "run-lifecycle-chain.bdd-002 guides Web runs to choose visual formats and inline HTML previews",
+    "run-lifecycle-chain.bdd-002 suggests inline HTML when visuals help explain data or concepts on Web",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -898,15 +898,18 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
       const runContext =
         launched.execution.platformEnvironment.OKOU_RUN_CONTEXT;
-      expect(prompt).toContain("html-preview");
-      expect(runContext).toContain("html-preview");
-      expect(runContext).toContain("Markdown tables for exact values");
-      expect(runContext).toContain("Mermaid for flows");
+      expect(prompt).toContain("Consider html-preview when visuals make");
+      expect(runContext).toContain("Consider using inline `html-preview`");
+      expect(runContext).toContain(
+        "trends, proportions and distributions in data",
+      );
+      expect(runContext).toContain(
+        "abstract concepts, how things work and spatial relationships",
+      );
       expect(runContext).toContain("responsive, self-contained static HTML");
       expect(runContext).toContain(
         "up to ~900px wide on desktop, ~360px on mobile",
       );
-      expect(runContext).toContain("standalone interactive HTML artifact");
     },
   );
 

@@ -27,6 +27,7 @@ import {
   onboardingPhoneCode$,
   requestOnboardingPhoneCode$,
 } from "../../signals/onboarding/onboarding-chat-channels.ts";
+import { onboardingPasskey$ } from "../../signals/onboarding/onboarding-passkey.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { openFreshOAuth } from "../../lib/oauth-window.ts";
@@ -41,6 +42,7 @@ import {
   discordDescription,
 } from "../okou-page/discord-authorization-actions.tsx";
 import { ProductMark } from "./onboarding-step-parts.tsx";
+import { OnboardingPasskeyStep } from "./onboarding-passkey-step.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
@@ -404,7 +406,13 @@ function InlineImessageConnection() {
 export function OnboardingSlackPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
-  const flow = useSourcesFirstFlow("slack");
+  const passkey = useGet(onboardingPasskey$);
+  const eligibility = useLoadable(passkey.eligible$);
+  const eligible = eligibility.state === "hasData" && eligibility.data;
+  const stage = useGet(passkey.stage$);
+  const open = useSet(passkey.open$);
+  const flow = useSourcesFirstFlow("slack", eligible ? open : undefined);
+  const totalSteps = flow.totalSteps + (eligible ? 1 : 0);
   const discord = useLastLoadable(discordOrgData$);
   const discordData = discord.state === "hasData" ? discord.data : null;
   const slack = loadedChannelState(useLastLoadable(slackOrgData$), (status) => {
@@ -443,10 +451,19 @@ export function OnboardingSlackPage() {
     (phone.state === "hasData" && phone.data.linked) ||
     discordData?.isConnected === true ||
     telegramConnected;
+
+  if (eligible && stage !== "channels") {
+    return (
+      <OnboardingPasskeyStep
+        currentStep={flow.currentStep + 1}
+        totalSteps={totalSteps}
+      />
+    );
+  }
   return (
     <OnboardingStepLayout
       currentStep={flow.currentStep}
-      totalSteps={flow.totalSteps}
+      totalSteps={totalSteps}
       title={
         connected
           ? t(($) => {

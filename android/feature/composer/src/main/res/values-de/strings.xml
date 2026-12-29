@@ -9,6 +9,7 @@
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
     <string name="composer_accept_followup">Vorschlag übernehmen</string>
+    <string name="composer_use_followup">Verwenden</string>
     <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
     <string name="composer_message">Nachricht</string>
     <string name="composer_model_attention">Modelleinstellungen müssen geprüft werden</string>

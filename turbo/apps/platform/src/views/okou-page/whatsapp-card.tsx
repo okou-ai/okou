@@ -90,7 +90,9 @@ export function WhatsappConnectContent({
               data-whatsapp-href={href}
             />
           </div>
-          <p className="font-mono text-xl tracking-widest">{code.code}</p>
+          <p className="font-mono text-xl tracking-widest mac-window:select-all">
+            {code.code}
+          </p>
           <PhoneNumberCopyButton phoneNumber={phone} />
           <a
             href={href}

@@ -231,7 +231,7 @@ function StatList({ rows }: { readonly rows: readonly StatRow[] }) {
         return (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 text-right font-mono wrap-anywhere tabular-nums">
+            <dd className="min-w-0 text-right font-mono wrap-anywhere tabular-nums mac-window:select-text">
               {value}
             </dd>
           </div>

@@ -213,7 +213,6 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 data class ArtifactCatalog(
     val `artifacts`: List<ArtifactCatalogArtifactsItem>,
     val `nextCursor`: String?,
-    val `projectId`: String? = null,
 )
 
 @Serializable
@@ -232,37 +231,6 @@ data class ArtifactMentionResultsArtifactsItem(
 @Serializable
 data class ArtifactMentionResults(
     val `artifacts`: List<ArtifactMentionResultsArtifactsItem>,
-)
-
-@Serializable
-enum class ArtifactMentionCandidatesArtifactsItemKind {
-    @SerialName("file") FILE,
-    @SerialName("hosted-site") HOSTED_SITE,
-    @SerialName("image") IMAGE,
-    @SerialName("avatar") AVATAR,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("shared-thread") SHARED_THREAD,
-}
-
-@Serializable
-data class ArtifactMentionCandidatesArtifactsItemSourceChatThread(
-    val `id`: String,
-    val `title`: String?,
-)
-
-@Serializable
-data class ArtifactMentionCandidatesArtifactsItem(
-    val `id`: String,
-    val `title`: String,
-    val `kind`: ArtifactMentionCandidatesArtifactsItemKind,
-    val `sourceChatThread`: ArtifactMentionCandidatesArtifactsItemSourceChatThread,
-)
-
-@Serializable
-data class ArtifactMentionCandidates(
-    val `projectId`: String?,
-    val `artifacts`: List<ArtifactMentionCandidatesArtifactsItem>,
-    val `nextCursor`: String?,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
@@ -310,6 +278,7 @@ data class ArtifactDetailVariant1GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant1GoogleDriveSync
 
 @Serializable
@@ -640,6 +609,7 @@ data class ArtifactDetailVariant2GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant2GoogleDriveSync
 
 @Serializable
@@ -972,6 +942,7 @@ data class ArtifactDetailVariant3GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant3GoogleDriveSync
 
 @Serializable
@@ -1304,6 +1275,7 @@ data class ArtifactDetailVariant4GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant4GoogleDriveSync
 
 @Serializable
@@ -1635,6 +1607,7 @@ data class ArtifactDetailVariant5GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant5GoogleDriveSync
 
 @Serializable
@@ -1966,6 +1939,7 @@ data class ArtifactDetailVariant6GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant6GoogleDriveSync
 
 @Serializable
@@ -2327,7 +2301,6 @@ data class ArtifactFavoritesFavoritesItem(
 data class ArtifactFavorites(
     val `favorites`: List<ArtifactFavoritesFavoritesItem>,
     val `nextCursor`: String?,
-    val `projectId`: String? = null,
 )
 
 @Serializable
@@ -2798,7 +2771,6 @@ data class ArtifactCatalogQuery(
     val `cursor`: String? = null,
     val `kind`: ArtifactCatalogQueryKind? = null,
     val `category`: ArtifactCatalogQueryCategory? = null,
-    val `projectId`: String? = null,
     val `chatThreadId`: String? = null,
     val `keyword`: String? = null,
     val `direction`: ArtifactCatalogQueryDirection? = null,
@@ -2838,7 +2810,6 @@ data class ArtifactFavoritesQuery(
     val `limit`: Long? = null,
     val `cursor`: String? = null,
     val `category`: ArtifactFavoritesQueryCategory? = null,
-    val `projectId`: String? = null,
     val `keyword`: String? = null,
 )
 

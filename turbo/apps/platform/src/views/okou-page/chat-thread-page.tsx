@@ -4272,7 +4272,7 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
       <div className="flex h-full min-w-0 flex-col justify-between gap-3 p-3 @[640px]:flex-row @[640px]:items-center">
         <div className="flex min-w-0 items-start gap-2.5 @[640px]:flex-1">
           {icon}
-          <div className="min-w-0">
+          <div className="min-w-0 mac-window:select-text">
             <p
               title={headline}
               className={cn(
@@ -4630,7 +4630,7 @@ function AssistantErrorCard({
         ) : (
           <Icon size={16} className="mt-1 shrink-0 text-brand-text" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 mac-window:select-text">
           <div
             title={pending ? undefined : title}
             className={cn(

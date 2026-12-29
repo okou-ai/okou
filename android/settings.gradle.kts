@@ -62,6 +62,8 @@ include(":checks")
 
 include(":core:database")
 
+include(":core:action-cards")
+
 include(":core:api")
 
 include(":core:api-artifacts")

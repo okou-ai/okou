@@ -138,7 +138,7 @@ function CodexDeviceAuthBody({
   }
   return (
     <div className="space-y-3">
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
         <p>
           {t(
             ($) => {
@@ -157,7 +157,7 @@ function CodexDeviceAuthBody({
               })}
             </p>
             <p
-              className="mt-1 font-mono text-2xl font-semibold tracking-normal"
+              className="mt-1 font-mono text-2xl font-semibold tracking-normal mac-window:select-all"
               data-testid="codex-device-auth-code"
             >
               {flow.verificationCode}

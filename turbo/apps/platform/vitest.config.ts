@@ -52,7 +52,7 @@ export default defineConfig({
     css: {
       include: [
         /src\/views\/css\/index\.css\?inline$/u,
-        /(?:artifact-preview|browser-session-card|chat-relation-title|remote-access-guide|remote-device-approval|terminal-stream)-fixture\.css(?:\?.*)?$/u,
+        /(?:artifact-preview|browser-session-card|chat-relation-title|mac-selection|remote-access-guide|remote-device-approval|terminal-stream)-fixture\.css(?:\?.*)?$/u,
       ],
     },
     coverage: {

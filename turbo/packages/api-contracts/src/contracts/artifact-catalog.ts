@@ -7,6 +7,7 @@ import {
   literal,
   number,
   object,
+  strictObject,
   string,
   url,
   uuid,
@@ -179,7 +180,6 @@ export interface ArtifactCatalogListQuery {
   readonly cursor?: string;
   readonly kind?: ArtifactCatalogListQueryKind;
   readonly category?: ArtifactCatalogCategory;
-  readonly projectId?: string;
   readonly chatThreadId?: string;
   readonly keyword?: string;
   readonly direction?: ArtifactCatalogDirection;
@@ -190,7 +190,6 @@ export interface ArtifactCatalogListClientQuery {
   readonly cursor?: string;
   readonly kind?: ArtifactCatalogListQueryKind;
   readonly category?: ArtifactCatalogCategory;
-  readonly projectId?: string;
   readonly chatThreadId?: string;
   readonly keyword?: string;
   readonly direction?: ArtifactCatalogDirection;
@@ -219,7 +218,6 @@ export interface ArtifactIdPathParams {
 export interface ArtifactCatalogListResponse {
   artifacts: ArtifactSummary[];
   nextCursor: string | null;
-  projectId?: string;
 }
 
 export interface ArtifactCatalogRequestOptions {
@@ -378,13 +376,11 @@ export const artifactSummarySchema = discriminatedUnion("kind", [
   }),
 ]);
 
-const artifactCatalogListQuerySchema = object({
+const artifactCatalogListQuerySchema = strictObject({
   limit: coerce.number().int().positive().max(200).optional(),
   cursor: string().optional(),
   kind: artifactListQueryKindSchema.optional(),
   category: artifactCategorySchema.optional(),
-  // Legacy clients only. Project-scoped requests return an empty page.
-  projectId: uuid().optional(),
   chatThreadId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
   direction: zEnum(["asc", "desc"]).optional(),
@@ -399,7 +395,6 @@ const artifactCatalogGetQuerySchema = object({
 const artifactCatalogListResponseSchema = object({
   artifacts: array(artifactSummarySchema),
   nextCursor: string().nullable(),
-  projectId: uuid().optional(),
 });
 
 /**

@@ -8,6 +8,7 @@
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
     <string name="composer_accept_followup">Terima saran</string>
+    <string name="composer_use_followup">Gunakan</string>
     <string name="composer_empty_prompt">Ada yang bisa saya bantu?</string>
     <string name="composer_message">Pesan</string>
     <string name="composer_model_attention">Setelan model perlu diperiksa</string>

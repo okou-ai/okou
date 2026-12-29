@@ -431,17 +431,23 @@ async function openShortcutHelp() {
   );
 }
 
+function macShortcutEnvironment(mode: string) {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  if (mode === "Desktop") {
+    desktop();
+  } else if (mode === "standalone PWA") {
+    context.mocks.browser.matchMedia((query) => {
+      return (
+        query.includes("min-width") || query === "(display-mode: standalone)"
+      );
+    });
+  }
+}
+
 test.each(["Desktop", "standalone PWA"])(
   "%s lists Command-L and copies the full page link from the composer",
   async (mode) => {
-    context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-    if (mode === "Desktop") {
-      desktop();
-    } else {
-      context.mocks.browser.matchMedia((query) => {
-        return query === "(display-mode: standalone)";
-      });
-    }
+    macShortcutEnvironment(mode);
     const user = userEvent.setup({ delay: null });
     const clipboard = context.mocks.browser.clipboardWriteText();
     const path =
@@ -458,10 +464,17 @@ test.each(["Desktop", "standalone PWA"])(
   },
 );
 
-test("a browser tab keeps Command-L for its address bar", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+test.each([
+  ["Desktop", "new chat"],
+  ["standalone PWA", "new chat"],
+  ["browser tab", "new chat"],
+  ["browser tab", "thread"],
+])("%s leaves Command-L alone on the %s page", async (mode, page) => {
+  macShortcutEnvironment(mode);
   const clipboard = context.mocks.browser.clipboardWriteText();
-  await setupPage({ context, path: "/" });
+  const path =
+    page === "thread" ? completedMarkdownReply(context, "Notes") : "/";
+  await setupPage({ context, path });
   const editor = await findComposerEditor();
   const allowed = fireEvent.keyDown(editor, {
     key: "l",
@@ -473,6 +486,46 @@ test("a browser tab keeps Command-L for its address bar", async () => {
 
   const help = await openShortcutHelp();
   expect(help.queryByText("Copy link")).not.toBeInTheDocument();
+});
+
+test("Desktop does not offer Command-L for a missing chat", async () => {
+  macShortcutEnvironment("Desktop");
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openHistory(`/chats/${crypto.randomUUID()}`);
+  await screen.findByText("Chat thread not found");
+  const allowed = fireEvent.keyDown(document.body, {
+    key: "l",
+    code: "KeyL",
+    metaKey: true,
+  });
+  expect(allowed).toBeTruthy();
+  expect(clipboard.writes).toHaveLength(0);
+  const help = await openShortcutHelp();
+  expect(help.queryByText("Copy link")).not.toBeInTheDocument();
+});
+
+test("Desktop releases Command-L outside a thread and copies the next chat on return", async () => {
+  macShortcutEnvironment("Desktop");
+  const user = userEvent.setup({ delay: null });
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openHistory(`/chats/${newest.id}`);
+  await user.click(await findComposerEditor());
+  await user.keyboard("{Meta>}l{/Meta}");
+  const first = location.href;
+  expect(clipboard.writes).toStrictEqual([first]);
+
+  await user.keyboard("{Meta>}{Shift>}{ArrowUp}{/Shift}{/Meta}");
+  await waitFor(() => {
+    expect(location.pathname).toBe("/for-you");
+  });
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([first]);
+
+  click(await findFastControl("link", "Field notes"));
+  await user.click(await findComposerEditor());
+  expect(location.pathname).toBe(`/chats/${older.id}`);
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([first, location.href]);
 });
 
 test("sidebar-mac-shortcut-001 Command-B collapses the open chat list from the focused composer", async () => {

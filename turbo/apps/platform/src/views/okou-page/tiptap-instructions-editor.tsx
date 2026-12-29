@@ -49,6 +49,7 @@ interface TiptapInstructionsEditorProps {
   initialContent: string;
   onChange: (markdown: string) => void;
   disabled?: boolean;
+  readOnly?: boolean;
   ariaLabel?: string;
   placeholder?: string;
   /** Hint shown below the personal Instructions editor. */
@@ -163,6 +164,7 @@ export function TiptapInstructionsEditor({
   initialContent,
   onChange,
   disabled = false,
+  readOnly = false,
   ariaLabel,
   placeholder,
   footerHint,
@@ -228,7 +230,7 @@ export function TiptapInstructionsEditor({
     ],
     content: initialContent,
     contentType: "markdown",
-    editable: !disabled,
+    editable: !disabled && !readOnly,
     onCreate: ({ editor }) => {
       const scrollTarget = editor.view.dom.closest<HTMLElement>(
         '[data-slot="detail-page-scroll"]',
@@ -257,10 +259,13 @@ export function TiptapInstructionsEditor({
       className={cn(
         "relative transition-colors",
         surface === "card" ? surfaceVariants() : "",
-        disabled ? "pointer-events-none opacity-60" : "",
+        (disabled || readOnly) && "pointer-events-none opacity-60",
+        readOnly &&
+          !disabled &&
+          "mac-window:pointer-events-auto mac-window:select-text",
       )}
     >
-      {editor && (
+      {editor && !readOnly && (
         <BubbleMenu
           editor={editor}
           pluginKey={BUBBLE_MENU_PLUGIN_KEY}
