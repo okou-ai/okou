@@ -74,11 +74,13 @@ Show a disclosure indicator only for reachable sources.
 | Unknown or unavailable | Use `Workflow trigger` with summary for a missing type. Leave unavailable sources static and report navigation failures in a Snackbar. |
 
 On Android, compact trigger source labels use `labelMedium` in
-`OnSurfaceVariant` with a `16dp` icon, `6dp` padding and gap (narrower than
-`8dp` inline text actions), and `16dp` `chevron-right`. Give title and summary
-one line each and announce both in full. Use the source brand mark, tint GitHub
-and Slack like the label and use `message-square` for WhatsApp or unknown apps.
-On iOS use a compact badge with a brand icon or glyph and a chevron or
+`OnSurfaceVariant` with a `16dp` icon, `6dp` gap (`6dp` horizontal and `4dp`
+vertical label padding, narrower than the `8dp` gap of generic
+[inline text actions](../shared/components.md#inline-text-actions)), and `16dp`
+`chevron-right` (or external-link arrow for integrations). Give title and
+summary one line each and announce both in full. Use the source brand mark, tint
+GitHub and Slack like the label and use `message-square` for WhatsApp or unknown
+apps. On iOS use a compact badge with a brand icon or glyph and a chevron or
 external-link arrow.
 
 ### Model changes
@@ -284,12 +286,12 @@ without replacing the draft.
 | Other failures including internal sign-in errors | `This run couldn’t finish` and `Send “continue” here to ask Okou to pick up where it left off.` Omit recovery buttons. |
 
 Use the [conversation resource card](conversation-cards.md#conversation-resource-cards)
-surface and header geometry (`16 × 12` padding, `16` muted glyph `10` before the
-Medium `Callout` title, muted `bodyMedium` detail `2` below) with a
+surface and header geometry (aligning the muted `16dp` glyph to the title’s
+first line on Android) with a
 [delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 (`Loading recovery options…`) on first read, refreshing in place. Order tonal
-actions as model switch, retry or continuation, then reset (`12` horizontal or
-`8` stacked gaps).
+actions as model switch, retry or continuation, then reset (`12dp` horizontal or
+`8dp` stacked gaps on Android).
 
 ## Reply actions
 
