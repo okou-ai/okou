@@ -164,12 +164,12 @@ internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
         assertEquals(1, fixture.accountReads.get())
         m.reopen(Dest.ModelAccounts)
         val confirmed = m.await { it.accounts.value?.get(1)?.isActive == true }
-        assertEquals(accounts.map { it.id }, confirmed.accounts.value!!.map { it.id })
-        assertTrue(confirmed.accounts.value!![1].isActive == true)
+        val expected = checkNotNull(confirmed.accounts.value)
+        assertEquals(accounts.map { it.id }, expected.map { it.id })
+        assertTrue(expected[1].isActive == true)
         assertTrue(confirmed.actionFailures.isEmpty())
         assertEquals(listOf(Acct.alternateAccount), fixture.activations)
         store.clear()
-        val expected = confirmed.accounts.value
         assertEquals(expected, settings(api, cache = cache).openAccounts().accounts.value)
     }
 
