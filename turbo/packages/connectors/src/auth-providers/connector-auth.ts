@@ -998,6 +998,16 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
     "oauth",
     googleFileProvider("google-workspace-slides-mcp"),
   ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-docs-mcp",
+    "oauth",
+    googleFileProvider("google-workspace-docs-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-sheets-mcp",
+    "oauth",
+    googleFileProvider("google-workspace-sheets-mcp"),
+  ),
   authCodeRefreshProviderEntry("google-forms", "oauth", googleFormsProvider),
   authCodeRefreshProviderEntry("google-maps", "oauth", googleMapsProvider),
   authCodeRefreshProviderEntry("google-meet", "oauth", googleMeetProvider),

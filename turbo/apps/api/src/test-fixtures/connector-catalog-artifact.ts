@@ -530,6 +530,53 @@ function connector(args: ConnectorArgs): ConnectorCatalogArtifactConnector {
   };
 }
 
+function workspaceFileConnector(
+  server: string,
+  label: string,
+  scope: string,
+  reads: string[],
+  writes: string[],
+) {
+  const connectorSlug = "google-workspace-" + server + "-mcp";
+  const prefix = "GOOGLE_" + server.toUpperCase() + "_MCP";
+  const token = prefix + "_TOKEN";
+  return connector({
+    connectorSlug,
+    label,
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug,
+        prefix,
+        tokenEnvironmentNames: [token],
+        scopes: [
+          "https://www.googleapis.com/auth/" + scope,
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: {
+      servers: [
+        {
+          id: server,
+          transport: "streamable-http",
+          endpoint: "https://" + server + "mcp.googleapis.com/mcp/v1",
+          auth: {
+            headers: { Authorization: "Bearer " + secretTemplate(token) },
+          },
+          permissions: [
+            ...reads.map((name) => {
+              return { name, defaultPolicy: "allow" as const };
+            }),
+            ...writes.map((name) => {
+              return { name, defaultPolicy: "deny" as const };
+            }),
+          ],
+        },
+      ],
+    },
+  });
+}
+
 const notionAuth = Object.freeze({
   headers: { Authorization: `Bearer ${secretTemplate("NOTION_TOKEN")}` },
 });
@@ -1352,75 +1399,42 @@ const connectors = [
       bearerApi("https://www.googleapis.com/drive", "GOOGLE_DRIVE_TOKEN"),
     ]),
   }),
-  connector({
-    connectorSlug: "google-workspace-drive-mcp",
-    label: "Google Drive",
-    authMethods: [
-      standardOauthMethod({
-        connectorSlug: "google-workspace-drive-mcp",
-        prefix: "GOOGLE_DRIVE_MCP",
-        tokenEnvironmentNames: ["GOOGLE_DRIVE_MCP_TOKEN"],
-        scopes: [
-          "https://www.googleapis.com/auth/drive",
-          "https://www.googleapis.com/auth/userinfo.email",
-        ],
-      }),
+  workspaceFileConnector(
+    "drive",
+    "Google Drive",
+    "drive",
+    ["search_files"],
+    ["share_file", "create_file"],
+  ),
+  workspaceFileConnector(
+    "slides",
+    "Google Slides",
+    "presentations",
+    ["read_presentation"],
+    ["update_presentation"],
+  ),
+  workspaceFileConnector(
+    "docs",
+    "Google Docs",
+    "documents",
+    ["read_doc"],
+    ["update_doc"],
+  ),
+  workspaceFileConnector(
+    "sheets",
+    "Google Sheets",
+    "spreadsheets",
+    ["get_spreadsheet", "get_values"],
+    [
+      "append_values",
+      "batch_clear_values",
+      "copy_sheet_to_another_spreadsheet",
+      "insert_dimension",
+      "update_formulas",
+      "update_spreadsheet",
+      "update_values",
     ],
-    firewall: {
-      servers: [
-        {
-          id: "drive",
-          transport: "streamable-http",
-          endpoint: "https://drivemcp.googleapis.com/mcp/v1",
-          auth: {
-            headers: {
-              Authorization:
-                "Bearer " + secretTemplate("GOOGLE_DRIVE_MCP_TOKEN"),
-            },
-          },
-          permissions: [
-            { name: "search_files", defaultPolicy: "allow" },
-            { name: "share_file", defaultPolicy: "deny" },
-            { name: "create_file", defaultPolicy: "deny" },
-          ],
-        },
-      ],
-    },
-  }),
-  connector({
-    connectorSlug: "google-workspace-slides-mcp",
-    label: "Google Slides",
-    authMethods: [
-      standardOauthMethod({
-        connectorSlug: "google-workspace-slides-mcp",
-        prefix: "GOOGLE_SLIDES_MCP",
-        tokenEnvironmentNames: ["GOOGLE_SLIDES_MCP_TOKEN"],
-        scopes: [
-          "https://www.googleapis.com/auth/presentations",
-          "https://www.googleapis.com/auth/userinfo.email",
-        ],
-      }),
-    ],
-    firewall: {
-      servers: [
-        {
-          id: "slides",
-          transport: "streamable-http",
-          endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
-          auth: {
-            headers: {
-              Authorization:
-                "Bearer " + secretTemplate("GOOGLE_SLIDES_MCP_TOKEN"),
-            },
-          },
-          permissions: [
-            { name: "read_presentation", defaultPolicy: "allow" },
-            { name: "update_presentation", defaultPolicy: "deny" },
-          ],
-        },
-      ],
-    },
-  }),
+  ),
   connector({
     connectorSlug: "google-forms",
     label: "Google Forms",
