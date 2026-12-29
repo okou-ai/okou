@@ -146,6 +146,16 @@ export function ComposerTaskOptions({
       variant="quiet"
       size="sm"
       aria-label={title}
+      onMouseDown={(event) => {
+        // Blurring the editor restores the bottom navigation and can move
+        // this button before mouseup. Let the drawer take focus on click.
+        if (
+          event.button === 0 &&
+          event.currentTarget.closest('[data-keyboard-open="true"]')
+        ) {
+          event.preventDefault();
+        }
+      }}
       className="max-w-full min-w-0 gap-1.5 rounded-full bg-blue-50 px-3 text-[13px] font-medium text-blue-700 hover:bg-blue-100 hover:text-blue-800 data-popup-open:bg-blue-100 dark:bg-blue-400/15 dark:text-blue-300 dark:hover:bg-blue-400/25 dark:hover:text-blue-200 dark:data-popup-open:bg-blue-400/25 @max-[9rem]/task:gap-1 @max-[9rem]/task:px-2 @max-[9rem]/task:text-xs"
     >
       <Icon aria-hidden />
