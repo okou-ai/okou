@@ -386,11 +386,13 @@ async function release(id, detach = true) {
   const b = bindings.get(id);
   if (!b) return actions.release(id);
   actions.unpin(b);
+  // Start restoring focus while this binding still owns the debugger.
+  const reset = b.driver?.invalidate(detach);
   bindings.delete(id);
   b.channel?.disconnect();
-  b.driver?.invalidate();
   if (b.tabId != null && owned.get(b.tabId) === id) {
     try {
+      await reset?.catch(() => {});
       if (b.rule) await releasePolicy(b).catch(() => {});
       if (detach && b.attached)
         await chrome.debugger.detach({ tabId: b.tabId });
@@ -425,9 +427,12 @@ async function blankTab(id) {
 let activations = 0;
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   activations++;
-  const binding = bindings.get(owned.get(tabId));
-  binding?.driver?.cancelFileChooser();
+  const id = owned.get(tabId);
+  const binding = bindings.get(id);
+  binding?.driver?.takeOver().catch(() => release(id));
   if (binding) binding.enterWorld = undefined;
+  for (const b of bindings.values())
+    if (b.tabId == null || b.tabId === tabId) b.backgroundOnly = false;
 });
 async function bind({ binding: id, tab: reference, group, run, title }) {
   if (bindings.has(id)) throw new Error("Already bound");
@@ -517,7 +522,8 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
       if (!current()) throw new Error("Tab released");
       if (activations === initialActivations) b.enterWorld = world;
     }
-    if (webOrigin(actual.url)) void showActivity(b);
+    if (webOrigin(actual.url)) await showActivity(b);
+    if (!current()) throw new Error("Tab released");
     status();
     return {
       origin: webOrigin(actual.url) ?? "about:blank",
@@ -571,11 +577,10 @@ async function request(m) {
         return b.driver.readSnapshotChunk(m.params);
       if (tab.active) b.backgroundOnly = false;
       return {
-        result: await b.driver.execute(
-          m.method,
-          m.params,
-          () => b.backgroundOnly,
-        ),
+        result: await b.driver.execute(m.method, m.params, {
+          backgroundOnly: b.backgroundOnly,
+          background: !tab.active,
+        }),
       };
     }
   }
@@ -664,12 +669,6 @@ async function connect() {
 chrome.debugger.onDetach.addListener(
   ({ tabId }) => void release(owned.get(tabId), false),
 );
-// An activation during creation may precede the tab ID. Once bound, only
-// activation of this tab matters, even if the user switches right back.
-chrome.tabs.onActivated.addListener(({ tabId }) => {
-  for (const b of bindings.values())
-    if (b.tabId == null || b.tabId === tabId) b.backgroundOnly = false;
-});
 chrome.tabs.onRemoved.addListener((tabId) => {
   handles.delete(tabId);
   void release(owned.get(tabId), false);
@@ -677,9 +676,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onUpdated.addListener((id, changes) => {
   if (changes.status === "loading" || changes.url) {
     handles.delete(id);
-    const b = bindings.get(owned.get(id));
+    const binding = owned.get(id);
+    const b = bindings.get(binding);
     if (b) b.opened = undefined;
-    b?.driver?.invalidate();
+    b?.driver?.invalidate().catch(() => release(binding));
   }
 });
 chrome.runtime.onMessage.addListener((m, sender, reply) => {

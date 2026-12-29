@@ -126,11 +126,8 @@ export function controlValue() {
       "select-one",
       "select-multiple",
     ].includes(this.type) ||
-    this.matches(":disabled,[readonly],:autofill") ||
-    /(?:^|\s)(?:one-time-code|current-password|new-password|username|cc-\S+|webauthn)(?:$|\s)/i.test(
-      this.getAttribute("autocomplete") ?? "",
-    ) ||
-    getComputedStyle(this).webkitTextSecurity !== "none" ||
+    this.matches(":disabled,[readonly]") ||
+    activity.sensitive(this) ||
     !this.checkVisibility({
       visibilityProperty: true,
       opacityProperty: true,
