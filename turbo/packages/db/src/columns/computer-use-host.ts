@@ -34,7 +34,6 @@ export function computerUseHostColumns() {
     sessionId: text("session_id"),
     sessionValidatedAt: timestamp("session_validated_at"),
     nodeCredentialHash: text("gateway_credential_hash"),
-    connectionGeneration: integer("connection_generation").default(0).notNull(),
     controlRevocation: integer("control_revocation").default(0).notNull(),
     networkRevocation: integer("network_revocation").default(0).notNull(),
     appVersion: text("app_version").notNull(),

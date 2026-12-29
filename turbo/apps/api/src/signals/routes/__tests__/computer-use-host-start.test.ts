@@ -84,9 +84,7 @@ describe("Computer Use host START", () => {
     );
 
     expect(restarted.hostId).toBe(first.hostId);
-    expect(restarted.connectionGeneration).toBeGreaterThan(
-      first.connectionGeneration,
-    );
+    expect(restarted.endpointId).not.toBe(first.endpointId);
     expect(restartNotifications).toStrictEqual([
       `user-org:${owner.userId}:${owner.orgId}:member`,
     ]);
@@ -122,9 +120,7 @@ describe("Computer Use host START", () => {
     const listedAfterStopRestart = await api.listComputerUseHosts(owner);
 
     expect(afterStop.hostId).toBe(first.hostId);
-    expect(afterStop.connectionGeneration).toBeGreaterThan(
-      restarted.connectionGeneration,
-    );
+    expect(afterStop.endpointId).not.toBe(restarted.endpointId);
     expect(listedAfterStopRestart.hosts[0]).toMatchObject({
       id: first.hostId,
       createdAt,

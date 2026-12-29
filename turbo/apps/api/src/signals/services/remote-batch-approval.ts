@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
@@ -158,7 +159,7 @@ export const readStandaloneRequest$ = command(
 
 type Target = {
   id: string;
-  generation: number;
+  endpointId: string;
   ownerId: string;
   items: RemoteBatchItem[];
 };
@@ -178,7 +179,7 @@ function batchWrite(
   const rows = devices.flatMap((device) => {
     return device.items.flatMap((item) => {
       return item.operations.map((op) => {
-        return sql`(${device.id}::uuid,${device.generation}::bigint,${op}::text)`;
+        return sql`(${device.id}::uuid,${device.endpointId}::text,${op}::text)`;
       });
     });
   });
@@ -204,22 +205,22 @@ function batchWrite(
     }),
   });
   // Both branches depend on the same locked request. A missing host, changed
-  // generation, revoked share or denial prevents claiming even one permission.
+  // endpoint, revoked share or denial prevents claiming even one permission.
   // If a denial is inserted concurrently, the NOT NULL constraint on action
   // aborts the entire statement instead of overwriting the denial.
   return sql`
-    WITH targets(id, generation, service) AS (VALUES ${sql.join(rows, sql`, `)}),
+    WITH targets(id, endpoint_id, service) AS (VALUES ${sql.join(rows, sql`, `)}),
     owned AS MATERIALIZED (
       SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
       FROM ${hosts}
       WHERE ${ownedConnection(owner)}
-        AND (${hosts.id}, ${hosts.connectionGeneration}) IN (SELECT id, generation FROM targets)
+        AND (${hosts.id}, ${registeredEndpointSql}) IN (SELECT id, endpoint_id FROM targets) AND ${hosts.status} = 'online'
         AND NOT (${hosts.accessAllowed} AND (${hosts.accessExpiresAt} IS NULL OR ${hosts.accessExpiresAt} > ${start}))
       ORDER BY ${hosts.id} FOR UPDATE
     ), shared AS MATERIALIZED (
       SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
       FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
-      WHERE (${hosts.id}, ${hosts.connectionGeneration}) IN (SELECT id, generation FROM targets)
+      WHERE (${hosts.id}, ${registeredEndpointSql}) IN (SELECT id, endpoint_id FROM targets) AND ${hosts.status} = 'online'
       ORDER BY ${hosts.id} FOR SHARE OF ${shares}, ${hosts}
     ), devices AS (
       SELECT * FROM owned UNION ALL SELECT * FROM shared
@@ -314,7 +315,7 @@ export const approveRemoteBatch$ = command(
       const device = directory.find((d) => {
         return d.id === row.id;
       });
-      if (!device || !row.sessionId) {
+      if (!device || !row.sessionId || !row.irohTransport) {
         return;
       }
       const requested = items.data.filter((item) => {
@@ -339,7 +340,7 @@ export const approveRemoteBatch$ = command(
       }
       devices.push({
         id: row.id,
-        generation: row.connectionGeneration,
+        endpointId: row.irohTransport.endpointId,
         ownerId: row.userId,
         items: requested,
       });

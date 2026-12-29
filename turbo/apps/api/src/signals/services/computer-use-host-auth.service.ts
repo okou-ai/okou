@@ -1,13 +1,11 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 
 import { nowDate } from "../../lib/time";
-import {
-  nullableDriverValueDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
@@ -58,8 +56,7 @@ export interface ComputerUseSessionIdentity {
 
 export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly connectionId: string;
-  readonly endpointId?: string;
-  readonly connectionGeneration?: number;
+  readonly endpointId: string;
 };
 
 export interface NodeHostIdentity extends ComputerUseSessionIdentity {
@@ -118,39 +115,6 @@ export const verifyComputerUseHostSession$ = command(
   },
 );
 
-// Only registrations negotiated by an endpoint-aware host own an endpoint
-// channel. Deployed hosts can still replace their transport during state sync.
-export function registeredEndpoint(
-  transport:
-    | { readonly endpointId: string; readonly endpointRegistration?: boolean }
-    | null
-    | undefined,
-) {
-  return transport?.endpointRegistration ? transport.endpointId : undefined;
-}
-
-export const registeredEndpointSql =
-  sql`CASE WHEN ${computerUseHosts.irohTransport}->>'endpointRegistration' = 'true'
-    THEN ${computerUseHosts.irohTransport}->>'endpointId' END`.mapWith(
-    nullableDriverValueDecoder(pgTextDecoder),
-  );
-
-// Keep generation-only requests until the Desktop, Node and Android floors
-// require endpoint registration. Never downgrade a conflicting or missing ID.
-function matchesRegistration(authority: ComputerUseHostAuthority) {
-  const { endpointId, connectionGeneration } = authority;
-  if (endpointId !== undefined && connectionGeneration === undefined) {
-    return eq(registeredEndpointSql, endpointId);
-  }
-  if (endpointId === undefined && connectionGeneration !== undefined) {
-    return and(
-      isNull(registeredEndpointSql),
-      eq(computerUseHosts.connectionGeneration, connectionGeneration),
-    );
-  }
-  return sql`false`;
-}
-
 export function computerUseHostAuthorityCondition(
   authority: ComputerUseHostAuthority,
 ) {
@@ -160,7 +124,7 @@ export function computerUseHostAuthorityCondition(
     eq(computerUseHosts.userId, authority.userId),
     eq(computerUseHosts.orgId, authority.orgId),
     eq(computerUseHosts.sessionId, authority.sessionId),
-    matchesRegistration(authority),
+    eq(registeredEndpointSql, authority.endpointId),
     eq(computerUseHosts.status, "online"),
   );
 }

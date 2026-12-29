@@ -48,7 +48,6 @@ import {
 import {
   isNodeHostCredential,
   resolveComputerUseHost$,
-  registeredEndpoint,
   resolveNodeHostByCredential$,
   type ComputerUseSessionIdentity,
   type NodeHostIdentity,
@@ -517,16 +516,14 @@ const register$ = command(
       status: 200 as const,
       body: {
         hostId: result.connectionId,
-        endpointId: registeredEndpoint(registration.irohTransport),
-        connectionGeneration: result.connectionGeneration,
+        endpointId: result.endpointId,
         rendezvous: false as const,
         v3Channel: computerUseHostRealtime({
           hostKind,
           userId: auth.identity.userId,
           orgId: auth.identity.orgId,
           connectionId: result.connectionId,
-          endpointId: registeredEndpoint(registration.irohTransport),
-          connectionGeneration: result.connectionGeneration,
+          endpointId: result.endpointId,
         }).channelName,
         ...relay,
       },
@@ -582,17 +579,29 @@ const stateHandlers = registrationHandlers(
   },
 );
 
+// Installed hosts treat HOST_CONNECTION_INVALID as terminal and re-register
+// to receive the upgrade requirement. A generic 400 would leave them polling.
+const v3AccessRoute = Object.freeze({
+  ...contract.v3Access,
+  body: contract.v3Access.body.partial({ endpointId: true }),
+});
 const v3Access$ = hostBodyHandler(
-  pathParamsOf(contract.v3Access),
-  bodyResultOf(contract.v3Access),
+  pathParamsOf(v3AccessRoute),
+  bodyResultOf(v3AccessRoute),
   async ({ get, set }, { auth, params, body }, signal) => {
+    if (!body.endpointId) {
+      return invalidConnection;
+    }
     const host = await set(
       resolveComputerUseHost$,
-      { ...auth.identity, ...params, ...body },
+      { ...auth.identity, ...params, endpointId: body.endpointId },
       signal,
     );
     const catalog = currentRequestRuntime()?.storage.AGENT_CATALOG;
-    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
+    if (
+      !host?.supportedCapabilities.includes(NODE_V3_PRESENCE) ||
+      requiredHostUpgrade(host)
+    ) {
       return invalidConnection;
     }
     set(setResHeader$, "Cache-Control", "private, no-store");
@@ -610,14 +619,13 @@ const v3Access$ = hostBodyHandler(
                 {
                   role: "host",
                   id: host.id,
-                  generation: host.connectionGeneration,
+                  endpointId: body.endpointId,
                 },
               ),
             }
           : {}),
         control: host.controlRevocation,
         network: host.networkRevocation,
-        generation: host.connectionGeneration,
         endpointId: body.endpointId,
         ...(host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)
           ? { members: await set(nodeMemberVersions$, host.id, signal) }
@@ -639,7 +647,6 @@ const realtimeTokenHandlers = registrationHandlers(
     const target = {
       ...authority,
       hostKind: host.hostKind,
-      connectionGeneration: host.connectionGeneration,
     };
     const { channelName, clientId } = computerUseHostRealtime(target);
     const token = await set(
@@ -649,7 +656,7 @@ const realtimeTokenHandlers = registrationHandlers(
       signal,
     );
     // An idle host can renew its presence indefinitely without a state change.
-    // Keep its subscription alive to deliver the update on this generation.
+    // Keep its subscription alive to deliver the update on this endpoint.
     if (
       host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
       requiredHostUpgrade(host)
@@ -750,7 +757,6 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
     async ({ set }, { auth, params, body }, signal) => {
       const authority = {
         connectionId: params.connectionId,
-        connectionGeneration: body.connectionGeneration,
         endpointId: body.endpointId,
         ...auth.identity,
       };
@@ -808,7 +814,7 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: deviceHostHandlers.register },
   { route: contract.state, handler: stateHandlers.installed },
   {
-    route: contract.v3Access,
+    route: v3AccessRoute,
     handler: hostRoute("session-or-node", v3Access$),
   },
   { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },

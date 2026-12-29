@@ -174,6 +174,7 @@ readonly REMOTE_AUDIT_API_PATH=.github/rollback-floors/remote-audit-host-kinds-a
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
 readonly NODE_V3_CALLERS_RUNNER_PATH=.github/rollback-floors/node-v3-callers-runner
+readonly NODE_ENDPOINT_API_PATH=turbo/packages/db/src/migrations/1842_retire_host_generation.sql
 readonly NODE_V3_HOSTS_PATH=.github/rollback-floors/node-v3-hosts
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
@@ -1899,6 +1900,18 @@ if [[ ! "$remote_audit_api_floor" =~ ^[0-9a-f]{40}$ ]] ||
 fi
 if ! git merge-base --is-ancestor "$remote_audit_api_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the remote audit App minimum: ${remote_audit_api_floor}."
+fi
+
+# After the post-promotion column drop, the previous API can no longer
+# read or update computer_use_hosts, even for endpoint-aware clients.
+node_endpoint_floor=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$NODE_ENDPOINT_API_PATH" | sed -n '1p')
+if [[ ! "$node_endpoint_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$node_endpoint_floor" origin/main; then
+  fail "Cannot resolve the endpoint-only host API floor on main."
+fi
+if ! git merge-base --is-ancestor "$node_endpoint_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates endpoint-only host registration: ${node_endpoint_floor}."
 fi
 
 # Installed hosts and draining Guests can keep sending v3 state and network

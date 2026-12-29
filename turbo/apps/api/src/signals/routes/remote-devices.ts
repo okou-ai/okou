@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
   requestRemoteBatch$,
   approveRemoteBatch$,
@@ -27,7 +28,6 @@ import {
   connectionFields,
   ownedConnection,
 } from "../services/remote-device-directory";
-import { registeredEndpointSql } from "../services/computer-use-host-auth.service";
 import { remoteConnectionAuditSql } from "../services/audit-event-sql";
 import { command, computed } from "ccstate";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
@@ -326,7 +326,6 @@ const notifyDesktopHostsAccessChanged$ = command(
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
         endpointId: registeredEndpointSql,
-        connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
       .where(
@@ -346,7 +345,6 @@ const notifyDesktopHostsAccessChanged$ = command(
         connectionId: host.id,
         hostKind: host.hostKind,
         endpointId: host.endpointId,
-        connectionGeneration: host.connectionGeneration,
       };
       set(publishComputerUseAccessChangedSafely$, target);
     }
@@ -694,7 +692,6 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       id: computerUseHosts.id,
       hostKind: computerUseHosts.hostKind,
       endpointId: registeredEndpointSql,
-      generation: computerUseHosts.connectionGeneration,
       auditEventId: remoteConnectionAuditSql(
         "connection.node_removed",
         eq(computerUseHosts.hostKind, "standalone"),
@@ -710,7 +707,6 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     connectionId: deleted.id,
     hostKind: deleted.hostKind,
     endpointId: deleted.endpointId,
-    connectionGeneration: deleted.generation,
   });
   await set(publishMemberSignal$, owner, "computerUseHostsChanged");
   signal.throwIfAborted();
@@ -785,11 +781,15 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const availability = await set(computerUseHostAvailability$, host, signal);
   signal.throwIfAborted();
-  if (!availability.online) {
+  if (!availability.online || !host.irohTransport) {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    set(requestComputerUpdate$, { ...host, connectionId: host.id }),
+    set(requestComputerUpdate$, {
+      ...host,
+      connectionId: host.id,
+      endpointId: host.irohTransport.endpointId,
+    }),
     signal,
   );
   signal.throwIfAborted();

@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import {
   and,
@@ -24,7 +25,6 @@ import {
   publishComputerUseAccessChangedSafely$,
   publishRemoteDevicesChangedSafely$,
 } from "../external/realtime";
-import { registeredEndpointSql } from "./computer-use-host-auth.service";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
@@ -229,7 +229,6 @@ export const shareConnection$ = command(
         connectionId: hosts.id,
         hostKind: hosts.hostKind,
         endpointId: registeredEndpointSql,
-        connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)
       .where(ownedShareable(owner, connectionId));
@@ -290,7 +289,6 @@ export const removeMemberRemoteAccess$ = command(
         orgId: hosts.orgId,
         hostKind: hosts.hostKind,
         endpointId: registeredEndpointSql,
-        connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)
       .innerJoin(versions, eq(versions.connectionId, hosts.id))

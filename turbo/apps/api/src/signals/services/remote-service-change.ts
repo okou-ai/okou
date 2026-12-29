@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { sharedConnection, recipientAccess } from "./remote-audience";
 import {
   remoteMemberGrants as memberGrants,
@@ -276,7 +277,7 @@ export const changeRemoteService$ = command(
         userId: hosts.userId,
         hostKind: hosts.hostKind,
         capabilities: hosts.supportedCapabilities,
-        generation: hosts.connectionGeneration,
+        endpointId: registeredEndpointSql,
       })
       .from(hosts)
       .where(
@@ -323,7 +324,7 @@ export const changeRemoteService$ = command(
          SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
-         AND ${eq(hosts.connectionGeneration, host.generation)} AND ${policy.ownedThread}
+         AND ${registeredEndpointSql} IS NOT DISTINCT FROM ${host.endpointId}::text AND ${policy.ownedThread}
          AND ${policy.memberMayApprove} AND ${policy.withinLimit}
          FOR SHARE OF ${shares}
        ), changed AS (
@@ -351,7 +352,7 @@ export const changeRemoteService$ = command(
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
 AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)
-        AND ${eq(hosts.connectionGeneration, host.generation)}
+        AND ${registeredEndpointSql} IS NOT DISTINCT FROM ${host.endpointId}::text
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
     ), ${saveHostAccess(policy)}, changed AS (

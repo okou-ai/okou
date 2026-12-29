@@ -39,8 +39,7 @@ struct Snapshot {
 #[derive(Deserialize)]
 struct Versions {
     #[serde(rename = "endpointId")]
-    endpoint_id: Option<String>,
-    generation: Option<u64>,
+    endpoint_id: String,
     control: u64,
     network: u64,
     #[serde(default)]
@@ -65,13 +64,8 @@ pub(super) struct Access {
 
 impl Access {
     fn valid(&self, versions: &Versions) -> bool {
-        // A rollback API only supplies a generation. Never accept an unbound
-        // snapshot or fall back to a generation for a different endpoint.
-        match &versions.endpoint_id {
-            Some(id) if id == &self.endpoint_id => {}
-            None if versions.generation.is_some()
-                && versions.generation == self.expected.generation => {}
-            _ => return false,
+        if versions.endpoint_id != self.endpoint_id {
+            return false;
         }
         let (control, network) = if let Some(id) = &self.expected.member_id {
             let Some(member) = versions
@@ -319,7 +313,7 @@ impl Client {
         let versions = serde_json::from_value(self.request("v3-access").await?).ok()?;
         self.versions
             .send_if_modified(|current| {
-                // A retired generation clears its snapshot. A late response
+                // A disconnected host clears its snapshot. A late response
                 // must not restore it while a session is waiting for updates.
                 if current.is_none() && !self.attached.load(Ordering::Acquire) {
                     return false;
@@ -369,7 +363,6 @@ mod tests {
             versions: client.versions.subscribe(),
             endpoint_id: "local".into(),
             expected: AccessVersion {
-                generation: Some(1),
                 member_id: None,
                 control: 0,
                 network: 0,
@@ -384,7 +377,7 @@ mod tests {
                     .await
                     .unwrap()
                     .reply
-                    .send(json!({"endpointId":endpoint,"generation":1,"control":0,"network":0}))
+                    .send(json!({"endpointId":endpoint,"control":0,"network":0}))
                     .unwrap();
             });
             assert_eq!(access.valid_until().is_some(), endpoint == "local");
@@ -399,7 +392,6 @@ mod tests {
             versions: client.versions.subscribe(),
             endpoint_id: "local".into(),
             expected: AccessVersion {
-                generation: None,
                 member_id: None,
                 control: 0,
                 network: 0,

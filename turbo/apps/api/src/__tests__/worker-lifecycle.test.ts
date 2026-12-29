@@ -162,20 +162,13 @@ test("admits only the owner's capable computers to the Agent directory with the 
         "node.agent.v1",
         ...(catalog ? ["node.agent.catalog.v1"] : []),
       ],
-      irohTransport: {
-        ...makeIrohTransport(installationId).transport,
-        endpointRegistration: true,
-      },
+      irohTransport: makeIrohTransport(installationId).transport,
     });
     return connection;
   };
   await publicPlanLifecycle(context, owner).update("active");
   const installation = randomUUID();
-  const { hostId: capable, endpointId: originalEndpoint } = await register(
-    owner,
-    true,
-    installation,
-  );
+  const { hostId: capable } = await register(owner, true, installation);
   const { hostId: legacy } = await register(owner, false);
   const { hostId: other } = await register(member(), true);
   await updateFeatureSwitchesForUser(context, owner, {
@@ -185,8 +178,11 @@ test("admits only the owner's capable computers to the Agent directory with the 
   const build = await compileTestWorker(
     'export { AgentCatalogRelay } from "./src/lib/agent-catalog-relay"; export default {};',
   );
+  const database = new URL(env("DATABASE_URL"));
+  database.password ||= "postgres";
   const worker = build({
     name: "agent-catalog",
+    hyperdrives: { HYPERDRIVE: database.href },
     bindings: {
       ...apiTestEnvironment,
       DATABASE_URL: "postgres://localhost/vm0_test",
@@ -259,16 +255,26 @@ test("admits only the owner's capable computers to the Agent directory with the 
 
   // The already-open Home page must receive the new registration without
   // requesting another viewer ticket or refreshing the device list.
-  const restarted = await register(owner, true, installation);
   const access = computerUseSessionHostsContract.v3Access;
-  const requestCatalog = (endpointId: string | undefined) => {
-    return host.request(access.path.replace(":hostId", restarted.hostId), {
+  const requestCatalog = (endpointId: string) => {
+    return host.request(access.path.replace(":hostId", capable), {
       method: access.method,
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ endpointId, catalog: true }),
     });
   };
-  expect(originalEndpoint).toBeDefined();
+  const { endpointId: originalEndpoint } = await register(
+    owner,
+    true,
+    installation,
+  );
+  const original = await requestCatalog(originalEndpoint);
+  expect(original.status).toBe(200);
+  const oldLease = access.responses[200].parse(await original.json()).catalog;
+  if (!oldLease) {
+    throw new Error("Expected a host ticket before restart");
+  }
+  const restarted = await register(owner, true, installation);
   expect((await requestCatalog(originalEndpoint)).status).toBe(409);
   const grant = await requestCatalog(restarted.endpointId);
   expect(grant.status).toBe(200);
@@ -277,6 +283,12 @@ test("admits only the owner's capable computers to the Agent directory with the 
     throw new Error("Expected a host ticket");
   }
   const computer = await connect(catalog.key);
+  const late = await agentCatalog
+    .get(id)
+    .fetch("https://catalog.internal/live", {
+      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": oldLease.key },
+    });
+  expect(late.status).toBe(409);
   expect((await messages.read()).value).toMatchObject({
     from: capable,
     online: true,

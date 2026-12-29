@@ -103,7 +103,7 @@ interface RemoteDevicesApi {
     @POST("/api/node-tunnel/v3/realtime-token")
     suspend fun `nodeHostRealtimeToken`(
         @Header("Authorization") token: String,
-        @Body body: NodeHostGenerationRequest,
+        @Body body: NodeHostEndpointRequest,
     ): Response<NodeHostRealtimeToken>
 
     @POST("/api/computer-use/hosts/{hostId}/v3-access")
@@ -116,7 +116,7 @@ interface RemoteDevicesApi {
     @POST("/api/node-tunnel/v3/unregister")
     suspend fun `unregisterNodeHost`(
         @Header("Authorization") token: String,
-        @Body body: NodeHostGenerationRequest,
+        @Body body: NodeHostEndpointRequest,
     ): Response<NodeHostStopResponse>
 }
 

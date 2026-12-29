@@ -33,7 +33,6 @@ const claims = object({
   challenge: string().regex(/^[a-f0-9]{64}$/u),
   exp: number().int().positive(),
   browserSessionId: uuid(),
-  generation: number().int(),
   memberId: string().optional(),
   revision: number().int(),
 });
