@@ -113,6 +113,14 @@ internal abstract class PlayUpdateOrderingFixture {
         deliver()
     }
 
+    protected fun deliverFailureBeforeProgress() {
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(150)
+        play.downloadFails()
+        shadowOf(Looper.getMainLooper()).idle()
+        listener.onStateUpdate(events.removeLast())
+    }
+
     protected fun withdraw() {
         play.setBytesDownloaded(150)
         play.downloadCompletes()
@@ -202,10 +210,7 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
 
     @Test
     fun lateProgressFromAFailedDownloadCannotSwallowRetry() = runTest {
-        play.setBytesDownloaded(150)
-        play.downloadFails()
-        shadowOf(Looper.getMainLooper()).idle()
-        listener.onStateUpdate(events.removeLast())
+        deliverFailureBeforeProgress()
         assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
         refreshDuring(PlayRequest.Download) { deliver() }
         assertTrue(play.isConfirmationDialogVisible)
@@ -369,15 +374,34 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    private fun assertReadyToInstall() {
+        for (window in listOf(other, flow)) {
+            assertEquals(43, window.status.versionCode)
+            assertEquals(PlayDelivery.Downloaded, window.status.step)
+            assertTrue(window.status.accepts(PlayRequest.Install))
+        }
+        assertEquals(0, submissions)
+    }
+
     @Test
     fun aConfirmedDownloadInAnotherWindowAppearsAfterWithdrawal() {
         play.downloadCompletes()
         deliver()
         completeVerification()
-        assertEquals(43, flow.status.versionCode)
-        assertEquals(PlayDelivery.Downloaded, flow.status.step)
-        assertTrue(flow.status.accepts(PlayRequest.Install))
-        assertEquals(0, submissions)
+        assertReadyToInstall()
+    }
+
+    @Test
+    fun aRetryCanFinishBeforeTheFirstDownloadIsVerified() = runTest {
+        play.downloadFails()
+        deliver()
+        other.refresh(false, PlayTestLauncher, PlayRequest.Download)
+        play.userAcceptsUpdate()
+        play.downloadStarts()
+        play.downloadCompletes()
+        deliver()
+        completeVerification()
+        assertReadyToInstall()
     }
 
     @Test
@@ -411,6 +435,14 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
     @Test
     fun downloadFailsDuringVerification() = runTest {
         play.downloadFails()
+        deliver()
+        completeVerification()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun delayedProgressDuringVerificationCannotUndoTheFailure() = runTest {
+        deliverFailureBeforeProgress()
         deliver()
         completeVerification()
         assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)

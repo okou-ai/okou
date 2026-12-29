@@ -153,10 +153,16 @@ private class PlayLookup {
     var outcome: InstallState? = null
         private set
 
+    var sawTransferAfterFailure = false
+        private set
+
     val sawTransfer
         get() = transfer != null && outcome == null
 
     fun record(state: InstallState, step: PlayDelivery?) {
+        // Progress after a failure could be late or belong to a retry in another window.
+        if (step != null && outcome?.installStatus() == InstallStatus.FAILED)
+            sawTransferAfterFailure = true
         if (outcome != null || state.installStatus() == InstallStatus.UNKNOWN) return
         if (step == null) {
             outcome = state
@@ -280,9 +286,13 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         pendingInstall = null
     }
 
-    private fun applyLookup(latest: PlayUpdateStatus, outcome: InstallState?) {
-        status = latest
-        if (outcome != null && latest.delivery?.failed == false) finish(outcome)
+    private fun applyLookup(latest: PlayUpdateStatus?, query: PlayLookup) {
+        if (latest != null) {
+            status = latest
+            val outcome = query.outcome
+            if (outcome != null && latest.delivery?.failed == false) finish(outcome)
+        }
+        if (query.sawTransferAfterFailure) recoverTransfer()
     }
 
     // InstallState has no version. Verify a transfer started in another window before
@@ -293,12 +303,12 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         manager.appUpdateInfo.addOnCompleteListener { task ->
             if (lookup !== query) return@addOnCompleteListener
             lookup = null
-            if (!task.isSuccessful) return@addOnCompleteListener
-            val transfer = status.confirmedTransfer(task.result) ?: return@addOnCompleteListener
             val outcome = query.outcome
             // Only a failure still needs recovery after the transfer has ended.
             if (outcome == null || outcome.installStatus() == InstallStatus.FAILED) {
-                applyLookup(query.advance(transfer), outcome)
+                val transfer =
+                    if (task.isSuccessful) status.confirmedTransfer(task.result) else null
+                applyLookup(transfer?.let(query::advance), query)
             }
         }
     }
@@ -372,11 +382,10 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
             return
         }
         val latest = query.advance(next)
-        val outcome = query.outcome
         // A finished transfer supersedes an earlier tap, including a cancellation in a
         // different window. Apply its outcome only when Play confirmed an active transfer.
-        if (outcome != null || latest != next) {
-            applyLookup(latest, outcome)
+        if (query.outcome != null || latest != next) {
+            applyLookup(latest, query)
             return
         }
         // A stale download tap must never authorize installation, or vice versa.
