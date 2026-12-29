@@ -566,7 +566,7 @@ export function ChatThreadHeaderTitle({
       )}
       {threadTitleText && (
         <span
-          className="min-w-0 truncate text-sm font-medium text-foreground"
+          className="min-w-0 truncate text-sm font-medium text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
           onDoubleClick={
             optimisticCreateUnsettled ? undefined : openRenameDialog

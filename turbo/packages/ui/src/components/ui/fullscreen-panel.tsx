@@ -115,7 +115,7 @@ class FullscreenPanelPortal extends Component<
         {...props}
         className={cn(
           fullscreen
-            ? "fixed inset-0 z-40 flex min-h-0 flex-col bg-background p-safe"
+            ? "fixed inset-0 z-40 flex min-h-0 flex-col bg-background p-safe mac-window:[app-region:no-drag]"
             : panelSurfaceClassName,
           className,
         )}

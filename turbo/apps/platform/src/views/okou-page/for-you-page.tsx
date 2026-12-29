@@ -354,15 +354,20 @@ function ForYouHeader({
   const firstStep = Math.max(0, Math.min(position - 3, (total ?? 0) - 7));
   const steps = Math.min(7, (total ?? 0) - firstStep);
   const cover = useLastResolved(forYouPaintedCover$);
+  // Reserve the same drag target while the cover loads. Keep it inside
+  // the scrollport so it leaves with the banner when cards scroll up.
+  const frame =
+    "absolute inset-x-0 top-0 h-14 sm:h-15 mac-window:[app-region:drag]";
   if (!cover) {
-    return null;
+    return <div aria-hidden className={cn(frame, "hidden mac-window:block")} />;
   }
   return (
     <header
       style={headerProgressVars(cover)}
       className={cn(
+        frame,
         cover.header.inkClassName,
-        "absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
+        "z-10 grid grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
       )}
     >
       <div className="min-w-0">

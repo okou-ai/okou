@@ -1018,7 +1018,7 @@ export function WorksPage() {
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
-      <header className="hidden md:block shrink-0 bg-transparent px-4 sm:px-6 pt-10 pb-3">
+      <header className="hidden md:block shrink-0 bg-transparent px-4 sm:px-6 pt-10 pb-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <div className="mx-auto max-w-[900px]">
           <h1 className="hidden md:block text-lg font-semibold tracking-tight text-foreground">
             {t(
