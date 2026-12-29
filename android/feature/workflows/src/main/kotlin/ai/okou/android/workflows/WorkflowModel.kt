@@ -1716,9 +1716,10 @@ class WorkflowModel(
                                                     )),
                                     )
                             } else {
+                                val rejected = error.workflowWriteRejected()
                                 val failure =
                                     when {
-                                        creating && (status == null || status >= 500) ->
+                                        creating && !rejected ->
                                             WorkflowWriteFailure.UncertainCreate
                                         error is ApiFailure.Network -> WorkflowWriteFailure.Network
                                         error is WorkflowFileConflict ||
@@ -1730,10 +1731,6 @@ class WorkflowModel(
                                 val rejectedDraft = submittedDraft.takeUnless {
                                     failure == WorkflowWriteFailure.UncertainCreate
                                 }
-                                val confirmedFailure =
-                                    !checkingFiles &&
-                                        failure != WorkflowWriteFailure.UncertainCreate &&
-                                        error.workflowWriteRejected()
                                 mutable.value =
                                     current.copy(
                                         sharing =
@@ -1747,7 +1744,7 @@ class WorkflowModel(
                                                 failure,
                                                 ruleId,
                                                 rejectedDraft,
-                                                confirmedFailure,
+                                                confirmedFailure = !checkingFiles && rejected,
                                             ),
                                     )
                             }
