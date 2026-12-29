@@ -1223,7 +1223,9 @@ A connected host requests a catalog admission through its authenticated
 paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
 One WebSocket per side connects to the account's in-memory relay using a
 short-lived, single-use subprotocol ticket. Admissions expire after five
-minutes. Routing checks both the owner and the host generation. Only the
+minutes. During planned host renewal, the browser retains visible rows
+without allowing new attachments until it has a fresh permit. An actual
+disconnect removes the rows. Routing checks both the owner and the host generation. Only the
 endpoints keep session state. The service can observe device membership,
 presence, traffic sizes and timing. The channel has no offline delivery.
 

@@ -49,7 +49,7 @@ import terminalStyles from "./terminal-stream-fixture.css?inline";
 // discovery, snapshots, selection and stream framing real.
 vi.mock("ghostty-web", () => {
   return {
-    init() {},
+    Ghostty: { load() {} },
     FitAddon: class {
       proposeDimensions() {
         return undefined;
@@ -1971,6 +1971,9 @@ function catalogRelay(...connections: string[]) {
           click(await findFastControl("button", "Pair browser", dialog));
           await next;
         },
+        renew() {
+          receive({ from: connectionId, online: false, renewing: true });
+        },
         offline() {
           receive({ from: connectionId, online: false });
         },
@@ -2158,6 +2161,17 @@ test("Home search stays focused through a subscription renewal and receives fres
     ),
   );
   await fill(await screen.findByRole("searchbox"), "one");
+  const row = await findFastControl("button", /one.*Working/);
+  peer.renew();
+  await waitFor(() => {
+    expect(row).toBeDisabled();
+  });
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  const host = await peer.subscribe();
+  await host.update(1, { kind: "snapshot", sessions: [session] });
+  await waitFor(() => {
+    expect(row).toBeEnabled();
+  });
   const resume = relay.pauseRenewal();
   expect(screen.getByRole("searchbox")).toHaveFocus();
   await resume();
@@ -2651,7 +2665,11 @@ test("an unnamed Agent link disarms the old keyboard until the default session a
   expect(new URLSearchParams(location.search).get("pnl_agentSession")).toBe(
     "one",
   );
-  fireEvent.input(keyboard, { target: { value: "fresh" } });
+  const current = screen.getByLabelText("Terminal input");
+  await waitFor(() => {
+    expect(current).toHaveFocus();
+  });
+  fireEvent.input(current, { target: { value: "fresh" } });
   await waitFor(() => {
     expect(requests).toContainEqual(
       expect.objectContaining({ type: "input", data: "fresh" }),

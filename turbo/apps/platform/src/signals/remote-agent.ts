@@ -1,3 +1,4 @@
+import { resetSignal } from "./utils.ts";
 import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
@@ -19,7 +20,7 @@ import {
   createTerminalStream,
   createScreen,
   createTerminalInput,
-  terminalRuntime$,
+  loadTerminalRuntime,
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
@@ -296,6 +297,23 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
   };
 }
 
+type Snapshot = Extract<
+  Awaited<ReturnType<ReturnType<typeof agentChannel>["receive"]>>,
+  { type: "snapshot" }
+>;
+
+function withAgentStatus(
+  catalog: Catalog,
+  frame: { name: string; state: string },
+) {
+  const sessions = catalog.sessions.map((session) => {
+    return session.name === frame.name && session.state !== "ended"
+      ? { ...session, state: frame.state }
+      : session;
+  });
+  return { ...catalog, sessions };
+}
+
 function createAgentReader({
   screen$,
   session$,
@@ -313,6 +331,7 @@ function createAgentReader({
   attach$: Command<void, []>;
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
 }) {
+  const resetScreen$ = resetSignal();
   return command(
     async (
       { get, set },
@@ -329,18 +348,37 @@ function createAgentReader({
           ? viewer
           : undefined;
       };
-      const screen = createScreen(
-        element,
-        (packet) => {
-          set(input.send$, packet);
-        },
-        controlledId,
-        signal,
-      );
-      set(screen$, screen);
       signal.addEventListener("abort", () => {
         set(screen$, null);
       });
+      async function snapshot(frame: Snapshot) {
+        if (requests.name !== frame.name) {
+          return;
+        }
+        // A resized Ghostty buffer can expose cells from a disposed
+        // terminal in the same WASM memory, even after reset and clear.
+        const runtime = await loadTerminalRuntime();
+        signal.throwIfAborted();
+        if (frame.name !== get(session$)) {
+          set(attach$);
+          return;
+        }
+        const active = set(resetScreen$, signal);
+        element.replaceChildren();
+        const screen = createScreen(
+          element,
+          (packet) => {
+            set(input.send$, packet);
+          },
+          controlledId,
+          active,
+        );
+        set(screen$, screen);
+        screen.snapshot(runtime, frame);
+        viewer = frame.id;
+        set(phase$, "ready");
+        await screen.fit(true);
+      }
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
@@ -361,41 +399,23 @@ function createAgentReader({
               break;
             }
             case "agentStatus": {
-              const catalog = get(catalog$);
-              const sessions = catalog.sessions.map((session) => {
-                return session.name === frame.name && session.state !== "ended"
-                  ? { ...session, state: frame.state }
-                  : session;
-              });
-              set(catalog$, { ...catalog, sessions });
+              set(catalog$, withAgentStatus(get(catalog$), frame));
               break;
             }
             case "snapshot": {
-              if (requests.name !== frame.name) {
-                break;
-              }
-              const runtime = await get(terminalRuntime$);
-              signal.throwIfAborted();
-              if (frame.name !== get(session$)) {
-                set(attach$);
-                break;
-              }
-              screen.snapshot(runtime, frame);
-              viewer = frame.id;
-              set(phase$, "ready");
-              await screen.fit(true);
+              await snapshot(frame);
               signal.throwIfAborted();
               break;
             }
             case "output": {
               if (controlledId()) {
-                screen.output(frame.data);
+                get(screen$)?.output(frame.data);
               }
               break;
             }
             case "size": {
               if (controlledId()) {
-                screen.size(frame.cols, frame.rows);
+                get(screen$)?.size(frame.cols, frame.rows);
               }
               break;
             }

@@ -72,6 +72,7 @@ export const catalogLease$ = computed(async (get) => {
 const packet = object({
   from: uuid(),
   online: boolean().optional(),
+  renewing: boolean().optional(),
   box: string().max(65_536).optional(),
 });
 const priority = Object.freeze(["blocked", "error", "working", "done", "idle"]);
@@ -225,15 +226,14 @@ export const homeCatalog$ = computed(async (get) => {
     return;
   }
   const rows = hosts.flatMap((h) => {
-    const live = typeof h.reading === "object" ? h.reading : undefined;
-    const sessions = live?.sessions ?? h.renewing ?? [];
+    const sessions = visibleRows(h) ?? [];
     return sessions.map((s) => {
       return {
         ...s,
         host: h.id,
         computer: h.name,
         key: h.id + "/" + s.instanceId,
-        renewing: !live,
+        renewing: typeof h.reading !== "object",
       };
     });
   });
@@ -464,6 +464,28 @@ const readCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 type Reader = Awaited<ReturnType<typeof createCatalogReader>>;
+function catalogEvents(socket: WebSocket, close: (code: number) => void) {
+  return new ReadableStream<string>({
+    start(controller) {
+      socket.addEventListener("message", ({ data }) => {
+        if (
+          typeof data !== "string" ||
+          data.length > 66_000 ||
+          (controller.desiredSize ?? 0) < -512
+        ) {
+          socket.close(4002);
+          return;
+        }
+        controller.enqueue(data);
+      });
+      socket.addEventListener("close", (event) => {
+        controller.close();
+        close(event.code);
+      });
+    },
+  });
+}
+
 async function watchCatalog(
   {
     url,
@@ -494,33 +516,17 @@ async function watchCatalog(
     },
     { once: true },
   );
-  const events = new ReadableStream<string>({
-    start(controller) {
-      socket.addEventListener("message", ({ data }) => {
-        if (
-          typeof data !== "string" ||
-          data.length > 66_000 ||
-          (controller.desiredSize ?? 0) < -512
-        ) {
-          socket.close(4002);
-          return;
-        }
-        controller.enqueue(data);
-      });
-      socket.addEventListener("close", (event) => {
-        controller.close();
-        if (signal.aborted) {
-          return;
-        }
-        if (event.code === 4001) {
-          renew();
-          return;
-        }
-        for (const id of readers.keys()) {
-          publish(id, "disconnected");
-        }
-      });
-    },
+  const events = catalogEvents(socket, (code) => {
+    if (signal.aborted) {
+      return;
+    }
+    if (code === 4001) {
+      renew();
+      return;
+    }
+    for (const id of readers.keys()) {
+      publish(id, "disconnected");
+    }
   });
   const subscribe = async (id: string, reader: Reader) => {
     const request = await reader.subscribe();
@@ -561,9 +567,16 @@ async function watchCatalog(
     if (result.done || socket.readyState !== WebSocket.OPEN) {
       return;
     }
-    const { from, box, online } = packet.parse(JSON.parse(result.value));
+    const { from, box, online, renewing } = packet.parse(
+      JSON.parse(result.value),
+    );
     const reader = readers.get(from);
     if (!reader) {
+      continue;
+    }
+    if (renewing) {
+      last.set(from, now());
+      publish(from, "subscribing");
       continue;
     }
     if (online === false) {
@@ -772,7 +785,16 @@ const catalogPublisher$ = command(
           previous && {
             owner,
             hosts: previous.hosts.map((h) => {
-              return h.id === id ? { id, name: h.name, reading } : h;
+              if (h.id !== id) {
+                return h;
+              }
+              return {
+                id,
+                name: h.name,
+                reading,
+                renewing:
+                  reading === "subscribing" ? visibleRows(h) : undefined,
+              };
             }),
           }
         );
@@ -781,6 +803,12 @@ const catalogPublisher$ = command(
     return publish;
   },
 );
+
+function visibleRows(host: Host) {
+  return typeof host.reading === "object"
+    ? host.reading.sessions
+    : host.renewing;
+}
 
 async function prepareHosts(
   owner: string,
@@ -806,14 +834,10 @@ async function prepareHosts(
     const last = previous?.find((h) => {
       return h.id === host.id;
     });
-    const rows =
-      typeof last?.reading === "object"
-        ? last.reading.sessions
-        : last?.renewing;
     hosts.push({
       ...host,
       reading: pair?.computer ? "subscribing" : "unpaired",
-      renewing: pair?.computer ? rows : undefined,
+      renewing: pair?.computer && last ? visibleRows(last) : undefined,
     });
   }
   return { hosts, pairs };

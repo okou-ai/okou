@@ -100,20 +100,21 @@ export class AgentCatalogRelay {
     const peer = { access, socket };
     this.peers.set(id, peer);
     socket.accept();
-    const close = () => {
+    const close = (renewing = false) => {
       if (this.peers.get(id) !== peer) {
         return;
       }
       this.peers.delete(id);
       for (const [other, target] of this.peers) {
         if (this.allowed(peer, target)) {
-          this.send(other, { from: id, online: false });
+          this.send(other, { from: id, online: false, renewing });
         }
       }
     };
     const expiry = AbortSignal.timeout(lifetime);
     const expire = () => {
-      close();
+      // A planned host rotation invalidates its permits but not its rows.
+      close(access.role === "host");
       socket.close(4001, "Lease ended");
     };
     expiry.addEventListener("abort", expire, { once: true });
@@ -121,7 +122,9 @@ export class AgentCatalogRelay {
       expiry.removeEventListener("abort", expire);
       close();
     });
-    socket.addEventListener("error", close);
+    socket.addEventListener("error", () => {
+      close();
+    });
     socket.addEventListener("message", ({ data }) => {
       if (this.peers.get(id) !== peer) {
         return;
@@ -180,7 +183,12 @@ export class AgentCatalogRelay {
   }
   private send(
     id: string,
-    message: { from: string; box?: string; online?: boolean },
+    message: {
+      from: string;
+      box?: string;
+      online?: boolean;
+      renewing?: boolean;
+    },
   ) {
     const ws = this.peers.get(id)?.socket;
     if (ws?.readyState === 1) {

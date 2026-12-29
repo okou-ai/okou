@@ -222,17 +222,20 @@ export function createTerminalInput<T extends { type: string }>() {
   };
 }
 
-async function loadTerminalRuntime() {
-  const { init, Terminal, FitAddon } = await import("ghostty-web");
-  await init();
-  return { Terminal, FitAddon };
+export async function loadTerminalRuntime() {
+  const { Ghostty, Terminal, FitAddon } = await import("ghostty-web");
+  return { Terminal, FitAddon, ghostty: await Ghostty.load() };
 }
 
-// Share initialization (including failures) until the page is reloaded.
+// Shell snapshots share their runtime across redraws.
 export const terminalRuntime$ = computed(loadTerminalRuntime);
 
 function mountScreen(
-  { Terminal, FitAddon }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
+  {
+    Terminal,
+    FitAddon,
+    ghostty,
+  }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
   element: HTMLDivElement,
   send: (request: TerminalInput) => void,
   {
@@ -245,6 +248,7 @@ function mountScreen(
   signal: AbortSignal,
 ) {
   const term = new Terminal({
+    ghostty,
     fontSize: 14,
     cursorBlink: true,
     theme: { background: "#000000" },
