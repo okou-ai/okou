@@ -89,18 +89,19 @@ internal class ChatResourceRemovals(private val directory: File, private val dat
         key: String,
         target: ResourceRemovals,
         dispatcher: CoroutineDispatcher,
-        checkActive: () -> Unit,
         delete: suspend () -> Unit,
-    ) = lock.withLock {
-        // Admit on the caller's thread so a new lease cannot race the dispatch to IO.
-        checkActive()
-        withContext(NonCancellable + dispatcher) {
-            val previous = current(key)
-            record(key, previous.including(target))
-            delete()
-            record(key, previous.excluding(target))
+    ) =
+        withContext(NonCancellable) {
+            // Queue before dispatching to IO so the next owner cannot read ahead of us.
+            lock.withLock {
+                withContext(dispatcher) {
+                    val previous = current(key)
+                    record(key, previous.including(target))
+                    delete()
+                    record(key, previous.excluding(target))
+                }
+            }
         }
-    }
 
     suspend fun save(
         key: String,

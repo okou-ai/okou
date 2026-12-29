@@ -516,8 +516,9 @@ internal constructor(
             target: ResourceRemovals,
             delete: suspend (ChatCacheDao) -> Unit,
         ) {
+            checkActive()
             try {
-                removals.remove(key, target, dispatcher, ::checkActive) {
+                removals.remove(key, target, dispatcher) {
                     writeLock.withLock {
                         withDatabase(create = true) { db -> db.writeTransaction(delete) }
                     }
@@ -528,6 +529,7 @@ internal constructor(
                 // The exclusion remains in force. Let the caller evict independent resources.
                 Log.w("ChatCacheStore", "Could not delete withdrawn chat resources")
             }
+            currentCoroutineContext().ensureActive()
         }
 
         override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? =

@@ -5,12 +5,15 @@ import ai.okou.android.api.expectFailure
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -229,6 +232,43 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
         withArtifactCache(root) {
             assertEquals(fresh, it.loadArtifactCatalog(CHAT_PERSONAL))
             assertNull(it.loadArtifactCatalog(CHAT_IN_PROJECT))
+        }
+    }
+
+    @Test
+    fun removalWaitingForAnOlderOwnerSurvivesRetirementAndFailedDeletes() = runTest {
+        val root = temporary.newFolder()
+        withArtifactCache(root) {
+            it.seed(CHAT_PERSONAL)
+            it.seed(CHAT_IN_PROJECT)
+        }
+        failDeletes(root)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        ChatCacheStore(ApplicationProvider.getApplicationContext(), root, dispatcher).useCache {
+            store ->
+            // Enter both deletions before the dispatcher starts the first owner's disk IO.
+            val first = ChatArtifactCache(store.open(identity) { true })
+            val earlier =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    first.deleteArtifactCatalog(CHAT_PERSONAL)
+                }
+            val second = ChatArtifactCache(store.open(identity.copy(sessionId = "second")) { true })
+            val waiting =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    second.deleteArtifactCatalog(CHAT_IN_PROJECT)
+                }
+            store.withLease(identity.copy(sessionId = "replacement")) {
+                waiting.cancel()
+                assertNull(ChatArtifactCache(it).loadArtifactCatalog(CHAT_IN_PROJECT))
+            }
+            earlier.join()
+            waiting.join()
+        }
+        allowDeletes(root)
+        withArtifactCache(root) {
+            assertNull(it.loadArtifactCatalog(CHAT_PERSONAL))
+            assertNull(it.loadArtifactCatalog(CHAT_IN_PROJECT))
+            assertEquals(related, it.loadRelatedResources(CHAT_IN_PROJECT))
         }
     }
 
