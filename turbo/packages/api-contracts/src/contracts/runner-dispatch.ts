@@ -23,9 +23,8 @@ export const runnerDispatchEnvelopeSchema = object({
   completedPredecessorRunId: uuid().optional(),
   preferredHomeCheckout: object({
     predecessorRunId: uuid(),
+    // Absolute checkout deadline. Expiry does not relax the source check.
     waitUntil: number().int().nonnegative(),
-    // Opt in to homeBusy. Older receivers still use the short waitUntil.
-    handoffUntil: number().int().nonnegative().optional(),
   }).nullish(),
 });
 
@@ -35,7 +34,6 @@ export const runnerDispatchResponseSchema = object({
   runId: uuid(),
   disposition: zEnum([
     "busy",
-    "homeBusy",
     "pending",
     "accepted",
     "rejected",

@@ -32,7 +32,8 @@ use super::{
 };
 use crate::duration::duration_ms;
 use crate::home_image_cache::{
-    HomeCacheCheckoutResult, HomeImageLease, HomeImageLeaseIdentity, HomeImagePrepareRequest,
+    HomeCacheCheckoutResult, HomeImageLease, HomeImageLeaseIdentity, HomeImagePreparePolicy,
+    HomeImagePrepareRequest,
 };
 use crate::home_mount::ensure_home_drive_mounted;
 use crate::network_log_manager::NetworkLogSession;
@@ -579,7 +580,27 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
         prepared_run_payload,
         sandbox_prepared,
     } = hooks;
-    // The gate intentionally starts before every fresh preparation stage and remains held through
+    // A retiring process may still need the /complete response to release Home.
+    // Do not hold shared fresh-start tokens while waiting for that one entry.
+    let handoff = preparation != FreshPreparation::DiskReplacement
+        && matches!(
+            params.home_image_prepare_policy,
+            HomeImagePreparePolicy::TryCacheUntil(_)
+        );
+    let mut home_image = if handoff {
+        prepare_home_image(
+            context,
+            sandbox_id,
+            config,
+            params,
+            &controls.cancel,
+            telemetry,
+        )
+        .await
+    } else {
+        None
+    };
+    // The gate starts before ordinary fresh preparation and remains held through
     // the authenticated Agent-ready boundary. Current production tails span both factory work and
     // the later mount/restore/storage/bootstrap stages, so a narrower Firecracker-only gate would
     // allow the same cohort to reconverge before Agent readiness completes.
@@ -616,11 +637,17 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
     };
     controls.pre_spawn_admission_lease = Some(admission_lease);
     let prepare_started = Instant::now();
-    let mut home_image = if preparation == FreshPreparation::DiskReplacement {
-        None
-    } else {
-        prepare_home_image(context, sandbox_id, config, params, telemetry).await
-    };
+    if !handoff && preparation != FreshPreparation::DiskReplacement {
+        home_image = prepare_home_image(
+            context,
+            sandbox_id,
+            config,
+            params,
+            &controls.cancel,
+            telemetry,
+        )
+        .await;
+    }
     let previous_storage = home_image
         .as_ref()
         .and_then(HomeImageLease::previous_storage);
@@ -1115,6 +1142,7 @@ pub(super) async fn prepare_home_image(
     sandbox_id: SandboxId,
     config: &ExecutorConfig,
     params: &JobParams,
+    cancel: &CancellationToken,
     telemetry: &mut JobTelemetry,
 ) -> Option<HomeImageLease> {
     let cache = config.home_cache.as_ref()?;
@@ -1134,10 +1162,11 @@ pub(super) async fn prepare_home_image(
         home_drive_required: true,
     };
     let lease = cache
-        .prepare_with_policy(
+        .prepare_for_run(
             request,
             params.home_image_prepare_policy,
             params.required_home_source_run_id,
+            cancel,
         )
         .await;
     let prepare_error = home_image_prepare_error(lease.result());
@@ -2316,7 +2345,7 @@ pub(super) async fn register_proxy(
             None,
         );
     }
-    config.registry.observe_registration(publication);
+    config.registry.observe_publication(publication);
     Ok(network_log_session)
 }
 
@@ -2413,15 +2442,17 @@ pub(super) async fn unregister_proxy_registry(
     source_ip: &str,
     run_id: RunId,
 ) -> RunnerResult<()> {
-    unregister_proxy_registry_with_telemetry(config, source_ip, run_id, None).await
+    let publication = publish_proxy_removal(config, source_ip, run_id, None).await?;
+    publication.observe().await;
+    Ok(())
 }
 
-async fn unregister_proxy_registry_with_telemetry(
+async fn publish_proxy_removal(
     config: &ExecutorConfig,
     source_ip: &str,
     run_id: RunId,
     mut telemetry: Option<&mut JobTelemetry>,
-) -> RunnerResult<()> {
+) -> RunnerResult<proxy::RegistryPublication> {
     let result = if let Some(telemetry) = telemetry.as_deref_mut() {
         let started = tokio::time::Instant::now();
         let result = config
@@ -2445,7 +2476,7 @@ async fn unregister_proxy_registry_with_telemetry(
     if let Some(runtime_sync) = config.connector_runtime_sync.as_ref() {
         let started = tokio::time::Instant::now();
         runtime_sync.unregister_run(run_id).await;
-        if let Some(telemetry) = telemetry.as_deref_mut() {
+        if let Some(telemetry) = telemetry {
             telemetry.record(
                 "runner_host_cleanup_connector_runtime",
                 started.elapsed(),
@@ -2454,18 +2485,7 @@ async fn unregister_proxy_registry_with_telemetry(
             );
         }
     }
-    let publication = result?;
-    let started = tokio::time::Instant::now();
-    let observed = publication.observe().await;
-    if let (Some(telemetry), Some(confirmed)) = (telemetry, observed) {
-        telemetry.record(
-            "runner_host_cleanup_addon_observation",
-            started.elapsed(),
-            confirmed,
-            None,
-        );
-    }
-    Ok(())
+    result
 }
 
 /// Post-job cleanup: copy logs, unregister proxy registry.
@@ -2497,6 +2517,10 @@ pub(super) async fn post_job_cleanup(
         true,
         None,
     );
-    unregister_proxy_registry_with_telemetry(config, source_ip, context.run_id, Some(telemetry))
-        .await
+    let publication =
+        publish_proxy_removal(config, source_ip, context.run_id, Some(telemetry)).await?;
+    // Registry revocation and connector cleanup have completed. The addon
+    // checks the current file on requests, even if the receipt never arrives.
+    config.registry.observe_publication(publication);
+    Ok(())
 }

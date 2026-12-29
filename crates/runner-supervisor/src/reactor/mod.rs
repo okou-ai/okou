@@ -949,7 +949,6 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
             shared: &shared,
             provider: &provider_state,
             exec_config: &exec_config,
-            device_rate_limits: &capacity.device_rate_limits,
         },
         signals,
         startup::StartupInventory {

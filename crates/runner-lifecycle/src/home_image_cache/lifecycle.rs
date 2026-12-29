@@ -7,6 +7,7 @@ use nix::fcntl::Flock;
 use tokio::fs;
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::duration::duration_ms;
@@ -323,6 +324,7 @@ impl Drop for HomeReclamationGuard {
     }
 }
 
+#[derive(Clone)]
 struct HomeCacheLockObservation {
     identity: Arc<str>,
     owner: HomeCacheLockOwner,
@@ -561,6 +563,7 @@ impl HomeImageCache {
         &self,
         cache_key: &str,
         lock_policy: HomeImagePreparePolicy,
+        cancel: &CancellationToken,
     ) -> LifecycleResult<PrepareLockOutcome> {
         let before = self.local_entry_lock_observation(cache_key);
         if let TryLock::Acquired(lock) =
@@ -585,8 +588,41 @@ impl HomeImageCache {
             gate.enter_and_wait().await;
             return self.poll_prepare_lock(cache_key, before.as_ref()).await;
         }
-        self.acquire_prepare_lock_after_busy(cache_key, lock_policy, before)
-            .await
+        let HomeImagePreparePolicy::TryCacheUntil(deadline) = lock_policy else {
+            return self
+                .acquire_prepare_lock_after_busy(cache_key, lock_policy, before)
+                .await;
+        };
+        let started = Instant::now();
+        let busy = |since| {
+            PrepareLockOutcome::busy(
+                self.stable_local_entry_lock_owner(cache_key, before.as_ref()),
+                since,
+            )
+        };
+        if started >= deadline {
+            return Ok(busy(None));
+        }
+        // Local reclamation and a remote publisher share one deadline. Active
+        // local owners still decline immediately instead of polling the lock.
+        let checkout = async {
+            if before.is_some() || self.local_entry_lock_observation(cache_key).is_some() {
+                return self
+                    .acquire_prepare_lock_after_busy(cache_key, lock_policy, before.clone())
+                    .await;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(gate) = &self.prepare_lock_test_gate {
+                gate.enter_and_wait().await;
+            }
+            let lock = runner_host::lock::acquire(self.entry_lock_path(cache_key)).await?;
+            Ok(PrepareLockOutcome::Acquired(lock))
+        };
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Ok(busy(Some(started))),
+            result = timeout_at(deadline, checkout) => result.unwrap_or_else(|_| Ok(busy(Some(started)))),
+        }
     }
 
     async fn acquire_prepare_lock_after_busy(
@@ -792,12 +828,29 @@ impl HomeImageCache {
             .await
     }
 
-    /// Match a required producer under the entry lock before retaining image pins.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn prepare_with_policy(
         &self,
         request: HomeImagePrepareRequest<'_>,
         prepare_policy: HomeImagePreparePolicy,
         source_run_id: Option<RunId>,
+    ) -> HomeImageLease {
+        self.prepare_for_run(
+            request,
+            prepare_policy,
+            source_run_id,
+            &CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// Match a required producer under the entry lock before retaining image pins.
+    pub async fn prepare_for_run(
+        &self,
+        request: HomeImagePrepareRequest<'_>,
+        prepare_policy: HomeImagePreparePolicy,
+        source_run_id: Option<RunId>,
+        cancel: &CancellationToken,
     ) -> HomeImageLease {
         if prepare_policy == HomeImagePreparePolicy::SkipCache {
             return self
@@ -872,7 +925,10 @@ impl HomeImageCache {
         // Same-filesystem consumption moves existing blocks; allocation safety
         // belongs at the provider's fresh/copy boundary. Maintenance owns GC.
         let cache_key = common.cache_key(self, reuse_key);
-        let lock = match self.acquire_prepare_lock(&cache_key, prepare_policy).await {
+        let lock = match self
+            .acquire_prepare_lock(&cache_key, prepare_policy, cancel)
+            .await
+        {
             Ok(PrepareLockOutcome::Acquired(lock)) => lock,
             Ok(PrepareLockOutcome::Busy { owner, waited }) => {
                 if let Some(waited) = waited {

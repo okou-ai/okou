@@ -21,6 +21,7 @@ use super::job_activation::{
 };
 use super::job_spawn::JobResult;
 use crate::SharedFactory;
+use crate::activation::HomeCheckout;
 use crate::executor::BlankPoolSelection;
 use crate::job_acceptance::{
     AcceptanceRequest, AcceptedJob, AcceptedResource, LocalAcceptanceOutcome,
@@ -101,14 +102,7 @@ impl AcceptanceTasks {
             let outcome = match acceptance {
                 SuppliedAcceptance::Accepted(acceptance) => {
                     work.settle(Disposition::Accepted(acceptance.accepted_at));
-                    prepare_accepted(
-                        *acceptance,
-                        profile,
-                        context,
-                        work.preferred_home_source,
-                        work.completed_predecessor_run_id,
-                    )
-                    .await
+                    prepare_accepted(*acceptance, profile, context, work.home_checkout).await
                 }
                 SuppliedAcceptance::Rejected => {
                     work.settle(Disposition::Rejected);
@@ -193,7 +187,7 @@ impl AcceptanceTasks {
             .await;
             let outcome = match outcome {
                 LocalAcceptanceOutcome::Accepted(acceptance) => {
-                    prepare_accepted(*acceptance, job.profile, context, None, None).await
+                    prepare_accepted(*acceptance, job.profile, context, None).await
                 }
                 LocalAcceptanceOutcome::Deferred => AcceptanceTaskOutcome::Deferred,
             };
@@ -222,8 +216,8 @@ impl AcceptanceTasks {
     ) -> Result<JobActivationResult, AcceptanceConsumptionError> {
         let result = result.map_err(|_| AcceptanceConsumptionError::AcceptanceTask)?;
         match result.outcome {
-            AcceptanceTaskOutcome::Prepared(result, completed_predecessor) => (*result)
-                .dispatch(&self.context.spawn_ctx, jobs, completed_predecessor)
+            AcceptanceTaskOutcome::Prepared(result) => (*result)
+                .dispatch(&self.context.spawn_ctx, jobs)
                 .map_err(AcceptanceConsumptionError::Ownership),
             AcceptanceTaskOutcome::Finalizing(acceptance) => {
                 spawn_finalizing_activation(
@@ -270,7 +264,7 @@ pub(super) struct AcceptanceTaskResult {
 
 enum AcceptanceTaskOutcome {
     Finalizing(Box<UnconsumedFinalizingActivation>),
-    Prepared(Box<JobActivationResult>, Option<RunId>),
+    Prepared(Box<JobActivationResult>),
     Deferred,
     Failed(ReactorError),
     Panicked(Box<dyn Any + Send>),
@@ -280,8 +274,7 @@ async fn prepare_accepted(
     acceptance: AcceptedJob,
     profile: ExecutionProfile,
     context: Arc<AcceptanceContext>,
-    preferred_home_source: Option<RunId>,
-    completed_predecessor: Option<RunId>,
+    home_checkout: Option<HomeCheckout>,
 ) -> AcceptanceTaskOutcome {
     let AcceptedJob {
         job,
@@ -306,7 +299,7 @@ async fn prepare_accepted(
                     job,
                     cancellation,
                     handoff_context,
-                    preferred_home_source,
+                    home_checkout,
                     accepted_at,
                     profile_name,
                     rootfs_hash,
@@ -327,7 +320,7 @@ async fn prepare_accepted(
     let spawn_ctx = &context.spawn_ctx;
     let prepared = prepare_accepted_job(
         SandboxAcceptedJob {
-            preferred_home_source,
+            home_checkout,
             job,
             resource,
             cancellation,
@@ -345,7 +338,7 @@ async fn prepare_accepted(
         },
     );
     match AssertUnwindSafe(prepared).catch_unwind().await {
-        Ok(Ok(result)) => AcceptanceTaskOutcome::Prepared(Box::new(result), completed_predecessor),
+        Ok(Ok(result)) => AcceptanceTaskOutcome::Prepared(Box::new(result)),
         Ok(Err(error)) => AcceptanceTaskOutcome::Failed(error),
         Err(panic) => AcceptanceTaskOutcome::Panicked(panic),
     }

@@ -30,7 +30,9 @@ use super::job_spawn::{JobResult, SpawnContext, run_job};
 #[cfg(test)]
 use super::{OuterJobPanicPoint, maybe_panic_outer_job};
 use crate::SharedFactory;
-use crate::activation::{JobActivationGuard, JobActivationSetup, ReadyExecutionResource};
+use crate::activation::{
+    HomeCheckout, JobActivationGuard, JobActivationSetup, ReadyExecutionResource,
+};
 use crate::executor::{
     ExecutionFailure, FinalizingDiagnostics, FinalizingHandoffOutcome, FinalizingHandoffReason,
     RunnerPreSpawnPhase, RunnerPreSpawnTiming, validate_resume_session_id,
@@ -55,14 +57,13 @@ use crate::resource_budget::BudgetLease;
 use crate::telemetry::JobTelemetry;
 use runner_provider::ExecutionJob;
 use runner_provider::RunRegistration;
-use runner_types::ids::RunId;
 use runner_types::types::SandboxReuseResult;
 
 pub(super) struct FinalizingActivationRequest {
     pub(super) job: ExecutionJob,
     pub(super) cancellation: RunRegistration,
     pub(super) handoff_context: FinalizingHandoffContext,
-    pub(super) preferred_home_source: Option<RunId>,
+    pub(super) home_checkout: Option<HomeCheckout>,
     pub(super) accepted_at: Instant,
     pub(super) profile_name: String,
     pub(super) rootfs_hash: String,
@@ -117,7 +118,7 @@ async fn run_finalizing_activation(
         job,
         cancellation,
         mut handoff_context,
-        preferred_home_source,
+        home_checkout,
         accepted_at,
         profile_name,
         rootfs_hash,
@@ -369,25 +370,26 @@ async fn run_finalizing_activation(
         .is_none_or(|entry| entry.kind() == IdleSandboxKind::Blank);
     // Disk fallback keeps the dispatch's expected generation. For an ordinary
     // handoff, retain any source selected before unpark could change inventory.
-    let required_home_source_run_id = if home_fallback {
-        preferred_home_source
-            .or(handoff_context.completed_predecessor_run_id)
-            .or(selected_home_source_run_id)
-            .or_else(|| {
-                ctx.home_cache_snapshot
-                    .has_source_home_hint(
-                        &handoff_context.reuse_key,
-                        &profile_name,
-                        handoff_context.source_run_id,
-                    )
-                    .then_some(handoff_context.source_run_id)
-            })
+    let home_checkout = if home_fallback {
+        home_checkout.or_else(|| {
+            selected_home_source_run_id
+                .or_else(|| {
+                    ctx.home_cache_snapshot
+                        .has_source_home_hint(
+                            &handoff_context.reuse_key,
+                            &profile_name,
+                            handoff_context.source_run_id,
+                        )
+                        .then_some(handoff_context.source_run_id)
+                })
+                .map(HomeCheckout::from_source)
+        })
     } else {
         None
     };
     let mut activation = JobActivationGuard::new(
         JobActivationSetup {
-            required_home_source_run_id,
+            home_checkout,
             job,
             rootfs_hash,
             cancellation,
@@ -406,11 +408,12 @@ async fn run_finalizing_activation(
     );
     let (request, home_policy) = match AssertUnwindSafe(async {
         prepare_spawn_job_request(&mut activation, &ctx).await?;
-        let home_policy = if home_fallback && preferred_home_source.is_none() {
-            None
-        } else {
-            Some(home_prepare_policy_for_job(activation.setup()?, &ctx))
-        };
+        let home_policy =
+            if home_fallback && home_checkout.and_then(|home| home.wait_until).is_none() {
+                None
+            } else {
+                Some(home_prepare_policy_for_job(activation.setup()?, &ctx))
+            };
         finish_spawn_job_request(&mut activation).map(|request| (request, home_policy))
     })
     .catch_unwind()

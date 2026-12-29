@@ -59,7 +59,7 @@ interface CapturedDispatch {
 
 type DispatchDisposition = (
   envelope: DispatchEnvelope,
-) => "accepted" | "busy" | "homeBusy" | "rejected";
+) => "accepted" | "busy" | "rejected";
 
 interface RegisteredRunner {
   readonly runnerId: string;
@@ -349,12 +349,7 @@ function createRunnerRegistry(group: string) {
               runId: envelope.executionContext.runId,
               disposition,
             },
-            {
-              status:
-                disposition === "busy" || disposition === "homeBusy"
-                  ? 429
-                  : 200,
-            },
+            { status: disposition === "busy" ? 429 : 200 },
           );
         },
       ),
@@ -1015,14 +1010,6 @@ describe("Independent finalizing resource dispatch", () => {
           heartbeatGeneration: 8,
           hostname: fixture.runnerA.hostname,
           maxConcurrent: 1,
-          disposition: () => {
-            if (now() >= startedAt + 1650) {
-              return "accepted";
-            }
-            // Publication outlasts the capacity deadline by two responses.
-            mockNow(now() === startedAt ? startedAt + 1100 : startedAt + 1650);
-            return "homeBusy";
-          },
         }),
         fixture.registry.registerRunner({
           heartbeatGeneration: 2,
@@ -1043,14 +1030,10 @@ describe("Independent finalizing resource dispatch", () => {
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         replacement.heartbeatGeneration,
       );
-      expect(replacement.dispatches).toHaveLength(3);
-      for (const attempt of replacement.dispatches) {
-        expect(attempt.bytes).toBe(next.dispatch.bytes);
-      }
+      expect(replacement.dispatches).toHaveLength(1);
       expect(next.dispatch.envelope.preferredHomeCheckout).toStrictEqual({
         predecessorRunId: fixture.predecessor.runId,
         waitUntil: startedAt + 1000,
-        handoffUntil: startedAt + 3000,
       });
     },
   );
@@ -1079,17 +1062,9 @@ describe("Independent finalizing resource dispatch", () => {
         },
       ],
     });
-    let locked = true;
     const replacement = await fixture.registry.registerRunner({
       hostname: fixture.runnerA.hostname,
       heartbeatGeneration: 8,
-      disposition: () => {
-        if (!locked) {
-          return "accepted";
-        }
-        locked = false;
-        return "homeBusy";
-      },
     });
     const next = await fixture.launchChatRun({
       threadId: fixture.predecessor.threadId,
@@ -1098,11 +1073,9 @@ describe("Independent finalizing resource dispatch", () => {
     expect(next.dispatch.envelope.runnerId).toBe(replacement.runnerId);
     expect(next.dispatch.envelope.preferredHomeCheckout).toStrictEqual({
       predecessorRunId: fixture.predecessor.runId,
-      waitUntil: 0,
-      handoffUntil: startedAt + 3000,
+      waitUntil: startedAt + 1000,
     });
-    expect(replacement.dispatches).toHaveLength(2);
-    expect(replacement.dispatches[0]?.bytes).toBe(next.dispatch.bytes);
+    expect(replacement.dispatches).toHaveLength(1);
   });
 
   it("fences a generic disk hit after a skipped publication without a timed retry", async () => {

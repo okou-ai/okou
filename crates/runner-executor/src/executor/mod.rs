@@ -219,7 +219,7 @@ impl ExecutorConfig {
 
 /// Per-job sandbox parameters resolved from the profile config.
 pub struct JobParams {
-    /// Producer required by finalizing fallback; checked under the home entry lock.
+    /// Expected predecessor for disk checkout and eligible Session restore.
     pub required_home_source_run_id: Option<RunId>,
     pub profile_name: String,
     pub vcpu: u32,
@@ -968,7 +968,15 @@ pub async fn execute_job_reuse_with_hooks(
     }
 
     let home_image = if kind == IdleSandboxKind::Blank {
-        sandbox_run::prepare_home_image(&context, sandbox_id, config, params, &mut telemetry).await
+        sandbox_run::prepare_home_image(
+            &context,
+            sandbox_id,
+            config,
+            params,
+            &cancellation.any(),
+            &mut telemetry,
+        )
+        .await
     } else {
         match (config.home_cache.as_ref(), home_image) {
             (_, Some(home_image)) => Some(home_image),
