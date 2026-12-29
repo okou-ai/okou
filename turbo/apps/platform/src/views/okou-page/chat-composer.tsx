@@ -3910,6 +3910,28 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   ) : null;
 }
 
+function isStackedComposerTask(
+  task: ComposerTask | HomeExploreKind | null,
+): boolean {
+  return task === "image" || task === "presentation";
+}
+
+function composerFooterClassName(
+  hasVoiceDraft: boolean,
+  task: ComposerTask | HomeExploreKind | null,
+): string {
+  if (hasVoiceDraft) {
+    return "p-3";
+  }
+  if (isStackedComposerTask(task)) {
+    return "gap-y-1.5 px-4 pb-4 pt-1 composer-wide:gap-2";
+  }
+  if (task) {
+    return "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4";
+  }
+  return "px-4 pb-4 pt-1";
+}
+
 function ComposerIdleControls({
   signals,
   actions,
@@ -3924,14 +3946,17 @@ function ComposerIdleControls({
   const switches = useLastResolved(featureSwitches$);
   const imageOptions =
     imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
+  const stackedTask = isStackedComposerTask(task);
   return (
     <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
       <div
         className={cn(
           "text-muted-foreground",
-          task
-            ? "flex min-w-0 items-center composer-wide:contents"
-            : "contents",
+          stackedTask
+            ? "flex min-w-0 flex-1 items-center gap-1 composer-wide:contents"
+            : task
+              ? "flex min-w-0 items-center composer-wide:contents"
+              : "contents",
         )}
       >
         <ComposerAddMenuSlot signals={signals} />
@@ -3943,11 +3968,12 @@ function ComposerIdleControls({
           compact={task !== null}
         />
       </div>
-      {/* Wrap Add and Project together before the model picker can crowd the
-          task controls. Keep the tag and Send in one flex item on phones. */}
+      {/* Multi-parameter tasks take their own row above the actions in narrow
+          composers so model, size, format, and slide count stay readable.
+          Single-chip tasks stay on the action row with Send. */}
       <div
         className={
-          task
+          task && !stackedTask
             ? "flex flex-auto items-center composer-wide:contents"
             : "contents"
         }
@@ -3957,6 +3983,7 @@ function ComposerIdleControls({
             task={task}
             signals={signals}
             imageOptions={imageOptions}
+            stacked={stackedTask}
           >
             <ComposerTools signals={signals} />
           </ComposerTaskControls>
@@ -3964,7 +3991,7 @@ function ComposerIdleControls({
         <div
           className={cn(
             "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-            task && "@max-[22rem]/composer:gap-0",
+            task && !stackedTask && "@max-[22rem]/composer:gap-0",
           )}
         >
           <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
@@ -4014,11 +4041,7 @@ function ComposerFooter({
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
-        activeVoiceDraftStatus
-          ? "p-3"
-          : task
-            ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
-            : "px-4 pb-4 pt-1",
+        composerFooterClassName(activeVoiceDraftStatus !== null, task),
       )}
     >
       <VoiceDraftFooter

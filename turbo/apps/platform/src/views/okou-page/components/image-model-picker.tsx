@@ -264,9 +264,6 @@ function ImageModelDrawer({
   readonly onSelect: (value: ImageModel | "off") => void;
 }) {
   const valueLabel = off ? offLabel : current && imageModelLabel(current);
-  const vendor = options.find((option) => {
-    return option.value === current;
-  })?.vendor;
   return (
     <ComposerImageDrawer
       label={label}
@@ -276,21 +273,9 @@ function ImageModelDrawer({
           disabled={unavailable}
           aria-label={label}
           aria-description={valueLabel ?? undefined}
-          className="@container/model flex h-8 min-w-8 max-w-40 flex-1 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
+          className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
         >
-          {!off && vendor && (
-            <span className="@min-[4rem]/model:hidden">
-              <ImageModelLogo vendor={vendor} />
-            </span>
-          )}
-          <span
-            className={cn(
-              "truncate",
-              !off && vendor && "hidden @min-[4rem]/model:block",
-            )}
-          >
-            {valueLabel}
-          </span>
+          <span className="truncate">{valueLabel}</span>
           <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
         </button>
       }
@@ -516,7 +501,7 @@ function ImageModelSelect({
           // name truncates only when that line runs out; inline at the width
           // rule it keeps its 160px cap.
           composer
-            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
+            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40"
             : undefined
         }
       >

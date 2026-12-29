@@ -188,17 +188,17 @@ export function ComposerImageSize({
     <button
       type="button"
       aria-label={`${label} · ${value}`}
-      className="@max-[600px]/composer:@container/size flex h-8 min-w-8 basis-16 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover composer-wide:basis-auto composer-wide:shrink-0 composer-wide:gap-1.5 composer-wide:px-2"
+      className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover"
     >
       {selected ? (
         <PlatformIcon platform={selected.platform} />
       ) : (
-        <Scaling aria-hidden className="size-4" />
+        <Scaling aria-hidden className="size-4 shrink-0" />
       )}
       <span className="hidden composer-wide:inline">
         {selected ? dimensions(selected) : auto}
       </span>
-      <span className="hidden truncate @min-[3.5rem]/size:inline">
+      <span className="truncate composer-wide:hidden">
         {selected
           ? compactRatio(selected)
           : t(($) => {

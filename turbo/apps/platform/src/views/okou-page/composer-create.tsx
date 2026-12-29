@@ -52,6 +52,7 @@ export function ComposerChoiceChip({
   icon,
   label,
   labelClassName,
+  className,
   removeLabel,
   onRemove,
 }: {
@@ -59,6 +60,7 @@ export function ComposerChoiceChip({
   readonly icon: ReactNode;
   readonly label: string;
   readonly labelClassName: string;
+  readonly className?: string;
   readonly removeLabel: string;
   readonly onRemove: () => void;
 }) {
@@ -69,6 +71,7 @@ export function ComposerChoiceChip({
       className={cn(
         "group max-w-full",
         TASK_CONTROL_SHAPE,
+        className,
         CREATE_CONTROL_FOCUS,
       )}
       aria-label={removeLabel}
@@ -96,9 +99,11 @@ export function ComposerChoiceChip({
 function ComposerSelectedTask({
   signals,
   task,
+  stacked,
 }: {
   readonly signals: ComposerSignals;
   readonly task: ComposerTask | HomeExploreKind;
+  readonly stacked: boolean;
 }) {
   const { t } = useTranslation();
   const selectTask = useSet(signals.taskChips.selectTask$);
@@ -118,11 +123,19 @@ function ComposerSelectedTask({
   };
   const label = labels[task];
   const Icon = TASK_ICONS[task];
+  const showStackedLabel = stacked && task !== "presentation";
   return (
     <ComposerChoiceChip
       icon={<Icon size={16} />}
       label={label}
-      labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
+      className={showStackedLabel ? "@min-[18rem]/task:px-2.5" : undefined}
+      labelClassName={
+        task === "presentation"
+          ? "hidden"
+          : showStackedLabel
+            ? "hidden truncate @min-[18rem]/task:block composer-wide:block"
+            : TASK_CONTROL_LABEL
+      }
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -136,27 +149,37 @@ function ComposerSelectedTask({
   );
 }
 
-/** The tag takes the space between the other actions. Its controls can
- * adapt to the actual room left by the model picker and microphone. */
+/** The tag takes either its own row above the actions (for multi-parameter
+ * tasks in narrow composers) or the space beside Send. Its controls adapt to
+ * that container width. */
 export function ComposerTaskControls({
   task,
   imageOptions,
+  stacked = false,
   signals,
   children,
 }: {
   readonly task: ComposerTask | HomeExploreKind;
   readonly signals: ComposerSignals;
   readonly imageOptions: boolean;
+  readonly stacked?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
     // Reserve space for a tag with compact controls before the footer wraps.
-    <div className="@container/task flex min-w-28 flex-1 items-center gap-0.5 text-muted-foreground composer-wide:contents">
+    <div
+      className={cn(
+        "@container/task flex items-center text-muted-foreground composer-wide:contents",
+        stacked
+          ? "order-first min-w-0 basis-full gap-1.5"
+          : "min-w-28 flex-1 gap-0.5",
+      )}
+    >
       <div
         className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
         aria-hidden
       />
-      <ComposerSelectedTask signals={signals} task={task} />
+      <ComposerSelectedTask signals={signals} task={task} stacked={stacked} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
       )}
