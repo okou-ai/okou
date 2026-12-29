@@ -7,7 +7,7 @@ export const SUBSCRIPTION_CLIS = {
   claude: { name: getFrameworkDisplayName("claude-code"), version: "2.1.358" },
   antigravity: {
     name: getFrameworkDisplayName("antigravity"),
-    version: "1.6.4",
+    version: "1.6.5",
   },
 } satisfies Record<
   Exclude<V2ModelProvider, "built-in">,
