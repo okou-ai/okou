@@ -14,7 +14,7 @@ use guest_contracts::session_files::{
 };
 use guest_contracts::session_source::SessionSource;
 
-use super::{SessionArchiveError, SessionExtractionError};
+use super::{SessionArchiveError, SessionExtractionError, SessionOpenFailure, SessionOpenReason};
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
 const SUPERBLOCK_SIZE: usize = 1024;
@@ -116,7 +116,13 @@ pub fn extract_ext4_session_files(
     dest_root: &Path,
     staging_bytes: u64,
 ) -> Result<u64, SessionExtractionError> {
-    let at = |step| move |source| SessionExtractionError { step, source };
+    let at = |step| {
+        move |source| SessionExtractionError {
+            step,
+            open_failure: None,
+            source,
+        }
+    };
     let image_len = validate_ext4_superblock_clean(&image_file).map_err(at("superblock"))?;
     let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file))
@@ -129,9 +135,7 @@ pub fn extract_ext4_session_files(
     let mut files = Vec::with_capacity(2);
     let mut bytes = 0;
     for (index, path) in std::iter::once(rel).chain(sidecar).enumerate() {
-        if let Some(file) = open_verified_ext4_file(&fs, &path, index == 0, max_extract_bytes)
-            .map_err(at("open_session"))?
-        {
+        if let Some(file) = open_verified_ext4_file(&fs, &path, index == 0, max_extract_bytes)? {
             bytes += file.metadata().len();
             files.push((path, file));
         }
@@ -298,38 +302,64 @@ fn open_verified_ext4_file(
     rel: &Path,
     required: bool,
     max_extract_bytes: u64,
-) -> Result<Option<Ext4File>, SessionArchiveError> {
-    let label = if required {
-        "selected session file"
+) -> Result<Option<Ext4File>, SessionExtractionError> {
+    let (file_role, label) = if required {
+        ("main", "selected session file")
     } else {
-        "optional session sidecar"
+        ("wal", "optional session sidecar")
     };
-    let abs = ext4_abs_path(rel)?;
+    let failure = |reason, source| SessionExtractionError {
+        step: "open_session",
+        open_failure: Some(SessionOpenFailure { file_role, reason }),
+        source,
+    };
+    let invalid = |reason, detail: &str| {
+        failure(
+            reason,
+            SessionArchiveError::Invalid(format!("{label} {detail}")),
+        )
+    };
+    let abs = ext4_abs_path(rel).map_err(|e| failure(SessionOpenReason::InvalidPath, e))?;
     let meta = match fs.symlink_metadata(abs.as_str()) {
         Ok(meta) => meta,
         Err(Ext4Error::NotFound) if !required => return Ok(None),
         Err(Ext4Error::NotFound) => {
-            return Err(SessionArchiveError::Invalid(format!("{label} not found")));
+            return Err(invalid(SessionOpenReason::Missing, "not found"));
         }
-        Err(error) => return Err(map_ext4_read_error(error)),
+        Err(error) => {
+            return Err(failure(
+                SessionOpenReason::LookupFailed,
+                map_ext4_read_error(error),
+            ));
+        }
     };
-    if !meta.file_type().is_regular_file() || (required && meta.len() == 0) {
-        return Err(SessionArchiveError::Invalid(format!(
-            "{label} must be a non-empty regular file"
-        )));
+    if !meta.file_type().is_regular_file() {
+        return Err(invalid(
+            SessionOpenReason::NotRegular,
+            "must be a regular file",
+        ));
+    }
+    if required && meta.len() == 0 {
+        return Err(invalid(SessionOpenReason::Empty, "must be non-empty"));
     }
     if meta.len() > max_extract_bytes {
-        return Err(SessionArchiveError::LimitExceeded(format!(
-            "{label} ({} bytes) exceeds limit ({max_extract_bytes})",
-            meta.len()
-        )));
+        return Err(failure(
+            SessionOpenReason::TooLarge,
+            SessionArchiveError::LimitExceeded(format!(
+                "{label} ({} bytes) exceeds limit ({max_extract_bytes})",
+                meta.len()
+            )),
+        ));
     }
 
-    let file = fs.open(abs.as_str()).map_err(map_ext4_read_error)?;
+    let file = fs
+        .open(abs.as_str())
+        .map_err(|e| failure(SessionOpenReason::OpenFailed, map_ext4_read_error(e)))?;
     if file.metadata() != &meta {
-        return Err(SessionArchiveError::Invalid(format!(
-            "{label} changed during selection"
-        )));
+        return Err(invalid(
+            SessionOpenReason::MetadataChanged,
+            "changed during selection",
+        ));
     }
     Ok(Some(file))
 }

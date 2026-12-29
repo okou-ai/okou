@@ -288,7 +288,8 @@ async fn invalid_image_permissions_are_not_repaired_and_collection_resumes_after
 #[tokio::test]
 async fn missing_native_file_is_attributed_without_leaking_the_session_or_losing_the_home() {
     let fixture = Fixture::new().await;
-    let producer = promote_session_image(&fixture, THREAD, 0, EXT4_SIZE, |_| {}).await;
+    let producer =
+        promote_session_image(&fixture, THREAD, 0, EXT4_SIZE, claude_source(), |_| {}).await;
     let server = MockServer::start();
     let cache = collector(&fixture.cache, server.base_url());
     space(&cache, 65);
@@ -297,6 +298,8 @@ async fn missing_native_file_is_attributed_without_leaking_the_session_or_losing
     let warning = find_captured_event(&events, STAGING_WARNING).unwrap();
     assert_eq!(warning.fields["step"], "open_session");
     assert_eq!(warning.fields["error_kind"], "InvalidData");
+    assert_eq!(warning.fields["framework"], "claude-code");
+    assert_eq!(warning.fields["open_reason"], "Missing");
     assert_eq!(
         warning.fields["cache_key"],
         cache.scoped_cache_key(PROFILE, THREAD, EXT4_SIZE)
@@ -322,6 +325,88 @@ async fn missing_native_file_is_attributed_without_leaking_the_session_or_losing
         )
         .await;
     assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+}
+
+#[tokio::test]
+async fn missing_pi_file_skips_repeat_extraction_but_allows_a_new_generation() {
+    use raw_http_test_support::clock::advance_timer_phase;
+
+    const PI_ID: &str = "pi-private";
+    let fixture = Fixture::new().await;
+    let server = MockServer::start();
+    let grants = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let cache = collector(&fixture.cache, server.base_url());
+    let source = SessionSource::Pi {
+        id: PI_ID.into(),
+        file: "/home/user/.pi/agent/sessions/--home-user-workspace--/selected.jsonl".into(),
+    };
+    // Pi can report a path before the first message creates the file.
+    promote_session_image(&fixture, THREAD, 0, EXT4_SIZE, source.clone(), |_| {}).await;
+    space(&cache, 65);
+    let (result, first) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    let warning = find_captured_event(&first, STAGING_WARNING).unwrap();
+    assert_eq!(warning.fields["step"], "open_session");
+    assert_eq!(warning.fields["framework"], "pi");
+    assert_eq!(warning.fields["file_role"], "main");
+    assert_eq!(warning.fields["open_reason"], "Missing");
+    assert!(
+        warning
+            .fields
+            .values()
+            .all(|v| !v.contains(PI_ID) && !v.contains(".pi/") && !v.contains("selected.jsonl"))
+    );
+
+    advance_timer_phase(std::time::Duration::from_secs(61)).await;
+    let (result, repeat) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    assert!(find_captured_event(&repeat, STAGING_WARNING).is_none());
+    assert!(entry(&cache).metadata().exists());
+    grants.assert_calls(0);
+
+    space(&cache, 150);
+    promote_session_image(&fixture, THREAD, 1, EXT4_SIZE, source, |path| {
+        let session = format!(
+            "{}\n{}\n",
+            json!({"type":"session","id":PI_ID,"version":3,"cwd":"/home/user/workspace"}),
+            json!({"type":"message","id":"m1","parentId":null,"message":{"role":"user","content":"hello"}}),
+        );
+        fs::write(path, session).unwrap();
+    })
+    .await;
+    collect_and_check_delivery(&cache, "Committed", false).await;
+    grants.assert_calls(1);
+}
+
+#[tokio::test]
+async fn changing_the_selected_session_retries_the_same_image_immediately() {
+    let fixture = Fixture::new().await;
+    promote_real_ext4(&fixture, THREAD, "available").await;
+    let server = MockServer::start();
+    let grants = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let cache = collector(&fixture.cache, server.base_url());
+    let path = entry(&cache).metadata();
+    let original = fs::read(&path).unwrap();
+    let mut metadata: Value = serde_json::from_slice(&original).unwrap();
+    metadata["business"]["sessionSource"] = json!({"ClaudeCode":"other-session"});
+    fs::write(&path, serde_json::to_vec(&metadata).unwrap()).unwrap();
+    space(&cache, 65);
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    let warning = find_captured_event(&events, STAGING_WARNING).unwrap();
+    assert_eq!(warning.fields["open_reason"], "Missing");
+    assert!(path.exists());
+    grants.assert_calls(0);
+
+    fs::write(path, original).unwrap();
+    collect_and_check_delivery(&cache, "Committed", false).await;
+    grants.assert_calls(1);
 }
 
 #[tokio::test]
