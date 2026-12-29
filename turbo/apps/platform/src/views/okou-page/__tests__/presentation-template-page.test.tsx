@@ -146,6 +146,9 @@ test("presentation-template-page-004 a cover opens its preview from both keyboar
   }
   expect(editor).not.toHaveTextContent(deck.title);
   await userEvent.keyboard("{Tab}");
+  const colors = await findAction("button", "Color Play · " + deck.title, page);
+  expect(colors).toHaveFocus();
+  await userEvent.keyboard("{Tab}");
   const use = await findAction("button", "Use template " + deck.title, page);
   expect(use).toHaveFocus();
   await userEvent.keyboard("{Enter}");

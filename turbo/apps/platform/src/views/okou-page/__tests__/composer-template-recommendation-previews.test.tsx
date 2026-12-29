@@ -165,8 +165,11 @@ test("composer-template-recommendation-previews-003 the shelf preview is reachab
     [FeatureSwitchKey.PresentationTemplatePage]: false,
   });
   const select = await findAction("button", title);
+  const colors = await findAction("button", "Color Play · " + title);
   const open = await findAction("button", "Preview template " + title);
   select.focus();
+  await userEvent.keyboard("{Tab}");
+  expect(colors).toHaveFocus();
   await userEvent.keyboard("{Tab}");
   expect(open).toHaveFocus();
   for (const key of ["{Enter}", "[Space]"]) {

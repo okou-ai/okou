@@ -63,7 +63,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ImageGenerationNativeCopy,
-    FeatureSwitchKey.PresentationColorThemes,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
@@ -90,6 +89,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.NewYear, "released"],
     [FeatureSwitchKey.ComposerWebsiteCategories, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
+    [FeatureSwitchKey.PresentationColorThemes, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
