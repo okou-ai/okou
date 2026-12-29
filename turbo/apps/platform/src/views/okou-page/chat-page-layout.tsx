@@ -36,8 +36,9 @@ export function ChatPageLayout({
       {desktop && (
         <PanelHeader
           className={cn(
-            "h-14 justify-between gap-0 border-b-0 bg-transparent py-0 mac-window:gap-x-10",
-            panelToggle ? "pl-6" : "px-6",
+            "h-14 justify-between gap-0 bg-transparent py-0 mac-window:gap-x-10",
+            // Match the panel's right inset and reserve its divider height.
+            panelToggle ? "border-transparent pl-6" : "border-b-0 px-6",
             panelToggle === "show" && "@container/chat-header",
           )}
         >

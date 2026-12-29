@@ -560,6 +560,8 @@ function useWorkspacePanel(): WorkspacePanel {
     return {
       open: true,
       content: <WorkspacePanelStart onClose={close} />,
+      // The guide takes over the toggle immediately, even on the first open.
+      animateEntry: false,
     };
   }
   if (library) {
