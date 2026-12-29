@@ -218,11 +218,33 @@ final class SearchExcerptTests: XCTestCase {
     for source in [
       "```html\n<p hidden>Draft</p>\n```",
       "```html-preview\n<p hidden>Draft</p>",
+      "~~~html-preview\n<p hidden>Draft</p>\n    ~~~",
+      "> ~~~html-preview\n> <p hidden>Draft</p>\n> > ~~~",
       "````markdown\n```html-preview\n<p hidden>Draft</p>\n```\n````"
     ] {
       let result = try await search("Draft", in: source)
       XCTAssertTrue(String(result.snippet.characters).contains("<p hidden>Draft</p>"))
       XCTAssertEqual(highlights(result), ["Draft"])
     }
+  }
+
+  func testClosingIndentationIsRelativeToTheListItem() async throws {
+    let source = "1. ~~~html-preview\n   <p hidden>Draft</p><p>Roadmap</p>\n      ~~~"
+    let result = try await search("Draft", in: source)
+    XCTAssertTrue(String(result.snippet.characters).contains("Roadmap"))
+    XCTAssertFalse(String(result.snippet.characters).contains("Draft"))
+    XCTAssertEqual(highlights(result), [])
+  }
+
+  func testStandaloneRecapHighlightsTheStepWithoutTheDiagram() async throws {
+    let source = """
+      ```workflow-recap
+      {"version":1,"name":"daily","displayName":null,"recap":{
+        "mermaid":"graph TD; A[Sales]-->B","steps":[{"title":"Sales"}],"outputs":[]}}
+      ```
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… daily Sales …")
+    XCTAssertEqual(highlights(result), ["Sales"])
   }
 }

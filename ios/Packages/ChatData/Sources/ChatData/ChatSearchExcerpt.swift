@@ -121,12 +121,13 @@ private struct SearchBlock {
 
   static func read(_ source: String) -> [Self] {
     // Saved recaps are standalone messages. An example in prose is still code.
-    if source.hasPrefix("```workflow-recap\n"), source.utf16.count <= 24_000,
+    let header = "```workflow-recap\n"
+    if source.hasPrefix(header), source.utf16.count <= 24_000,
       let closing = source.range(of: "\n```", options: .backwards),
       source[closing.upperBound...].unicodeScalars.allSatisfy(
         CharacterSet.ecmaScriptWhitespace.contains),
-      let json = ChatCodeFence.body(in: source[..<closing.upperBound]),
-      let fields = cardFields(in: json, read: workflow)
+      let fields = cardFields(
+        in: source[..<closing.lowerBound].dropFirst(header.count), read: workflow)
     {
       // A saved recap owns the entire message, including any whitespace after its fence.
       return [Self(range: source.startIndex..<source.endIndex, content: .card(fields))]
@@ -145,7 +146,7 @@ private struct SearchBlock {
         case .codeBlock(let language) = component.kind,
         let position = run.markdownSourcePosition, var range = Range(position, in: source),
         range.lowerBound >= (blocks.last?.range.upperBound ?? source.startIndex),
-        let body = ChatCodeFence.body(in: source[range], nested: components.count > 1)
+        let body = ChatCodeFence.body(in: source[range], parsed: markdown[run.range].characters)
       else { continue }
       let content: Content
       switch language {

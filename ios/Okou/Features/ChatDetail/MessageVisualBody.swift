@@ -15,13 +15,14 @@ enum MessageVisualBody {
     var cursor = content.startIndex
     var previousID: Int?
     for run in content.runs {
-      guard let components = run.presentationIntent?.components, let component = components.first,
+      guard let component = run.presentationIntent?.components.first,
         case .codeBlock(let language) = component.kind,
         language == "mermaid" || (language == "html-preview" && action != nil),
         component.identity != previousID,
         let position = run.markdownSourcePosition, let sourceRange = Range(position, in: source)
       else { continue }
-      let closed = ChatCodeFence.body(in: source[sourceRange], nested: components.count > 1) != nil
+      let closed =
+        ChatCodeFence.body(in: source[sourceRange], parsed: content[run.range].characters) != nil
       guard closed || (language == "html-preview" && action?.isStreaming == true) else { continue }
       previousID = component.identity
       // Source positions and presentation intents come from the Markdown parser, so quoted

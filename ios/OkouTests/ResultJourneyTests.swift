@@ -217,16 +217,19 @@ final class ResultJourneyTests: XCTestCase {
   private var unfinished: String { "~~~html-preview\n<h1>Report</h1>\n" }
 
   func testPartialHTMLWaitsForTheClosingFenceBeforeItCanRun() async throws {
-    let parts = try await render(unfinished, streaming: true)
-    guard case .htmlPreview(let html, _, _) = parts.first else {
-      return XCTFail("Missing placeholder")
+    for expected in ["<h1>Report</h1>", "<h1>Report</h1>\n    ~~~"] {
+      let source = "~~~html-preview\n" + expected + "\n"
+      let parts = try await render(source, streaming: true)
+      guard case .htmlPreview(let html, _, _) = parts.first else {
+        return XCTFail("Missing placeholder")
+      }
+      XCTAssertNil(html)
+      let ready = try await render(source + "~~~", streaming: true)
+      guard case .htmlPreview(let content, _, _) = ready.first else {
+        return XCTFail("Missing preview")
+      }
+      XCTAssertEqual(content, expected)
     }
-    XCTAssertNil(html)
-    let ready = try await render(unfinished + "~~~", streaming: true)
-    guard case .htmlPreview(let content, _, _) = ready.first else {
-      return XCTFail("Missing preview")
-    }
-    XCTAssertEqual(content, "<h1>Report</h1>")
   }
 
   func testInterruptedHTMLIsReadableAsSource() async throws {
