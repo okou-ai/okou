@@ -1093,8 +1093,6 @@ extension AppDelegate {
     case .revealChrome:
       guard model.chromeAvailable, model.runtime.status == "online", !model.busy else { return }
       model.showChromeFolder()
-    case .syncSubscription:
-      model.syncAntigravitySubscription()
     case .goOnline, .goOffline:
       guard !model.busy, model.ready, !["disabled", "connecting", "stopping"].contains(model.runtime.status),
         model.online != (request.action == .goOnline)

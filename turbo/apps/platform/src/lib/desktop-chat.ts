@@ -65,8 +65,7 @@ export type MacPanel =
 
 export type MacConfirmation =
   | {
-      readonly action:
-        "goOnline" | "goOffline" | "syncSubscription" | "stopAllChrome";
+      readonly action: "goOnline" | "goOffline" | "stopAllChrome";
     }
   | { readonly action: "stopChromeProfile"; readonly profileId: string };
 

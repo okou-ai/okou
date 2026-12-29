@@ -225,7 +225,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
     let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
-    for action in ["goOnline", "goOffline", "stopAllChrome", "syncSubscription", "revealChrome"] {
+    for action in ["goOnline", "goOffline", "stopAllChrome", "revealChrome"] {
       XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
       XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
     }

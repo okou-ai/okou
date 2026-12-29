@@ -346,7 +346,6 @@ test("only confirmed settings accept bounded names and explicit targets", () => 
   for (const action of [
     "goOnline",
     "goOffline",
-    "syncSubscription",
     "stopAllChrome",
     "revealChrome",
   ]) {

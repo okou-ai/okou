@@ -256,13 +256,7 @@ function settingRequest(request) {
     return validId(profileId) ? { action, profileId } : null;
   if (
     profileId !== undefined ||
-    ![
-      "goOnline",
-      "goOffline",
-      "syncSubscription",
-      "stopAllChrome",
-      "revealChrome",
-    ].includes(action)
+    !["goOnline", "goOffline", "stopAllChrome", "revealChrome"].includes(action)
   )
     return null;
   return { action };

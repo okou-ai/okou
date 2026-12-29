@@ -134,6 +134,7 @@ interface MacAccountProps {
 
 function MacSubscription({ settings, busy }: MacAccountProps) {
   const { t } = useTranslation();
+  const open = useSet(openMacPanel$);
   return (
     <section className="flex flex-col gap-3">
       <SettingsSectionHeading
@@ -160,16 +161,18 @@ function MacSubscription({ settings, busy }: MacAccountProps) {
           )
         }
       >
-        <MacConfirmButton
-          request={{ action: "syncSubscription" }}
+        <Button
+          size="sm"
+          variant="neutral"
           disabled={settings.syncing || busy}
-          label={t(($) => {
+          onClick={() => {
+            open("confirmSync");
+          }}
+        >
+          {t(($) => {
             return settings.syncing ? $.thisMac.syncing : $.thisMac.sync;
           })}
-          description={t(($) => {
-            return $.thisMac.syncHint;
-          })}
-        />
+        </Button>
       </PreferenceCardRow>
     </section>
   );

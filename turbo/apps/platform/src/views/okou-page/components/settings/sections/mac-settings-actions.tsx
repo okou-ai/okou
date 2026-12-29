@@ -35,7 +35,6 @@ import {
 const legacyPanels = {
   goOnline: "online",
   goOffline: "offline",
-  syncSubscription: "confirmSync",
   stopAllChrome: "stopAllProfiles",
 } as const;
 

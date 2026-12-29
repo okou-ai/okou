@@ -535,7 +535,7 @@ function connectedMac(profiles = [workProfile()]) {
     status: "online",
     permissionsReady: true,
     connectionId: localId,
-    settings: { ...macSettings(), antigravity: true, profiles },
+    settings: { ...macSettings(), profiles },
   });
 }
 
@@ -649,18 +649,16 @@ test("stopping tasks confirms either one Chrome profile or all active profiles i
   expect(open).not.toHaveBeenCalled();
 });
 
-test("connection changes and subscription sync require confirmation inside General", async () => {
+test("connection changes require confirmation inside General", async () => {
   const { open, applySetting, update } = connectedMac();
   await setupPage({ context, path: "/?settings=app-general" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await decideMacAction(settings, "Sync subscription", false);
+  await decideMacAction(settings, "Go offline", false);
   expect(applySetting).not.toHaveBeenCalled();
-  await decideMacAction(settings, "Sync subscription");
   await decideMacAction(settings, "Go offline");
   update({ status: "offline" });
   await decideMacAction(settings, "Go online");
   expect(applySetting.mock.calls).toStrictEqual([
-    [{ action: "syncSubscription" }],
     [{ action: "goOffline" }],
     [{ action: "goOnline" }],
   ]);

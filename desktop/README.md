@@ -35,9 +35,9 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Confirm going online or offline, syncing a subscription and stopping Chrome
-tasks inside Settings. Electron requires a trusted activation of the matching
-control and profile. Older chat clients still request a native prompt.
+Confirm going online or offline and stopping Chrome tasks inside Settings.
+Electron requires a trusted activation of the matching control and profile.
+Older chat clients still request a native prompt.
 Only a trusted click can change the keep-awake preference. Chat receives
 display state over the private pipe. It never receives native session credentials.
 
