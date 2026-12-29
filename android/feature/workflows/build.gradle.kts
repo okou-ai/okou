@@ -16,6 +16,7 @@ dependencies {
     api(project(":core:network"))
     api(project(":core:ui"))
     api(libs.lifecycle.viewmodel.ktx)
+    implementation(project(":core:action-cards"))
     implementation(project(":core:api-workflows"))
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)

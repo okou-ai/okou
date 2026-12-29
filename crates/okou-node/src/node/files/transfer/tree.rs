@@ -9,12 +9,14 @@ mod tests;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::StatusCode;
+use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+use tokio_util::io::{InspectReader, InspectWriter};
 
 use super::{Error, Native, Offer, TransferError, native, stream};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
@@ -28,9 +30,52 @@ use crate::node::{
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
-const MAX_ENTRIES: usize = 64;
+const WINDOW_HEADER: HeaderName = HeaderName::from_static("okou-tree-window");
+const LIMITED_ENTRIES: usize = 64;
+const MAX_ENTRIES: usize = 256;
+const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
+const WINDOWS: [usize; 4] = [LIMITED_ENTRIES, MAX_ENTRIES, 4 * MAX_ENTRIES, MAX_WINDOW];
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
+
+fn window_for(soft_limit: libc::rlim_t) -> usize {
+    // Keep the window within a quarter of the descriptor budget, leaving
+    // room for open directories and simultaneous transfers.
+    WINDOWS
+        .into_iter()
+        .rev()
+        .find(|&n| (4 * n) as libc::rlim_t <= soft_limit)
+        .unwrap_or(LIMITED_ENTRIES)
+}
+
+fn local_window() -> usize {
+    window_for(crate::config::open_file_limit().map_or(0, |limit| limit.rlim_cur))
+}
+
+fn window_limit(headers: &HeaderMap) -> files::Result<usize> {
+    WINDOWS
+        .into_iter()
+        .find(|&n| headers.get(WINDOW_HEADER) == Some(&HeaderValue::from(n)))
+        .ok_or(Error::BadRequest("Invalid tree window limit"))
+}
+
+fn response_window(headers: &HeaderMap) -> files::Result<usize> {
+    let selected = window_limit(headers)?;
+    // Clamping here would make peers wait for the other side at different
+    // frame boundaries. Only the host may choose the smaller window.
+    if selected > local_window() {
+        return Err(Error::BadRequest(
+            "Tree window exceeds the advertised limit",
+        ));
+    }
+    Ok(selected)
+}
+
+// A short array (including a split at 64 KiB), the end of the tree, or the
+// negotiated entry limit ends a window. No extra round trip or delimiter.
+fn more_frames(frame_len: usize, total: usize, limit: usize, open: bool) -> bool {
+    frame_len == MAX_ENTRIES && total < limit && open
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -47,36 +92,87 @@ struct Open {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
-    File { name: String, file: Offer },
-    Directory { name: String, directory: Offer },
-    Link { name: String, target: String },
+    File(String, #[serde(with = "attributes")] Offer),
+    SameAttrs(String, u64),
+    Directory(String, #[serde(with = "attributes")] Offer),
+    Link(String, String),
     Leave,
 }
 
-impl Entry {
-    fn bytes(&self) -> u64 {
-        match self {
-            Entry::File { file, .. } => file.stamp.size,
-            _ => 0,
-        }
+// Keep one copy of the validation rules in Offer. Tree frames repeat these
+// fields thousands of times, so only the tree wire format omits their names.
+mod attributes {
+    use super::super::{Offer, Stamp};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        offer: &Offer,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let Stamp {
+            size,
+            mtime,
+            mtime_ns,
+        } = offer.stamp;
+        (size, mtime, mtime_ns, offer.mode).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Offer, D::Error> {
+        let (size, mtime, mtime_ns, mode) = Deserialize::deserialize(deserializer)?;
+        Ok(Offer {
+            stamp: Stamp {
+                size,
+                mtime,
+                mtime_ns,
+            },
+            mode,
+        })
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Decision {
-    Copy,
-    Skip,
-    Compare,
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Requests {
+    copy: Vec<usize>,
+    compare: Vec<usize>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum ResponseFrame {
-    Decisions { decisions: Vec<Decision> },
+    Requests(Requests),
     Failure { failed: serde_json::Value },
+}
+
+// Both endpoints split the same ordered set of requested files. A single
+// large file can stream on its own. Even an all-skip window needs a commit.
+fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
+    let mut batches = Vec::new();
+    let mut current = Vec::new();
+    let mut bytes = 0u64;
+    for copy in copies {
+        let len = size(&copy);
+        if !current.is_empty()
+            && (current.len() == MAX_ENTRIES || bytes.saturating_add(len) > MAX_BYTES)
+        {
+            batches.push(std::mem::take(&mut current));
+            bytes = 0;
+        }
+        bytes += len;
+        current.push(copy);
+    }
+    batches.push(current);
+    batches
+}
+
+// Group ordinary files into one bounded block. A very large file streams
+// directly, and short writes avoid compression setup and length framing.
+fn packed(size: u64) -> bool {
+    (4096..=MAX_BYTES).contains(&size)
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -84,7 +180,12 @@ pub struct Stats {
     pub files: u64,
     pub skipped: u64,
     pub bytes: u64,
+    pub payload_bytes: u64,
     pub batches: u64,
+    pub manifest_frames: u64,
+    pub manifest_windows: u64,
+    pub comparison_batches: u64,
+    pub control_bytes: u64,
 }
 
 fn check_name(name: &str) -> files::Result<()> {
@@ -133,13 +234,20 @@ impl Endpoint {
 
     async fn transfer(
         self,
-        io: http::UpgradedIo,
+        io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
+        window: usize,
     ) -> Result<Stats, TransferError> {
-        match self {
-            Self::Send(path) => send::tree(io, path).await,
-            Self::Receive(root) => receive::tree(io, root, caches).await,
-        }
+        // Count the actual upgraded stream, including digests and receipts in both directions.
+        let (mut read, mut written) = (0_u64, 0_u64);
+        let io = InspectReader::new(io, |data| read += data.len() as u64);
+        let io = InspectWriter::new(io, |data| written += data.len() as u64);
+        let mut stats = match self {
+            Self::Send(path) => send::tree(io, path, window).await,
+            Self::Receive(root) => receive::tree(io, root, caches, window).await,
+        }?;
+        stats.control_bytes = read + written - stats.payload_bytes;
+        Ok(stats)
     }
 }
 
@@ -178,10 +286,12 @@ impl Drop for Activity {
 
 pub(super) async fn accept(
     host: Native<'_>,
+    headers: &HeaderMap,
     bytes: &[u8],
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
+    let limit = window_limit(headers)?.min(local_window());
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -210,7 +320,7 @@ pub(super) async fn accept(
         Direction::Download => Endpoint::Send(path),
     };
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref(), limit).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -220,7 +330,10 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    Ok(http::upgrade_response(PROTOCOL, &[]))
+    Ok(http::upgrade_response(
+        PROTOCOL,
+        &[(WINDOW_HEADER, HeaderValue::from(limit))],
+    ))
 }
 
 fn request(
@@ -233,6 +346,7 @@ fn request(
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
+        .header(WINDOW_HEADER, local_window())
         .header("Content-Type", "application/json")
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
@@ -255,12 +369,13 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
+    let limit = response_window(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None).await
+    local.transfer(io, None, limit).await
 }
 
 impl IrohSession {

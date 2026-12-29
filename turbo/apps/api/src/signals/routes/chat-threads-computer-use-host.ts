@@ -67,13 +67,13 @@ const updateComputerUseHostInner$ = command(
     }
     signal.throwIfAborted();
 
-    const hostId = body.data.computerUseHostId;
-    if (hostId !== null && body.data.cloudBrowserEnabled === true) {
+    const connectionId = body.data.computerUseHostId;
+    if (connectionId !== null && body.data.cloudBrowserEnabled === true) {
       return badRequestMessage(
         "Cloud browser and Computer Use cannot be enabled together",
       );
     }
-    if (hostId !== null) {
+    if (connectionId !== null) {
       return notFound("Computer-use host not found");
     }
 

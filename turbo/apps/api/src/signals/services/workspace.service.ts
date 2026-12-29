@@ -70,12 +70,12 @@ export function mergeWorkspaceSkills(
 }
 
 function activeOwnedHostWhere(params: {
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly orgId: string;
   readonly userId: string;
 }) {
   return and(
-    eq(computerUseHosts.id, params.hostId),
+    eq(computerUseHosts.id, params.connectionId),
     eq(computerUseHosts.orgId, params.orgId),
     eq(computerUseHosts.userId, params.userId),
     isNull(computerUseHosts.revokedAt),
@@ -91,16 +91,16 @@ const publishHostWorkspacesChangedIfConnected$ = command(
       | {
           readonly id: string;
           readonly connectionGeneration: number;
-          readonly supportedCapabilities: readonly string[];
+          readonly hostKind: typeof computerUseHosts.$inferSelect.hostKind;
         }
       | undefined,
   ): void => {
-    if (host && host.connectionGeneration > 0) {
+    if (host?.hostKind === "desktop" && host.connectionGeneration > 0) {
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
-        hostId: host.id,
-        supportedCapabilities: host.supportedCapabilities,
+        connectionId: host.id,
+        hostKind: host.hostKind,
         connectionGeneration: host.connectionGeneration,
       });
     }
@@ -126,18 +126,12 @@ export const upsertWorkspace$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
         status: computerUseHosts.status,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     if (!host) {
@@ -298,7 +292,7 @@ export const updateWorkspace$ = command(
       const [host] = await db
         .select({
           id: computerUseHosts.id,
-          supportedCapabilities: computerUseHosts.supportedCapabilities,
+          hostKind: computerUseHosts.hostKind,
           connectionGeneration: computerUseHosts.connectionGeneration,
         })
         .from(computerUseHosts)
@@ -337,17 +331,11 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     set(publishHostWorkspacesChangedIfConnected$, params, host);
@@ -459,7 +447,7 @@ export const listHostWorkspaceTargets$ = command(
   async (
     { get },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
     },
@@ -494,7 +482,7 @@ export const listHostWorkspaceTargets$ = command(
       .from(projects)
       .where(
         and(
-          eq(projects.connectionId, params.hostId),
+          eq(projects.connectionId, params.connectionId),
           eq(projects.orgId, params.orgId),
           eq(projects.userId, params.userId),
           eq(projects.archived, false),
@@ -536,7 +524,7 @@ export const syncOwnedSkills$ = command(
   async (
     { set },
     args: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
       readonly workspaceId?: string;
@@ -559,7 +547,7 @@ export const syncOwnedSkills$ = command(
           .where(
             and(
               eq(projects.id, args.workspaceId),
-              eq(projects.connectionId, args.hostId),
+              eq(projects.connectionId, args.connectionId),
               eq(projects.orgId, args.orgId),
               eq(projects.userId, args.userId),
             ),

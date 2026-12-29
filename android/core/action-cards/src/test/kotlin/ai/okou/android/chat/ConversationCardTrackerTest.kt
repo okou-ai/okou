@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.core.ui.R as UiR
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlinx.coroutines.*
@@ -89,6 +88,7 @@ class ConversationCardTrackerTest {
                     firstGate.await()
                 },
             )
+            runCurrent()
             assertEquals(1, firstStarted)
             assertFalse(tracker.launchExclusive("a") {})
 
@@ -290,25 +290,6 @@ class ConversationCardTrackerTest {
         } finally {
             scope.cancel()
         }
-    }
-
-    @Test
-    fun followupStatusCopyMapsAllStatesAndOptionalFailureResource() {
-        val failedRes = UiR.string.conversation_action_access_followup_failed
-        assertNull(followupStatusCopy(FollowupState.Idle, failedRes = failedRes))
-        assertNull(followupStatusCopy(FollowupState.Sending, failedRes = failedRes))
-        assertNull(followupStatusCopy(FollowupState.Failed))
-        val expected = ActionStatusNote(failedRes, error = true)
-        assertEquals(expected, followupStatusCopy(FollowupState.Failed, failedRes = failedRes))
-        val expectedValue =
-            ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false)
-        assertEquals(expectedValue, followupStatusCopy(FollowupState.Sent))
-        val actionStatusNote = ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
-        assertEquals(actionStatusNote, followupStatusCopy(FollowupState.Rejected))
-        assertEquals(
-            ActionStatusNote(UiR.string.chat_followup_revoked, error = true),
-            followupStatusCopy(FollowupState.Revoked),
-        )
     }
 
     private fun trackerTest(

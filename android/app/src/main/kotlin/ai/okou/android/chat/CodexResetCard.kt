@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -72,7 +73,7 @@ internal fun CodexResetCard(
                 accountStatus
                     ?: if (account == null) R.string.conversation_reset_unsupported else null
             Phase.Reading -> accountStatus
-            Phase.ReadFailed -> UiR.string.conversation_action_check_failed
+            Phase.ReadFailed -> CardsR.string.conversation_action_check_failed
             Phase.Applying -> null
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
@@ -125,8 +126,8 @@ internal fun CodexResetCard(
             when {
                 applying -> pendingLabel
                 note != null -> stringResource(note.labelRes)
-                loading -> stringResource(UiR.string.conversation_approval_loading)
-                else -> stringResource(UiR.string.conversation_approval_waiting)
+                loading -> stringResource(CardsR.string.conversation_approval_loading)
+                else -> stringResource(CardsR.string.conversation_approval_waiting)
             },
         testTag = "conversation_codex_reset",
         modifier = modifier.then(focus.focusTracker),

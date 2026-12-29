@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
@@ -447,7 +448,7 @@ internal class ChatSendReceiptRootTest : ChatSendReceiptTestFixture() {
             val input = tag("message_input")
             input.performTextInput("Keep this unsent draft")
             val continueAction =
-                hasText(draftApp.getString(UiR.string.conversation_action_continue)) and
+                hasText(draftApp.getString(CardsR.string.conversation_action_continue)) and
                     hasClickAction()
             awaitMatch(continueAction).performClick()
             awaitConversation { remote.inputs.isNotEmpty() }

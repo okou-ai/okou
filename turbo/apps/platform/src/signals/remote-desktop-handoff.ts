@@ -1,5 +1,4 @@
 import type { interactiveChannel } from "@okouai/core/node-tunnel/browser";
-import { timeout } from "signal-timers";
 import { privacyStyles } from "../lib/desktop/privacy.ts";
 import { createDeferredPromise } from "./utils.ts";
 
@@ -49,13 +48,6 @@ export async function claimDesktop(
     }
   }
   update({ kind: "confirm", device, answer });
-  timeout(
-    () => {
-      answer(false);
-    },
-    60_000,
-    { signal },
-  );
   const accepted = await decision.promise;
   signal.throwIfAborted();
   if (!accepted) {

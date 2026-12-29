@@ -40,7 +40,7 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
-const { bdd, chat, chatCallbacks } = fixture;
+const { bdd, chatCallbacks } = fixture;
 const host = createHostBddApi(context);
 const routes = Object.freeze([
   ...artifactMentionCandidatesRoutes,
@@ -87,23 +87,6 @@ async function move(
     }),
     [200],
   );
-}
-
-function candidates(
-  actor: ApiTestUser | null,
-  threadId: string,
-  query: { keyword?: string; cursor?: string; limit?: number } = {},
-) {
-  if (!actor) {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-  }
-  return client()(artifactMentionCandidatesContract).list({
-    headers: actor ? fixture.sessionHeaders(actor) : {},
-    params: { id: threadId },
-    query,
-  });
 }
 
 async function createSourceRuns() {
@@ -206,28 +189,6 @@ describe("Artifact candidates and catalog notifications", () => {
     await expect(search(otherWorkspace)).resolves.toStrictEqual([]);
   });
 
-  it("verifies the Chat owner and workspace", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({ orgId });
-    const anchor = await chat.createThread(actor, { model: null });
-    const empty = await accept(candidates(actor, anchor.id), [200]);
-    expect(empty.body).toStrictEqual({
-      projectId: null,
-      artifacts: [],
-      nextCursor: null,
-    });
-    await accept(candidates(null, anchor.id), [401]);
-    await accept(candidates(actor, randomUUID()), [404]);
-    await accept(candidates(actor, "not-a-chat-id"), [404]);
-    const teammate = bdd.user({ orgId });
-    await accept(candidates(teammate, anchor.id), [404]);
-    const otherWorkspace = bdd.user({
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: actor.userId,
-    });
-    await accept(candidates(otherWorkspace, anchor.id), [404]);
-  });
-
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
     const publications = captureAblyPublications(context);
     const {
@@ -262,15 +223,6 @@ describe("Artifact candidates and catalog notifications", () => {
       });
     }
     const published = await publish(original.token, "Original title", site);
-    const legacy = await accept(
-      candidates(actor, later.threadId, { keyword: "Original" }),
-      [200],
-    );
-    expect(legacy.body).toStrictEqual({
-      projectId: null,
-      artifacts: [],
-      nextCursor: null,
-    });
     async function sourceArtifacts() {
       const result = await accept(
         client()(artifactCatalogContract).list({

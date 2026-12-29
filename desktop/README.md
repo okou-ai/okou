@@ -416,7 +416,7 @@ Opt-in HTTP task metrics retain bounded
 DNS, connection, TLS, response timing, connection reuse/proxy flags, and protocol
 information. HTTP status and allowlisted headers survive a response-body failure
 when URLSession's task metrics retain them. Missing metrics remain unavailable.
-Raw URLs, host IDs/names, request/response bodies, credentials, cookies, and error
+Raw URLs, connection IDs, host names, request/response bodies, credentials, cookies, and error
 descriptions are excluded. Events use an event-local context, not shared breadcrumbs.
 Retry, authentication, command execution, and cancellation behavior are unchanged.
 The SDK owns delivery and caching; a capture call does not prove ingestion.
@@ -614,7 +614,7 @@ Native Desktop uses the Clerk SDK's current session token for registration,
 presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
-The host ID and generation are ordinary identifiers, not bearer credentials.
+The connection ID and generation identify the registered connection. Requests still require authentication.
 
 SDK reads and HTTP share a bounded deadline. A rejected bearer gets one forced
 SDK refresh; an unavailable provider pauses execution without clearing Keychain.

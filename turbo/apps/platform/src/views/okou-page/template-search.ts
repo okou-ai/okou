@@ -12,27 +12,35 @@ function fold(text: string) {
 
 /**
  * Whether a template answers a page search. Every word of the query must
- * appear in the name or in one of its other terms (slug, category), or begin
- * the name's initials, so "lm" finds Liquid Metal and "cnc" CNC Chamfer.
+ * appear in a localized or English name, match another term (slug, category),
+ * or begin either name's initials, so "lm" finds Liquid Metal and "cnc" CNC Chamfer.
  */
 export function matchesTemplateQuery(
   query: string,
-  name: string,
+  name: string | readonly string[],
   terms: readonly string[] = [],
 ) {
   const words = fold(query).trim().split(/\s+/u).filter(Boolean);
   if (words.length === 0) {
     return true;
   }
-  const text = fold([name, ...terms].join(" "));
-  const initials = fold(name)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-    .map((word) => {
-      return word.charAt(0);
-    })
-    .join("");
+  const names = typeof name === "string" ? [name] : name;
+  const text = fold([...names, ...terms].join(" "));
+  const initials = names.map((title) => {
+    return fold(title)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .map((word) => {
+        return word.charAt(0);
+      })
+      .join("");
+  });
   return words.every((word) => {
-    return text.includes(word) || initials.startsWith(word);
+    return (
+      text.includes(word) ||
+      initials.some((prefix) => {
+        return prefix.startsWith(word);
+      })
+    );
   });
 }

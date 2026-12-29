@@ -5,7 +5,8 @@ import { gzipSync } from "node:zlib";
 import pinnedBuild from "../../../ios-submission/build.json" with { type: "json" };
 import type { ClientResponseTransform } from "../../client-transforms/types";
 import { runRuntimeApiSchemaCli } from "../command";
-import { checkIosSubmission } from "../ios-submission";
+import { iosGatePolicy } from "../ios-policy";
+import { auditedUnusedRoutes, checkIosSubmission } from "../ios-submission";
 import {
   readRuntimeApiSchemaDocument,
   type RuntimeApiRouteSnapshot,
@@ -178,6 +179,43 @@ describe("submitted iOS build compatibility", () => {
       });
     },
   );
+
+  it("retires only the chat-scoped artifact lookup after the 0.139.0 floor with build 325", async () => {
+    const path = "/api/chat-threads/:id/artifact-mention-candidates";
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    expect(original.routes).not.toContainEqual(
+      expect.objectContaining({ method: "GET", path }),
+    );
+    const floor = {
+      appStoreMinimumSupportedVersion: null,
+      testFlightMinimumSupportedVersion: "0.139.0",
+    };
+    const previous = { ...floor, testFlightMinimumSupportedVersion: "0.105.0" };
+    const store = { ...floor, appStoreMinimumSupportedVersion: "0.105.0" };
+    const audit = auditedUnusedRoutes(pinnedBuild);
+    const otherUpload = auditedUnusedRoutes({ ...pinnedBuild, build: "326" });
+    const published = {
+      "app-store": { ...pinnedBuild, publishedVersion: pinnedBuild.version },
+    };
+    expect(iosGatePolicy(floor, floor, {}, audit).iosRetiredRoutes).toEqual([
+      `GET ${path}`,
+    ]);
+    expect(
+      iosGatePolicy(
+        floor,
+        previous,
+        { testflight: { ...build, version: "0.139.0" } },
+        audit,
+      ).iosRetiredRoutes,
+    ).toEqual([]);
+    expect(iosGatePolicy(store, store, {}, audit).iosRetiredRoutes).toEqual([]);
+    expect(
+      iosGatePolicy(floor, floor, published, audit).iosRetiredRoutes,
+    ).toEqual([]);
+    expect(
+      iosGatePolicy(floor, floor, {}, otherUpload).iosRetiredRoutes,
+    ).toEqual([]);
+  });
 
   it("blocks removal of GET /api/org for production even though build 325 does not use it", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
