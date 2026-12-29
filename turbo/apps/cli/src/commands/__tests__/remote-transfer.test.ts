@@ -65,7 +65,7 @@ async function helpers(exit = 0) {
   vi.stubEnv("PATH", `${tmp}:${process.env.PATH}`);
   vi.stubEnv("OKOU_NODE_BIN", join(tmp, "okou-node"));
   const sockets = [];
-  for (const service of ["fs", "shared-control"] as const) {
+  for (const service of ["fs", "rsync"] as const) {
     const key = await daemonKey(id, service);
     ensurePrivateDir(connectionDir(key));
     const path = daemonSocketPath(key);
@@ -180,6 +180,14 @@ it.each([
     );
   },
 );
+
+it("uses the rsync socket on an owner connection with resources", async () => {
+  const probe = await helpers();
+  directory({});
+  const result = await run("upload", "./local", "~/remote");
+  expect(result.code, result.stderr).toBe(0);
+  expect((await probe.calls()).slice(0, 2)).toEqual(["rsync", probe.rsync]);
+});
 
 it("keeps the agent shell capability check on both transports", async () => {
   vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
