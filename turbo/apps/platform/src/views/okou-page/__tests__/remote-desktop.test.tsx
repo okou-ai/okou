@@ -84,6 +84,9 @@ async function quicPeer(stream: Pick<TestStream, "accept" | "body">) {
   const reader = body.readable.getReader();
   const writer = body.writable.getWriter();
   return {
+    finish() {
+      return writer.close();
+    },
     async receive() {
       const { value } = await reader.read();
       return value && Buffer.from(value);
@@ -3291,6 +3294,8 @@ test("desktop drop stages one named file and paste requires confirmation", async
 
 test("An authenticated desktop survives a token refresh but closes on session replacement", async () => {
   context.mocks.browser.secureContext();
+  const sentry = context.mocks.sentry();
+  initSentry();
   const { ready, disconnected } = arrangeDesktop();
   const user = { id: "desktop-owner", fullName: "Desktop owner" };
   await setupPage({
@@ -3298,7 +3303,10 @@ test("An authenticated desktop survives a token refresh but closes on session re
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
     auth: { user, session: { id: "desktop-session", token: "original" } },
   });
-  await ready;
+  await (
+    await ready
+  )();
+  const desktop = await screen.findByRole("application");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "desktop-session", token: "renewed" });
@@ -3312,4 +3320,63 @@ test("An authenticated desktop survives a token refresh but closes on session re
   await waitFor(() => {
     expect(disconnected.size).toBe(1);
   });
+  await waitFor(() => {
+    expect(desktop).not.toBeInTheDocument();
+  });
+  expect(sentry.reports).toStrictEqual([]);
 });
+
+test.each(["Interactive stream closed", "Invalid desktop packet"])(
+  "a live frame reader reports %s once and reconnects to a fresh desktop",
+  async (message) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    context.mocks.browser.secureContext();
+    const first =
+      context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+    const reopened = context.mocks.deferred<() => Promise<void>>();
+    const { ready, disconnected } = arrangeDesktop(
+      undefined,
+      async (stream, kind) => {
+        if (kind === "clipboard") {
+          return;
+        }
+        const peer = await quicPeer(stream);
+        const draw = await serveScreen(peer);
+        if (!first.settled()) {
+          first.resolve(peer);
+        } else if (draw) {
+          reopened.resolve(draw);
+        }
+        return draw;
+      },
+    );
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    });
+    await (
+      await ready
+    )();
+    const desktop = await screen.findByRole("application");
+    const peer = await first.promise;
+    if (message === "Interactive stream closed") {
+      await peer.finish();
+    } else {
+      await peer.send(Buffer.of(255, 0, 0, 0, 0));
+    }
+    const reconnect = await screen.findByText("Reconnect");
+    expect(disconnected.size).toBe(1);
+    expect(desktop).not.toBeInTheDocument();
+    expect(sentry.reports).toMatchObject([
+      { type: "exception", error: { message } },
+    ]);
+    click(reconnect);
+    await (
+      await reopened.promise
+    )();
+    await expect(screen.findByRole("application")).resolves.toBeInTheDocument();
+    expect(disconnected.size).toBe(1);
+    expect(sentry.reports).toHaveLength(1);
+  },
+);

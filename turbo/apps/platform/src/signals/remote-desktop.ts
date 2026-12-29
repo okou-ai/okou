@@ -7,6 +7,7 @@ import type {
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
 import type { PrivacyStyle } from "../lib/desktop/privacy.ts";
+import { authenticatedSessionGuard$ } from "./auth.ts";
 import { reverify$ } from "./reverification.ts";
 
 import { command, computed, state, type Command, type State } from "ccstate";
@@ -104,6 +105,10 @@ function desktopMount(
             return;
           }
           failure = "connectionFailed";
+          // Replacing the session can retire the tunnel while the viewer stays mounted.
+          const assertCurrent = await get(authenticatedSessionGuard$);
+          signal.throwIfAborted();
+          assertCurrent();
           const issued = await set(
             openBrowserStream$,
             connectionId,
@@ -122,7 +127,9 @@ function desktopMount(
             return;
           }
           const lifetime = set(resetSession$, signal);
-          const preference = get(preference$);
+          const saved = get(preference$);
+          const preference =
+            saved?.connectionId === connectionId ? saved : undefined;
           await runDesktopClient(
             {
               ...issued.body,
@@ -147,13 +154,8 @@ function desktopMount(
                   set(displays$, catalog);
                 }
               },
-              watching:
-                preference?.connectionId === connectionId &&
-                preference.watching,
-              resolution:
-                preference?.connectionId === connectionId
-                  ? preference.resolution
-                  : 1080,
+              watching: preference?.watching ?? false,
+              resolution: preference?.resolution ?? 1080,
             },
             element,
             {
@@ -165,7 +167,7 @@ function desktopMount(
               },
             },
             update,
-          );
+          ).finally(assertCurrent);
         };
         await connect().finally(() => {
           // Once admitted, the desktop client owns the terminal phase.
