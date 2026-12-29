@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@okouai/ui";
+import { cn, Skeleton } from "@okouai/ui";
 import { forYouCompleteIllustration } from "../../lib/for-you-artwork.ts";
 import {
   focusSuggestionTitleOnRef$,
@@ -221,6 +221,11 @@ function FireworkSparkle({
   );
 }
 
+const LETTER_FRAME =
+  "relative col-start-1 row-start-1 mx-auto -mt-12 w-full max-w-138 self-start";
+const LETTER_PAPER =
+  "mx-2 rounded-surface border border-surface-border bg-card px-4 pt-4 pb-16 text-foreground shadow-sm @min-[32rem]/for-you:mx-3.5 @min-[32rem]/for-you:px-7 @min-[32rem]/for-you:pt-6";
+
 function LetterStamp() {
   return (
     <span
@@ -282,12 +287,36 @@ export function SuggestionsComplete({
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
   const note = useLoadable(forYouReflection$);
   if (note.state === "loading") {
-    return null;
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => {
+          return $.settings.shared.loading;
+        })}
+        className={LETTER_FRAME}
+      >
+        <div className={LETTER_PAPER}>
+          <div className="mb-4 flex items-center justify-between">
+            <Skeleton className="h-5 w-2/5" />
+            <Skeleton className="h-11 w-14 @min-[32rem]/for-you:h-13 @min-[32rem]/for-you:w-17" />
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-5/6" />
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </div>
+        </div>
+      </div>
+    );
   }
   if (note.state === "hasData" && note.data?.content.trim()) {
     return (
-      <article className="relative col-start-1 row-start-1 mx-auto -mt-12 w-full max-w-138 self-start">
-        <div className="mx-2 rounded-surface border border-surface-border bg-card px-4 pt-4 pb-16 text-foreground shadow-sm @min-[32rem]/for-you:mx-3.5 @min-[32rem]/for-you:px-7 @min-[32rem]/for-you:pt-6">
+      <article className={LETTER_FRAME}>
+        <div className={LETTER_PAPER}>
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3
               ref={focusTitle}
