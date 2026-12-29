@@ -2,6 +2,7 @@ import {
   agentChannel,
   type AgentAction,
   type AgentCatalog,
+  type AgentSetup,
 } from "@okouai/core/node-tunnel/agent";
 import {
   command,
@@ -36,8 +37,10 @@ export const agentConnection$ = computed((get) => {
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 interface Dialog {
   readonly kind: "new" | "end";
+  readonly agent?: AgentSetup["agent"];
 }
-type Action = Exclude<AgentAction, { type: "list" }>;
+type Action = Exclude<AgentAction, { type: "list" } | AgentSetup>;
+type Setup = AgentSetup & { status: "pending" | "failed" | "done" };
 
 function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
@@ -87,23 +90,28 @@ function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
   const dialog$ = state<Dialog | null>(null);
   const folderBrowser = createDesktopFolderBrowserSignals();
   const cwd$ = state("~");
-  const showDialog$ = command(({ get, set }, kind: Dialog["kind"] | null) => {
-    set(folderBrowser.reset$);
-    if (!kind) {
-      set(dialog$, null);
-      return;
-    }
-    if (kind === "new") {
-      set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
-    }
-    set(dialog$, { kind });
-  });
+  const showDialog$ = command(
+    ({ get, set }, kind: Dialog["kind"] | null, agent?: Dialog["agent"]) => {
+      set(folderBrowser.reset$);
+      if (!kind) {
+        set(dialog$, null);
+        return;
+      }
+      if (kind === "new") {
+        set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
+      }
+      set(dialog$, { kind, agent });
+    },
+  );
 
   return {
     dialog$: computed((get) => {
       return get(dialog$);
     }),
     showDialog$,
+    chooseAgent$: command(({ set }, agent: AgentSetup["agent"]) => {
+      set(dialog$, { kind: "new", agent });
+    }),
     folderBrowser,
     cwd$: computed((get) => {
       return get(cwd$);
@@ -120,26 +128,111 @@ function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
   };
 }
 
+function createAgentCatalog(
+  phase$: State<Phase>,
+  input: ReturnType<typeof createTerminalInput<AgentAction>>,
+  dialog: ReturnType<typeof createSessionDialog>,
+) {
+  const catalog$ = state<Catalog>({ sessions: [], agents: [] });
+  const setup$ = state<Setup | null>(null);
+  const checking$ = state(false);
+
+  const requestSetup$ = command(({ get, set }, request: AgentSetup) => {
+    const catalog = get(catalog$);
+    if (
+      !catalog.canSetup ||
+      get(checking$) ||
+      get(setup$)?.status === "pending"
+    ) {
+      return;
+    }
+    set(setup$, { ...request, status: "pending" });
+    set(input.send$, request);
+  });
+
+  const finishSetup$ = command(
+    ({ get, set }, success: boolean, agents: AgentCatalog["agents"]) => {
+      const setup = get(setup$);
+      if (setup?.status !== "pending") {
+        return;
+      }
+      set(catalog$, { ...get(catalog$), agents });
+      const done = success && agents.includes(setup.agent);
+      set(setup$, { ...setup, status: done ? "done" : "failed" });
+      if (
+        done &&
+        setup.action === "install" &&
+        get(phase$) === "empty" &&
+        !get(dialog.dialog$)
+      ) {
+        set(dialog.showDialog$, "new", setup.agent);
+      }
+    },
+  );
+
+  return {
+    view$: computed((get) => {
+      return {
+        ...get(catalog$),
+        setup: get(setup$),
+        checking: get(checking$),
+      };
+    }),
+    reset$: command(({ set }) => {
+      set(catalog$, { sessions: [], agents: [] });
+      set(setup$, null);
+      set(checking$, false);
+    }),
+    refresh$: command(({ set }, frame: AgentCatalog, latency?: number) => {
+      set(checking$, false);
+      const { agents, sessions, canSetup } = frame;
+      set(catalog$, { agents, sessions, canSetup, latency });
+    }),
+    status$: command(({ get, set }, name: string, status: string) => {
+      const catalog = get(catalog$);
+      const sessions = catalog.sessions.map((session) => {
+        return session.name === name && session.state !== "ended"
+          ? { ...session, state: status }
+          : session;
+      });
+      set(catalog$, { ...catalog, sessions });
+    }),
+    finishSetup$,
+    requestSetup$,
+    checkAgents$: command(({ get, set }) => {
+      if (
+        get(phase$) === "empty" &&
+        !get(checking$) &&
+        get(setup$)?.status !== "pending"
+      ) {
+        set(setup$, null);
+        set(checking$, true);
+        set(input.send$, { type: "list" });
+      }
+    }),
+  };
+}
+
 export function createAgentPanel(
   location: "sidebar" | "standalone",
   projectCwd$?: Computed<string | undefined>,
 ) {
   const { session$, select$ } = createSelection(location === "standalone");
-  const catalog$ = state<Catalog>({ sessions: [], agents: [] });
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
   const dialog = createSessionDialog(projectCwd$);
+  const catalog = createAgentCatalog(phase$, input, dialog);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
     set(dialog.showDialog$, null);
-    set(catalog$, { sessions: [], agents: [] });
+    set(catalog.reset$);
     set(phase$, phase);
   });
 
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
-    const { sessions } = get(catalog$);
+    const { sessions } = get(catalog.view$);
     const requested = get(session$);
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
@@ -180,11 +273,11 @@ export function createAgentPanel(
   );
 
   const run$ = createAgentReader({
+    catalog,
     screen$,
     session$,
     input,
     phase$,
-    catalog$,
     attach$,
     clearSelection$,
   });
@@ -196,10 +289,12 @@ export function createAgentPanel(
     }),
     close$: connection.close$,
     reconnect$: connection.open$,
+    requestSetup$: catalog.requestSetup$,
+    checkAgents$: catalog.checkAgents$,
     view$: computed((get) => {
       const phase = get(phase$);
       return {
-        ...get(catalog$),
+        ...get(catalog.view$),
         phase,
         name: phase === "ready" ? get(session$) : undefined,
       };
@@ -271,19 +366,19 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
 }
 
 function createAgentReader({
+  catalog,
   screen$,
   session$,
   input,
   phase$,
-  catalog$,
   attach$,
   clearSelection$,
 }: {
+  catalog: ReturnType<typeof createAgentCatalog>;
   screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
   phase$: State<Phase>;
-  catalog$: State<Catalog>;
   attach$: Command<void, []>;
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
 }) {
@@ -315,33 +410,30 @@ function createAgentReader({
       signal.addEventListener("abort", () => {
         set(screen$, null);
       });
+      function receiveCatalog(frame: AgentCatalog) {
+        set(catalog.refresh$, frame, latency);
+        if (get(phase$) === "connecting") {
+          set(attach$);
+        } else if (requests.ended(frame, get(phase$), get(session$))) {
+          set(phase$, "empty");
+        }
+      }
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
           const frame = await channel.receive();
           signal.throwIfAborted();
           switch (frame.type) {
+            case "setupResult": {
+              set(catalog.finishSetup$, frame.success, frame.agents);
+              break;
+            }
             case "agents": {
-              set(catalog$, {
-                sessions: frame.sessions,
-                agents: frame.agents,
-                latency,
-              });
-              if (get(phase$) === "connecting") {
-                set(attach$);
-              } else if (requests.ended(frame, get(phase$), get(session$))) {
-                set(phase$, "empty");
-              }
+              receiveCatalog(frame);
               break;
             }
             case "agentStatus": {
-              const catalog = get(catalog$);
-              const sessions = catalog.sessions.map((session) => {
-                return session.name === frame.name && session.state !== "ended"
-                  ? { ...session, state: frame.state }
-                  : session;
-              });
-              set(catalog$, { ...catalog, sessions });
+              set(catalog.status$, frame.name, frame.state);
               break;
             }
             case "snapshot": {
@@ -384,7 +476,10 @@ function createAgentReader({
                 set(attach$);
                 break;
               }
-              set(clearSelection$, requests.finish(frame.type, get(catalog$)));
+              set(
+                clearSelection$,
+                requests.finish(frame.type, get(catalog.view$)),
+              );
               break;
             }
           }

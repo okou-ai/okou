@@ -1291,8 +1291,17 @@ and catalogs exceeding 8 MiB including framing.
 
 Core lifecycle events refresh the catalog. A status change sends only
 `agentStatus` (name, state) for the matching live session. The Core address
-stays on the host. Only an explicit `list` discovers installed agents.
-Opening a menu uses the subscribed catalog. Clients never need to poll.
+stays on the host. Opening a menu uses the subscribed catalog. Clients never
+need to poll. Send `list` to check again after a manual installation.
+
+A final `agents` frame with `canSetup: true` allows a verified Web viewer
+to send `setup` with `action` (`install` or `login`) and `agent` (`codex`,
+`claude` or `antigravity`). Older hosts omit this flag. CLI session access
+does not grant setup. The host runs one fixed command at a time with no PTY
+or stdin. Login can open the provider's browser flow on the host. A
+`setupResult` contains `success` and the refreshed `agents` list. Command
+text, output and credentials never cross the stream. Disconnecting drops
+the running setup process group.
 
 Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,

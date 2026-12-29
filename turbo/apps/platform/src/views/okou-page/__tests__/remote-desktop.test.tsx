@@ -139,6 +139,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   agent?: boolean;
+  agentReply?: typeof replyToAgent;
   fs?: Parameters<typeof serveNodeFs>[1];
   onStream?: (publish: (event: unknown) => Promise<void>) => void;
   beforeAttach?: () => Promise<"snapshot" | "unavailable">;
@@ -189,7 +190,11 @@ async function replyToAgent(
   }
 }
 
-async function listTerminals(stream: TestStream, peer: TerminalPeer) {
+async function listTerminals(
+  stream: TestStream,
+  peer: TerminalPeer,
+  agentReply: typeof replyToAgent,
+) {
   const { receive, send } = await quicPeer(stream);
   function publish(event: unknown) {
     const payload = Buffer.from(JSON.stringify(event));
@@ -228,7 +233,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     }
     if (peer.agent) {
       peer.requests.push(request);
-      await replyToAgent(request, publish);
+      await agentReply(request, publish);
       continue;
     }
     if (request.type === "list") {
@@ -384,7 +389,11 @@ function arrangeDesktop(
           expect(header.authorization).toStrictEqual({ desktop: activeId });
         }
         if (terminal) {
-          await listTerminals(stream, terminal);
+          await listTerminals(
+            stream,
+            terminal,
+            terminal.agentReply ?? replyToAgent,
+          );
           return;
         }
         const draw = await open(stream, kind);
@@ -2097,6 +2106,145 @@ test("a new session browses the current computer and uses the selected folder na
     name: "okou",
     cwd: repo.path,
   });
+});
+
+test("installing an agent opens a preselected session with optional browser sign-in", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const install = context.mocks.deferred<void>();
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canSetup: true,
+          agents: [],
+          sessions: [],
+        });
+      } else if (request.type === "setup") {
+        await install.promise;
+        await publish({
+          type: "setupResult",
+          success: true,
+          agents: ["codex", "claude"],
+        });
+      } else {
+        await replyToAgent(request, publish);
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?localAgent=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("button", "Install Claude Code"));
+  await expect(screen.findByText("Installing…")).resolves.toBeInTheDocument();
+  install.resolve();
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  expect(
+    within(dialog).getByRole("combobox", { name: "Agent" }),
+  ).toHaveTextContent("Claude Code");
+  click(await findFastControl("button", "Sign in", dialog));
+  await expect(
+    within(dialog).findByText("Signed in"),
+  ).resolves.toBeInTheDocument();
+  click(within(dialog).getByText("Start session"));
+  await screen.findByLabelText("Terminal input");
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "setup", action: "install", agent: "claude" },
+    { type: "setup", action: "login", agent: "claude" },
+    { type: "start", agent: "claude", name: "home", cwd: "~" },
+  ]);
+});
+
+test("a failed installation can be retried or discovered after installing outside Okou", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  let installed = false;
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canSetup: true,
+          agents: installed ? ["antigravity"] : [],
+          sessions: [],
+        });
+      } else if (request.type === "setup") {
+        await publish({ type: "setupResult", success: false, agents: [] });
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("button", "Install Antigravity"));
+  await expect(
+    screen.findByText("Installation failed"),
+  ).resolves.toBeInTheDocument();
+  await expect(findFastControl("button", "Retry")).resolves.toBeEnabled();
+  installed = true;
+  click(await findFastControl("button", "Check again"));
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  expect(
+    within(dialog).getByRole("combobox", { name: "Agent" }),
+  ).toHaveTextContent("Antigravity");
+});
+
+test("older nodes can rediscover a manual installation without setup requests", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const agents: string[] = [];
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({ type: "agents", agents, sessions: [] });
+      } else {
+        await replyToAgent(request, publish);
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?localAgent=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const check = await findFastControl("button", "Check again");
+  expect(queryFastControl("button", "Install Codex")).toBeNull();
+  agents.push("codex");
+  click(check);
+  click(await screen.findByText("New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  expect(queryFastControl("button", "Sign in", dialog)).toBeNull();
+  click(within(dialog).getByText("Start session"));
+  await screen.findByLabelText("Terminal input");
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "list" },
+    { type: "start", agent: "codex", name: "home", cwd: "~" },
+  ]);
 });
 
 test("the standalone session name follows the working folder until the user supplies one", async () => {
