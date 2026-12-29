@@ -1,3 +1,4 @@
+import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -56,9 +57,7 @@ import {
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { createStore } from "ccstate";
-import { escapeUTF8 } from "entities";
 import { strFromU8, unzipSync } from "fflate";
-import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -3765,7 +3764,6 @@ describe("user export publication", () => {
 describe("memory version retention", () => {
   const context = testContext();
   const CRON_SECRET = "memory-retention-cron-secret";
-  const R2_ENDPOINT = "https://memory-retention.r2.example.com";
   const HOUR_MS = 60 * 60 * 1000;
   const CHECKLIST = "Launch checklist.";
   const ROLLOUT = "Launch checklist and rollout owner.";
@@ -3789,48 +3787,38 @@ describe("memory version retention", () => {
       .sort();
   }
 
-  /** Serve the case's uploaded objects at the R2 HTTP boundary. */
-  function mockR2Storage(
+  /** Keep reads and retention deletes on the same case-owned S3 objects. */
+  function installMemoryStorage(
     memory: RunnerMemory,
     beforeDelete: (keys: readonly string[]) => Promise<void>,
   ) {
-    mockEnv("S3_ENDPOINT", R2_ENDPOINT);
-    mockEnv("S3_FORCE_PATH_STYLE", "true");
+    memory.installObjects();
+    const send = context.mocks.s3.send.getMockImplementation()!;
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const bucketPath = `/${bucket}`;
-    context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
-    server.use(
-      http.head(`${R2_ENDPOINT}${bucketPath}/*`, ({ request }) => {
-        const path = new URL(request.url).pathname;
-        const key = decodeURIComponent(path.slice(bucketPath.length + 1));
-        const bytes = memory.objects.get(key);
-        return bytes
-          ? new HttpResponse(null, {
-              headers: { "Content-Length": String(bytes.length) },
-            })
-          : new HttpResponse(null, { status: 404 });
-      }),
-      http.post(`${R2_ENDPOINT}${bucketPath}`, async ({ request }) => {
-        expect(new URL(request.url).searchParams.has("delete")).toBeTruthy();
-        const body = parseDocument(await request.text(), { xmlMode: true });
-        const keys = DomUtils.getElementsByTagName("Key", body.children).map(
-          (node) => {
-            return DomUtils.textContent(node);
-          },
-        );
-        expect(keys.length).toBeGreaterThan(0);
-        await beforeDelete(keys);
-        for (const key of keys) {
-          memory.objects.delete(key);
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      if (
+        command instanceof HeadObjectCommand ||
+        command instanceof DeleteObjectsCommand
+      ) {
+        expect(command.input.Bucket).toBe(bucket);
+      }
+      if (!(command instanceof DeleteObjectsCommand)) {
+        return await send(command, options);
+      }
+      const objects = command.input.Delete?.Objects ?? [];
+      expect(objects.length).toBeGreaterThan(0);
+      const keys = objects.map(({ Key }) => {
+        if (!Key) {
+          throw new Error("Expected a Memory object key");
         }
-        const deleted = keys.map((key) => {
-          return `<Deleted><Key>${escapeUTF8(key)}</Key></Deleted>`;
-        });
-        return HttpResponse.xml(
-          `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${deleted.join("")}</DeleteResult>`,
-        );
-      }),
-    );
+        return Key;
+      });
+      await beforeDelete(keys);
+      for (const key of keys) {
+        memory.objects.delete(key);
+      }
+      return { Deleted: objects };
+    });
   }
 
   it(
@@ -3859,15 +3847,14 @@ describe("memory version retention", () => {
       );
       const deletionGate = createDeferredPromise<void>(context.signal);
       let holdDeletion = false;
-      mockR2Storage(memory, async (keys) => {
-        if (holdDeletion && !deletionStarted.settled()) {
-          deletionStarted.resolve(keys);
-          await deletionGate.promise;
-        }
-      });
       await memory.run(async () => {
         await memory.initializeNative();
-        memory.installObjects();
+        installMemoryStorage(memory, async (keys) => {
+          if (holdDeletion && !deletionStarted.settled()) {
+            deletionStarted.resolve(keys);
+            await deletionGate.promise;
+          }
+        });
         const first = await memory.startExecution("Write the launch checklist");
         const checklist = await memory.publish(first, notes(CHECKLIST));
         const second = await memory.startExecution("Add the rollout owner");
