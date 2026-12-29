@@ -26,7 +26,7 @@ import {
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { HttpResponse } from "msw";
 import {
   chatThreadDraftContract,
@@ -384,7 +384,7 @@ test("Select and send a website template", async () => {
   context.mocks.api(userTemplatesContract.list, ({ respond }) => {
     return respond(200, []);
   });
-  const website = WEBSITE_TEMPLATE_ITEMS[1];
+  const website = findWebsiteTemplateItem("consumer-limelight");
   if (!website) {
     throw new Error("Expected a built-in website template");
   }

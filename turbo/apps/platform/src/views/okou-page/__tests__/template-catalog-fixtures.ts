@@ -24,7 +24,9 @@ function smallCatalog(imageCategory?: string): BuiltinTemplatesResponse {
       );
     }),
     illustrations: catalog.illustrations.slice(0, 1),
-    websites: catalog.websites.slice(0, 1),
+    websites: catalog.websites.filter((item) => {
+      return item.slug === "beauty-mistgallery";
+    }),
     posters: imageCategory === "Poster" ? catalog.posters : [],
     technicalImages:
       imageCategory === "3D & Technical" ? catalog.technicalImages : [],

@@ -1,3 +1,4 @@
+import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill } from "../../../__tests__/page-helper.ts";
@@ -88,7 +89,9 @@ test("chat-composer-slash-panel-024 Website stays selected as the pointer moves 
   click(cover);
   await closed(panel);
   expect(composerInlineTemplates()).toHaveLength(1);
-  expect(composerInlineTemplates()[0]).toHaveTextContent("Mist Gallery");
+  expect(composerInlineTemplates()[0]).toHaveTextContent(
+    WEBSITE_TEMPLATE_ITEMS[0]!.title,
+  );
   expect(editor).toHaveFocus();
   expect(editor).toHaveTextContent("Draft");
   expect(editor.textContent).not.toContain("/");
