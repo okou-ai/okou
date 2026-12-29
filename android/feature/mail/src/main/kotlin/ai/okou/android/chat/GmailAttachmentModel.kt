@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -44,6 +45,8 @@ class GmailAttachmentModel(
     val states = mutable.asStateFlow()
     private val cards = ConversationCardTracker<GmailAttachmentRequest>(scope)
     private val reads = mutableMapOf<GmailAttachmentRequest, CoalescedRead<GmailAccess>>()
+    // Only receipt IDs survive a chat switch. The card contains the sender, filenames and URL.
+    private val pendingInputs = mutableSetOf<String>()
 
     fun activate(card: GmailAttachmentRequest) {
         if (cards.activate(card)) refresh(card)
@@ -64,9 +67,7 @@ class GmailAttachmentModel(
 
     fun onConversationReopened(threadId: String) {
         for (card in cards.visibleKeys) {
-            if (card.threadId.equals(threadId, ignoreCase = true)) {
-                reads[card]?.replace(keepScheduledRetry = true) ?: refresh(card)
-            }
+            if (card.threadId.equals(threadId, ignoreCase = true)) refresh(card, reopen = true)
         }
     }
 
@@ -80,8 +81,14 @@ class GmailAttachmentModel(
         }
     }
 
-    private fun refresh(card: GmailAttachmentRequest) {
-        if (states.value[card] != GmailAttachmentState.Unconfirmed) check(card, refresh = true)
+    private fun refresh(card: GmailAttachmentRequest, reopen: Boolean = false) {
+        val read = reads[card]
+        when {
+            card.inputId in pendingInputs ->
+                if (canRead(card) && read == null) set(card, GmailAttachmentState.Unconfirmed)
+            reopen && read != null -> read.replace(keepScheduledRetry = true)
+            else -> check(card, refresh = true)
+        }
     }
 
     fun onHistoryChanged() {
@@ -98,6 +105,7 @@ class GmailAttachmentModel(
                 FollowupDelivery.Revoked -> GmailAttachmentState.Closed
                 null -> return false
             }
+        pendingInputs.remove(card.inputId)
         reads.remove(card)?.cancel()
         if (states.value[card] != state) set(card, state)
         return true
@@ -127,10 +135,14 @@ class GmailAttachmentModel(
                     scope = scope,
                     canRead = { canRead(card) },
                     read = { service.check(card) },
-                    onSuccess = { set(card, review(it)) },
-                    onFailure = { error, _ ->
+                    onSuccess = {
+                        pendingInputs.remove(card.inputId)
+                        set(card, review(it))
+                    },
+                    onFailure = { error, denied ->
                         if (error !is ApiFailure) throw error
-                        set(card, GmailAttachmentState.Unavailable)
+                        if (denied) pendingInputs.remove(card.inputId)
+                        set(card, failureState(card))
                         onSessionFailure(error)
                     },
                     isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
@@ -153,10 +165,7 @@ class GmailAttachmentModel(
             var access = service.check(card)
             checkOwner(card)
             if (access != reviewed.access) return@run review(access)
-            if (access == GmailAccess.Ready) {
-                access = submit(card) ?: return@run GmailAttachmentState.Unconfirmed
-                checkOwner(card)
-            }
+            if (access == GmailAccess.Ready) access = submit(card)
             if (access is GmailAccess.Connect) {
                 val confirmed = authorize(access) ?: return@run reviewed
                 checkOwner(card)
@@ -167,31 +176,33 @@ class GmailAttachmentModel(
                     return@run GmailAttachmentState.Unavailable
                 // The server compares the receipt to the Google subject of the original MCP
                 // account.
-                access = submit(card, confirmed) ?: return@run GmailAttachmentState.Unconfirmed
-                checkOwner(card)
+                access = submit(card, confirmed)
             }
             if (access == GmailAccess.Submitted) onAccepted(card.threadId)
             review(access)
         }
     }
 
-    // Only a failure while writing can mean that the server accepted an input without a receipt.
+    // Leaving during the POST cancels the local job without proving the server rejected it.
     private suspend fun submit(
         card: GmailAttachmentRequest,
         connectionId: String? = null,
-    ): GmailAccess? =
-        try {
-            service.approve(card, connectionId)
-        } catch (error: ApiFailure) {
-            checkOwner(card)
-            if (error is ApiFailure.Http && error.status in 400..499) throw error
-            onSessionFailure(error)
-            null
-        }
+    ): GmailAccess {
+        pendingInputs.add(card.inputId)
+        val access = service.approve(card, connectionId)
+        checkOwner(card)
+        pendingInputs.remove(card.inputId)
+        return access
+    }
+
+    private fun failureState(card: GmailAttachmentRequest) =
+        if (card.inputId in pendingInputs) GmailAttachmentState.Unconfirmed
+        else GmailAttachmentState.Unavailable
 
     fun clear() {
         reads.values.toList().forEach { it.cancel() }
         cards.clear()
+        pendingInputs.clear()
         mutable.value = emptyMap()
     }
 
@@ -219,8 +230,13 @@ class GmailAttachmentModel(
                     operation()
                 } catch (error: ApiFailure) {
                     checkOwner(card)
+                    if (
+                        error.writeDidNotExecute() ||
+                            error is ApiFailure.Http && error.status == 409
+                    )
+                        pendingInputs.remove(card.inputId)
                     onSessionFailure(error)
-                    GmailAttachmentState.Unavailable
+                    failureState(card)
                 }
             checkOwner(card)
             set(card, next)
