@@ -2,14 +2,14 @@ use super::*;
 
 #[tokio::test]
 async fn duplicate_registration_preserves_the_active_handle() {
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = registry.register(run_id).await.unwrap();
     let token = registration.token();
 
     assert_eq!(
         registry.register(run_id).await.unwrap_err(),
-        DuplicateRunCancellationRegistration,
+        DuplicateRunRegistration,
     );
 
     registry
@@ -23,7 +23,7 @@ async fn duplicate_registration_preserves_the_active_handle() {
 
 #[tokio::test]
 async fn registration_before_hard_stop_is_included_in_the_snapshot() {
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = registry.register(run_id).await.unwrap();
     let token = registration.token();
@@ -42,7 +42,7 @@ async fn registration_before_hard_stop_is_included_in_the_snapshot() {
 
 #[tokio::test]
 async fn registration_after_hard_stop_is_returned_cancelled() {
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     assert!(registry.begin_hard_stop().await.is_empty());
 
     let registration = registry.register(RunId::new_v4()).await.unwrap();
@@ -77,15 +77,22 @@ async fn cooperative_user_and_hard_cancellation_are_independent_monotonic_signal
 }
 
 #[tokio::test]
-async fn stale_registration_does_not_remove_its_replacement() {
-    let registry = RunCancellationRegistry::new();
+async fn stale_registration_preserves_the_replacement_reader_and_cancellation_handle() {
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let stale = registry.register(run_id).await.unwrap();
+    let (wake, old) = watch::channel(());
+    registry.bind_supplied(run_id, Some(wake)).await.unwrap();
     assert!(stale.unregister().await);
+    assert!(old.has_changed().is_err());
+
     let replacement = registry.register(run_id).await.unwrap();
-    let replacement_token = replacement.token();
+    let (wake, current) = watch::channel(());
+    registry.bind_supplied(run_id, Some(wake)).await.unwrap();
 
     assert!(!stale.unregister().await);
+    registry.wake_inputs(&[run_id]).await;
+    assert!(current.has_changed().unwrap());
     registry
         .handle(run_id)
         .await
@@ -93,5 +100,7 @@ async fn stale_registration_does_not_remove_its_replacement() {
         .request_hard_cancellation()
         .await;
 
-    assert!(replacement_token.is_cancelled());
+    assert!(replacement.token().is_cancelled());
+    assert!(replacement.unregister().await);
+    assert!(current.has_changed().is_err());
 }

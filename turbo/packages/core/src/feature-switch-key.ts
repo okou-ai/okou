@@ -9,6 +9,7 @@ export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
+  WorkspacePanelToggle = "workspacePanelToggle",
   ThreadRecents = "threadRecents",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",
@@ -41,6 +42,8 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
+  GoogleDocsOAuthRemediation = "_googleDocsOAuthRemediation",
+  GoogleSheetsOAuthRemediation = "_googleSheetsOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
@@ -66,4 +69,22 @@ export enum FeatureSwitchKey {
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
+}
+
+// Use the same rollout for a service's OAuth entry point and its agent policy.
+// Graduate one service at a time by removing its cases from this mapping.
+export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
+  switch (source) {
+    case "google-docs":
+    case "google-workspace-docs-mcp": {
+      return FeatureSwitchKey.GoogleDocsOAuthRemediation;
+    }
+    case "google-sheets":
+    case "google-workspace-sheets-mcp": {
+      return FeatureSwitchKey.GoogleSheetsOAuthRemediation;
+    }
+    default: {
+      return FeatureSwitchKey.GoogleOAuthRemediation;
+    }
+  }
 }

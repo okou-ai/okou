@@ -40,7 +40,7 @@ fn message_named(name: &str) -> rmpv::Value {
         field("name", str_value(name)),
         field(
             "data",
-            rmpv::Value::Map(vec![field("runId", str_value(name))]),
+            rmpv::Value::Map(vec![field("itemId", str_value(name))]),
         ),
     ])
 }
@@ -320,7 +320,7 @@ fn decode_msg_treats_non_finite_optional_fields_as_null() -> TestResult {
         field(
             "messages",
             rmpv::Value::Array(vec![rmpv::Value::Map(vec![
-                field("name", str_value("job")),
+                field("name", str_value("update")),
                 field("data", rmpv::Value::F64(f64::NAN)),
                 field("timestamp", rmpv::Value::F64(f64::INFINITY)),
                 field("encoding", rmpv::Value::F32(f32::NAN)),
@@ -338,7 +338,7 @@ fn decode_msg_treats_non_finite_optional_fields_as_null() -> TestResult {
     assert!(decoded.auth.is_none());
     assert!(decoded.error.is_none());
     let message = single_message(&decoded)?;
-    assert_eq!(message.name.as_deref(), Some("job"));
+    assert_eq!(message.name.as_deref(), Some("update"));
     assert!(message.data.is_none());
     assert!(message.timestamp.is_none());
     assert!(message.encoding.is_none());
@@ -444,8 +444,8 @@ fn decode_msg_accepts_duplicate_messages_key_from_msgpack() -> TestResult {
         message
             .data
             .as_ref()
-            .and_then(|data| data.get("runId"))
-            .and_then(|run_id| run_id.as_str()),
+            .and_then(|data| data.get("itemId"))
+            .and_then(|item_id| item_id.as_str()),
         Some("second")
     );
     Ok(())
@@ -483,7 +483,7 @@ fn decode_msg_accepts_duplicate_nested_field_when_later_value_is_valid() -> Test
             "messages",
             rmpv::Value::Array(vec![rmpv::Value::Map(vec![
                 field("name", rmpv::Value::Array(Vec::new())),
-                field("name", str_value("job")),
+                field("name", str_value("update")),
                 field("timestamp", str_value("not-a-number")),
                 field("timestamp", rmpv::Value::from(2)),
             ])]),
@@ -494,7 +494,7 @@ fn decode_msg_accepts_duplicate_nested_field_when_later_value_is_valid() -> Test
     let decoded = decode_msg(&encoded)?;
 
     let message = single_message(&decoded)?;
-    assert_eq!(message.name.as_deref(), Some("job"));
+    assert_eq!(message.name.as_deref(), Some("update"));
     assert_eq!(message.timestamp, Some(2));
     Ok(())
 }
@@ -507,7 +507,7 @@ fn decode_msg_ignores_unknown_fields() -> TestResult {
         field(
             "messages",
             rmpv::Value::Array(vec![rmpv::Value::Map(vec![
-                field("name", str_value("job")),
+                field("name", str_value("update")),
                 field("unknownMessageField", rmpv::Value::Boolean(true)),
             ])]),
         ),
@@ -518,7 +518,7 @@ fn decode_msg_ignores_unknown_fields() -> TestResult {
 
     assert_eq!(decoded.action, action::MESSAGE);
     let message = single_message(&decoded)?;
-    assert_eq!(message.name.as_deref(), Some("job"));
+    assert_eq!(message.name.as_deref(), Some("update"));
     Ok(())
 }
 
@@ -596,7 +596,7 @@ fn decode_msg_converts_msgpack_binary_data_to_base64_string() -> TestResult {
         field(
             "messages",
             rmpv::Value::Array(vec![rmpv::Value::Map(vec![
-                field("name", str_value("job")),
+                field("name", str_value("update")),
                 field("data", rmpv::Value::Binary(vec![0x00, 0x01, 0xfe, 0xff])),
             ])]),
         ),
@@ -606,7 +606,7 @@ fn decode_msg_converts_msgpack_binary_data_to_base64_string() -> TestResult {
     let decoded = decode_msg(&encoded)?;
 
     let message = single_message(&decoded)?;
-    assert_eq!(message.name.as_deref(), Some("job"));
+    assert_eq!(message.name.as_deref(), Some("update"));
     assert_eq!(
         message.data.as_ref().and_then(|data| data.as_str()),
         Some("AAH+/w==")

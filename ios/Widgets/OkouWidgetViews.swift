@@ -22,8 +22,8 @@ struct OkouStatusWidgetView: View {
       let model = OkouWidgetModel(snapshot: snapshot, date: entry.date)
       switch family {
       case .systemSmall: OkouSmallWidget(model: model)
-      case .systemMedium: OkouMediumWidget(model: model, updated: entry.date)
-      case .systemLarge: OkouLargeWidget(model: model, updated: entry.date)
+      case .systemMedium: OkouMediumWidget(model: model)
+      case .systemLarge: OkouLargeWidget(model: model)
       case .accessoryRectangular: OkouRectangularWidget(model: model)
       case .accessoryCircular: OkouCircularWidget(model: model)
       default: OkouInlineWidget(model: model)
@@ -139,7 +139,6 @@ struct OkouGreeting: View {
 struct OkouHeader: View {
   let model: OkouWidgetModel
   let avatar: CGFloat
-  let updated: Date
 
   var body: some View {
     // No stack spacing: a spacer would take a gap of its own and leave the title short.
@@ -149,10 +148,22 @@ struct OkouHeader: View {
       if model.isQuiet {
         OkouGreeting(model: model, size: 17, prefersOneLine: true)
       } else {
-        OkouStatusTitle(model: model, updated: updated)
+        OkouStatusTitle(model: model)
       }
       Spacer(minLength: 8)
       OkouNewChatButton()
+    }
+  }
+}
+
+private struct OkouUpdatedLabel: View {
+  let snapshot: OkouWidgetSnapshot
+
+  var body: some View {
+    if let publishedAt = snapshot.publishedAt {
+      Text("Updated \(publishedAt.formatted(date: .omitted, time: .shortened))")
+        .font(.okouWidget(12))
+        .lineLimit(1)
     }
   }
 }
@@ -167,7 +178,6 @@ struct OkouStatusTitle: View {
   }
 
   let model: OkouWidgetModel
-  let updated: Date
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -178,10 +188,8 @@ struct OkouStatusTitle: View {
             .lineLimit(1)
         }
       }
-      Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-        .font(.okouWidget(12))
+      OkouUpdatedLabel(snapshot: model.snapshot)
         .foregroundStyle(OkouColor.mutedForeground)
-        .lineLimit(1)
     }
     .layoutPriority(1)
   }
@@ -350,9 +358,12 @@ struct OkouChatRow: View {
     case .draft:
       OkouGlyph(name: "pencil", size: 13).foregroundStyle(OkouColor.quietMark)
     case .idle:
-      Text(OkouWidgetTime.short(chat.activityAt, now: model.date))
+      Text(chat.activityAt, style: .relative)
         .font(.okouWidget(12))
         .foregroundStyle(OkouColor.mutedForeground)
+        .lineLimit(1)
+        .multilineTextAlignment(.trailing)
+        .frame(maxWidth: 90, alignment: .trailing)
     }
   }
 }
@@ -427,9 +438,10 @@ struct OkouSmallWidget: View {
           .lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
       } else {
-        Text(OkouWidgetTime.short(chat.activityAt, now: model.date))
+        Text(chat.activityAt, style: .relative)
           .font(.okouWidget(12))
           .foregroundStyle(OkouColor.mutedForeground)
+          .lineLimit(1)
       }
     }
   }
@@ -455,11 +467,10 @@ struct OkouSmallWidget: View {
 
 struct OkouMediumWidget: View {
   let model: OkouWidgetModel
-  let updated: Date
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      OkouHeader(model: model, avatar: 44, updated: updated)
+      OkouHeader(model: model, avatar: 44)
       // Quiet, the room below the greeting goes to the chats people come back to.
       OkouChatList(chats: model.rows(2), model: model)
         .padding(.top, 6)
@@ -472,24 +483,17 @@ struct OkouMediumWidget: View {
 
 struct OkouLargeWidget: View {
   let model: OkouWidgetModel
-  let updated: Date
 
   var body: some View {
     if model.isQuiet {
       quiet
     } else {
       VStack(alignment: .leading, spacing: 0) {
-        OkouHeader(model: model, avatar: 48, updated: updated)
+        OkouHeader(model: model, avatar: 48)
         OkouChatList(chats: model.rows(6), model: model)
           .padding(.top, 8)
       }
     }
-  }
-
-  private var updatedLabel: some View {
-    Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-      .font(.okouWidget(12))
-      .foregroundStyle(OkouColor.quietMark)
   }
 
   /// Nothing to report: the freshness note sits on the list's heading, and six chats — pinned
@@ -497,13 +501,14 @@ struct OkouLargeWidget: View {
   private var quiet: some View {
     let chats = model.rows(6)
     return VStack(alignment: .leading, spacing: 0) {
-      OkouHeader(model: model, avatar: 48, updated: updated)
+      OkouHeader(model: model, avatar: 48)
       HStack {
         Text(listTitle(chats))
           .font(.okouWidget(12, weight: .semibold))
           .foregroundStyle(OkouColor.quietMark)
         Spacer(minLength: 8)
-        updatedLabel
+        OkouUpdatedLabel(snapshot: model.snapshot)
+          .foregroundStyle(OkouColor.quietMark)
       }
       .padding(.top, 14)
       OkouChatList(chats: chats, model: model)

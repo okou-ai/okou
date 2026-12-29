@@ -75,7 +75,7 @@ async fn active_run_websocket_uses_a_single_ticket_on_the_exact_path_and_closes_
     .await
     .unwrap();
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
-    let cancellations = RunCancellationRegistry::new();
+    let cancellations = RunControlRegistry::new();
     let run = RunId::new_v4();
     let active = active_runs.register(run, None, "vm0/default".into());
     let registration = cancellations.register(run).await.unwrap();
@@ -154,7 +154,7 @@ async fn issued_ticket_expires_and_does_not_survive_run_cancellation() {
     let run = RunId::new_v4();
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
     let _active = active_runs.register(run, None, "vm0/default".into());
-    let cancellations = RunCancellationRegistry::new();
+    let cancellations = RunControlRegistry::new();
     let registration = cancellations.register(run).await.unwrap();
     let server = RunWebSocket::new(active_runs, cancellations, CancellationToken::new());
 
@@ -194,7 +194,7 @@ async fn each_run_has_eight_connection_slots_released_on_disconnect() {
     .await
     .unwrap();
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
-    let cancellations = RunCancellationRegistry::new();
+    let cancellations = RunControlRegistry::new();
     let run_ids = [(); 5].map(|_| RunId::new_v4());
     let mut runs = Vec::new();
     for run in run_ids {

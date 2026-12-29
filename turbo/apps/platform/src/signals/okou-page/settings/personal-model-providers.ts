@@ -1,5 +1,7 @@
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
+import { iso, object } from "zod";
+import { fetchResource } from "../../../lib/resource-fetch.ts";
 import { resetSignal, setLoop } from "../../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
@@ -11,7 +13,7 @@ import {
   resetPersonalCodexSubscriptionUsage$ as resetPersonalCodexSubscriptionUsageRequest$,
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
-import { now } from "../../../lib/time.ts";
+import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -96,22 +98,108 @@ export const personalConfiguredProviders$ = computed(async (get) => {
 // intact for account selection, rate-limit recovery and reset controls.
 type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
 
+export type SettingsAccount = ModelProviderResponse & {
+  readonly globalResetAt?: string | null;
+};
+
+function codexObservationTime(account: ModelProviderResponse) {
+  if (
+    account.type !== "codex-oauth-token" ||
+    account.needsReconnect ||
+    account.lastRefreshErrorCode
+  ) {
+    return null;
+  }
+  return (
+    account.subscriptionUsageBeforeReset?.observedAt ??
+    account.subscriptionUsageCachedAt
+  );
+}
+
+const codexResetAt$ = state<string | null>(null);
+const codexForecastExpiresAt$ = state(0);
+const codexResetSchema = object({
+  last_reset_at: iso.datetime({ offset: true }),
+});
+const CODEX_RESET_INTERVAL_MS = 60_000;
+
+// Only last_reset_at records a confirmed reset. Announcements and banked
+// credits do not replenish the windows (https://codex-reset.com/developers).
+const codexForecast$ = computed(async (get) => {
+  get(codexForecastExpiresAt$);
+  const response = await fetchResource("https://codex-reset.com/api/forecast", {
+    referrerPolicy: "no-referrer",
+  });
+  const forecast = response.ok
+    ? codexResetSchema.safeParse(await response.json()).data
+    : undefined;
+  return {
+    resetAt: forecast?.last_reset_at,
+    rateLimited: response.status === 429,
+  };
+});
+
+export const watchCodexResets$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    setLoop(
+      async () => {
+        const accounts = await get(personalConfiguredProviders$);
+        signal.throwIfAborted();
+        if (!accounts.some(codexObservationTime)) {
+          return false;
+        }
+        const time = monotonicNow();
+        if (time >= get(codexForecastExpiresAt$)) {
+          set(codexForecastExpiresAt$, time + CODEX_RESET_INTERVAL_MS);
+        }
+        const { resetAt, rateLimited } = await get(codexForecast$);
+        signal.throwIfAborted();
+        const previous = get(codexResetAt$);
+        if (
+          resetAt &&
+          Date.parse(resetAt) <= now() &&
+          (!previous || Date.parse(resetAt) > Date.parse(previous))
+        ) {
+          set(codexResetAt$, resetAt);
+        }
+        return rateLimited;
+      },
+      CODEX_RESET_INTERVAL_MS,
+      signal,
+      { testIntervalMs: CODEX_RESET_INTERVAL_MS },
+    );
+  },
+);
+
 const resetClock$ = state(0);
 const settingsUsage$ = computed(async (get) => {
   get(resetClock$);
   const accounts = await get(personalConfiguredProviders$);
   const time = now();
+  const globalReset = get(codexResetAt$);
   let nextReset = Infinity;
-  function project<T extends Usage["fiveHour"]>(window: T): T {
+  function project<T extends Usage["fiveHour"]>(
+    window: T,
+    resetAt: string | null,
+  ): T {
     if (
-      !window?.resetAt ||
+      !window ||
       (window.remainingPercent === null && window.usedPercent === null)
     ) {
       return window;
     }
-    const reset = Date.parse(window.resetAt);
+    const deadline = resetAt ?? window.resetAt;
+    if (!deadline) {
+      return window;
+    }
+    const reset = Date.parse(deadline);
     if (reset <= time) {
-      return { ...window, usedPercent: 0, remainingPercent: 100 };
+      return {
+        ...window,
+        usedPercent: 0,
+        remainingPercent: 100,
+        resetAt: deadline,
+      };
     }
     if (reset < nextReset) {
       nextReset = reset;
@@ -119,20 +207,30 @@ const settingsUsage$ = computed(async (get) => {
     return window;
   }
 
-  const providers = accounts.map((account) => {
+  const providers = accounts.map((account): SettingsAccount => {
     const previous = account.subscriptionUsageBeforeReset;
     const usage = previous ?? account.subscriptionUsage;
     if (!usage || account.needsReconnect) {
       return account;
     }
+    const codexObservedAt = codexObservationTime(account);
+    const resetAt =
+      globalReset &&
+      codexObservedAt &&
+      Date.parse(codexObservedAt) < Date.parse(globalReset)
+        ? globalReset
+        : null;
     return {
       ...account,
+      globalResetAt: resetAt,
       subscriptionUsageCachedAt:
         previous?.observedAt ?? account.subscriptionUsageCachedAt,
       subscriptionUsage: {
-        fiveHour: project(usage.fiveHour),
-        weekly: project(usage.weekly),
-        modelWindows: usage.modelWindows?.map(project),
+        fiveHour: project(usage.fiveHour, resetAt),
+        weekly: project(usage.weekly, resetAt),
+        modelWindows: usage.modelWindows?.map((window) => {
+          return project(window, resetAt);
+        }),
       },
     };
   });

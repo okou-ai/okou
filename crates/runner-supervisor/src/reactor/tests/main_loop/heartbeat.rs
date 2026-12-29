@@ -168,7 +168,7 @@ async fn blocked_heartbeat_does_not_block_job_discovery_or_reaping() {
             .is_some(),
         "job should complete while heartbeat I/O is blocked",
     );
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     assert_eq!(env.handle.heartbeat_in_flight(), 1);
     assert_eq!(env.handle.max_heartbeat_in_flight(), 1);
@@ -359,7 +359,7 @@ async fn assert_coalesced_heartbeat_follow_up(resume_before_delivery: bool) {
     env.handle.block_heartbeats();
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -593,7 +593,7 @@ async fn heartbeat_fires_while_draining() {
     // straight to Stopping before the Draining wait path is exercised.
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await

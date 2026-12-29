@@ -10,7 +10,7 @@ use crate::executor;
 use crate::lifecycle::LifecycleController;
 use crate::provider_test_support::{MockJobProvider, MockProviderHandle};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use sandbox_mock::MockSandboxRuntime;
 
 pub(in super::super) const TEST_RUNNER_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
@@ -72,7 +72,7 @@ pub(in super::super) struct MockRunEnv {
     pub(in super::super) parking_gate: ParkingGate,
     pub(in super::super) start_observer: StartLoopTestObserver,
     pub(in super::super) mode_tx: tokio::sync::watch::Sender<RunnerMode>,
-    pub(in super::super) cancel_tokens: RunCancellationRegistry,
+    pub(in super::super) run_registry: RunControlRegistry,
     pub(in super::super) cancel: CancellationToken,
     pub(in super::super) _temp_dir: tempfile::TempDir,
     startup_api: Option<StartupApi>,
@@ -109,7 +109,7 @@ impl MockRunEnv {
     /// Simulate SIGTERM by driving the real `handle_stopping_signal`.
     /// Keeps the test path in sync with production.
     pub(in super::super) async fn trigger_stopping(&self) {
-        handle_stopping_signal("TEST", &self.cancel, &self.cancel_tokens, &self.lifecycle).await;
+        handle_stopping_signal("TEST", &self.cancel, &self.run_registry, &self.lifecycle).await;
     }
 }
 
@@ -238,7 +238,7 @@ fn build_mock_run_config_with_runtime(
     let parking_gate = ParkingGate::new_open();
     let lifecycle = LifecycleController::new(mode_tx, parking_gate.clone());
     let start_observer = StartLoopTestObserver::default();
-    let cancel_tokens = RunCancellationRegistry::new();
+    let run_registry = RunControlRegistry::new();
 
     let home = HomePaths::with_root(temp_dir.path().to_path_buf());
     for (name, profile) in &mut profiles {
@@ -314,7 +314,7 @@ fn build_mock_run_config_with_runtime(
         },
         provider: ProviderState {
             provider,
-            cancel_tokens: cancel_tokens.clone(),
+            run_registry: run_registry.clone(),
             cancel: cancel.clone(),
         },
         proxy: ProxyState {
@@ -391,7 +391,7 @@ fn build_mock_run_config_with_runtime(
         parking_gate,
         start_observer,
         mode_tx: lifecycle.mode_tx().clone(),
-        cancel_tokens,
+        run_registry,
         cancel,
         _temp_dir: temp_dir,
         startup_api,

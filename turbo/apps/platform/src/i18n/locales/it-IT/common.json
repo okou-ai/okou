@@ -71,6 +71,12 @@
     "total": "Token totali"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Tutti gli artefatti",
+      "gitChanges": "Modifiche Git",
+      "openChat": "Tieni premuto {{modifier}} e fai clic su una chat nella barra laterale per aprirla qui.",
+      "title": "Apri nel pannello di destra"
+    },
     "pwaNavigation": {
       "back": "Indietro",
       "backToChats": "Torna alle chat",
@@ -1624,7 +1630,7 @@
       },
       "back": "Tutte le funzionalità",
       "build": {
-        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
+        "description": "Scrivi codice con Okou in una cartella del tuo computer. Modifica file locali, esegui comandi da terminale e rilascia senza lasciare il tuo spazio di lavoro.",
         "title": "Sviluppa"
       },
       "capabilities": "Cosa può fare Okou?",
@@ -6358,6 +6364,8 @@
         "disconnectDescription": "Questa azione rimuove l'account da Okou. Non annulla l'abbonamento con il provider.",
         "disconnecting": "Disconnessione…",
         "disconnectTitle": "Disconnettere {{account}}?",
+        "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
+        "globalReset": "Ripristino globale",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
         "noAccounts": "Nessun account collegato.",
@@ -6373,6 +6381,7 @@
           "week": "Settimana",
           "weekShort": "S"
         },
+        "usageUpdatesOnUse": "I dati di utilizzo si aggiornano quando usi questo account.",
         "useAccount": "Usa"
       },
       "picker": {
@@ -6943,7 +6952,6 @@
     "accessHint": "Scegli per quanto tempo Okou può usare questo Mac.",
     "accessibility": "Accessibilità",
     "accessibilityHint": "Consenti a Okou di fare clic, digitare e scorrere.",
-    "account": "Account",
     "addProfile": "Aggiungi profilo",
     "antigravity": "Antigravity",
     "awakeHint": "Impedisci che lo schermo vada in stop mentre Okou è in esecuzione.",

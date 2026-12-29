@@ -55,7 +55,7 @@ async fn discovery_end_publishes_stopping_without_cancelling_active_job() {
     let run_handle = tokio::spawn(run(config));
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -330,7 +330,7 @@ async fn dns_monitor_task_panic_stops_runner_and_cancels_active_job() {
     wait_discover_entered(&env, Duration::from_secs(2)).await;
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -376,7 +376,7 @@ async fn dns_monitor_task_panic_stops_runner_and_cancels_active_job() {
     env.handle.unblock_heartbeats();
     assert_run_error_contains(run_handle, "dns monitor task failed").await;
     assert_child_reaped("dns", pid, starttime).await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     let completions = env.handle.completions.lock().unwrap();
     let completion = completions
@@ -551,7 +551,7 @@ async fn job_drain_services_mitm_crashes_and_joins_held_recovery() {
     let run_handle = tokio::spawn(run(config));
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, wait).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, wait).await;
     job_gate.wait_entered(1, wait).await.unwrap();
 
     // Exhaust discovery without a hard stop so this job keeps the real drain
@@ -599,7 +599,7 @@ async fn job_drain_services_mitm_crashes_and_joins_held_recovery() {
     );
     reap_gate.release.add_permits(1);
     assert_run_exits_within(run_handle, wait, "drain must join proxy recovery").await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, wait).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, wait).await;
     assert_child_reaped("mitmdump", pid, starttime).await;
 }
 
@@ -631,8 +631,8 @@ async fn job_drain_mitm_recovery_panic_cancels_and_joins_all_jobs() {
     for &run_id in &runs {
         push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
     }
-    let first_token = wait_cancel_token(&env.cancel_tokens, runs[0], wait).await;
-    let second_token = wait_cancel_token(&env.cancel_tokens, runs[1], wait).await;
+    let first_token = wait_cancel_token(&env.run_registry, runs[0], wait).await;
+    let second_token = wait_cancel_token(&env.run_registry, runs[1], wait).await;
     job_gate.wait_entered(2, wait).await.unwrap();
     env.handle.discover_tx = mpsc::unbounded_channel().0;
     env.start_observer
@@ -670,7 +670,7 @@ async fn job_drain_mitm_recovery_panic_cancels_and_joins_all_jobs() {
     assert!(first_token.is_cancelled());
     assert!(second_token.is_cancelled());
     for &run_id in &runs {
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, wait).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, wait).await;
         let completions = env.handle.completions.lock().unwrap();
         let completion = completions
             .iter()
@@ -695,7 +695,7 @@ async fn hard_shutdown_cancels_active_jobs() {
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
 
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -711,7 +711,7 @@ async fn hard_shutdown_cancels_active_jobs() {
         "hard shutdown should exit within 3s — got stuck",
     )
     .await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     // The cancelled job reports the synthetic "cancelled by user" error.
     let comps = env.handle.completions.lock().unwrap();
@@ -813,7 +813,7 @@ async fn assert_signal_handler_task_end_cancels_active_jobs(
 
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -836,7 +836,7 @@ async fn assert_signal_handler_task_end_cancels_active_jobs(
         token.is_cancelled(),
         "handler termination must cancel the job"
     );
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     let comps = env.handle.completions.lock().unwrap();
     let c = comps
@@ -860,7 +860,7 @@ async fn drain_then_hard_shutdown_upgrades() {
 
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     // Draining. Without hard shutdown, this would wait up to JOB_TIMEOUT = 2h.
     env.drain();

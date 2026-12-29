@@ -1809,12 +1809,21 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it.each([true, false])(
-    "routes Gmail, Drive and Slides together and rechecks live Runs with Google remediation initially %s",
-    async (enabled) => {
+  it.each([
+    { shared: true, docs: false, sheets: false },
+    { shared: false, docs: false, sheets: true },
+    { shared: false, docs: true, sheets: false },
+    { shared: true, docs: true, sheets: true },
+  ])(
+    "rechecks live Runs with Gmail, Drive and Slides $shared, Docs $docs and Sheets $sheets",
+    async ({ shared, docs, sheets }) => {
       const harness = await readyRunHarness();
       const { actor } = harness;
       const connections = createPublicFirewallConnections(context);
+      await connections.googleOAuth(actor, "google-docs", {
+        accessToken: "docs-access",
+        expiresIn: 3600,
+      });
       await connections.googleOAuth(actor, "google-sheets", {
         accessToken: "sheets-access",
         expiresIn: 3600,
@@ -1829,12 +1838,15 @@ describe("FW-6: Test OAuth token resolution", () => {
       });
       const connectors = createConnectorBddApi(context);
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: shared,
+        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: docs,
+        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: sheets,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",
       );
       const definitions = {
+        "google-docs": ["GOOGLE_DOCS_TOKEN", "https://docs.googleapis.com"],
         "google-sheets": [
           "GOOGLE_SHEETS_TOKEN",
           "https://sheets.googleapis.com",
@@ -1872,43 +1884,71 @@ describe("FW-6: Test OAuth token resolution", () => {
           },
         });
       };
-      const sheets = await accept(directAuth("google-sheets"), [200]);
-      expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
+      const checkEditor = async (
+        server: "docs" | "sheets",
+        enabled: boolean,
+      ) => {
+        const slug = server === "docs" ? "google-docs" : "google-sheets";
+        if (enabled) {
+          await accept(directAuth(slug), [424]);
+        } else {
+          const result = await accept(directAuth(slug), [200]);
+          expect(result.body.headers.Authorization).toBe(
+            "Bearer " + server + "-access",
+          );
+        }
+        expect(
+          execution.appendSystemPrompt?.includes(
+            "google-workspace-" + server + "-mcp",
+          ),
+        ).toBe(enabled);
+        expect(
+          execution.platformEnvironment[
+            "OKOU_GOOGLE_" + server.toUpperCase() + "_MCP_ONLY"
+          ],
+        ).toBe(enabled ? "1" : undefined);
+      };
+      await checkEditor("docs", docs);
+      await checkEditor("sheets", sheets);
       for (const api of [0, 1, 2, 3]) {
-        await accept(directAuth("google-drive", api), [enabled ? 424 : 200]);
+        await accept(directAuth("google-drive", api), [shared ? 424 : 200]);
       }
-      if (enabled) {
+      if (shared) {
         await accept(directAuth("google-drive", 4), [424]);
       }
-      await accept(directAuth("gmail"), [enabled ? 424 : 200]);
+      await accept(directAuth("gmail"), [shared ? 424 : 200]);
       const prompt = execution.appendSystemPrompt;
-      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(enabled);
-      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(enabled);
+      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(shared);
+      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(shared);
       expect(prompt?.includes("An existing link needs no Drive search")).toBe(
-        enabled,
+        shared,
       );
       expect(
         prompt?.includes(
           "Never use direct REST, scripts or bearer tokens for Gmail data.",
         ),
-      ).toBe(enabled);
+      ).toBe(shared);
       expect(execution.platformEnvironment.OKOU_GOOGLE_DRIVE_MCP_ONLY).toBe(
-        enabled ? "1" : undefined,
+        shared ? "1" : undefined,
       );
       expect(execution.platformEnvironment.OKOU_GOOGLE_SLIDES_MCP_ONLY).toBe(
-        enabled ? "1" : undefined,
+        shared ? "1" : undefined,
       );
       expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
-        enabled ? "1" : undefined,
+        shared ? "1" : undefined,
       );
 
-      // Re-evaluate all three services on a live Run after the switch changes.
+      // Re-evaluate a live Run, including both routes on the Drive account.
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: !enabled,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !shared,
+        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: !docs,
+        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: !sheets,
       });
-      await accept(directAuth("google-drive"), [enabled ? 200 : 424]);
-      await accept(directAuth("google-drive", 3), [enabled ? 200 : 424]);
-      await accept(directAuth("gmail"), [enabled ? 200 : 424]);
+      await accept(directAuth("google-drive"), [shared ? 200 : 424]);
+      await accept(directAuth("google-drive", 3), [shared ? 200 : 424]);
+      await accept(directAuth("google-docs"), [docs ? 200 : 424]);
+      await accept(directAuth("google-sheets"), [sheets ? 200 : 424]);
+      await accept(directAuth("gmail"), [shared ? 200 : 424]);
     },
   );
 

@@ -1,8 +1,12 @@
+import { workspaceReplacements } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
 import {
   connectorScorer,
   connectorSearchTerms,
@@ -45,8 +49,7 @@ import {
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
-  hasLegacyWorkspaceSkill,
-  DRIVE_MCP,
+  hidesLegacyWorkspaceSkill,
   SLIDES_MCP,
 } from "./google-workspace-access";
 import { isGmailConnector, withToolPermissions } from "./connector-tool-policy";
@@ -490,16 +493,10 @@ function effectiveConnectors<
   // Keep existing accounts manageable without showing two identical choices.
   return visible.map((entry) => {
     const { connector } = entry;
-    if (
-      !connector.label ||
-      (connector.slug !== "gmail" && connector.slug !== "google-drive")
-    ) {
+    const replacement = workspaceReplacements.get(connector.slug);
+    if (!connector.label || !replacement) {
       return entry;
     }
-    const replacement =
-      connector.slug === "gmail"
-        ? "google-gmail-mcp"
-        : "google-workspace-drive-mcp";
     const duplicate = visible.some(({ connector: other }) => {
       return other.slug === replacement && other.label === connector.label;
     });
@@ -840,10 +837,11 @@ function preferWorkspaceAgentRoutes(
 ) {
   // Rank the matching agent route before applying --limit. Keep the
   // original account available for triggers and user-initiated access.
-  for (const [legacy, official] of [
-    ["gmail", "google-gmail-mcp"],
-    ["google-drive", /\bslides\b/iu.test(keyword) ? SLIDES_MCP : DRIVE_MCP],
-  ] as const) {
+  for (const [legacy, replacement] of workspaceReplacements) {
+    const official =
+      legacy === "google-drive" && /\bslides\b/iu.test(keyword)
+        ? SLIDES_MCP
+        : replacement;
     const ordinary = hits.findIndex((hit) => {
       return !hit.custom && hit.slug === legacy;
     });
@@ -860,6 +858,15 @@ function preferWorkspaceAgentRoutes(
   }
 }
 
+function workspaceSearchAccess(states: ConnectorFeatureStates) {
+  return {
+    workspaceMcpOnly:
+      states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
+    docsMcpOnly: states?.[googleRemediationSwitch("google-docs")] === true,
+    sheetsMcpOnly: states?.[googleRemediationSwitch("google-sheets")] === true,
+  };
+}
+
 export function connectorCatalogSearchFromSnapshot(
   args: CatalogSearchSnapshotArgs,
 ): BuiltinConnectorSearchResponse {
@@ -868,8 +875,7 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const mcpOnly =
-    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
+  const access = workspaceSearchAccess(args.featureStates);
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -889,9 +895,7 @@ export function connectorCatalogSearchFromSnapshot(
       ...(connector.custom ? { custom: connector.custom } : {}),
       skillAvailable:
         !(
-          !connector.custom &&
-          mcpOnly &&
-          hasLegacyWorkspaceSkill(connector.slug)
+          !connector.custom && hidesLegacyWorkspaceSkill(connector.slug, access)
         ) && skillSlugs.has(connector.slug),
       score,
     });
@@ -923,14 +927,18 @@ export function connectorCatalogSearchFromSnapshot(
   }
   const connectors = hits.slice(0, limit);
   const showGmailGuidance =
-    mcpOnly &&
+    access.workspaceMcpOnly &&
     connectors.some((hit) => {
       return !hit.custom && isGmailConnector(hit.slug);
     });
   return {
     connectors,
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(mcpOnly ? { driveMcpOnly: true, slidesMcpOnly: true } : {}),
+    ...(access.workspaceMcpOnly
+      ? { driveMcpOnly: true, slidesMcpOnly: true }
+      : {}),
+    ...(access.docsMcpOnly ? { docsMcpOnly: true } : {}),
+    ...(access.sheetsMcpOnly ? { sheetsMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

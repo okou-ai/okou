@@ -1,5 +1,6 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
+  isLegacyFileConnector,
   workspaceMcpService,
   permitsGmailEndpoint,
   workspaceMcpOnly,
@@ -3960,6 +3961,7 @@ async function rejectsFirewallSources(
           args.orgId,
           args.auth.userId,
         ),
+        standalone,
       )
     );
   }
@@ -3970,8 +3972,7 @@ async function rejectsFirewallSources(
         !permitsGmailEndpoint(args.body.mcpRequest?.endpoint))
     );
   });
-  const legacyFiles = sources.includes("google-drive");
-  if (!legacyGmail && !legacyFiles) {
+  if (!legacyGmail && !sources.some(isLegacyFileConnector)) {
     return false;
   }
   const context = await readFirewallFeatureSwitchContext(
@@ -3979,7 +3980,12 @@ async function rejectsFirewallSources(
     args.orgId,
     args.auth.userId,
   );
-  return workspaceMcpOnly(context);
+  return (
+    (legacyGmail && workspaceMcpOnly(context)) ||
+    sources.some((slug) => {
+      return isLegacyFileConnector(slug) && workspaceMcpOnly(context, slug);
+    })
+  );
 }
 
 /**

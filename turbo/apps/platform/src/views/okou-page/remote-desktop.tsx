@@ -1,3 +1,4 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -684,12 +685,15 @@ export function RemotePanelActions({
         ) : null
       }
       close={
-        <PanelClose
-          aria-label={t(($) => {
-            return $.remoteDesktop.disconnect;
-          })}
-          onClick={onClose}
-        />
+        <>
+          <PanelClose
+            aria-label={t(($) => {
+              return $.remoteDesktop.disconnect;
+            })}
+            onClick={onClose}
+          />
+          {sidebar && <WorkspacePanelToggle pressed />}
+        </>
       }
     />
   );

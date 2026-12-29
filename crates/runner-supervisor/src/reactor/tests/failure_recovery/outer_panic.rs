@@ -19,7 +19,7 @@ async fn outer_job_panic_after_idle_pool_owned_cleans_token_and_active_status() 
     );
     config.test_hooks.outer_job_panic = Some(OuterJobPanicPoint::IdlePoolOwned);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let status_path = env._temp_dir.path().join("status.json");
     let run_handle = tokio::spawn(run(config));
 
@@ -32,7 +32,7 @@ async fn outer_job_panic_after_idle_pool_owned_cleans_token_and_active_status() 
     );
 
     wait_idle_pool_len(&idle_pool, 1, Duration::from_secs(5)).await;
-    wait_cancel_token_removed(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&run_registry, run_id, Duration::from_secs(5)).await;
     wait_status_idle_reuse_keys_and_active_runs(
         &status_path,
         &["sess-outer-panic-idle"],
@@ -65,14 +65,14 @@ async fn outer_job_panic_active_unknown_reconciles_on_shutdown_final_scan() {
         proc_scan_complete: true,
         incomplete_for_current_runner: false,
     });
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let status_path = env._temp_dir.path().join("status.json");
     let run_handle = tokio::spawn(run(config));
 
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
 
-    wait_cancel_token_removed(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&run_registry, run_id, Duration::from_secs(5)).await;
     wait_status_idle_reuse_keys_and_active_runs(
         &status_path,
         &[],
@@ -108,7 +108,7 @@ async fn outer_job_panic_after_active_stop_panic_preserves_status_for_reconcilia
         incomplete_for_current_runner: false,
     });
     let budget = Arc::clone(&config.capacity.budget);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let status_path = env._temp_dir.path().join("status.json");
     let run_handle = tokio::spawn(run(config));
 
@@ -122,10 +122,10 @@ async fn outer_job_panic_after_active_stop_panic_preserves_status_for_reconcilia
             .expect("active destroy should still run after stop panic"),
         1
     );
-    let _token = wait_cancel_token(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&run_registry, run_id, Duration::from_secs(5)).await;
     destroy_gate.release_one();
 
-    wait_cancel_token_removed(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.destroy_call_count(), 1);
     wait_status_idle_reuse_keys_and_active_runs(
@@ -161,7 +161,7 @@ async fn outer_job_panic_after_destroy_completed_cleans_token_and_active_status(
 
     let (mut config, env) = mock_run_config_with_overrides(test_profiles(), 8, 16384, 4, overrides);
     config.test_hooks.outer_job_panic = Some(OuterJobPanicPoint::DestroyCompleted);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let status_path = env._temp_dir.path().join("status.json");
     let run_handle = tokio::spawn(run(config));
 
@@ -175,10 +175,10 @@ async fn outer_job_panic_after_destroy_completed_cleans_token_and_active_status(
             .expect("active destroy should enter gate"),
         1
     );
-    let _token = wait_cancel_token(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&run_registry, run_id, Duration::from_secs(5)).await;
     destroy_gate.release_one();
 
-    wait_cancel_token_removed(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&run_registry, run_id, Duration::from_secs(5)).await;
     wait_status_idle_reuse_keys_and_active_runs(&status_path, &[], &[], Duration::from_secs(5))
         .await;
     assert_successful_completion_for_run(

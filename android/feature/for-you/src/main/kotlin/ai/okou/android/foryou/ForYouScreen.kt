@@ -95,6 +95,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -199,7 +200,7 @@ private sealed interface ForYouPage {
         override val key: Any = "empty"
     }
 
-    data class Front(val card: ForYouCard) : ForYouPage {
+    data class Front(val card: ForYouCard, val enableConfirmed: Boolean) : ForYouPage {
         override val key: Any
             get() = card.id
     }
@@ -297,8 +298,13 @@ fun ForYouScreen(
         if (completed && resumed) model.loadReflection()
     }
     ForYouShown(model, card?.id, resumed)
-    ForYouHaptics(state)
+    key(model) { ForYouHaptics(state) }
     val cardNotice = state.notice
+    // Only the matching reminder can deliver this confirmation in its heading.
+    val inlineConfirmation = cardNotice?.takeIf {
+        !it.value.isFailure && it.value.cardId == card?.id && state.isEnableConfirmed(card)
+    }
+    if (inlineConfirmation != null) SideEffect { model.dismissNotice(inlineConfirmation) }
     val readError =
         state.refreshFailure?.let { failure ->
             val message = stringResource(failure.value)
@@ -315,7 +321,7 @@ fun ForYouScreen(
                 PaneFeedbackError(notice.order) { ForYouFeedbackMessage(model, snackbar, notice) }
             }
     PaneFeedback(errors = listOf(readError, actionError), snackbar = snackbar) {
-        ForYouFeedbackMessage(model, snackbar, cardNotice)
+        if (inlineConfirmation == null) ForYouFeedbackMessage(model, snackbar, cardNotice)
     }
     fun act(id: String, action: ForYouAction) {
         if (isCurrentDestination()) model.act(id, action)
@@ -381,7 +387,8 @@ fun ForYouScreen(
                         maxHeight,
                         retry = model::load,
                     ) { front, selected ->
-                        pages.cardPositions.Content(front.id) {
+                        val cardId = front.card.id
+                        pages.cardPositions.Content(cardId) {
                             // Each card keeps its own focus return, so a handled card's return
                             // never lands on the next; the dock sets the front card's.
                             val focusReturn = rememberSavedNullableEnum<ForYouFocusReturn>()
@@ -397,9 +404,9 @@ fun ForYouScreen(
                                 active = active,
                                 focusReturn = focusReturn,
                                 dockFocus = dockFocus,
-                                composing = { scene.progressFor(front.id, direction) },
+                                composing = { scene.progressFor(cardId, direction) },
                                 collapse = collapse.takeIf { selected && direction != null },
-                                onAction = { action -> if (active) act(front.id, action) },
+                                onAction = { action -> if (active) act(cardId, action) },
                             )
                         }
                     }
@@ -526,23 +533,14 @@ private fun ForYouShown(model: ForYouModel, cardId: String?, resumed: Boolean) {
     }
 }
 
-private class ActedCard(var id: String? = null)
-
-/** A haptic marks what was committed, as on iOS: a card handled, or a failure. */
+/** The action can finish between frames, before the UI ever draws its progress. */
 @Composable
 private fun ForYouHaptics(state: ForYouState) {
     val haptics = LocalHapticFeedback.current
-    val acted = remember { ActedCard() }
-    val currentId = state.current?.id
-    LaunchedEffect(state.busy) {
-        if (state.busy) {
-            acted.id = currentId
-        } else {
-            val id = acted.id
-            acted.id = null
-            if (id != null && state.cards.orEmpty().none { it.id == id })
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
+    val initialConfirmation = remember { state.confirmationRevision }
+    LaunchedEffect(state.confirmationRevision) {
+        if (state.confirmationRevision != initialConfirmation)
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
     }
     val failure = state.notice?.takeIf { it.value.isFailure }
     LaunchedEffect(failure) {
@@ -564,12 +562,12 @@ private fun ForYouPages(
     inset: Dp,
     roomHeight: Dp,
     retry: () -> Unit,
-    content: @Composable (card: ForYouCard, selected: Boolean) -> Unit,
+    content: @Composable (front: ForYouPage.Front, selected: Boolean) -> Unit,
 ) {
     val current = state.current
     val page =
         when {
-            current != null -> ForYouPage.Front(current)
+            current != null -> ForYouPage.Front(current, state.isEnableConfirmed(current))
             state.readFailed -> ForYouPage.Failed
             state.cards != null -> ForYouPage.Empty
             else -> ForYouPage.Loading
@@ -599,8 +597,9 @@ private fun ForYouPages(
                 transition.targetState == EnterExitState.Visible
         when (shown) {
             is ForYouPage.Front -> {
-                val live = state.cards?.firstOrNull { it.id == shown.card.id } ?: shown.card
-                val selected = live.id == state.current?.id
+                // Keep the outgoing heading and actions together until the fade finishes.
+                val live = (page as? ForYouPage.Front)?.takeIf { it.key == shown.key }
+                val selected = live != null
                 LivePagerPage(
                     active = selected,
                     settled = settled,
@@ -608,7 +607,7 @@ private fun ForYouPages(
                         Modifier.fillMaxSize().forYouCardRise(!reduced && shown.key == rising),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    content(live, selected)
+                    content(live ?: shown, selected)
                 }
             }
             ForYouPage.Loading -> ForYouLoadingPage(state, room, inset)
@@ -943,7 +942,7 @@ private fun ForYouTitle(
 @Composable
 private fun ForYouCardBody(
     state: ForYouState,
-    card: ForYouCard,
+    front: ForYouPage.Front,
     attemptedOption: (String) -> String?,
     room: ForYouRoom,
     inset: Dp,
@@ -955,7 +954,9 @@ private fun ForYouCardBody(
     collapse: (() -> Unit)?,
     onAction: (ForYouAction) -> Unit,
 ) {
-    val slide = rememberScrollState()
+    val card = front.card
+    // A scrolled pause explanation must not hide the new confirmation heading.
+    val slide = key(front.enableConfirmed) { rememberScrollState() }
     val titleFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
@@ -1013,7 +1014,11 @@ private fun ForYouCardBody(
                     if (card.content.daysBeforeExpiry == 1) R.string.for_you_credit_expiry_last_day
                     else R.string.for_you_credit_expiry_week,
                 )
-            is ForYouCard.Automation -> stringResource(R.string.for_you_automation_paused)
+            is ForYouCard.Automation ->
+                stringResource(
+                    if (front.enableConfirmed) R.string.for_you_automation_enabled
+                    else R.string.for_you_automation_paused,
+                )
         }
     // A card is a reading surface: a Title 3 title over Body text, Subheadline for the rest.
     val title3 = okouTitle3(GeistFontFamily)
@@ -1134,10 +1139,10 @@ private fun ForYouCardBody(
                             Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.md)) {
                                 ForYouSystemChip()
                                 ForYouTitle(title, titleFocus, active, title3)
-                                AutomationDetails(card)
+                                AutomationDetails(card.content, front.enableConfirmed)
                             }
                         },
-                        actions = { AutomationActions(state, card, onAction) },
+                        actions = { AutomationActions(state, front, onAction) },
                     )
             }
         }
@@ -1194,23 +1199,18 @@ private fun SuggestionDirections(
     }
 }
 
-/**
- * Why the automation stopped, which one it is and what happens next, as iOS `ForYouAutomationView`:
- * the reason in Body, the automation itself on a tonal card surface (its name in Body medium over
- * its description in Subheadline, `16 × 12` padding, `14 dp` corners), and when it stopped and
- * whether it recovers by itself as one quiet Subheadline note.
- */
 @Composable
-private fun AutomationDetails(card: ForYouCard.Automation) {
-    val event = card.content
+private fun AutomationDetails(event: AutomationContent, enableConfirmed: Boolean) {
     val okou = LocalOkouColors.current
     val colors = MaterialTheme.colorScheme
     ForYouParagraph(
-        pluralStringResource(
-            R.plurals.for_you_automation_failures,
-            event.consecutiveFailures,
-            event.consecutiveFailures,
-        ),
+        if (enableConfirmed) stringResource(R.string.for_you_automation_dismiss_failed)
+        else
+            pluralStringResource(
+                R.plurals.for_you_automation_failures,
+                event.consecutiveFailures,
+                event.consecutiveFailures,
+            ),
     )
     val shape = RoundedCornerShape(OkouRadius.control)
     Column(
@@ -1228,6 +1228,7 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
             ?.takeIf { it.isNotBlank() }
             ?.let { ForYouParagraph(it, MaterialTheme.typography.bodyMedium) }
     }
+    if (enableConfirmed) return
     // An unreadable date leaves its line out rather than failing the card.
     val pausedAt = event.disabledAt?.let { runCatching { chatTime(it) }.getOrNull() }
     if (event.recoveryScheduled || pausedAt != null) {
@@ -1249,29 +1250,30 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
     }
 }
 
-/** A card's actions are compact, side by side at their own width; Enable is its one commitment. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutomationActions(
     state: ForYouState,
-    card: ForYouCard.Automation,
+    front: ForYouPage.Front,
     onAction: (ForYouAction) -> Unit,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        OkouActionButton(
-            label = stringResource(R.string.for_you_enable),
-            onClick = { onAction(ForYouAction.EnableAutomation) },
-            enabled = !state.busy,
-            pending = state.isPending(card.id, ForYouAction.EnableAutomation),
-        )
+        if (!front.enableConfirmed) {
+            OkouActionButton(
+                label = stringResource(R.string.for_you_enable),
+                onClick = { onAction(ForYouAction.EnableAutomation) },
+                enabled = !state.busy,
+                pending = state.isPending(front.card.id, ForYouAction.EnableAutomation),
+            )
+        }
         OkouActionButton(
             label = stringResource(R.string.for_you_dismiss),
             onClick = { onAction(ForYouAction.DismissEvent) },
             enabled = !state.busy,
-            pending = state.isPending(card.id, ForYouAction.DismissEvent),
+            pending = state.isPending(front.card.id, ForYouAction.DismissEvent),
             treatment = OkouActionTreatment.Outline,
         )
     }

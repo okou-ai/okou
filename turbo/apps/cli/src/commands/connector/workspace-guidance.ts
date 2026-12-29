@@ -1,9 +1,11 @@
 import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
 import type { ConnectorCheckDiagnosticResult } from "@okouai/api-contracts/contracts/connector-check";
 import {
-  GMAIL_MCP_ENDPOINT,
-  isGmailConnector,
-} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+  isWorkspaceService,
+  type WorkspaceMcpSlug,
+  workspaceServices,
+  workspaceReplacements,
+} from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import {
   type ConnectorDiagnosticRequest,
   listRunMcpConnectors,
@@ -12,24 +14,6 @@ import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { googleAgentRequirements } from "../../lib/okou-env";
 import { connectorActionCallbackAvailable } from "./action-url";
 import type { RunConnectorAccountLookup } from "./run-account-context";
-
-const workspaceServices = {
-  "google-gmail-mcp": { name: "Gmail", endpoint: GMAIL_MCP_ENDPOINT },
-  "google-workspace-drive-mcp": {
-    name: "Google Drive",
-    endpoint: "https://drivemcp.googleapis.com/mcp/v1",
-  },
-  "google-workspace-slides-mcp": {
-    name: "Google Slides",
-    endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
-  },
-};
-
-type WorkspaceMcpSlug = keyof typeof workspaceServices;
-
-export function isWorkspaceService(slug: string): slug is WorkspaceMcpSlug {
-  return Object.hasOwn(workspaceServices, slug);
-}
 
 export function isWorkspaceRoute(route: McpConnector, slug: string) {
   return (
@@ -53,6 +37,10 @@ export function requiresWorkspaceService(
       return access.driveMcpOnly;
     case "google-workspace-slides-mcp":
       return access.slidesMcpOnly;
+    case "google-workspace-docs-mcp":
+      return access.docsMcpOnly;
+    case "google-workspace-sheets-mcp":
+      return access.sheetsMcpOnly;
   }
 }
 
@@ -60,17 +48,13 @@ export function workspaceRequirement(slug: string) {
   const access = googleAgentRequirements();
   // Without a URL, the old skill and account are shared by both file services.
   if (slug === "google-drive" && !access.slidesMcpOnly) return undefined;
-  const official = isGmailConnector(slug)
-    ? "google-gmail-mcp"
-    : slug === "google-drive"
-      ? "google-workspace-drive-mcp"
-      : slug;
+  const official = workspaceReplacements.get(slug) ?? slug;
   if (
     !isWorkspaceService(official) ||
     !requiresWorkspaceService(official, access)
   )
     return undefined;
-  const { name } = workspaceServices[official];
+  const { label: name } = workspaceServices[official];
   const command = `okou connector search ${official} --json`;
   return {
     command,
@@ -110,7 +94,7 @@ export async function workspaceMcpGuidance(
   status: "ready" | "setup" | "unavailable";
   guidance: string;
 }> {
-  const { name: service } = workspaceServices[slug];
+  const { label: service } = workspaceServices[slug];
   if (
     account?.state === "context-unavailable" ||
     account?.state === "metadata-unavailable"

@@ -165,7 +165,7 @@ export function useProviderSummary(
     form,
     recorded?.toolName,
   );
-  const remediation = useGoogleRemediation();
+  const remediation = useGoogleRemediation(source);
   const gmailTool = remediation && gmail ? verifiedTool : undefined;
   const operation = gmailOperation(gmailTool, t);
   return {

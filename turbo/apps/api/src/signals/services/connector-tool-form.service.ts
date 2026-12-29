@@ -255,6 +255,7 @@ const loadToolForm$ = command(
           owner.userId,
           signal,
         ),
+        form.data.state.slug,
       )
     ) {
       return null;

@@ -80,6 +80,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WorkspacePanelToggle]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show the right panel button and guide on Home, project and chat pages. Keep only Share in side chat headers.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
     description: "Show recently opened chats below the chat list.",
@@ -382,6 +389,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.GmailFilterScope]: {
     maintainer: "yuma@okou.ai",
     description: "Request filter access when connecting or reconnecting Gmail.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleDocsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description: "Enable the new Google Docs connection and Docs agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Sheets connection and Sheets agent policy.",
     enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {

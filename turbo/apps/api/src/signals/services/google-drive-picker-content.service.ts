@@ -48,7 +48,7 @@ const downloadAccess$ = command(
       args;
     const denied = resourceUnavailable("Google Drive access is unavailable");
     if (
-      !workspaceMcpOnly(featureSwitchContext) ||
+      !workspaceMcpOnly(featureSwitchContext, DRIVE_MCP) ||
       (await set(driveActionDenied$, args, "download", signal))
     ) {
       return denied;

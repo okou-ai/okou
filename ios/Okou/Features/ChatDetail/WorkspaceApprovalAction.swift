@@ -52,9 +52,18 @@ struct WorkspaceApprovalAction {
       "download_file_content", "get_file_metadata", "get_file_permissions",
       "get_shared_drive_metadata", "list_file_revisions", "list_recent_files",
       "list_shared_drives", "read_file_content", "read_presentation", "read_slide_page",
-      "read_slide_page_thumbnail", "get_document", "get_spreadsheet", "get_presentation":
+      "read_slide_page_thumbnail", "get_document", "read_doc", "get_values", "get_spreadsheet",
+      "get_presentation":
       true
     default: false
+    }
+  }
+
+  static func remediationKey(source: String?) -> String {
+    switch source {
+    case "google-docs", "google-workspace-docs-mcp": "_googleDocsOAuthRemediation"
+    case "google-sheets", "google-workspace-sheets-mcp": "_googleSheetsOAuthRemediation"
+    default: "_googleOAuthRemediation"
     }
   }
 

@@ -71,18 +71,37 @@ describe("GET /api/connectors/search", () => {
   });
 
   it.each([
-    ["Drive", "google-workspace-drive-mcp"],
-    ["Slides", "google-workspace-slides-mcp"],
+    [
+      "Drive",
+      "google-workspace-drive-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+    ],
+    [
+      "Slides",
+      "google-workspace-slides-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+    ],
+    [
+      "Docs",
+      "google-workspace-docs-mcp",
+      FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    ],
+    [
+      "Sheets",
+      "google-workspace-sheets-mcp",
+      FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    ],
   ])(
-    "prefers Google %s with the shared Gmail, Drive and Slides rollout",
-    async (name, slug) => {
+    "exposes the Google %s connection only to the opted-in member",
+    async (name, slug, key) => {
       const member = newMember();
       const other = { ...newMember(), orgId: member.orgId };
+      const shared = key === FeatureSwitchKey.GoogleOAuthRemediation;
       await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [key]: true,
       });
       await updateFeatureSwitchesForUser(context, other, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !shared,
       });
       const results = await search(member, name);
       expect(results).toContainEqual(
@@ -92,7 +111,8 @@ describe("GET /api/connectors/search", () => {
           authMethods: ["oauth"],
         }),
       );
-      const keyword = name === "Drive" ? "google-drive" : "Slides";
+      const keyword =
+        name === "Slides" ? "Slides" : "google-" + name.toLowerCase();
       const matches = await search(member, keyword);
       const client = setupApp({ context, routes: builtinConnectorsRoutes })(
         builtinConnectorsSearchContract,
@@ -105,20 +125,36 @@ describe("GET /api/connectors/search", () => {
         [200],
       );
       expect(first.body).toMatchObject({
-        driveMcpOnly: true,
-        slidesMcpOnly: true,
+        [name.toLowerCase() + "McpOnly"]: true,
         total: matches.length,
         connectors: [{ slug }],
       });
       expect(first.body).not.toHaveProperty("gmailMcpOnly");
+      const google = await search(member, "google");
+      for (const sibling of ["drive", "slides", "docs", "sheets"]) {
+        if (sibling === name.toLowerCase()) {
+          continue;
+        }
+        if (shared && (sibling === "drive" || sibling === "slides")) {
+          expect(first.body).toHaveProperty(sibling + "McpOnly", true);
+        } else {
+          expect(first.body).not.toHaveProperty(sibling + "McpOnly");
+          expect(
+            authMethodsOf(google, "google-workspace-" + sibling + "-mcp"),
+          ).toBeUndefined();
+        }
+      }
       expect(
         authMethodsOf(await search(member, "gmail"), "google-gmail-mcp"),
-      ).toStrictEqual(["oauth"]);
-      if (name === "Drive") {
+      ).toStrictEqual(shared ? ["oauth"] : undefined);
+      expect(
+        authMethodsOf(await search(other, "gmail"), "google-gmail-mcp"),
+      ).toStrictEqual(shared ? undefined : ["oauth"]);
+      if (name !== "Slides") {
         expect(results).toContainEqual(
           expect.objectContaining({
-            slug: "google-drive",
-            label: "Google Drive (Legacy)",
+            slug: keyword,
+            label: "Google " + name + " (Legacy)",
           }),
         );
       }

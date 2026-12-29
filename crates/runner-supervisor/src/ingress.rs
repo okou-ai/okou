@@ -36,7 +36,7 @@ use runner_host::runner_ingress_socket::RunnerIngressSocket;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_lifecycle::active_runs::ActiveRuns;
 use runner_network::axiom_ingest::{AxiomIngest, IngestGuard};
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use runner_types::ids::RunId;
 use subtle::ConstantTimeEq;
 use tokio::task::{JoinHandle, JoinSet};
@@ -475,7 +475,7 @@ impl IngressRuntime {
     pub(crate) fn enable_run_wss(
         &self,
         active_runs: ActiveRuns,
-        cancellations: RunCancellationRegistry,
+        cancellations: RunControlRegistry,
     ) {
         let _ = self.handler.active_runs.set(active_runs.clone());
         let run_wss = run_wss::RunWebSocket::new(active_runs, cancellations, self.cancel.clone());

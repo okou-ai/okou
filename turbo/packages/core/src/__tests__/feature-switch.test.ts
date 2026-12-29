@@ -23,6 +23,28 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSheetsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GoogleOAuthRemediation,
@@ -35,6 +57,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
+    FeatureSwitchKey.WorkspacePanelToggle,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,

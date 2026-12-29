@@ -566,20 +566,6 @@ export const publishGenerationChanged$ = command(
   },
 );
 
-export const createRunnerGroupRealtimeToken$ = command(
-  async ({ get }, group: string): Promise<Ably.TokenRequest> => {
-    const tokenRequest = await get(ablyClient$).auth.createTokenRequest({
-      capability: {
-        [`runner-group:${group}`]: ["subscribe"],
-      },
-      timestamp: now(),
-      ttl: 60 * 60 * 1000,
-    });
-    L.debug(`Generated runner group realtime token for ${group}`);
-    return tokenRequest;
-  },
-);
-
 // Start invalidations in parallel. The request joins them after the mutation.
 const scheduleSignal$ = command(
   (

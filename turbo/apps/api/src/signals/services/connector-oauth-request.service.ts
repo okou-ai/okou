@@ -4,7 +4,11 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  FeatureSwitchKey,
+  googleRemediationSwitch,
+} from "@okouai/core/feature-switch-key";
+import { workspaceReplacements } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { ConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
@@ -30,7 +34,7 @@ export function isOriginalGoogleOAuthClient(clientId: string | null) {
 }
 
 export function isGoogleUserConnector(slug: string) {
-  return slug === "gmail" || slug === "google-drive";
+  return workspaceReplacements.has(slug);
 }
 
 // Only new consent selects by rollout. The MCP grants always use the catalog client.
@@ -48,7 +52,7 @@ export function startConnectorOAuthClient(
   const useUserClient =
     userConnector &&
     features &&
-    isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, features);
+    isFeatureEnabled(googleRemediationSwitch(runtime.connectorSlug), features);
   const authClient = resolveConnectorAuthClient(
     useUserClient ? googleUserClient : client,
     optionalEnv,

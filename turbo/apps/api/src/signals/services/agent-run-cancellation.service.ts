@@ -2,6 +2,7 @@ import { command } from "ccstate";
 import {
   commitRunCancellation$,
   commitClerkDeletedOwnerRuns$,
+  releasedRunSlots,
   type CancelRunArgs,
   type DeletedOwner,
 } from "./agent-run-terminal-transition.service";
@@ -21,15 +22,7 @@ export const cancelClerkDeletedOwnerRuns$ = command(
   async ({ set }, owner: DeletedOwner, signal: AbortSignal) => {
     const runs = await set(commitClerkDeletedOwnerRuns$, owner, signal);
     signal.throwIfAborted();
-    set(
-      scheduleReleasedSlotPicks$,
-      runs.flatMap((run) => {
-        return run.releasedOrgId === null
-          ? []
-          : [{ runId: run.runId, orgId: run.releasedOrgId }];
-      }),
-      signal,
-    );
+    set(scheduleReleasedSlotPicks$, releasedRunSlots(runs), signal);
     return runs;
   },
 );

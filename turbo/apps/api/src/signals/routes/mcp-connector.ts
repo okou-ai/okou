@@ -44,7 +44,10 @@ import {
 } from "../services/connector-skill.service";
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { workspaceMcpOnly } from "../services/google-workspace-access";
+import {
+  workspaceMcpOnly,
+  isLegacyFileConnector,
+} from "../services/google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "../services/member-connector-account-access";
 import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
 import {
@@ -333,8 +336,8 @@ const check$ = command(
         base: api.base,
         routingVariables: {},
       }) ||
-      (connectorSlug === "google-drive" &&
-        workspaceMcpOnly(await get(features$)))
+      (isLegacyFileConnector(connectorSlug) &&
+        workspaceMcpOnly(await get(features$), connectorSlug))
     ) {
       return {
         error: denied("This endpoint requires a different connector transport"),

@@ -187,7 +187,7 @@ import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { workspaceMcpOnly } from "./google-workspace-access";
+import { googleAgentAccess } from "./google-workspace-access";
 
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import type {
@@ -3138,7 +3138,7 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
-    workspaceMcpOnly: workspaceMcpOnly(args.featureSwitchContext),
+    ...googleAgentAccess(args.featureSwitchContext),
     debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
