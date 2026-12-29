@@ -28,17 +28,19 @@ function vendorPackageName(moduleId: string): string | undefined {
 // The Web client only supports native Web Crypto. Map HPKE's optional
 // Node 18 dynamic imports to the same browser implementation so Vite
 // does not emit a separate Node compatibility chunk.
-const browserCryptoTransform = Object.freeze({
-  filter: {
-    id: /[\\/]@hpke[\\/]common[\\/]esm[\\/]src[\\/](?:utils[\\/]misc|algorithm)\.js$/u,
-  },
-  handler(code: string) {
-    return code.replaceAll(
-      'import("crypto")',
-      "Promise.resolve({ webcrypto: globalThis.crypto })",
-    );
-  },
-});
+function browserCryptoTransform() {
+  return {
+    filter: {
+      id: /[\\/]@hpke[\\/]common[\\/]esm[\\/]src[\\/](?:utils[\\/]misc|algorithm)\.js$/u,
+    },
+    handler(code: string) {
+      return code.replaceAll(
+        'import("crypto")',
+        "Promise.resolve({ webcrypto: globalThis.crypto })",
+      );
+    },
+  };
+}
 
 export function dependencyVendorChunks(
   packageGroups: Readonly<Record<string, number>> = manifest.packages,
@@ -71,7 +73,7 @@ export function dependencyVendorChunks(
   const plugin: Plugin = {
     name: "platform-dependency-vendor-chunks",
     apply: "build",
-    transform: browserCryptoTransform,
+    transform: browserCryptoTransform(),
     buildEnd(error) {
       if (error) {
         return;
