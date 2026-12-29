@@ -40,6 +40,7 @@ final class ForYouStore {
     let id = UUID().uuidString
   }
   private var feedbackID: ResponseID?
+  private var reflectionRead = 0
   private let deckState = CCState.State(Deck())
   /// The visit's deck, kept in the workspace session's Store. Views resolve it; `deck` and its
   /// accessors serve actions and tests.
@@ -92,7 +93,10 @@ final class ForYouStore {
   /// The optional letter belongs only to the completed visit. Its absence or a failed
   /// read must leave the way back to chats available.
   func loadReflection() async {
-    guard deck.loaded, deck.cards.isEmpty, deck.error == nil else { return }
+    guard !Task.isCancelled, deck.loaded, deck.cards.isEmpty, deck.error == nil else { return }
+    // A pull to refresh can finish before the panel's initial read.
+    reflectionRead += 1
+    let read = reflectionRead
     let text: String?
     do {
       text = try await feed.reflection()
@@ -101,7 +105,9 @@ final class ForYouStore {
     } catch {
       text = nil
     }
-    guard !Task.isCancelled, deck.cards.isEmpty, deck.error == nil else { return }
+    guard read == reflectionRead, !Task.isCancelled, workspace?.isClosed == false,
+      deck.cards.isEmpty, deck.error == nil
+    else { return }
     updateDeck { $0.reflection = text }
   }
 

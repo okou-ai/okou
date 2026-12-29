@@ -136,12 +136,10 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertEqual(service.state.value.withLock { $0.accepted.count }, 1)
   }
 
-  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
-    let responses = Mutex<[ChatHTTPResponse]>([
-      .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
-      .init(body: "null"),
-      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
-    ])
+  private func completedForYou(
+    responses: [ChatHTTPResponse], holdingFirst: DraftRequest? = nil
+  ) async -> ForYouStore {
+    let responses = Mutex(responses)
     let service = AttachmentFlowFixture(
       feed: { request in
         if matchesChatRequest(
@@ -154,11 +152,20 @@ final class StartingAChatTests: XCTestCase {
             values.isEmpty ? nil : values.removeFirst()
           })
         else { throw URLError(.unsupportedURL) }
+        await holdingFirst?.intercept()
         return response
       })
     let app = await open(service)
-    let feed = app.forYou
-    await feed.beginVisit()
+    await app.forYou.beginVisit()
+    return app.forYou
+  }
+
+  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
+    let feed = await completedForYou(responses: [
+      .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
+      .init(body: "null"),
+      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
+    ])
     await feed.loadReflection()
     XCTAssertEqual(feed.deck.reflection, "First line\nSecond line")
     await feed.loadReflection()
@@ -166,6 +173,23 @@ final class StartingAChatTests: XCTestCase {
     await feed.loadReflection()
     XCTAssertNil(feed.error)
     XCTAssertTrue(feed.deck.loaded)
+  }
+
+  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async {
+    let initial = DraftRequest(expectation(description: "Initial letter request"))
+    let feed = await completedForYou(
+      responses: [
+        .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable"),
+        .init(body: #"{"content":"Fresh letter","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#)
+      ], holdingFirst: initial)
+    async let first: Void = feed.loadReflection()
+    await fulfillment(of: [initial.sent], timeout: 3)
+    await feed.load()
+    await feed.loadReflection()
+    XCTAssertEqual(feed.deck.reflection, "Fresh letter")
+    initial.release()
+    await first
+    XCTAssertEqual(feed.deck.reflection, "Fresh letter")
   }
 
   func testForYouDirectionRetriesTheSameMessageWithoutBrowserOverrides() async throws {
