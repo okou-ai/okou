@@ -17,6 +17,8 @@ import { wechatEnabled$ } from "./wechat-config";
 import { isWechatOwnerMessage, wechatEventId } from "./wechat-message-identity";
 import { settle } from "../utils";
 import { buildWechatConnectUrl } from "./wechat-connect-token";
+import { enqueuedChatQueueWaitReason$ } from "./chat-thread-queue-drain.service";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 
 type Connection = typeof wechatConnections.$inferSelect;
 const log = logger("api:wechat:notice");
@@ -176,16 +178,28 @@ export const sendWechatReconnectNotice$ = command(
 export const sendWechatQueueWaitNotice$ = command(
   async (
     { set },
-    args: { readonly connection: Connection; readonly message: WechatMessage },
-    notice: string | null,
+    args: {
+      readonly connection: Connection;
+      readonly message: WechatMessage;
+      readonly chatThreadId: string;
+      readonly eventId: string;
+    },
     signal: AbortSignal,
   ) => {
-    const { connection, message } = args;
+    const { connection, message, chatThreadId, eventId } = args;
     if (
-      !notice ||
       connection.status !== "active" ||
       !isWechatOwnerMessage(connection, message)
     ) {
+      return;
+    }
+    const reason = await set(
+      enqueuedChatQueueWaitReason$,
+      { chatThreadId, eventId },
+      signal,
+    );
+    const notice = chatQueueWaitNotice(reason);
+    if (!notice) {
       return;
     }
     // The input is already queued. A failed status message must not retry its admission.

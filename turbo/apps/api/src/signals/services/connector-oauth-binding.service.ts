@@ -3,6 +3,7 @@ import {
   CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
+  CONNECTOR_RETURN_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import { parse, serialize } from "hono/utils/cookie";
@@ -134,7 +135,18 @@ export const prepareConnectorBinding$ = command(
           response: badRequestMessage("Invalid connector authorization origin"),
         } as const;
       }
-      return { ok: true, ...createBrowserBinding(args.family) } as const;
+      // The signed-in Electron partition owns the HttpOnly proof. Only the
+      // one-time ticket crosses the system browser, even for delegated starts.
+      const browser = createBrowserBinding(args.family);
+      const desktop =
+        get(request$).raw.headers.get(CONNECTOR_RETURN_HEADER) === "desktop";
+      return {
+        ok: true,
+        cookie: browser.cookie,
+        binding: desktop
+          ? { ...browser.binding, desktopReturn: true as const }
+          : browser.binding,
+      } as const;
     }
     if (
       !args.nativeCallback ||

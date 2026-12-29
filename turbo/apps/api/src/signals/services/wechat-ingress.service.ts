@@ -1,10 +1,10 @@
 import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
-import { sendWechatQueueWaitNotice$ } from "./wechat-notice.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
+import { sendWechatQueueWaitNotice$ } from "./wechat-notice.service";
 import { wechatAttachments } from "../external/wechat-media";
 import { MAX_WECHAT_FILE_SIZE_BYTES } from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import {
@@ -34,8 +34,8 @@ import {
   integrationRouteAndThreadCreationSql,
 } from "./integration-chat-thread-publication";
 import {
-  createEnqueuedChannelChatScheduler,
   integrationModelReplacementSql,
+  publishCommittedChannelChatThread$,
 } from "./integration-chat-queue.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import {
@@ -281,10 +281,6 @@ async function wechatMessageMaterial(
   };
 }
 
-const scheduleWechatChannelChat$ = createEnqueuedChannelChatScheduler(
-  sendWechatQueueWaitNotice$,
-);
-
 export const receiveWechatMessage$ = command(
   async (
     { set },
@@ -398,21 +394,18 @@ export const receiveWechatMessage$ = command(
         ),
       );
       await set(
-        scheduleWechatChannelChat$,
+        publishCommittedChannelChatThread$,
         {
           ...owner,
           chatThreadId: threadId,
           createdAt: currentTime,
           eventId: id,
           authorizedScope: owner,
-          waitPayload: { connection, message },
         },
         signal,
       );
-      return;
     }
 
-    // A replay can resume a pick interrupted after commit without repeating the notice.
     await set(notifyRunningChatRunOfPendingInput$, threadId, signal);
 
     await set(
@@ -420,5 +413,11 @@ export const receiveWechatMessage$ = command(
       { orgId: connection.orgId, chatThreadId: threadId },
       signal,
     );
+    signal.throwIfAborted();
+    // A replay can resume an interrupted pick without repeating the notice.
+    if (inserted.length > 0) {
+      const input = { ...args, chatThreadId: threadId, eventId: id };
+      await set(sendWechatQueueWaitNotice$, input, signal);
+    }
   },
 );

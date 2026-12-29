@@ -165,7 +165,7 @@ function BasicAuthHelper({
         </span>
       </summary>
       <div className="mt-2 flex flex-col gap-3 rounded-lg border border-border p-3">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.custom.connect.basicAuthDescription;
           })}
@@ -285,7 +285,10 @@ function CredentialFields({
           </span>
         </div>
         {field.description && (
-          <p id={descriptionId} className="text-xs text-muted-foreground">
+          <p
+            id={descriptionId}
+            className="text-xs text-muted-foreground mac-window:select-text"
+          >
             {field.description}
           </p>
         )}
@@ -455,12 +458,12 @@ function CustomConnectorConnectHeader({
         </div>
       </DialogHeader>
       {accountMode?.kind === "reconnect" && accountMode.account && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {accountLabel(accountMode.account)}
         </p>
       )}
       {isSingleSecret && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.custom.connect.description;
           })}
@@ -475,7 +478,7 @@ function CustomAuthorizationNotice({
 }: Pick<CustomConnectorConnectDialogProps, "connector">) {
   const { t } = useTranslation();
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-sm text-muted-foreground mac-window:select-text">
       {t(($) => {
         return connector.authMode === "automatic"
           ? $.connectors.custom.connect.continueWithAutomatic

@@ -8,6 +8,7 @@
         <item quantity="other">送信前に下書きから次の添付ファイル %1$d 件を削除します：</item>
     </plurals>
     <string name="composer_accept_followup">提案を使う</string>
+    <string name="composer_use_followup">使う</string>
     <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
     <string name="composer_message">メッセージ</string>
     <string name="composer_model_attention">モデル設定を確認してください</string>

@@ -187,9 +187,6 @@ async function setupPublication(
       }
       const sidebar = await screen.findByTestId("artifact-sidebar");
       await within(sidebar).findByText(PASSAGE);
-      if (entry === "catalog") {
-        await closeResources();
-      }
       return sidebar;
     },
     publishUnrelated: async () => {
@@ -343,9 +340,6 @@ test.each([
     await expect(
       within(sidebar).findByText(/preview unavailable\./i),
     ).resolves.toBeInTheDocument();
-    if (entry === "catalog") {
-      await closeResources();
-    }
 
     publication.restoreTransport();
     await closePreview();
@@ -402,7 +396,6 @@ test("Reopening a failed public catalog preview retries the same immutable file"
   await expect(
     within(sidebar).findByText(/preview unavailable\./i),
   ).resolves.toBeInTheDocument();
-  await closeResources();
 
   publication.restoreTransport();
   await closePreview();

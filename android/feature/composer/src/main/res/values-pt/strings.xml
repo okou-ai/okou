@@ -10,6 +10,7 @@
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
     <string name="composer_accept_followup">Aceitar sugestão</string>
+    <string name="composer_use_followup">Usar</string>
     <string name="composer_empty_prompt">Como posso ajudar?</string>
     <string name="composer_message">Mensagem</string>
     <string name="composer_model_attention">As configurações do modelo precisam de atenção</string>

@@ -57,8 +57,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:
-      "Show Build, Research and Create on every Home visit. Find people is in Research, and Workflow is in the Add menu.",
+      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -183,18 +184,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open an uploaded original in Google Drive from the artifact download menu.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
-  },
-  [FeatureSwitchKey.HostedSiteAccountSwitch]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Choose an account already signed in to this browser when a website denies access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ArtifactUploadFormat]: {
     maintainer: "bingjie@okou.ai",
@@ -248,6 +249,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Fill the available preview area with Office presentation slides on shared pages and preview dialogs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerRoundControls]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Round the composer's action buttons, seat them 8px from the card, and line the message text up with the Add icon.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

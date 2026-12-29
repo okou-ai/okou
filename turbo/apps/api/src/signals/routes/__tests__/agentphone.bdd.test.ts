@@ -1116,6 +1116,9 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       member,
       [200],
     );
+    expect(first.body.linkAttemptId).toBeTypeOf("string");
+    expect(second.body.linkAttemptId).toBeTypeOf("string");
+    expect(second.body.linkAttemptId).not.toBe(first.body.linkAttemptId);
 
     await suite.agentPhone.postAgentPhoneInboundMessage({
       channel: "sms",
@@ -1135,7 +1138,10 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     });
     expectThreePartWelcome(suite.sends.messages.slice(beforeSecond), phone);
     const status = await suite.integrations.getAgentPhoneLinkStatus(member);
-    expect(status.linked).toBeTruthy();
+    expect(status).toMatchObject({
+      linked: true,
+      linkAttemptId: second.body.linkAttemptId,
+    });
     expect(expectLinkedPhoneHandle(status)).toBe(phone);
   });
 

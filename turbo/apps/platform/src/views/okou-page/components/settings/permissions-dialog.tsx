@@ -454,7 +454,7 @@ function PermissionRow({
             {permission.name}
           </code>
           {permission.description && (
-            <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+            <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed mac-window:select-text">
               {permission.description}
             </p>
           )}
@@ -686,7 +686,7 @@ function UnknownEndpointsToggle({
               return $.connectors.permissions.otherEndpoints;
             })}
           </span>
-          <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+          <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed mac-window:select-text">
             {t(($) => {
               return $.connectors.permissions.otherEndpointsDescription;
             })}
@@ -1005,7 +1005,9 @@ function PermissionsContent({
                 variant="rows"
               />
             ) : (
-              <p className="text-sm text-destructive">{message}</p>
+              <p className="text-sm text-destructive mac-window:select-text">
+                {message}
+              </p>
             )}
           </div>
 

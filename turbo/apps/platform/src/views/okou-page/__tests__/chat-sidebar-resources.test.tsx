@@ -46,6 +46,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 
 const context = testContext();
 
@@ -630,8 +631,15 @@ test("chat-resources-catalog-013 Keyboard activation copies the fourth expanded 
   });
 });
 
-test("chat-resources-catalog-001 A report without a public source opens its downloaded file from the resource list", async () => {
-  await setupResources(context, { sourceUrl: false });
+test("chat-resources-catalog-001 Opening a report without a public source dismisses the resource list on a narrow desktop", async () => {
+  await setupResources(context, {
+    sourceUrl: false,
+    mock() {
+      context.mocks.browser.matchMedia((query) => {
+        return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+      });
+    },
+  });
   const panel = await screen.findByRole("dialog", {
     name: "Artifacts and chats",
   });
@@ -650,6 +658,7 @@ test("chat-resources-catalog-001 A report without a public source opens its down
     within(sidebar).getByText("report.pdf", { exact: true }),
   ).toBeVisible();
   expect(getButtonByName("Download artifact", sidebar)).toBeEnabled();
+  await expectClosed();
   click(getButtonByName("Back to all artifacts", sidebar));
   await waitFor(() => {
     return expect(sidebar).not.toBeInTheDocument();

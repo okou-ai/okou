@@ -281,10 +281,6 @@ test("onboarding-skill-import-007 completing the first task after connecting Gma
   click(await findAction("button", "Not now"));
   await screen.findByRole("heading", { name: "Keep Okou a message away" });
   click(await findAction("button", "Not now"));
-  await waitFor(() => {
-    return expect(location.pathname).toBe("/onboarding/capabilities");
-  });
-  click(await findAction("button", "Continue"));
   const text = "Summarize this week's launch.";
   await fill(await screen.findByLabelText("Your first task"), text);
   click(await findAction("button", "Start my first task"));

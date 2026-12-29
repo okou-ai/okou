@@ -3,7 +3,7 @@ package ai.okou.android.instructions
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -482,7 +482,7 @@ internal class PersonalInstructionsOwner(
 
     private suspend fun read(op: Operation) {
         requireCurrent(op)
-        suspend fun attempt(): Exception? =
+        suspend fun attempt(remainingRetries: Int): Exception? =
             try {
                 if (pendingRefreshes.isNotEmpty()) {
                     for (queued in pendingRefreshes) {
@@ -497,10 +497,11 @@ internal class PersonalInstructionsOwner(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
+                requireCurrent(op)
+                if (remainingRetries == 0) pendingRefreshes.clear()
                 error
             }
-        val error = retryBoundedRead({ current(op) }, ::attempt)
+        val error = retryBoundedReadWithRemaining(canRead = { current(op) }, attempt = ::attempt)
         if (error != null) failRead(op, error)
     }
 

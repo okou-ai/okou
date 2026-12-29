@@ -34,10 +34,7 @@ import { nowDate } from "../../lib/time";
 import { publishThreadListChanged$ } from "../external/realtime";
 import { joinAllInOrder, settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
-import {
-  chatQueueWaitNotice,
-  type QueueNoticeFormat,
-} from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   pickEnqueuedChatThread$,
@@ -439,7 +436,6 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
     Promise<void>,
     [payload: TWaitPayload, notice: string | null, signal: AbortSignal]
   >,
-  noticeFormat: QueueNoticeFormat = "text",
 ): Command<
   Promise<void>,
   [
@@ -472,7 +468,7 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
             },
             signal,
           );
-          const notice = chatQueueWaitNotice(reason, noticeFormat);
+          const notice = chatQueueWaitNotice(reason);
           await set(onWaitNotice$, args.waitPayload, notice, signal);
         })(),
       );

@@ -33,7 +33,7 @@ const emailChatSourceColumns = Object.freeze({
   runFailureId: canonicalChatEventRunFailureId(),
 });
 
-interface EmailChatReply {
+export interface EmailChatReply {
   readonly userId: string;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -78,7 +78,8 @@ export const deliverEmailChatReply$ = command(
       .where(eq(emailChannelMessages.id, args.target.emailMessageId))
       .limit(1);
     signal.throwIfAborted();
-    if (!source) {
+    const text = args.waitNotice ?? source?.content;
+    if (!source || !text) {
       return;
     }
     const user = await findClerkUser(get(clerk$), args.userId, signal);
@@ -105,17 +106,14 @@ export const deliverEmailChatReply$ = command(
     if (role.kind !== "member") {
       return;
     }
-    let content = args.waitNotice;
-    if (content === undefined) {
-      if (!source.content) {
-        return;
-      }
+    let content = text;
+    if (args.waitNotice === undefined) {
       content = await set(
         formatIntegrationChatMessage$,
         {
           orgId: args.orgId,
           userId: args.userId,
-          content: source.content,
+          content: text,
           error: source.error,
           runFailureId: source.runFailureId,
           chatEventId: args.chatEventId,
@@ -168,22 +166,5 @@ export const deliverEmailChatReply$ = command(
       signal,
     );
     signal.throwIfAborted();
-  },
-);
-
-export const sendEmailQueueWaitNotice$ = command(
-  async (
-    { set },
-    reply: EmailChatReply,
-    notice: string | null,
-    signal: AbortSignal,
-  ) => {
-    if (notice) {
-      await set(
-        deliverEmailChatReply$,
-        { ...reply, waitNotice: notice },
-        signal,
-      );
-    }
   },
 );

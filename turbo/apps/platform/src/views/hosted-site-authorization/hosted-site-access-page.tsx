@@ -1,5 +1,4 @@
 import { Button, buttonVariants } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -12,7 +11,6 @@ import {
 } from "../../lib/hosted-site-access.ts";
 import { currentUserInfo$ } from "../../signals/auth.ts";
 import { BRAND_NAME } from "../../signals/branding.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { switchHostedSiteAccount$ } from "../../signals/hosted-site-account.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { shellDocumentAttributesRef$ } from "../../signals/theme.ts";
@@ -64,7 +62,6 @@ export function HostedSiteAccessCard({
   const { t } = useTranslation();
   const current = useLastLoadable(currentUserInfo$);
   const user = current.state === "hasData" ? current.data : undefined;
-  const features = useLastLoadable(featureSwitches$);
   const pageSignal = useGet(pageSignal$);
   const [switching, switchAccount] = useLoadableSet(switchHostedSiteAccount$);
   const busy =
@@ -81,7 +78,7 @@ export function HostedSiteAccessCard({
     detach(switchAccount(sessionId, pageSignal), Reason.DomCallback);
   }
   if (standalone && target && reason === "denied") {
-    if (current.state === "loading" || (user && features.state === "loading")) {
+    if (current.state === "loading") {
       return (
         <div className="flex min-h-full items-center justify-center bg-background px-5">
           <LoadingSkeleton
@@ -94,11 +91,7 @@ export function HostedSiteAccessCard({
         </div>
       );
     }
-    if (
-      user &&
-      features.state === "hasData" &&
-      features.data[FeatureSwitchKey.HostedSiteAccountSwitch]
-    ) {
+    if (user) {
       return (
         <SiteAccountPicker
           target={target}

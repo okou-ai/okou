@@ -33,6 +33,7 @@ interface SourcesFirstFlowState {
  */
 export function useSourcesFirstFlow(
   step: SourcesFirstStep,
+  onNext?: () => void,
 ): SourcesFirstFlowState {
   const draft = useGet(sourcesFirstDraft$);
   const navigate = useSet(detachedNavigateTo$);
@@ -52,6 +53,11 @@ export function useSourcesFirstFlow(
   };
 
   const goNext = (): void => {
+    // Continuing and skipping can both open an optional step on this page.
+    if (onNext) {
+      onNext();
+      return;
+    }
     const next = steps[index + 1];
     if (next) {
       goTo(next);

@@ -70,7 +70,7 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
         },
       )}
     >
-      <div className="grid w-full gap-2 text-sm wrap-anywhere">
+      <div className="grid w-full gap-2 text-sm wrap-anywhere mac-window:select-text">
         <p>
           {sourceLabel} · {authMethod}
         </p>
@@ -102,7 +102,22 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
           })}
         </p>
       )}
-      {popup === "opened" ? (
+      {popup === "connected" ? (
+        <p role="status">
+          {t(
+            ($) => {
+              return $.connectors.callback.connected;
+            },
+            { connector },
+          )}
+        </p>
+      ) : popup === "expired" ? (
+        <p role="alert">
+          {t(($) => {
+            return $.connectors.callback.oauthRecovery;
+          })}
+        </p>
+      ) : popup === "opened" ? (
         <p role="status">
           {t(
             ($) => {

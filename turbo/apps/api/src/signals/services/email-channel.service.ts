@@ -1,4 +1,13 @@
-import { sendEmailQueueWaitNotice$ } from "./internal-email-chat-run-callback.service";
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import {
+  enqueuedChatQueueWaitReason$,
+  pickEnqueuedChatThread$,
+} from "./chat-thread-queue-drain.service";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
+import {
+  deliverEmailChatReply$,
+  type EmailChatReply,
+} from "./internal-email-chat-run-callback.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -29,10 +38,7 @@ import { requestIO } from "../context/request-io";
 import { completeOnboarding$ } from "./onboarding.service";
 import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import {
-  createEnqueuedChannelChatScheduler,
-  resolveAndEnqueueIntegrationChatInput$,
-} from "./integration-chat-queue.service";
+import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
 
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
@@ -337,9 +343,21 @@ const completeEmailOnboarding$ = command(
   },
 );
 
-const scheduleEmailChannelChat$ = createEnqueuedChannelChatScheduler(
-  sendEmailQueueWaitNotice$,
-  "markdown",
+const pickEmailChat$ = command(
+  async ({ set }, reply: EmailChatReply, signal: AbortSignal) => {
+    const { orgId, chatThreadId, chatEventId } = reply;
+    await set(pickEnqueuedChatThread$, { orgId, chatThreadId }, signal);
+    signal.throwIfAborted();
+    const reason = await set(
+      enqueuedChatQueueWaitReason$,
+      { chatThreadId, eventId: chatEventId },
+      signal,
+    );
+    const waitNotice = chatQueueWaitNotice(reason, "markdown");
+    if (waitNotice) {
+      await set(deliverEmailChatReply$, { ...reply, waitNotice }, signal);
+    }
+  },
 );
 
 export const processEmailChannelMessage$ = command(
@@ -428,26 +446,21 @@ export const processEmailChannelMessage$ = command(
         .set({ text: "", attachmentIds: [], attachmentNames: [] })
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
-      const owner = {
-        orgId: link.orgId,
-        userId: link.userId,
-        chatThreadId: route.chatThreadId,
-      };
       requestIO().join(
         set(
-          scheduleEmailChannelChat$,
+          pickEmailChat$,
           {
-            ...owner,
-            createdAt: message.createdAt,
-            eventId,
-            waitPayload: {
-              ...owner,
-              target: { userLinkId: link.id, emailMessageId: message.id },
-              chatEventId: eventId,
-            },
+            orgId: link.orgId,
+            userId: link.userId,
+            chatThreadId: route.chatThreadId,
+            chatEventId: eventId,
+            target: { userLinkId: link.id, emailMessageId: message.id },
           },
           signal,
         ),
+      );
+      requestIO().join(
+        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
       );
     }
   },

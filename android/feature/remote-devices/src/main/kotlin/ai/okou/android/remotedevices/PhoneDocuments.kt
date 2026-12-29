@@ -87,6 +87,8 @@ internal class DocumentTree(
     val local = tree.authority == LocalStorage
 
     fun contains(document: Uri): Boolean {
+        // isChildDocument has no cancellation parameter. Skip further IPC after cancellation.
+        signal.throwIfCanceled()
         if (Build.VERSION.SDK_INT >= 29)
             return DocumentsContract.isChildDocument(resolver, root, document)
         // On API 28 DocumentsProvider enforces the same tree boundary on queries.

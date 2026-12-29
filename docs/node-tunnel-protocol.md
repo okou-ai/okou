@@ -1082,7 +1082,8 @@ never changes transport on failure.
 
 Desktop and standalone advertise `tree` independently of `transfer`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1` and a JSON body such as
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Window: 2048`
+and a JSON body such as
 `{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
 direction. Require the feature and a matching 101 response. The same size,
 label, condition and path rules as single-file transfer apply. Each endpoint
@@ -1093,17 +1094,39 @@ download or accepting an upload. The first offer must not redirect the copy
 to a different parent, merge into a replaced directory or overwrite an edit
 made during negotiation. Inspect child destinations as their batches arrive.
 
-After upgrade the source sends depth-first arrays of up to 64 entries in
-the same 64 KiB length-prefixed JSON format. The total offered file size
-per batch is at most 8 MiB except for a single larger file. Each entry has
-a `type` and the following fields.
+The client advertises its maximum manifest window in `Okou-Tree-Window`.
+The host returns the smaller of the two limits in the same header on the
+101 response. Both values are required. Reject a response that exceeds the
+advertised limit. The native limits are 2,048 entries for a soft file
+descriptor limit of at least 8,192, 1,024 for at least 4,096,
+256 for at least 1,024 and 64 otherwise. The sender pins one window and
+at most one pending item from a frame split. It releases the current
+window's source files before scanning the next window. Both endpoints
+retain directory handles.
 
-| Type        | Fields                                                  |
-| ----------- | ------------------------------------------------------- |
-| `directory` | `name`, `directory` with the single-file stamp and mode |
-| `file`      | `name`, `file` with the single-file stamp and mode      |
-| `link`      | `name`, literal UTF-8 `target`                          |
-| `leave`     | Ends the current directory                              |
+After upgrade the source streams depth-first arrays of up to 256 entries
+in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
+while the last array contained exactly 256 entries, the window limit has
+not been reached and the root directory is still open. A short array ends
+the window, including when the next entry would exceed the frame size.
+Never send an empty array. Offered file sizes do not limit the manifest.
+
+Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
+the same units, numeric ranges and validation as single-file offers.
+`{"sameAttrs":["next",12]}` offers a 12-byte file using the modification
+time and mode of the preceding regular file in the same array. The first
+regular file in every array must carry its own attributes. A link
+contains a name and literal UTF-8 target. The string `"leave"` closes one
+directory. For example, a directory containing a file and a link is one array.
+
+```json
+[
+  { "directory": ["", [0, 1710000000, 0, 493]] },
+  { "file": ["notes", [3, 1710000000, 12, 420]] },
+  { "link": ["alias", "notes"] },
+  "leave"
+]
+```
 
 Use the empty name for the root only. Other names are single UTF-8
 components. Reject dot segments, reserved staging names, duplicates,
@@ -1116,33 +1139,56 @@ only if its name was absent at inspection and is still free at commit. Skip
 an existing link only if its version and literal target still match. Reject
 other conflicts. Source hard links are copied as independent files. A source
 enumeration failure can send `{"scanError":"…"}` in place of
-the next batch. EOF before the root is complete indicates interruption.
+the next array. EOF before the root is complete indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
-batch. This includes a link offered over a non-link or a different literal
+window. This includes a link offered over a non-link or a different literal
 link target. Reject a copy that would replace a read-only file or replace
-two names for the same destination inode in one batch. Replacing either
+two names for the same destination inode in one window. Replacing either
 name can change the other name's version. Check these rules again after
 digest comparison, counting only copies. Skips are allowed. Recheck the
 original destinations at commit. Earlier batches and directories created
 during inspection can remain after a rejection.
 
-For an accepted batch the receiver replies with
-`{"decisions":["copy","skip","compare"]}`, one
-decision per regular file in order. Use the single-file metadata rule.
-For matching whole-second stamps, compare even small files. The sender
-provides one raw 32-byte SHA-256 digest per comparison. The receiver sends
-the full decision array again, replacing only comparisons with `copy` or
-`skip`. Unreadable existing contents require copying. Each `copy` consumes
-exactly the offered number of bytes in order.
+After the last array in a window the receiver replies once with the
+zero-based indices of regular files it needs, for example
+`{"copy":[0,3],"compare":[2]}`. Number only regular files in traversal
+order, starting over at each window. Both lists must be strictly increasing,
+disjoint and in range. Omitted files are skips. Apply the single-file
+metadata rule. Matching whole-second stamps require comparison even for
+small files. The sender provides one raw 32-byte SHA-256 digest per comparison
+in order. If any digests were requested the receiver replies again with an
+empty `compare` list and only adds copies for mismatches or unreadable files.
+An all-skip window uses `{"copy":[],"compare":[]}`.
 
-Recheck source versions including skips, then send one `"commit"` authorizing
-the batch. The sender may send the next metadata array while awaiting
-`"committed"`. It must read failures during writes. Check skipped versions
-and publish up to four staged files concurrently with the single-file
-sync and replacement guarantees. Finish links and directory times after
-children. Keep existing directory modes and apply ordinary creation
-permissions to new directories. Invalidate host caches before acknowledging.
+Both endpoints partition only the final `copy` list, in order. Start a new
+data batch before adding a file that would exceed 256 files or 8 MiB.
+Stream a larger file alone. An empty list still requires one commit.
+The peers know the batch size from the requested file sizes. For batches
+from 4 KiB through 8 MiB concatenate the file contents in order. Send a
+four-byte big-endian encoded length followed by the block. If compression
+reduces its size, send a Zstandard frame. Otherwise send the original block.
+A length equal to the expected size means raw bytes. A smaller length means
+Zstandard. Reject zero, larger lengths and decoded sizes that do not match
+exactly. Limit decoding to the expected size. Other batches use the original
+file bytes with no length prefix, including single files over 8 MiB.
+
+Recheck source versions, then send `"commit"` to authorize publication.
+Wait for `"committed"` before sending the next commit. While waiting, the
+sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
+previous one. Neither endpoint may discard the earlier outcome because the
+next block failed. At the last commit the sender can instead stream the
+entire following manifest window. Keep reading failures during writes.
+
+Check skipped versions on both ends at the first commit of a window, before
+any replacements. The receiver holds a decoded block in memory until commit.
+Publish up to 48 files concurrently, keeping the single-file sync and
+replacement guarantees. Where available on Linux, create new buffered files
+as unnamed inodes in the destination directory and link them exclusively
+after sync. Other files use private named stages. Recheck source link and
+directory versions and finish links and directory times at the last commit,
+after the files. Keep existing directory modes and apply ordinary creation
+permissions to new directories. Invalidate host caches before each receipt.
 The final receipt covers the root file, link or closing directory entry.
 The receiver can report `{"failed":{"code":"transfer_failed","message":"…","partial":true}}`.
 Created directories and committed children can remain after interruption.
@@ -1163,9 +1209,16 @@ only `svc:fs`, including renewals. The local helper sends one newline-delimited
 can include the existing activity thread labels. Keep the local path in the
 helper. A missing feature or failed transfer stops the command without a retry.
 Optional `--stats` reports helper elapsed time in milliseconds, regular file
-and skip counts, batches, copied file bytes and bytes per second. It excludes
-CLI startup, device discovery, tunnel setup and protocol bytes. Public
-`remote upload` and `remote download` continue to use rsync.
+and skip counts, batches, copied file bytes and bytes per second.
+`manifestFrames` counts arrays and `manifestWindows` counts groups awaiting
+a reply. `comparisonBatches` counts windows requiring an extra digest round
+trip. `batches` counts confirmed commits, including windows with no payload.
+`bytes` counts the logical file bytes copied. `payloadBytes` counts the file
+content sent after compression. `controlBytes` counts all remaining bytes in
+both directions after the HTTP upgrade, including lengths, digests and
+receipts. These counters exclude tunnel overhead.
+Helper time excludes CLI startup and device discovery. Public `remote upload`
+and `remote download` continue to use rsync.
 
 ### `svc:terminal`
 

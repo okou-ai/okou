@@ -754,7 +754,16 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   await fill(view.getByLabelText(/Max retries/), "3");
   click(await findEnabledButton("Next", card));
   expect(sent.settled()).toBeFalsy();
-  click(view.getByText("Notify team"));
+  const notify = view.getByText("Notify team");
+  const user = userEvent.setup({ delay: null });
+  await user.pointer([
+    { target: notify, offset: 0, keys: "[MouseLeft>]" },
+    { target: notify, offset: 6 },
+    "[/MouseLeft]",
+  ]);
+  expect((await user.copy())?.getData("text/plain")).toBe("Notify");
+  expect(view.getByRole("checkbox", { name: "Notify team" })).not.toBeChecked();
+  await user.click(notify);
   click(await findEnabledButton("Submit", card));
 
   const receipt = await sent.promise;

@@ -48,6 +48,10 @@ import {
   ChatActionCard,
   ChatActionCardBody,
 } from "./components/chat-action-card.tsx";
+import {
+  preventActivationOnSelection,
+  startControlSelection,
+} from "../components/selects-control-text.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import { PermissionResult } from "./components/permission-card.tsx";
 
@@ -108,7 +112,7 @@ function ActionState({
         <span className="mt-1 shrink-0 text-brand-text [&>svg]:size-4">
           {icon}
         </span>
-        <div className="min-w-0 max-w-sm">
+        <div className="min-w-0 max-w-sm mac-window:select-text">
           <div className="text-[0.9375rem] font-medium text-foreground">
             {title}
           </div>
@@ -292,7 +296,7 @@ function PendingFormHeader({
   return (
     <div className="flex min-w-0 max-w-full items-center gap-3">
       <Globe size={16} className="mt-1 shrink-0 self-start text-brand-text" />
-      <div className="min-w-0 max-w-sm">
+      <div className="min-w-0 max-w-sm mac-window:select-text">
         <h2 className="break-words text-[0.9375rem] font-medium text-foreground">
           {title}
         </h2>
@@ -328,7 +332,10 @@ function PendingFormDestination({
       {action.fields.some((field) => {
         return field.fieldKind === "file";
       }) && (
-        <p className="text-xs text-muted-foreground" role="note">
+        <p
+          className="text-xs text-muted-foreground mac-window:select-text"
+          role="note"
+        >
           {t(($) => {
             return $.chat.browserInput.fileNotice;
           })}{" "}
@@ -349,7 +356,7 @@ function BrowserSavedPasswordHelp() {
             return $.chat.browserInput.savedPasswordsHelp;
           })}
         </summary>
-        <div className="mt-1 flex flex-col gap-2 rounded-xl bg-gray-50 p-3">
+        <div className="mt-1 flex flex-col gap-2 rounded-xl bg-gray-50 p-3 mac-window:select-text">
           <p>
             {t(($) => {
               return $.chat.browserInput.savedPasswordsHint;
@@ -512,7 +519,7 @@ function BrowserFileControl({
         }}
       />
       {selected.length > 0 && (
-        <p className="max-w-full break-all text-xs text-muted-foreground">
+        <p className="max-w-full break-all text-xs text-muted-foreground mac-window:select-text">
           ({selected.length}){" "}
           {selected
             .map((file) => {
@@ -753,7 +760,9 @@ function BrowserInputFieldHeader({
       <label
         id={`${inputId}-label`}
         htmlFor={inputId}
-        className="min-w-0 break-words font-medium"
+        onPointerDown={startControlSelection}
+        onClick={preventActivationOnSelection}
+        className="min-w-0 break-words font-medium mac-window:select-text"
       >
         {field.label}
       </label>
@@ -968,7 +977,7 @@ function BrowserInputField({
   const description = field.description && (
     <span
       id={descriptionId}
-      className="min-w-0 break-words text-xs leading-4 text-muted-foreground"
+      className="min-w-0 break-words text-xs leading-4 text-muted-foreground mac-window:select-text"
     >
       {field.description}
     </span>
@@ -1051,7 +1060,7 @@ function PendingFormActions({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4">
-      <p className="text-xs leading-5 text-muted-foreground">
+      <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.chat.browserInput.submitDescription;
         })}
@@ -1276,9 +1285,11 @@ function PendingInlineAction({
           </div>
           <div className="flex flex-col gap-5 p-6">
             <DialogHeader className="text-left">
-              <DialogTitle className="break-words">{title}</DialogTitle>
+              <DialogTitle className="break-words mac-window:select-text">
+                {title}
+              </DialogTitle>
               {request.action.reason !== undefined && (
-                <DialogDescription className="whitespace-pre-wrap break-words">
+                <DialogDescription className="whitespace-pre-wrap break-words mac-window:select-text">
                   {request.action.reason}
                 </DialogDescription>
               )}

@@ -29,7 +29,7 @@ HoverCardTrigger.displayName = "HoverCardTrigger";
 
 type HoverCardPositionerProps = Pick<
   PreviewCardPrimitive.Positioner.Props,
-  "align" | "side" | "sideOffset"
+  "align" | "anchor" | "side" | "sideOffset"
 >;
 
 type HoverCardContentProps = PreviewCardPrimitive.Popup.Props &
@@ -42,6 +42,7 @@ const HoverCardContent = React.forwardRef<
   (
     {
       align = "start",
+      anchor,
       children,
       className,
       side = "top",
@@ -58,6 +59,7 @@ const HoverCardContent = React.forwardRef<
               <PreviewCardPrimitive.Positioner
                 align={align}
                 alignOffset={0}
+                anchor={anchor}
                 collisionPadding={padding}
                 positionMethod="fixed"
                 side={side}

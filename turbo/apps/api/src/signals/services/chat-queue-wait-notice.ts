@@ -1,8 +1,6 @@
 import { env } from "../../lib/env";
 import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 
-export type QueueNoticeFormat = "text" | "markdown";
-
 /**
  * The one wait notice integrations send after enqueueing a chat input.
  * Only an org at its concurrent run limit is worth telling: a busy thread
@@ -10,7 +8,7 @@ export type QueueNoticeFormat = "text" | "markdown";
  */
 export function chatQueueWaitNotice(
   reason: ChatQueueWaitReason,
-  format: QueueNoticeFormat,
+  format: "text" | "markdown" = "text",
 ): string | null {
   if (reason !== "org-full") {
     return null;

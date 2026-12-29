@@ -234,17 +234,20 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
                 AssistantFailure.Run("failed", "usage_limit"),
                 FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
-                account =
-                    ModelAccountSubscription(
-                        id = "account",
-                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                        framework = ModelAccountFramework.CODEX,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        accountEmail = account,
-                        subscriptionResetCredits = 2,
-                        needsReconnect = false,
-                        lastRefreshErrorCode = null,
+                usage =
+                    RecoveryUsage(
+                        account =
+                            ModelAccountSubscription(
+                                id = "account",
+                                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                                framework = ModelAccountFramework.CODEX,
+                                createdAt = CHAT_DATE,
+                                updatedAt = CHAT_DATE,
+                                accountEmail = account,
+                                subscriptionResetCredits = 2,
+                                needsReconnect = false,
+                                lastRefreshErrorCode = null,
+                            ),
                     ),
             )
         val width = mutableStateOf(312.dp)

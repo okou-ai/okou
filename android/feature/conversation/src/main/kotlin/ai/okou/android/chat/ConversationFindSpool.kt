@@ -12,6 +12,16 @@ import java.nio.ByteBuffer
 internal const val FindSpoolBudget = 128L * 1024 * 1024
 private const val MaxFindSpoolRecordBytes = 2L * 1024 * 1024
 
+private class FindRecordBuffer(capacity: Int, text: String) : ByteArrayOutputStream(capacity) {
+    init {
+        val textSize = text.length * Char.SIZE_BYTES
+        ByteBuffer.wrap(buf).putInt(textSize).asCharBuffer().put(text)
+        count = Int.SIZE_BYTES + textSize
+    }
+
+    fun writeTo(file: RandomAccessFile) = file.write(buf, 0, count)
+}
+
 /** Append-only scratch space owned by one search collector. Entries are published after writing. */
 class ConversationFindSpool private constructor(private val file: RandomAccessFile) :
     AutoCloseable {
@@ -24,9 +34,9 @@ class ConversationFindSpool private constructor(private val file: RandomAccessFi
         val record = ByteArray(file.readInt())
         file.readFully(record)
         return DataInputStream(ByteArrayInputStream(record)).use { input ->
-            val bytes = ByteArray(input.readInt())
-            input.readFully(bytes)
-            val text = ByteBuffer.wrap(bytes).asCharBuffer().toString()
+            val textSize = input.readInt()
+            val text = ByteBuffer.wrap(record, Int.SIZE_BYTES, textSize).asCharBuffer().toString()
+            input.skipBytes(textSize)
             val passages =
                 List(input.readInt()) {
                     FindPassage(
@@ -42,17 +52,13 @@ class ConversationFindSpool private constructor(private val file: RandomAccessFi
     }
 
     fun write(id: String, value: FindText) {
-        val textSize = value.value.length * 2L
+        val textSize = value.value.length.toLong() * Char.SIZE_BYTES
         val recordLimit = minOf(MaxFindSpoolRecordBytes, FindSpoolBudget - end)
         val estimatedSize =
             textSize + 12 + value.passages.sumOf { 18L + (it.imagePath?.length ?: 0) * 3L }
         if (estimatedSize > recordLimit) return
-        val buffer = ByteArrayOutputStream(estimatedSize.toInt())
+        val buffer = FindRecordBuffer(estimatedSize.toInt(), value.value)
         DataOutputStream(buffer).use { output ->
-            val text = ByteBuffer.allocate(textSize.toInt())
-            text.asCharBuffer().put(value.value)
-            output.writeInt(text.capacity())
-            output.write(text.array())
             output.writeInt(value.passages.size)
             for (passage in value.passages) {
                 output.writeInt(passage.index)
@@ -65,7 +71,7 @@ class ConversationFindSpool private constructor(private val file: RandomAccessFi
         val size = buffer.size()
         file.seek(end)
         file.writeInt(size)
-        file.write(buffer.toByteArray())
+        buffer.writeTo(file)
         offsets[id] = end
         end += size + 4L
     }

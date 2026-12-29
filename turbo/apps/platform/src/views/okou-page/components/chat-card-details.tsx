@@ -48,9 +48,9 @@ export function ChatCardDetails({
         })}
       >
         <DialogHeader className="pr-6">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="mac-window:select-text">{title}</DialogTitle>
         </DialogHeader>
-        <div className="min-w-0 space-y-4 break-words text-sm text-muted-foreground">
+        <div className="min-w-0 space-y-4 break-words text-sm text-muted-foreground mac-window:select-text">
           {children}
         </div>
       </DialogContent>

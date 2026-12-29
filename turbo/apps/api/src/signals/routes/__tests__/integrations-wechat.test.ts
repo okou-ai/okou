@@ -65,6 +65,8 @@ import { completePublicClaudeRun } from "./helpers/public-native-run";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
+import { publishedChannelMessages } from "./helpers/realtime-publications";
+
 const context = testContext();
 const runs = createRunExecutionCredentials(context);
 const directory = createStore();
@@ -459,9 +461,20 @@ describe("WeChat QR owner binding", () => {
     await expect(poll(member, attempt.body.id)).resolves.toMatchObject({
       body: { status: "verification_required" },
     });
+    expect(
+      publishedChannelMessages(context.mocks, "wechat:changed"),
+    ).toStrictEqual([]);
     await expect(
       poll(member, attempt.body.id, "123456"),
     ).resolves.toMatchObject({ body: { status: "connected" } });
+    expect(
+      publishedChannelMessages(context.mocks, "wechat:changed"),
+    ).toStrictEqual([
+      {
+        channel: `user-org:${member.userId}:${member.orgId}:member`,
+        payload: null,
+      },
+    ]);
     expect(tencent.verifyCodes).toStrictEqual([null, "123456"]);
     expect(tencent.starts).toHaveLength(1);
 

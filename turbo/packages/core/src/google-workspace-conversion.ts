@@ -11,6 +11,14 @@ export const GOOGLE_WORKSPACE_MIME_TYPES = {
   presentation: "application/vnd.google-apps.presentation",
 } as const;
 
+export function isGoogleWorkspaceMimeType(
+  mimeType: string | undefined,
+): boolean {
+  return Object.values(GOOGLE_WORKSPACE_MIME_TYPES).some((mime) => {
+    return mime === mimeType;
+  });
+}
+
 const DOCUMENT_FORMATS: Readonly<Record<string, string>> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   doc: "application/msword",

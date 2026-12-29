@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -68,10 +69,10 @@ fun BrowserUserActionCard(
     val note = entry?.let(::browserActionNote)
     val status =
         when {
-            loading -> UiR.string.conversation_approval_loading
+            loading -> CardsR.string.conversation_approval_loading
             entry.followup == FollowupState.Sending -> UiR.string.composer_sending
             note != null -> note.labelRes
-            else -> UiR.string.conversation_approval_waiting
+            else -> CardsR.string.conversation_approval_waiting
         }
     // The values are entered in the form's own sheet, which also cancels the request. Every other
     // state has a detail sheet with what is left to do.
@@ -152,7 +153,7 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
         else ->
             followupStatusCopy(
                 entry.followup,
-                failedRes = UiR.string.chat_connector_followup_failed,
+                failedRes = CardsR.string.chat_connector_followup_failed,
             )
                 ?: when (entry.action?.state) {
                     ActionState.SUCCEEDED ->
@@ -161,14 +162,14 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
                             tone = ConversationNoteTone.Success,
                         )
                     ActionState.CANCELLED ->
-                        ActionStatusNote(UiR.string.conversation_action_cancelled)
+                        ActionStatusNote(CardsR.string.conversation_action_cancelled)
                     ActionState.STALE -> ActionStatusNote(BrowserR.string.browser_input_stale)
                     ActionState.UNCERTAIN ->
                         ActionStatusNote(BrowserR.string.browser_input_uncertain)
                     else ->
                         when {
                             entry.problem == BrowserActionProblem.ReadFailed ->
-                                ActionStatusNote(UiR.string.conversation_action_check_failed)
+                                ActionStatusNote(CardsR.string.conversation_action_check_failed)
                             entry.action?.state == ActionState.APPLYING ->
                                 ActionStatusNote(BrowserR.string.browser_input_applying)
                             else -> null
@@ -205,8 +206,8 @@ private fun BrowserActionButtons(
     }
     val idleLabel =
         stringResource(
-            if (showCheck) UiR.string.conversation_action_check_status
-            else UiR.string.conversation_action_continue,
+            if (showCheck) CardsR.string.conversation_action_check_status
+            else CardsR.string.conversation_action_continue,
         )
     val pendingLabel =
         stringResource(

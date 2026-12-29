@@ -48,7 +48,7 @@ export function ConnectorCatalogReleaseBlock() {
                 return $.settings.connectorCatalog.version;
               })}
             </dt>
-            <dd className="break-all font-mono text-sm text-foreground">
+            <dd className="break-all font-mono text-sm text-foreground mac-window:select-text">
               {catalog?.catalogVersion ?? placeholder}
             </dd>
           </div>
@@ -58,7 +58,7 @@ export function ConnectorCatalogReleaseBlock() {
                 return $.settings.connectorCatalog.schemaVersion;
               })}
             </dt>
-            <dd className="font-mono text-sm text-foreground">
+            <dd className="font-mono text-sm text-foreground mac-window:select-text">
               {catalog?.schemaVersion ?? placeholder}
             </dd>
           </div>
@@ -68,7 +68,7 @@ export function ConnectorCatalogReleaseBlock() {
                 return $.settings.connectorCatalog.hash;
               })}
             </dt>
-            <dd className="break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
+            <dd className="break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground mac-window:select-text">
               {catalog?.catalogDigest ?? placeholder}
             </dd>
           </div>

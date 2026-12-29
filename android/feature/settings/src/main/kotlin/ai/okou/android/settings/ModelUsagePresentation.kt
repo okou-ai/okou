@@ -95,28 +95,35 @@ internal fun computeNiceYAxis(maxValue: Double, tickCount: Int = 4): NiceYAxis {
     return NiceYAxis(max = step * intervals, ticks = List(tickCount) { it * step })
 }
 
-internal fun formatTokenCount(tokens: Double, locale: Locale = Locale.getDefault()): String =
-    if (tokens < 10_000.0) {
-        NumberFormat.getIntegerInstance(locale).format(tokens.roundToLong())
-    } else {
-        compactTokenFormatter(locale).format(tokens)
-    }
-
-internal fun formatAxisTokenCount(tokens: Double, locale: Locale = Locale.getDefault()): String =
-    if (tokens < 1_000.0) {
-        NumberFormat.getIntegerInstance(locale).format(tokens.roundToLong())
-    } else {
-        compactTokenFormatter(locale).format(tokens)
-    }
-
-internal fun formatCacheHitRate(rate: Double?, locale: Locale = Locale.getDefault()): String {
-    if (rate == null) return "—"
-    return NumberFormat.getPercentInstance(locale)
-        .apply {
-            maximumFractionDigits = 1
-            minimumFractionDigits = 0
+/** Mutable formatters belong to one model usage composition and its current locale. */
+internal class ModelUsageNumberFormats(locale: Locale) {
+    private val integer by
+        lazy(LazyThreadSafetyMode.NONE) {
+            NumberFormat.getIntegerInstance(locale)
         }
-        .format(rate)
+    private val compact by
+        lazy(LazyThreadSafetyMode.NONE) {
+            CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
+                .apply {
+                    maximumFractionDigits = 1
+                }
+        }
+    private val percent by
+        lazy(LazyThreadSafetyMode.NONE) {
+            NumberFormat.getPercentInstance(locale).apply {
+                maximumFractionDigits = 1
+                minimumFractionDigits = 0
+            }
+        }
+
+    fun tokenCount(tokens: Double): String = formatCount(tokens, compactAt = 10_000.0)
+
+    fun axisTokenCount(tokens: Double): String = formatCount(tokens, compactAt = 1_000.0)
+
+    private fun formatCount(tokens: Double, compactAt: Double): String =
+        if (tokens < compactAt) integer.format(tokens.roundToLong()) else compact.format(tokens)
+
+    fun cacheHitRate(rate: Double?): String = if (rate == null) "—" else percent.format(rate)
 }
 
 internal fun buildModelSeries(
@@ -192,8 +199,3 @@ internal fun layoutXAxisLabels(
     }
     return result
 }
-
-private fun compactTokenFormatter(locale: Locale): CompactDecimalFormat =
-    CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT).apply {
-        maximumFractionDigits = 1
-    }

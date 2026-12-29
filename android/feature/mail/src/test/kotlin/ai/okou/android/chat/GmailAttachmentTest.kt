@@ -9,10 +9,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class GmailAttachmentTest {
     private val thread = "9dbdd2ce-c64a-49c9-af4a-5719b34001ec"
     private val event = "bcb59c72-c6c0-4bf9-91cb-7497cfaa1968"
@@ -57,7 +59,54 @@ class GmailAttachmentTest {
             )) assertNull(bad, GmailAttachmentRequest.parse(thread, event, bad))
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.rateLimitedTransport(attempts: MutableList<Long>) =
+        ApiTransport(
+            "https://api.example/".toHttpUrl(),
+            tokens = {
+                attempts += testScheduler.currentTime
+                throw ApiFailure.Http(429, null, null, 8)
+            },
+            version = "0.1.0",
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+    @Test
+    fun lastMountResumeKeepsTheDeadlineAndRemainingAttempts() = runTest {
+        val attempts = mutableListOf<Long>()
+        rateLimitedTransport(attempts).use { transport ->
+            val model = attachmentModel(transport, onSessionFailure = {})
+            model.activate(card)
+            advanceTimeBy(500)
+            model.deactivate(card)
+            advanceTimeBy(500)
+            model.activate(card)
+            advanceTimeBy(17_000)
+            assertEquals(listOf(0L, 8_000L, 16_000L), attempts)
+            assertEquals(GmailAttachmentState.Unavailable, model.states.value[card])
+        }
+    }
+
+    @Test
+    fun hiddenDeadlineWaitsForResumeAndLeavingTheChatRetiresTheNextRetry() = runTest {
+        val attempts = mutableListOf<Long>()
+        rateLimitedTransport(attempts).use { transport ->
+            val model = attachmentModel(transport)
+            model.activate(card)
+            advanceTimeBy(500)
+            model.deactivate(card)
+            advanceTimeBy(8_500)
+            assertEquals(listOf(0L), attempts)
+            model.activate(card)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L), attempts)
+
+            model.onConversationChanged(null)
+            advanceTimeBy(9_000)
+            assertNull(model.states.value[card])
+            assertEquals(2, attempts.size)
+        }
+    }
+
     @Test
     fun visibleChecksCoalesceThroughRetriesAndRecoverAfterResume() = runTest {
         val started = CompletableDeferred<Unit>()
@@ -106,7 +155,6 @@ class GmailAttachmentTest {
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun reopeningDuringBackoffKeepsTheScheduledCheck() = runTest {
         val attempts = mutableListOf<Long>()
@@ -142,7 +190,7 @@ class GmailAttachmentTest {
             runTest {
                 var enabled = false
                 val model = attachmentModel(transport, enabled = { enabled })
-                model.check(card)
+                model.activate(card)
                 model.approveShownReview()
                 enabled = true
                 server.enqueueJson(add)
@@ -210,6 +258,7 @@ class GmailAttachmentTest {
                 model.approveAfterReview()
                 val intent = opened.await()
                 assertEquals(if (initial == ready) gmail else null, intent.reconnectId)
+                model.deactivate(card)
                 model.activate(card)
                 model.onConversationChanged(thread)
                 model.onConversationReopened(thread)
@@ -291,7 +340,7 @@ class GmailAttachmentTest {
                         recorded = { receipt },
                     )
                 repeat(2) { server.enqueueJson(add) }
-                model.check(card)
+                model.activate(card)
                 model.waitForReview()
                 model.approveShownReview()
                 opened.await()
@@ -322,7 +371,7 @@ class GmailAttachmentTest {
                         { throw it },
                         recorded = { FollowupDelivery.Rejected },
                     )
-                model.check(card)
+                model.activate(card)
                 model.check(card, refresh = true)
                 model.approveShownReview()
                 testScheduler.advanceUntilIdle()
@@ -395,6 +444,8 @@ class GmailAttachmentTest {
             model.approveAfterReview()
             model.waitFor(GmailAttachmentState.Unconfirmed)
             model.approveShownReview()
+            model.deactivate(card)
+            model.check(card, refresh = true)
             model.activate(card)
             model.onConversationReopened(thread)
             model.onChatChanges(ChatChanges(resync = true))
@@ -430,7 +481,7 @@ class GmailAttachmentTest {
     private fun GmailAttachmentModel.approveShownReview() = approve(card, states.value[card])
 
     private suspend fun GmailAttachmentModel.approveAfterReview() {
-        check(card)
+        activate(card)
         waitForReview()
         approveShownReview()
     }

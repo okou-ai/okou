@@ -15,7 +15,7 @@ type CreatePasskey = () => Promise<{ id: string }>;
 const setup = "Set up a passkey";
 const ready = "Let’s start your first task";
 
-async function openCapabilities({
+async function openChannels({
   admin = false,
   enabled = true,
   policyError = false,
@@ -63,7 +63,7 @@ async function openCapabilities({
   );
   await setupPage({
     context,
-    path: "/onboarding/capabilities",
+    path: "/onboarding/slack",
     auth: {
       user: {
         id: "new-member",
@@ -77,14 +77,14 @@ async function openCapabilities({
 }
 
 async function openPasskeyOffer(createPasskey?: CreatePasskey) {
-  await openCapabilities({ createPasskey });
-  await screen.findAllByLabelText("Step 5 of 7");
-  click(getAction("button", "Continue"));
+  await openChannels({ createPasskey });
+  await screen.findAllByLabelText("Step 4 of 6");
+  click(getAction("button", "Not now"));
 }
 
 test("continuing to the first task cancels a stalled optional policy check", async () => {
-  const policy = await openCapabilities({ stall: true });
-  click(await findAction("button", "Continue"));
+  const policy = await openChannels({ stall: true });
+  click(await findAction("button", "Not now"));
   await expect(
     screen.findByRole("heading", { name: ready }),
   ).resolves.toBeInTheDocument();
@@ -101,8 +101,8 @@ test.each([
 ] as const)(
   "goes directly to the first task when %s",
   async (_name, options) => {
-    await openCapabilities(options);
-    click(await findAction("button", "Continue"));
+    await openChannels(options);
+    click(await findAction("button", "Not now"));
     await expect(
       screen.findByRole("heading", { name: ready }),
     ).resolves.toBeInTheDocument();
@@ -118,17 +118,17 @@ test("a newly verified member can go back or skip without opening Clerk", async 
   expect(
     screen.getByText(/^Your admin requires you to verify your identity/u),
   ).toBeInTheDocument();
-  expect(screen.getAllByLabelText("Step 6 of 7").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("Step 5 of 6").length).toBeGreaterThan(0);
   click(getAction("button", "Back"));
-  click(await findAction("button", "Continue"));
+  click(await findAction("button", "Not now"));
   click(await findAction("button", "Maybe later"));
   await screen.findByRole("heading", { name: ready });
-  expect(screen.getAllByLabelText("Step 7 of 7").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("Step 6 of 6").length).toBeGreaterThan(0);
   click(getAction("button", "Back"));
   await waitFor(() => {
-    expect(getAction("button", "Continue")).toBeEnabled();
+    expect(getAction("button", "Not now")).toBeEnabled();
   });
-  click(getAction("button", "Continue"));
+  click(getAction("button", "Not now"));
   await screen.findByRole("heading", { name: ready });
   expect(createPasskey).not.toHaveBeenCalled();
 });

@@ -34,7 +34,11 @@ export function planChatEventBody(
   return eventBodyPlan(body.content, {
     requireUrlTerminator: body.streaming,
     optionsFences: body.chatFormsEnabled,
-    chatActionContext: { ...chatActionContext, eventId },
+    chatActionContext: {
+      ...chatActionContext,
+      eventId,
+      streaming: body.streaming,
+    },
   });
 }
 

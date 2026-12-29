@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
   computerRequest,
+  connectorHandoff,
   configureNavigation,
   canOpenExternal,
   secure,
@@ -33,6 +34,59 @@ const blockedLinks = [
   "data:text/plain,example",
   "not a URL",
 ];
+
+test("only the pending connector can return from the system browser", async () => {
+  const opened = [];
+  const handoff = connectorHandoff({
+    openExternal: async (url) => {
+      opened.push(url);
+    },
+  });
+  const attemptId = "8811e9e3-91d2-4d3f-8ef2-b6b3fc03d097";
+  const other = "d491cdec-75ed-4fee-af5d-a7991b430801";
+  const url = "https://login.example.org/authorize?state=abc";
+  const ticket = "X".repeat(43);
+  for (const invalid of [...blockedLinks, deviceLink]) {
+    assert.equal(await handoff.open(attemptId, invalid), "failed");
+  }
+  assert.equal(await handoff.open("invalid", url), "failed");
+  const first = handoff.open(other, url);
+  const current = handoff.open(attemptId, url);
+  assert.deepEqual(opened, [url, url]);
+  assert.equal(await first, null);
+  handoff.cancel(other);
+  assert.equal(handoff.receive({ attemptId: other, ticket }), false);
+  assert.equal(handoff.receive({ attemptId, ticket: "invalid" }), false);
+  assert.equal(handoff.active(), true);
+  assert.equal(handoff.receive({ attemptId, ticket }), true);
+  assert.equal(await current, ticket);
+  assert.equal(handoff.receive({ attemptId, ticket }), false);
+  assert.equal(handoff.active(), false);
+  const cancelled = handoff.open(attemptId, url);
+  handoff.cancel(attemptId);
+  assert.equal(await cancelled, null);
+  const navigated = handoff.open(other, url);
+  handoff.reset();
+  assert.equal(await navigated, null);
+  assert.equal(handoff.receive({ attemptId: other, ticket }), false);
+});
+
+test("a failed connector launch and expiration both release the request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const attemptId = "8811e9e3-91d2-4d3f-8ef2-b6b3fc03d097";
+  const handoff = connectorHandoff({
+    openExternal: async () => {
+      throw new Error("unavailable");
+    },
+  });
+  assert.equal(await handoff.open(attemptId, origin), "failed");
+  assert.equal(handoff.active(), false);
+  const waiting = connectorHandoff({ openExternal: async () => {} });
+  const pending = waiting.open(attemptId, origin);
+  t.mock.timers.tick(15 * 60_000);
+  assert.equal(await pending, "expired");
+  assert.equal(waiting.active(), false);
+});
 
 test("HTTP is only allowed for links handed off to the system browser", () => {
   const clerk = "https://clerk.okou.ai";

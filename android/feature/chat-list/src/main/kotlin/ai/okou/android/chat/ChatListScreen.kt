@@ -561,10 +561,13 @@ fun ChatListScreen(
         filterFocusPending = filter
         selectFilter(filter)
     }
-    // Whether archived ungrouped chats are left out of the inbox.
-    val hasArchivedInboxChats =
+    // Only an empty Inbox needs this scan. Keep its result across filter changes.
+    val hasArchivedInboxChats by
         remember(state.threads) {
-            state.threads.any { it.archived && it.hidden != true && it.projectId == null }
+            val threads = state.threads
+            lazy(LazyThreadSafetyMode.NONE) {
+                threads.any { it.archived && it.hidden != true && it.projectId == null }
+            }
         }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
@@ -1069,7 +1072,12 @@ fun ChatListScreen(
                                                         it,
                                                         threadIndex,
                                                     )
-                                                state.rowActions(it, actionGroup, actionIndex)
+                                                state.rowActions(
+                                                    it,
+                                                    actionGroup,
+                                                    actionIndex,
+                                                    includeProjectMove = false,
+                                                )
                                             }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],

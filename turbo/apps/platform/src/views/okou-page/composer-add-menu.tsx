@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight, Plus } from "lucide-react";
 import {
   Button,
+  type ButtonProps,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -336,9 +337,11 @@ function ComposerAddMenuItems({
 export function ComposerAddMenu({
   signals,
   groups,
+  shape,
   onOpen,
 }: {
   readonly signals: ComposerSignals["addMenu"];
+  readonly shape: ButtonProps["shape"];
   /** Rendered in order, separated by a rule. */
   readonly groups: readonly ComposerAddMenuGroup[];
   readonly onOpen?: () => void;
@@ -368,6 +371,7 @@ export function ComposerAddMenu({
             variant="quiet"
             size="icon-sm"
             iconSize="md"
+            shape={shape}
             className="shrink-0"
             aria-label={label}
           />

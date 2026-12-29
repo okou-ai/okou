@@ -43,6 +43,7 @@ internal sealed interface GmailTriggerState {
         val proposal: GmailTriggerProposal,
         val selected: GmailTriggerMailbox? = proposal.mailboxes.singleOrNull(),
         val phase: Phase = Phase.Ready,
+        val rechecking: Boolean = false,
     ) : GmailTriggerState {
         enum class Phase {
             Ready,
@@ -54,7 +55,7 @@ internal sealed interface GmailTriggerState {
             get() = phase == Phase.Submitting
 
         val canApprove
-            get() = !busy && (selected != null || proposal.mailboxes.isEmpty())
+            get() = !busy && !rechecking && (selected != null || proposal.mailboxes.isEmpty())
 
         val needsConnection
             get() = proposal.mailboxes.isEmpty() || selected?.needsConnection == true
@@ -109,7 +110,7 @@ internal class GmailTriggerModel(
 
     fun deactivate(card: GmailTriggerRequest) {
         // Going to Google can pause the chat. The workspace still owns the approval.
-        if (jobs.deactivate(card)) reads.remove(card)?.cancel()
+        if (jobs.deactivate(card)) reads[card]?.cancel(keepScheduledRetry = true)
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -175,11 +176,17 @@ internal class GmailTriggerModel(
     ) {
         if (!inConversation(card) || reconcileReceipt(card)) return
         reads.remove(card)?.cancel()
-        jobs.launchExclusive(card, onStarted = { set(card, pending) }) {
+        jobs.launchExclusive(
+            card,
+            onStarted = { set(card, pending) },
+            onFinally = { if (jobs.takePending(card) && jobs.isVisible(card)) refresh(card) },
+        ) {
             ensureCurrent(card)
             val next = operation()
             ensureCurrent(card)
-            set(card, next)
+            // A cancelled or failed sign-in must not briefly restore an invalidated action.
+            if (next is Review && jobs.hasPending(card)) set(card, next.copy(rechecking = true))
+            else set(card, next)
             if (next is Created && next.followup == FollowupState.Sent) onAccepted(card.threadId)
         }
     }
@@ -199,7 +206,7 @@ internal class GmailTriggerModel(
 
     private fun refresh(card: GmailTriggerRequest) {
         when (val state = current(card)) {
-            is Review -> if (!state.busy) read(card)
+            is Review -> if (state.busy) jobs.requestPending(card) else read(card)
             is RefreshFailed,
             GmailTriggerState.Checking,
             Unavailable.CheckFailed -> read(card)
@@ -207,10 +214,17 @@ internal class GmailTriggerModel(
         }
     }
 
+    private fun canRead(card: GmailTriggerRequest) =
+        jobs.isVisible(card) &&
+            inConversation(card) &&
+            !jobs.hasJob(card) &&
+            current(card) !is Created &&
+            !reconcileReceipt(card)
+
     private fun read(card: GmailTriggerRequest) {
-        if (!inConversation(card) || jobs.hasJob(card) || reconcileReceipt(card)) return
+        if (!canRead(card)) return
         when (val state = current(card)) {
-            is Review -> Unit
+            is Review -> set(card, state.copy(rechecking = true))
             is RefreshFailed -> set(card, state.copy(retrying = true))
             else -> set(card, GmailTriggerState.Checking)
         }
@@ -218,11 +232,13 @@ internal class GmailTriggerModel(
             .getOrPut(card) {
                 CoalescedRead(
                     scope = scope,
-                    canRead = {
-                        inConversation(card) && current(card) !is Created && !reconcileReceipt(card)
-                    },
+                    canRead = { canRead(card) },
                     read = { service.review(card) },
-                    onSuccess = { proposal -> set(card, refreshedState(card, proposal)) },
+                    onSuccess = { proposal ->
+                        // Creation is final even when a newer mailbox check is queued.
+                        if (proposal.created || !reads.getValue(card).pending)
+                            set(card, refreshedState(card, proposal))
+                    },
                     onFailure = { error, _ ->
                         if (error !is ApiFailure) throw error
                         val previous = previousReview(card)
@@ -254,21 +270,21 @@ internal class GmailTriggerModel(
         val selected = previous.selected
         // A status read can finish just after Google sign-in timed out in the background.
         if (selected == null) {
-            return if (proposal.mailboxes.isEmpty()) previous.copy(proposal = proposal)
+            return if (proposal.mailboxes.isEmpty()) Review(proposal, phase = previous.phase)
             else Review(proposal)
         }
         val mailbox =
             proposal.mailboxes.firstOrNull {
                 it.id == selected.id && it.email.equals(selected.email, ignoreCase = true)
             } ?: return Review(proposal)
-        return if (mailbox.needsConnection) previous.copy(proposal = proposal, selected = mailbox)
+        return if (mailbox.needsConnection) Review(proposal, mailbox, previous.phase)
         else Review(proposal, mailbox)
     }
 
     fun select(card: GmailTriggerRequest, mailbox: GmailTriggerMailbox) {
         val review = current(card) as? Review ?: return
         if (!review.busy && mailbox in review.proposal.mailboxes)
-            set(card, Review(review.proposal, mailbox))
+            set(card, review.copy(selected = mailbox, phase = Review.Phase.Ready))
     }
 
     fun cancel(card: GmailTriggerRequest) {

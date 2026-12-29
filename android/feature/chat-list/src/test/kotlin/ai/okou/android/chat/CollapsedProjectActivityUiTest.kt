@@ -42,24 +42,6 @@ import org.robolectric.annotation.GraphicsMode
 internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private class CountingThreads(private val rows: List<ConfirmedChat>) :
-        AbstractList<ConfirmedChat>() {
-        var reads = 0
-            private set
-
-        override val size: Int
-            get() = rows.size
-
-        override fun get(index: Int): ConfirmedChat {
-            reads++
-            return rows[index]
-        }
-
-        fun reset() {
-            reads = 0
-        }
-    }
-
     private class InMemoryPreferences : DataStore<Preferences> {
         private val current = MutableStateFlow(emptyPreferences())
         override val data = current
@@ -88,7 +70,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     @Composable
     private fun TestChatListScreen(
         state: ChatListUiState,
-        projectExpansion: ProjectExpansionModel,
+        projectExpansion: ProjectExpansionModel?,
     ) {
         ChatListScreen(
             state = state,
@@ -123,6 +105,45 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             forYou = null,
             feedback = {},
         )
+    }
+
+    @Test
+    fun populatedInboxWithoutArchivesSkipsASecondScan() = assertInboxReadBudget(archiveLast = false)
+
+    @Test
+    fun populatedInboxWithAnArchiveAtTheEndSkipsASecondScan() =
+        assertInboxReadBudget(archiveLast = true)
+
+    private fun assertInboxReadBudget(archiveLast: Boolean) {
+        val count = 100
+        val rows =
+            List(count) { i ->
+                testConfirmedChat("chat-$i", "Chat $i", archived = archiveLast && i == count - 1)
+            }
+        val initial = CountingThreads(rows)
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = initial,
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                ),
+            )
+        compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+        text("Chat 0").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue("Initial reads: ${initial.reads}", initial.reads < 2 * rows.size)
+        }
+
+        // Rename the first row so list equality checks stop before the rest of the list.
+        val renamed = CountingThreads(listOf(rows.first().copy(title = "Renamed")) + rows.drop(1))
+        updateAndSettle { state = state.copy(threads = renamed) }
+        text("Renamed").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue("Rename reads: ${renamed.reads}", renamed.reads < 2 * rows.size)
+        }
     }
 
     @Test
@@ -278,6 +299,64 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         text("${projectName(35)}:0:0:2").assertIsDisplayed()
         compose.runOnIdle { assertEquals(readsAfterRefold, countingByProject[35].reads) }
     }
+
+    @Test
+    fun deletingACollapsedProjectKeepsScrolledRowActionsAndFocusThroughChatCatchUp() =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            val child = testConfirmedChat(CHAT_IN_PROJECT, "Child", projectId = CHAT_PROJECT)
+            val others = List(80) { testConfirmedChat("other-$it", "Other $it") }
+            val confirmed = CountingThreads(others + child)
+            val detached = others + child.copy(projectId = null)
+            val projects =
+                ProjectListUiState(
+                    rows = listOf(confirmedProject()),
+                    phase = ChatReadPhase.Ready,
+                    source = ChatListSource.Network,
+                )
+            var state by
+                mutableStateOf(
+                    ChatListUiState(
+                        threads = others + child,
+                        confirmedThreads = confirmed,
+                        listPhase = ChatReadPhase.Ready,
+                        confirmedAt = 100L,
+                        source = ChatListSource.Network,
+                        projectList = projects,
+                    ),
+                )
+            compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+            assertDisplayed("Research")
+
+            val pending =
+                projects.copy(rows = emptyList(), pendingDeletes = mapOf(CHAT_PROJECT to "op"))
+            updateAndSettle { state = state.copy(threads = detached, projectList = pending) }
+            val list = tag("chat_list")
+            list.performScrollToKey("other-40")
+            tag("chat_other-40").performSemanticsAction(SemanticsActions.OnLongClick)
+            assertDisplayed("Pin chat", "Manage chat")
+            text("Manage chat").performClick()
+
+            val deleted =
+                projects.copy(rows = emptyList(), confirmedDeleteIds = setOf(CHAT_PROJECT))
+            updateAndSettle { state = state.copy(projectList = deleted) }
+            list.performScrollToKey(child.id)
+            val row = tag("chat_${child.id}")
+            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val position = row.displayedBounds()
+            onIdle { assertEquals(0, confirmed.reads) }
+
+            updateAndSettle {
+                state =
+                    state.copy(
+                        confirmedThreads = detached,
+                        projectList = projects.copy(rows = emptyList()),
+                    )
+            }
+            assertEquals(position, row.assertIsFocused().displayedBounds())
+            row.performSemanticsAction(SemanticsActions.OnLongClick)
+            assertDisplayed("Pin chat", "Manage chat")
+        }
 
     @Test
     fun chatListScreenPreservesGroupingAndUpdatesScrolledCollapsedHeadersAcrossMutations() {

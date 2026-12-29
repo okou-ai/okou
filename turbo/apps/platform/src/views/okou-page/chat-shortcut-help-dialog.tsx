@@ -1,5 +1,6 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
 import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
@@ -65,7 +66,6 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     labelId: "togglePanel",
   },
   { key: GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding, labelId: "newChat" },
-  { key: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding, labelId: "copyLink" },
   {
     key: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
     labelId: "searchWorkspace",
@@ -115,6 +115,7 @@ const CHAT_THREAD_SHORTCUT_SECTIONS = [
     titleId: "global",
     shortcuts: [
       ...GLOBAL_NAVIGATION_SHORTCUTS,
+      { key: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding, labelId: "copyLink" },
       {
         key: GLOBAL_KEYBOARD_SHORTCUTS.rename.binding,
         labelId: "renameChat",
@@ -282,6 +283,7 @@ function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
   desktopChatList: boolean,
   canTogglePanel: boolean,
+  hasCurrentChatLink: boolean,
 ) {
   const sectionTitles = translatedSectionTitles();
   const shortcutLabels = translatedShortcutLabels();
@@ -291,7 +293,10 @@ function localizeShortcutSections(
       shortcuts: section.shortcuts
         .filter((shortcut) => {
           if (shortcut.labelId === "copyLink") {
-            return GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled();
+            return (
+              hasCurrentChatLink &&
+              GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled()
+            );
           }
           if (shortcut.labelId === "togglePanel") {
             return canTogglePanel;
@@ -314,6 +319,7 @@ export function ChatShortcutHelpDialog() {
   const shortcutHelpOpen = useGet(chatShortcutHelpOpen$);
   const setShortcutHelpOpen = useSet(setChatShortcutHelpOpen$);
   const activeRoute = useGet(activeRoute$);
+  const hasCurrentChatLink = useGet(hasCurrentChatLink$);
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
   const desktopChatList = useGet(desktopChatList$);
   const shortcutSections = () => {
@@ -321,6 +327,7 @@ export function ChatShortcutHelpDialog() {
       shortcutSectionsForRoute(activeRoute),
       desktopChatList,
       canTogglePanel,
+      hasCurrentChatLink,
     );
   };
 

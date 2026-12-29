@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.CustomConnectorAuthorizationHost
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.material3.SnackbarHostState
@@ -98,7 +99,8 @@ internal fun ConnectorAuthorizationCard(
                         entry?.customAccount?.connected == false
             }
     val button =
-        if (reuseAccount) UiR.string.conversation_action_continue.takeIf { request.prompt != null }
+        if (reuseAccount)
+            CardsR.string.conversation_action_continue.takeIf { request.prompt != null }
         else title
     val status =
         connectorCardStatus(

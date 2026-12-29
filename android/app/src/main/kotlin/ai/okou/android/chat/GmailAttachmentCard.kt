@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -97,7 +98,7 @@ internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modi
                     color = MaterialTheme.colorScheme.error,
                 )
                 OkouActionButton(
-                    label = stringResource(UiR.string.conversation_action_check_status),
+                    label = stringResource(CardsR.string.conversation_action_check_status),
                     onClick = { model.check(card, refresh = true) },
                 )
             }

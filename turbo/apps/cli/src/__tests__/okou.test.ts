@@ -258,6 +258,7 @@ describe("Okou CLI lazy command loading", () => {
     ["discord", "message history"],
     ["whatsapp", "message send"],
     ["wechat", "channel list"],
+    ["email", "status"],
   ])("routes %s help to an available action", async (channel, action) => {
     vi.stubEnv(
       "OKOU_TOKEN",
@@ -271,6 +272,30 @@ describe("Okou CLI lazy command loading", () => {
     expect(commandHelp(root, channel, ...action.split(" "))).toContain(
       `Usage: okou ${channel} ${action}`,
     );
+  });
+
+  it("explains channel choices before connecting, even without a token", async () => {
+    vi.stubEnv("OKOU_TOKEN", undefined);
+    const root = new Command("okou");
+    await registerRequestedCommand(root, ["node", "okou", "integration", "-h"]);
+    for (const help of [
+      commandHelp(root, "integration"),
+      commandHelp(root, "integration", "connect"),
+    ]) {
+      expect(help).toContain("forwarding an email to Okou");
+      expect(help).toContain("sms, imessage, phone");
+      expect(help).toContain("issues and pull requests");
+      expect(help).toContain("wechat, feishu, lark");
+    }
+  });
+
+  it("distinguishes email chat from notifications and mailbox drafts", async () => {
+    const root = new Command("okou");
+    await registerRequestedCommand(root, ["node", "okou", "email", "-h"]);
+    const help = commandHelp(root, "email");
+    expect(help).toContain("okou integration connect email --help");
+    expect(help).toContain("okou notify mail --help");
+    expect(help).toContain("okou mail --help");
   });
 
   it("should reject help for an unknown command", async () => {
