@@ -19,6 +19,93 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListModelTest : ChatListTestFixture() {
+    private fun assertRetryTimes(
+        expected: List<Long>,
+        interrupt: TestScope.(ChatListModel) -> Unit = {},
+    ) = refreshedModelTest { service, model ->
+        val listStarts = mutableListOf<Long>()
+        val indicatorStarts = mutableListOf<Long>()
+        service.listRead = {
+            listStarts.add(currentTime)
+            throw httpError(429, retryAfter = 9)
+        }
+        service.statusRead = {
+            indicatorStarts.add(currentTime)
+            throw httpError(429, retryAfter = 9)
+        }
+        refreshAll(model)
+        advanceAndRun(1_000)
+        interrupt(model)
+        advanceAndRun(20_000 - currentTime)
+        assertEquals("chat events", expected, listStarts)
+        assertEquals("indicators", expected, indicatorStarts)
+    }
+
+    @Test fun foregroundReadsHonorEachRetryAfter() = assertRetryTimes(listOf(0, 9_000, 18_000))
+
+    @Test
+    fun backgroundTimeCountsTowardRetryAfter() =
+        assertRetryTimes(listOf(0, 9_000, 18_000)) { model ->
+            model.activityForegroundChanged(false)
+            advanceAndRun(1_000)
+            model.activityForegroundChanged(true)
+        }
+
+    @Test
+    fun timeAwayFromTheListCountsTowardRetryAfter() =
+        assertRetryTimes(listOf(0, 9_000, 18_000)) { model ->
+            model.listVisibilityChanged(false)
+            advanceAndRun(1_000)
+            model.listVisibilityChanged(true)
+        }
+
+    @Test
+    fun expiredRetryAfterAllowsImmediateForegroundReads() =
+        assertRetryTimes(listOf(0, 11_000, 20_000)) { model ->
+            model.activityForegroundChanged(false)
+            advanceAndRun(10_000)
+            model.activityForegroundChanged(true)
+        }
+
+    @Test
+    fun retryAfterDoesNotWakeBackgroundReads() =
+        assertRetryTimes(listOf(0)) { it.activityForegroundChanged(false) }
+
+    @Test
+    fun searchCanCatchUpAfterRetryAfterExpiresWhileTheListIsHidden() =
+        refreshedModelTest { service, model ->
+            service.listRead = { throw httpError(429, retryAfter = 9) }
+            refreshList(model)
+            model.listVisibilityChanged(false)
+            service.listRead = { page(chatEventWire(AltEventId, 18, CHAT_IN_PROJECT)) }
+            val missing = setOf(CHAT_IN_PROJECT)
+            advanceAndRun(8_999)
+            assertEquals(missing, model.resolveSearchChats(missing))
+            advanceAndRun(1)
+            assertTrue(model.resolveSearchChats(missing).isEmpty())
+        }
+
+    @Test
+    fun manualRetryInterruptsBothServerWaits() =
+        assertRetryTimes(listOf(0, 1_000, 10_000, 19_000)) { it.retryListReads() }
+
+    @Test
+    fun returningResetsOrdinaryBackoffButKeepsAnEqualServerWait() =
+        refreshedModelTest { service, model ->
+            service.listRead = { throw httpError(503) }
+            service.statusRead = { throw httpError(429, retryAfter = 3) }
+            refreshAll(model)
+            model.activityForegroundChanged(false)
+            service.listRead = { EmptyChatEvents }
+            service.statusRead = { EmptyIndicators }
+            advanceAndRun(1_000)
+            runStep { model.activityForegroundChanged(true) }
+            assertEquals(Phase.Ready, model.state.listPhase)
+            assertEquals(Phase.Loading, model.state.indicatorsPhase)
+            advanceAndRun(2_000)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
+        }
+
     @Test
     fun chatRenameOnlySendsTheNameStillShownOnTheActivePage() {
         val titles = mutableListOf<String>()
@@ -1438,6 +1525,20 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
             assertFalse(model.isUnread())
             assertFalse(model.isUnread(CHAT_IN_PROJECT))
             assertEquals(4, service.indicatorRequests)
+        }
+
+    @Test
+    fun indicatorWriteReadbackKeepsItsServerWaitAcrossNavigation() =
+        refreshedModelTest(HeldIndicatorsService()) { service, model ->
+            startSharedReadVerification(model, service)
+            reject(service.reads[1], httpError(429, retryAfter = 9))
+            advanceAndRun(1_000)
+            model.listVisibilityChanged(false)
+            advanceAndRun(1_000)
+            runStep { model.listVisibilityChanged(true) }
+            assertAtBoundary(7_000, before = 2, after = 3) { service.reads.size }
+            complete(service.reads[2], EmptyIndicators)
+            assertEquals(Phase.Ready, model.state.indicatorsPhase)
         }
 
     @Test

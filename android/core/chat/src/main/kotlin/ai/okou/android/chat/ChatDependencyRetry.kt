@@ -6,6 +6,7 @@ import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -54,7 +55,7 @@ class ChatDependencyRetry(
     suspend fun <T> read(
         isCurrent: () -> Boolean,
         continuous: Boolean = false,
-        onRetry: (failures: Int, retryIndex: Int) -> Unit = { _, _ -> },
+        onRetry: (failures: Int, retryIndex: Int, retryAfterMillis: Long?) -> Unit = { _, _, _ -> },
         fetch: suspend () -> T,
     ): T {
         var failures = previousFailures
@@ -73,8 +74,9 @@ class ChatDependencyRetry(
                 if (!isCurrent() || !continuous && failures >= ChatDependencyRetryCount) throw error
                 val wait = dependencyRetryDelayMillis(error, retryIndex) ?: throw error
                 failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
-                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
-                onRetry(failures, retryIndex)
+                val retryAfter = error.retryAfterSeconds()
+                retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
+                onRetry(failures, retryIndex, retryAfterDelayMillis(retryAfter))
                 awaitRetry(wait)
                 if (!isCurrent()) throw error
             }

@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
@@ -580,7 +581,7 @@ class ChatListModel(
     private var indicatorsRetry: ChatDependencyRetry? = null
     private var indicatorFailures = 0
     private var indicatorRetryIndex = 0
-    private var indicatorRetryAt: Long? = null
+    private var indicatorRetryDeadline: RetryDeadline? = null
 
     private val writes = Mutex()
 
@@ -615,7 +616,7 @@ class ChatListModel(
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
     private var listRetry: Job? = null
-    private var listRetryAt: Long? = null
+    private var listRetryDeadline: RetryDeadline? = null
     private var listFailures = 0
     private var listRetryIndex = 0
     private var listIsVisible = true
@@ -1368,8 +1369,9 @@ class ChatListModel(
         listRebaseJob?.cancel()
         readyListRebase = null
         pendingListRead?.refresh = false
-        resetListReadFailures()
-        resetIndicatorReadFailures()
+        // A visit owns the jobs and ordinary backoff. Server waits belong to the workspace.
+        resetListReadFailures(keepServerDelay = true)
+        resetIndicatorReadFailures(keepServerDelay = true)
         indicatorsInvalidated = false
         immediateIndicators = false
         readCursorChanged = false
@@ -1411,7 +1413,7 @@ class ChatListModel(
             // A zero-delay retry must wait for the current failure to finish publishing.
             if (wait > 0) delay(wait) else yield()
             listRetry = null
-            listRetryAt = null
+            listRetryDeadline = null
             refreshList()
         }
     }
@@ -1470,15 +1472,11 @@ class ChatListModel(
      */
     fun retryListReads() {
         if (!current() || !remoteAccessVerified()) return
-        listRetry?.cancel()
-        listRetry = null
-        listRetryAt = null
-        listRetryIndex = 0
+        resetListReadFailures()
         listFailures = listRetryProgressThreshold - 1
         requestListRead()
         refreshMetadata()
-        indicatorRetryAt = null
-        indicatorRetryIndex = 0
+        resetIndicatorReadFailures()
         indicatorFailures = listRetryProgressThreshold - 1
         indicatorsRetry?.stopRetrying()
         requestIndicators(immediate = true)
@@ -1553,12 +1551,20 @@ class ChatListModel(
         return missing
     }
 
-    private fun canRefreshList() = listRetryAt == null
+    // Search can need a catch-up while the list timer is stopped.
+    private val pendingListRetry: RetryDeadline?
+        get() = listRetryDeadline?.takeIf { it.atMillis > monotonicMillis() }
+
+    private fun canRefreshList() = listRetry == null && pendingListRetry == null
 
     private fun requestListRead(resetCompletedActivity: Boolean = false) {
         if (!current()) return
         if (resetCompletedActivity) completedActivityReconciliation = Any()
-        if (!needsListRead || !canRefreshList()) return
+        if (!needsListRead || listRetry != null) return
+        pendingListRetry?.let {
+            scheduleListRetry(it.atMillis)
+            return
+        }
         val batch = listReadBatch()
         batch.refresh = true
         listReadRequests.trySend(Unit)
@@ -1740,10 +1746,10 @@ class ChatListModel(
     private fun settledListPhase(state: ChatListUiState) =
         if (state.source == ChatListSource.Network) ChatReadPhase.Ready else ChatReadPhase.Idle
 
-    private fun resetListReadFailures() {
+    private fun resetListReadFailures(keepServerDelay: Boolean = false) {
         listRetry?.cancel()
         listRetry = null
-        listRetryAt = null
+        listRetryDeadline = listRetryDeadline?.takeIf { keepServerDelay && it.fromServer }
         listFailures = 0
         listRetryIndex = 0
     }
@@ -1751,10 +1757,18 @@ class ChatListModel(
     private fun recordListReadFailure(delayMillis: Long, retryAfterSeconds: Long?) {
         listFailures = (listFailures + 1).coerceAtMost(continuousRetryDelays.size)
         listRetryIndex = nextContinuousRetryIndex(listRetryIndex, retryAfterSeconds)
-        val retryAt = retryDeadlineMillis(delayMillis)
-        listRetryAt = retryAt
-        scheduleListRetry(retryAt)
+        val deadline = retryDeadline(delayMillis, retryAfterSeconds)
+        listRetryDeadline = deadline
+        scheduleListRetry(deadline.atMillis)
     }
+
+    private class RetryDeadline(val atMillis: Long, val fromServer: Boolean)
+
+    private fun retryDeadline(delayMillis: Long, retryAfterSeconds: Long?) =
+        RetryDeadline(
+            retryDeadlineMillis(delayMillis),
+            fromServer = retryAfterDelayMillis(retryAfterSeconds) != null,
+        )
 
     private fun retryDeadlineMillis(delayMillis: Long): Long {
         val now = monotonicMillis()
@@ -1961,10 +1975,10 @@ class ChatListModel(
         }
     }
 
-    private fun resetIndicatorReadFailures() {
+    private fun resetIndicatorReadFailures(keepServerDelay: Boolean = false) {
         indicatorFailures = 0
         indicatorRetryIndex = 0
-        indicatorRetryAt = null
+        indicatorRetryDeadline = indicatorRetryDeadline?.takeIf { keepServerDelay && it.fromServer }
     }
 
     private fun readIndicators(
@@ -1980,7 +1994,9 @@ class ChatListModel(
                     previousFailures = indicatorFailures,
                     previousRetryIndex = indicatorRetryIndex,
                     waitBeforeReadMillis =
-                        indicatorRetryAt?.let { (it - monotonicMillis()).coerceAtLeast(0L) },
+                        indicatorRetryDeadline?.let {
+                            (it.atMillis - monotonicMillis()).coerceAtLeast(0L)
+                        },
                 )
         indicatorsRetry = retry
         val previous = mutable.value
@@ -2011,7 +2027,7 @@ class ChatListModel(
                     }
                     if (!afterWrite) {
                         // A retry also covers invalidations received before this request.
-                        indicatorRetryAt = null
+                        indicatorRetryDeadline = null
                         verifyInvalidatedCursors = verifyInvalidatedCursors || readCursorChanged
                         indicatorsInvalidated = false
                         readCursorChanged = false
@@ -2025,9 +2041,12 @@ class ChatListModel(
                     retry?.read(
                         isCurrent = { needsListRead && current() },
                         continuous = true,
-                        onRetry = { failures, retryIndex ->
+                        onRetry = { failures, retryIndex, retryAfterMillis ->
                             indicatorFailures = failures
                             indicatorRetryIndex = retryIndex
+                            indicatorRetryDeadline = retryAfterMillis?.let {
+                                RetryDeadline(retryDeadlineMillis(it), fromServer = true)
+                            }
                             val state = mutable.value
                             // Only Unread depends on this read; the other lists stay as they are.
                             if (
@@ -2085,11 +2104,12 @@ class ChatListModel(
                     if (afterWrite && retryDelay != null && needsListRead) {
                         indicatorFailures =
                             (indicatorFailures + 1).coerceAtMost(continuousRetryDelays.size)
+                        val retryAfter = error.retryAfterSeconds()
                         indicatorRetryIndex =
-                            nextContinuousRetryIndex(indicatorRetryIndex, error.retryAfterSeconds())
-                        indicatorRetryAt = retryDeadlineMillis(retryDelay)
+                            nextContinuousRetryIndex(indicatorRetryIndex, retryAfter)
+                        indicatorRetryDeadline = retryDeadline(retryDelay, retryAfter)
                     } else resetIndicatorReadFailures()
-                    val resumeListIndicators = indicatorRetryAt != null
+                    val resumeListIndicators = indicatorRetryDeadline != null
                     state.copy(
                         indicatorsPhase = ChatReadPhase.Failed,
                         indicatorsNonRetryableFailure = retryDelay == null,
@@ -2105,7 +2125,7 @@ class ChatListModel(
                             else state.indicatorsRefreshFailureOrder,
                     )
                 }
-                if (indicatorRetryAt != null) requestIndicators(immediate = true)
+                if (indicatorRetryDeadline != null) requestIndicators(immediate = true)
             } finally {
                 indicatorsRetry = null
                 readMutations.finishIndicatorRead()
@@ -2123,6 +2143,7 @@ class ChatListModel(
     override fun onCleared() {
         retired = true
         resetListReadFailures()
+        resetIndicatorReadFailures()
         listReadRequests.close()
         pendingListRead?.confirmations?.forEach { it.done.cancel() }
         pendingListRead = null
