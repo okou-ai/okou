@@ -54,12 +54,12 @@ final class SearchExcerptTests: XCTestCase {
       ~~~html-preview
       <style>.draft { display: none }</style><p class="draft">Sales</p>
       <script>report("Sales")</script><!-- Sales -->
-      <p title="Sales > 0">📈 Q1 &amp;    <b>Sales</b></p>
+      <p title="Sales > 0">📈 Q1 &amp;    Q2 &mdash; <b>Sales</b></p>
       <div style="visibility:hidden"><span>Sales</span></div>
       ~~~
       """
     let result = try await search("Sales", in: source)
-    XCTAssertEqual(String(result.snippet.characters), "… 📈 Q1 & Sales …")
+    XCTAssertEqual(String(result.snippet.characters), "… 📈 Q1 & Q2 — Sales …")
     XCTAssertEqual(highlights(result), ["Sales"])
   }
 
@@ -68,6 +68,11 @@ final class SearchExcerptTests: XCTestCase {
     let diagram = try await search("graph", in: prefix)
     XCTAssertEqual(String(diagram.snippet.characters), "… Mermaid …")
     XCTAssertEqual(highlights(diagram), [])
+
+    let adjacent = try await search("graph", in: prefix + "\n\nRead the graph.")
+    let firstLine = String(adjacent.snippet.characters).prefix { !$0.isNewline }
+    XCTAssertTrue(firstLine.contains("Read the graph."))
+    XCTAssertEqual(highlights(adjacent), ["graph"])
 
     let source = prefix + "\n\n" + String(repeating: "Context ", count: 24) + "Read the graph."
     let later = try await search("graph", in: source)

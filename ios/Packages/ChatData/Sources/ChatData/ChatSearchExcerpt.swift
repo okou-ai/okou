@@ -72,7 +72,11 @@ struct ChatSearchExcerpt {
   private mutating func append(_ part: Substring, hits: [Hit]) {
     guard !part.isEmpty else { return }
     copyHits(hits, in: part, to: text.utf16.count)
-    text.append(contentsOf: part)
+    // Blank lines around a block can use up the whole two-line row before the match.
+    // Replace CR and LF individually to preserve the indexed UTF-16 length, including CRLF.
+    text.append(
+      part.replacingOccurrences(of: "\r", with: " ", options: .literal)
+        .replacingOccurrences(of: "\n", with: " ", options: .literal))
   }
 
   @discardableResult

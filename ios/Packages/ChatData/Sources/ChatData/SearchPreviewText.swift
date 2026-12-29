@@ -8,7 +8,8 @@ struct SearchPreviewText {
   private var space = false
   private var offset = 0
   private let attribute = #/([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/#
-  private let token = #/(\s+)|(&#(?:[xX][\da-fA-F]+|\d+);|&[a-zA-Z]+;)|[^\s&]+|&/#
+  private let token = #/(\s+)|(&#(?:[xX][\da-fA-F]+|\d+);|&[a-zA-Z][a-zA-Z0-9]*;)|[^\s&]+|&/#
+  private var entities: [Substring: String] = [:]
   private let hiddenStyle = #/(?i)(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b/#
 
   private struct Element {
@@ -121,8 +122,8 @@ struct SearchPreviewText {
 
   private mutating func append(_ source: Substring, nested: Bool) {
     for match in source.matches(of: token) {
-      let value = match.2.flatMap(Self.decode)
-      if match.1 != nil || value?.isWhitespace == true || (nested && match.0 == ">") {
+      let value = match.2.flatMap { decode($0) }
+      if match.1 != nil || value?.allSatisfy(\.isWhitespace) == true || (nested && match.0 == ">") {
         space = true
         continue
       }
@@ -131,7 +132,7 @@ struct SearchPreviewText {
         offset += 1
       }
       space = false
-      if let value {
+      if let value, value != match.0 {
         text.append(value)
         offset += value.utf16.count
       } else {
@@ -142,22 +143,17 @@ struct SearchPreviewText {
     }
   }
 
-  private static func decode(_ entity: Substring) -> Character? {
-    switch entity {
-    case "&amp;": return "&"
-    case "&lt;": return "<"
-    case "&gt;": return ">"
-    case "&quot;": return "\""
-    case "&apos;": return "'"
-    case "&nbsp;": return " "
-    default:
-      guard entity.hasPrefix("&#") else { return nil }
-      let digits = entity.dropFirst(2).dropLast()
-      let hex = digits.first == "x" || digits.first == "X"
-      guard let code = UInt32(hex ? digits.dropFirst() : digits, radix: hex ? 16 : 10),
-        let scalar = Unicode.Scalar(code)
-      else { return nil }
-      return Character(scalar)
-    }
+  // CommonMark recognizes HTML character references. Decode the isolated reference so
+  // punctuation in the rest of the preview never acquires Markdown formatting.
+  private mutating func decode(_ entity: Substring) -> String? {
+    if let value = entities[entity] { return value }
+    guard
+      let decoded = try? AttributedString(
+        markdown: String(entity), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+      )
+    else { return nil }
+    let value = String(decoded.characters)
+    entities[entity] = value
+    return value
   }
 }
