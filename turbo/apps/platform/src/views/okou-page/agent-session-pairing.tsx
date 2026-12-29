@@ -1,4 +1,4 @@
-import { useGet } from "ccstate-react";
+import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Link2, RotateCw } from "lucide-react";
@@ -21,9 +21,12 @@ import {
 } from "@okouai/ui";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
+  type PairDialog,
   catalogPairDialog$,
   catalogComputers$,
+  catalogLease$,
   pairCatalog$,
+  closePairing$,
   saveCatalogPair$,
   retryCatalog$,
 } from "../../signals/agent-catalog.ts";
@@ -36,6 +39,7 @@ export function AgentSessionMenu({
   const { t } = useTranslation();
   const signal = useViewSignal();
   const computers = useGet(catalogComputers$);
+  const lease = useLoadableState(catalogLease$);
   const [, pair] = useLoadableSet(pairCatalog$);
   const [, retry] = useLoadableSet(retryCatalog$);
   if (!computers || device.sharedWithMe) {
@@ -50,7 +54,11 @@ export function AgentSessionMenu({
         if (!computer) {
           return null;
         }
-        const { id, name, reading } = computer;
+        const { id, name } = computer;
+        const reading =
+          lease === "hasError" && computer.reading !== "unpaired"
+            ? "disconnected"
+            : computer.reading;
         return (
           <DropdownMenuGroup key={id} className="ph-no-capture">
             <DropdownMenuSeparator />
@@ -62,20 +70,20 @@ export function AgentSessionMenu({
                 <span className="ml-1 truncate">· {name}</span>
               )}
             </DropdownMenuLabel>
-            {reading === "loading" && (
+            {reading === "subscribing" && (
               <DropdownMenuItem disabled>
                 {t(($) => {
                   return $.localAgent.home.syncing;
                 })}
               </DropdownMenuItem>
             )}
-            {(reading === "failed" ||
+            {(reading === "disconnected" ||
               reading === "offline" ||
               reading === "verify") && (
               <DropdownMenuItem
                 onClick={() => {
                   detach(
-                    retry(reading === "verify", signal),
+                    retry(id, reading === "verify", signal),
                     Reason.DomCallback,
                   );
                 }}
@@ -101,7 +109,7 @@ export function AgentSessionMenu({
                 )}
               </DropdownMenuItem>
             )}
-            {reading !== "loading" && reading !== "verify" && (
+            {reading !== "subscribing" && reading !== "verify" && (
               <DropdownMenuItem
                 onClick={() => {
                   detach(pair(id, signal), Reason.DomCallback);
@@ -125,21 +133,25 @@ export function AgentSessionMenu({
 }
 
 export function AgentPairingDialog() {
-  const signal = useViewSignal();
-  const { t } = useTranslation();
   const dialog = useGet(catalogPairDialog$);
-  const [, close] = useLoadableSet(pairCatalog$);
-  const [saved, save] = useLoadableSet(saveCatalogPair$);
   if (!dialog) {
     return null;
   }
+  return <PairingForm key={dialog.host} dialog={dialog} />;
+}
+
+function PairingForm({ dialog }: { readonly dialog: PairDialog }) {
+  const signal = useViewSignal();
+  const { t } = useTranslation();
+  const close = useSet(closePairing$);
+  const [saved, save] = useLoadableSet(saveCatalogPair$);
   const { paired, host, code, name } = dialog;
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) {
-          detach(close(undefined, signal), Reason.DomCallback);
+          close();
         }
       }}
     >

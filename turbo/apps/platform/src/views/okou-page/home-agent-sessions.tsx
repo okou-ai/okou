@@ -12,13 +12,15 @@ import {
   LayoutGrid,
   Search,
 } from "lucide-react";
-import { Button, cn, Input } from "@okouai/ui";
+import { Button, cn, Input, ScrollArea, ScrollBar } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { pathname$ } from "../../signals/route.ts";
 import {
+  catalogQuery$,
   homeCatalog$,
+  type HomeDirectory,
   openCatalogSession$,
   holdCatalogOrder$,
   expandCatalog$,
@@ -45,12 +47,13 @@ export function HomeAgentSessions({
 
 function SessionList({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
-  const directory = useGet(homeCatalog$);
+  const directory = useLastResolved(homeCatalog$);
+  const query = useGet(catalogQuery$);
   const search = useSet(setCatalogSearch$);
   if (!directory) {
     return children;
   }
-  const { total, expanded, idle, pending, exploring, query } = directory;
+  const { total, expanded, idle, pending, exploring } = directory;
   const compact = !expanded && idle;
   return (
     <>
@@ -99,7 +102,11 @@ function SessionList({ children }: { readonly children: ReactNode }) {
               })}
             </span>
           )}
-          <ListActions compact={compact} />
+          <ListActions
+            compact={compact}
+            expanded={expanded}
+            exploring={exploring}
+          />
         </div>
         {expanded && (
           <div className="relative">
@@ -120,29 +127,33 @@ function SessionList({ children }: { readonly children: ReactNode }) {
             />
           </div>
         )}
-        {!compact && <SessionRows />}
+        {!compact && (
+          <SessionRows
+            rows={directory.rows}
+            keys={directory.keys}
+            showComputer={directory.showComputer}
+            expanded={expanded}
+          />
+        )}
       </section>
       {compact || exploring ? children : null}
     </>
   );
 }
 
-function SessionRows() {
+function SessionRows({
+  expanded,
+  keys,
+  rows,
+  showComputer,
+}: Pick<HomeDirectory, "expanded" | "keys" | "rows" | "showComputer">) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const directory = useGet(homeCatalog$);
   const hold = useSet(holdCatalogOrder$);
   const [, open] = useLoadableSet(openCatalogSession$);
-  if (!directory) {
-    return null;
-  }
-  const { expanded, keys, rows, showComputer } = directory;
   return (
-    <div
-      className={cn(
-        "divide-y divide-border/60 overflow-hidden rounded-2xl border bg-background",
-        expanded && "max-h-[min(44dvh,440px)] overflow-y-auto",
-      )}
+    <ScrollArea.Root
+      className="min-w-0 overflow-hidden rounded-2xl border bg-background"
       onPointerEnter={() => {
         hold(keys);
       }}
@@ -163,44 +174,43 @@ function SessionRows() {
         }
       }}
     >
-      {rows.map((row) => {
-        return (
-          <button
-            type="button"
-            key={row.key}
-            disabled={row.cached}
-            className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
-            onClick={() => {
-              detach(open(row, signal), Reason.DomCallback);
-            }}
-          >
-            <AgentIcon agent={row.agent} />
-            <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-0.5 @lg:flex-row @lg:items-center">
-              <span className="min-w-0 truncate font-medium @lg:flex-1">
-                {row.name}
-              </span>
-              {(showComputer || row.folderLabel) && (
-                <span className="flex min-w-0 gap-1.5 text-xs text-muted-foreground @lg:w-[46%]">
-                  {showComputer && (
-                    <span className="min-w-0 truncate">{row.computer}</span>
-                  )}
-                  {row.folderLabel && (
-                    <span className="min-w-0 truncate">
-                      {showComputer && "· "}
-                      {row.folderLabel}
+      <ScrollArea.Viewport
+        focusable={false}
+        className={cn(
+          expanded && "max-h-[min(44dvh,440px)] overscroll-contain",
+        )}
+      >
+        <ScrollArea.Content className="divide-y divide-border/60">
+          {rows.map((row) => {
+            return (
+              <button
+                type="button"
+                key={row.key}
+                disabled={row.renewing}
+                className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
+                onClick={() => {
+                  detach(open(row, signal), Reason.DomCallback);
+                }}
+              >
+                <AgentIcon agent={row.agent} />
+                <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-0.5 @lg:flex-row @lg:items-center">
+                  <span className="min-w-0 truncate font-medium @lg:flex-1">
+                    {row.name}
+                  </span>
+                  {(showComputer || row.folderLabel) && (
+                    <span className="flex min-w-0 gap-1.5 text-xs text-muted-foreground @lg:w-[46%]">
+                      {showComputer && (
+                        <span className="min-w-0 truncate">{row.computer}</span>
+                      )}
+                      {row.folderLabel && (
+                        <span className="min-w-0 truncate">
+                          {showComputer && "· "}
+                          {row.folderLabel}
+                        </span>
+                      )}
                     </span>
                   )}
                 </span>
-              )}
-            </span>
-            {row.cached ? (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.localAgent.home.previous;
-                })}
-              </span>
-            ) : (
-              <>
                 <span className="flex shrink-0 items-center justify-end gap-1.5 @lg:w-28">
                   <span
                     className={cn(
@@ -224,31 +234,35 @@ function SessionRows() {
                   )}
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground/60 group-hover:text-foreground" />
-              </>
-            )}
-          </button>
-        );
-      })}
-      {!rows.length && (
-        <p className="p-5 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.localAgent.home.noResults;
+              </button>
+            );
           })}
-        </p>
-      )}
-    </div>
+          {!rows.length && (
+            <p className="p-5 text-center text-sm text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.home.noResults;
+              })}
+            </p>
+          )}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar />
+    </ScrollArea.Root>
   );
 }
 
-function ListActions({ compact }: { readonly compact: boolean }) {
+function ListActions({
+  compact,
+  expanded,
+  exploring,
+}: {
+  readonly compact: boolean;
+  readonly expanded: boolean;
+  readonly exploring: boolean;
+}) {
   const { t } = useTranslation();
-  const directory = useGet(homeCatalog$);
   const expand = useSet(expandCatalog$);
   const explore = useSet(exploreCapabilities$);
-  if (!directory) {
-    return null;
-  }
-  const { exploring, expanded } = directory;
   const exploreLabel = exploring
     ? t(($) => {
         return $.localAgent.home.hide;

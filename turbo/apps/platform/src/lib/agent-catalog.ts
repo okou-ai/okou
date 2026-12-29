@@ -22,7 +22,7 @@ const entry = object({
   instanceId: uuid(),
   name: string().min(1).max(32),
   agent: zEnum(["claude", "codex", "antigravity"]),
-  state: string().optional().default("unknown"),
+  state: string(),
   folderLabel: string(),
 });
 const update = discriminatedUnion("kind", [
@@ -48,18 +48,15 @@ export interface CatalogSnapshot {
   readonly permit: string;
   readonly endpoint: string;
 }
-export type Reading = CatalogSnapshot | "offline" | "loading" | "failed";
+export type Reading =
+  CatalogSnapshot | "offline" | "subscribing" | "disconnected";
 interface Pair {
   browser: CryptoKeyPair;
   computer?: string;
-  cacheKey: CryptoKey;
+  selectionKey: CryptoKey;
 }
 interface LocalDirectory extends DBSchema {
   pairing: { key: string; value: Pair };
-  snapshot: {
-    key: string;
-    value: { iv: Uint8Array<ArrayBuffer>; bytes: ArrayBuffer };
-  };
 }
 
 function encode(data: Uint8Array) {
@@ -87,7 +84,6 @@ async function directory() {
   const db = await openDB<LocalDirectory>("okou.agent-catalog", 1, {
     upgrade(db) {
       db.createObjectStore("pairing");
-      db.createObjectStore("snapshot");
     },
   });
   return {
@@ -111,12 +107,12 @@ export async function browserCode(owner: string, host: string) {
       false,
       ["deriveBits"],
     );
-    const cacheKey = await crypto.subtle.generateKey(
+    const selectionKey = await crypto.subtle.generateKey(
       { name: "AES-GCM", length: 256 },
       false,
       ["encrypt", "decrypt"],
     );
-    pair = { browser, cacheKey };
+    pair = { browser, selectionKey };
     using store = await directory();
     const { db } = store;
     {
@@ -143,41 +139,11 @@ export async function confirmComputer(
   const { db } = store;
   await db.put("pairing", { ...pair, computer: key }, owner + host);
 }
-export async function forgetCatalog(owner: string, host?: string) {
+export async function forgetCatalog(owner: string, host: string) {
   using store = await directory();
-  const { db } = store;
-  const tx = db.transaction(["pairing", "snapshot"], "readwrite");
-  const keys = host
-    ? [owner + host]
-    : (await tx.objectStore("pairing").getAllKeys()).filter((k) => {
-        return k.startsWith(owner);
-      });
-  for (const key of keys) {
-    await tx.objectStore("snapshot").delete(key);
-    await tx.objectStore("pairing").delete(key);
-  }
-  await tx.done;
+  await store.db.delete("pairing", owner + host);
 }
 
-const snapshot = object({ at: number(), sessions: array(entry) });
-export async function previousCatalog(owner: string, host: string, pair: Pair) {
-  using store = await directory();
-  const { db } = store;
-  const value = await db.get("snapshot", owner + host);
-  if (!value) {
-    return;
-  }
-  const bytes = await crypto.subtle.decrypt(
-    {
-      name: "AES-GCM",
-      iv: value.iv,
-      additionalData: new TextEncoder().encode(owner + host),
-    },
-    pair.cacheKey,
-    value.bytes,
-  );
-  return snapshot.parse(JSON.parse(new TextDecoder().decode(bytes)));
-}
 // The browser can carry the selected instance to a new window without
 // putting the name, instance id or a live attachment permit in a URL.
 export async function createAgentRef(
@@ -196,7 +162,7 @@ export async function createAgentRef(
       iv,
       additionalData: new TextEncoder().encode("selection/" + owner + host),
     },
-    pair.cacheKey,
+    pair.selectionKey,
     new TextEncoder().encode(JSON.stringify({ instanceId, at: now() })),
   );
   return encode(Uint8Array.from([...iv, ...new Uint8Array(ref)]));
@@ -218,7 +184,7 @@ export async function resolveAgentRef(
       iv: data.slice(0, 12),
       additionalData: new TextEncoder().encode("selection/" + owner + host),
     },
-    pair.cacheKey,
+    pair.selectionKey,
     data.slice(12),
   );
   const { instanceId, at } = object({ instanceId: uuid(), at: number() }).parse(
@@ -227,37 +193,16 @@ export async function resolveAgentRef(
   return now() - at < 3_600_000 ? instanceId : undefined;
 }
 
-async function remember(
-  key: string,
-  pair: Pair,
-  sessions: readonly AgentSummary[],
-  signal: AbortSignal,
-) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const bytes = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(key) },
-    pair.cacheKey,
-    new TextEncoder().encode(JSON.stringify({ at: now(), sessions })),
-  );
-  using store = await directory();
-  const { db } = store;
-  signal.throwIfAborted();
-  await db.put("snapshot", { iv, bytes }, key);
-}
-
 // One authenticated reader per computer, with a fresh challenge on every
 // subscription. The relay neither chooses public keys nor supplies revisions.
 export async function createCatalogReader(
-  owner: string,
   host: string,
-  pair: Pair,
+  pair: Pair & { computer: string },
   signal: AbortSignal,
 ) {
   const hpke = suite();
   const prefix = "okou-agent-catalog/v1/" + host + "/";
-  const computer = await hpke.kem.deserializePublicKey(
-    decode(pair.computer ?? ""),
-  );
+  const computer = await hpke.kem.deserializePublicKey(decode(pair.computer));
   const key = await hpke.kem.serializePublicKey(pair.browser.publicKey);
   let challenge = crypto.randomUUID();
   let current: CatalogSnapshot | undefined;
@@ -358,7 +303,6 @@ export async function createCatalogReader(
             }),
         };
       }
-      await remember(owner + host, pair, current.sessions, signal);
       return current;
     },
   };

@@ -1,4 +1,3 @@
-import { forgetCatalog } from "../lib/agent-catalog.ts";
 import { match } from "path-to-regexp";
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
 import { command, computed, state, type Command } from "ccstate";
@@ -17,8 +16,6 @@ import {
 import { resolvePlatformEnvironment } from "../lib/platform-host.ts";
 import { BRAND_NAME, type BrandName } from "./branding.ts";
 import {
-  detach,
-  Reason,
   createDeferredPromise,
   type DeferredPromise,
   NEVER_RESOLVED_PROMISE,
@@ -474,9 +471,6 @@ const publishSession$ = command(
   ) => {
     const previous = get(internalAuthenticatedSessionKey$);
     if (previous !== key) {
-      if (previous) {
-        detach(forgetCatalog(previous), Reason.Daemon);
-      }
       set(internalAuthenticatedSessionKey$, key);
       set(onSessionChanged$, change);
     }

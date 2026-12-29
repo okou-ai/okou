@@ -1215,8 +1215,8 @@ In Devices, open the computer's menu and choose **Pair browser**. Run
 and copy its public key back to that browser. Check the computer before
 doing this. A server ticket alone cannot enroll a new key. The same command
 with `--revoke` withdraws the local approval. Forgetting a computer in the
-browser removes its local key and cached snapshot. This does not revoke any
-other browser or change the user's independent remote-control permission.
+browser removes its local key. This does not revoke any other browser or
+change the user's independent remote-control permission.
 
 A connected host requests a catalog admission through its authenticated
 `v3-access` route with `catalog: true`. A visible Home or Devices page batches the
@@ -1234,8 +1234,9 @@ temporary viewer permit, epoch, revision and chunk sequence. Start with a
 snapshot, apply consecutive status changes and request a new snapshot on
 a gap. Live rows include the immutable instance, tool, name, last folder
 component and status. The directory omits terminal bytes, prompts, full
-paths, native resume IDs and ended sessions. A browser may display its
-locally sealed previous snapshot during sync, without enabling interaction.
+paths, native resume IDs and ended sessions. The browser keeps session
+rows in memory only. Pairing keys belong to the browser, organization,
+user and computer, independently of login sessions.
 
 Opening a row still requires a fresh Control connection and a signed
 `agent` grant. The browser pins the endpoint from the authenticated directory.

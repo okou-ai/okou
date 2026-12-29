@@ -35,6 +35,16 @@ import {
   workerHost,
 } from "./worker-host";
 import { testContext } from "./test-context";
+import { compileTestWorker } from "../../scripts/worker-test-runtime.mjs";
+import { apiTestEnvironment } from "./test-environment";
+import type { StorageBindings } from "../lib/request-runtime";
+import { createComputerUseBddApi } from "../signals/routes/__tests__/helpers/api-bdd-computer-use";
+import { publicPlanLifecycle } from "../signals/routes/__tests__/helpers/public-plan-lifecycle";
+import { makeIrohTransport } from "../signals/routes/__tests__/helpers/iroh-host";
+import { updateFeatureSwitchesForUser } from "../signals/routes/__tests__/helpers/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 const context = testContext();
 
@@ -128,6 +138,77 @@ test("worker-lifecycle-011 keeps database checkout failures private on reads and
       error: "Internal server error",
     });
   }
+});
+
+test("admits only the owner's capable computers to the Agent directory with the home list off", async () => {
+  const { user: member } = createBddApi(context);
+  const owner = { ...member(), orgId: `org_${randomUUID()}` };
+  const headers = { authorization: "Bearer clerk-session" };
+  const hosts = createComputerUseBddApi(context);
+  const register = async (
+    user: ReturnType<typeof member>,
+    catalog: boolean,
+  ) => {
+    const installationId = randomUUID();
+    const { connection } = await hosts.startComputerUseHost(user, {
+      installationId,
+      supportedCapabilities: [
+        NODE_TUNNEL_V3_CAPABILITY,
+        "node.v3.presence.v1",
+        "node.service.v1",
+        "node.resources.v1",
+        "node.terminal.v1",
+        "node.agent.v1",
+        ...(catalog ? ["node.agent.catalog.v1"] : []),
+      ],
+      irohTransport: makeIrohTransport(installationId).transport,
+    });
+    return connection.hostId;
+  };
+  await publicPlanLifecycle(context, owner).update("active");
+  const capable = await register(owner, true);
+  const legacy = await register(owner, false);
+  const other = await register(member(), true);
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.LocalCodingAgents]: false,
+  });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  const build = await compileTestWorker(
+    'export { AgentCatalogRelay } from "./src/lib/agent-catalog-relay"; export default {};',
+  );
+  const worker = build({
+    name: "agent-catalog",
+    bindings: {
+      ...apiTestEnvironment,
+      DATABASE_URL: "postgres://localhost/vm0_test",
+    },
+    durableObjects: {
+      AGENT_CATALOG: { className: "AgentCatalogRelay", useSQLite: true },
+    },
+  });
+  onTestFinished(() => {
+    return worker.dispose();
+  });
+  const agentCatalog = await worker.getDurableObjectNamespace("AGENT_CATALOG");
+  const host = workerHost({
+    agentCatalog: agentCatalog as unknown as StorageBindings["AGENT_CATALOG"],
+  });
+  const route = remoteDevicesContract.agentCatalog;
+  const subscribe = (connections: string[], server = host) => {
+    return server.request(route.path, {
+      method: route.method,
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ connections }),
+    });
+  };
+  const unavailable = await subscribe([capable], workerHost());
+  expect(unavailable.status).toBe(503);
+  const result = await subscribe([legacy, capable, other]);
+  expect(result.status).toBe(200);
+  const body: unknown = await result.json();
+  expect(body).toMatchObject({ connections: [capable] });
+  const rejected = await subscribe([legacy, other]);
+  expect(rejected.status).toBe(400);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {

@@ -1856,24 +1856,46 @@ function catalogRelay(...connections: string[]) {
     aead: new Aes256Gcm(),
   });
   const key = crypto.randomUUID();
-  const ready = vi.fn<(socket: Socket) => void>();
+  let socket: Socket;
+  function onConnected(current: Socket) {
+    socket = current;
+    connected.resolve();
+    connected = context.mocks.deferred<void>();
+  }
+  let connected = context.mocks.deferred<void>();
+  const subscriptions = new Map<string, (box: string) => void>();
   class Socket extends EventTarget {
     static OPEN = 1;
     readyState = 1;
-    send = vi.fn<(message: string) => void>();
+    send(message: string) {
+      const { to, box } = JSON.parse(message) as { to: string; box: string };
+      subscriptions.get(to)?.(box);
+    }
     constructor(_url: string, protocol: string) {
       super();
       if (protocol === key) {
-        ready(this);
+        onConnected(this);
       }
     }
-    close() {
+    close(code = 1000) {
+      if (this.readyState === 3) {
+        return;
+      }
       this.readyState = 3;
-      this.dispatchEvent(new CloseEvent("close"));
+      this.dispatchEvent(new CloseEvent("close", { code }));
     }
   }
   vi.stubGlobal("WebSocket", Socket);
-  context.mocks.api(remoteDevicesContract.agentCatalog, ({ respond }) => {
+  let accepted = connections;
+  let paused: Promise<void> | undefined;
+  let unavailable = false;
+  context.mocks.api(remoteDevicesContract.agentCatalog, async ({ respond }) => {
+    await paused;
+    if (unavailable) {
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Relay unavailable" },
+      });
+    }
     return respond(200, {
       url:
         "wss://" +
@@ -1881,22 +1903,47 @@ function catalogRelay(...connections: string[]) {
         "/api/remote-devices/agent-catalog/live/" +
         "f".repeat(64),
       key,
-      connections,
+      connections: accepted,
     });
   });
 
   const receive = (message: unknown) => {
-    ready.mock.lastCall![0].dispatchEvent(
+    socket.dispatchEvent(
       new MessageEvent("message", { data: JSON.stringify(message) }),
     );
   };
   return {
     async home() {
-      const before = ready.mock.calls.length;
-      click(await findFastControl("link", "Okou"));
-      await waitFor(() => {
-        expect(ready).toHaveBeenCalledTimes(before + 1);
-      });
+      const link = await findFastControl("link", "Okou");
+      const next = connected.promise;
+      click(link);
+      await next;
+    },
+    nextConnection() {
+      return connected.promise;
+    },
+    admit(ids: string[]) {
+      accepted = ids;
+    },
+    pauseRenewal() {
+      const hold = context.mocks.deferred<void>();
+      const next = connected.promise;
+      paused = hold.promise;
+      socket.close(4001);
+      return async () => {
+        hold.resolve();
+        await next;
+      };
+    },
+    failRenewal() {
+      unavailable = true;
+      socket.close(4001);
+    },
+    async retry(item: HTMLElement) {
+      unavailable = false;
+      const next = connected.promise;
+      click(item);
+      await next;
     },
     computer(connectionId: string) {
       const computer = hpke.kem.generateKeyPair();
@@ -1920,28 +1967,23 @@ function catalogRelay(...connections: string[]) {
             }),
             publicKey,
           );
-          const before = ready.mock.calls.length;
+          const next = connected.promise;
           click(await findFastControl("button", "Pair browser", dialog));
-          await waitFor(() => {
-            expect(ready).toHaveBeenCalledTimes(before + 1);
-          });
+          await next;
         },
         offline() {
           receive({ from: connectionId, online: false });
         },
-        async subscribe() {
-          const sent = ready.mock.lastCall![0].send;
-          const count = sent.mock.calls.length;
-          receive({ from: connectionId, online: true });
-          await waitFor(() => {
-            expect(sent).toHaveBeenCalledTimes(count + 1);
-          });
-          const subscription = JSON.parse(sent.mock.calls[count]![0]) as {
-            box: string;
-          };
-          expect(subscription).toMatchObject({ to: connectionId });
+        async subscribe(retry?: HTMLElement) {
+          const next = context.mocks.deferred<string>();
+          subscriptions.set(connectionId, next.resolve);
+          if (retry) {
+            click(retry);
+          } else {
+            receive({ from: connectionId, online: true });
+          }
           const box = Uint8Array.from(
-            Buffer.from(subscription.box, "base64url"),
+            Buffer.from(await next.promise, "base64url"),
           );
           const browser = await hpke.kem.deserializePublicKey(box.slice(0, 65));
           const raw = await hpke.open(
@@ -1996,6 +2038,178 @@ function catalogRelay(...connections: string[]) {
     },
   };
 }
+
+async function pairingPage(two = false) {
+  const id = crypto.randomUUID();
+  const other = two ? crypto.randomUUID() : undefined;
+  const relay = catalogRelay(id, ...(other ? [other] : []));
+  mockDevice(id, false, true, other);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  arrangeDesktop({ ids: [], requests: [], agent: true });
+  const user = { id: "catalog-owner", fullName: "Agent owner" };
+  await setupPage({
+    auth: { user, session: { id: "first", token: "first" } },
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  return {
+    relay,
+    user,
+    id,
+    peer: relay.computer(id),
+    desk: other ? relay.computer(other) : undefined,
+  };
+}
+
+test("a renewed login by the same workspace member keeps this browser paired", async () => {
+  const { peer, relay, user } = await pairingPage();
+  await peer.pair("Build Mac");
+  await relay.home();
+  const resumed = relay.nextConnection();
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "new-login", token: "new" });
+    clerk.stateChanged();
+  });
+  await resumed;
+  const viewer = await peer.subscribe();
+  await viewer.update(1, {
+    kind: "snapshot",
+    sessions: [
+      {
+        instanceId: crypto.randomUUID(),
+        agent: "codex",
+        folderLabel: "web",
+        name: "one",
+        state: "working",
+      },
+    ],
+  });
+  const row = await findFastControl("button", /one.*Working/);
+  expect(row).toBeEnabled();
+});
+
+test("Retrying a computer leaves the other computer's live pairing controls usable", async () => {
+  const { peer, desk } = await pairingPage(true);
+  await peer.pair("Build Mac");
+  await desk!.pair("Desk");
+  const second = await desk!.subscribe();
+  await second.update(1, { kind: "snapshot", sessions: [] });
+  peer.offline();
+  click(await findFastControl("button", "More options for Build Mac"));
+  const first = await peer.subscribe(
+    await findFastControl("menuitem", /Retry.*Offline/),
+  );
+  await first.update(1, { kind: "snapshot", sessions: [] });
+  click(await findFastControl("button", "More options for Desk"));
+  const manage = await findFastControl("menuitem", "Manage pairing");
+  expect(manage).toBeEnabled();
+});
+
+test("the pairing dialog shows an invalid key only on the computer where it was entered", async () => {
+  await pairingPage(true);
+  async function open(name: string) {
+    click(await findFastControl("button", "More options for " + name));
+    click(await findFastControl("menuitem", "Pair browser"));
+    return await screen.findByRole("dialog", {
+      name: "Pair browser · " + name,
+    });
+  }
+  const first = await open("Build Mac");
+  await fill(
+    within(first).getByRole("textbox", { name: "Computer public key" }),
+    "bad-key",
+  );
+  click(await findFastControl("button", "Pair browser", first));
+  const alert = await within(first).findByRole("alert");
+  expect(alert).toHaveTextContent("Check the public key");
+  fireEvent.keyDown(first, { key: "Escape" });
+  await waitFor(() => {
+    return expect(first).not.toBeInTheDocument();
+  });
+  const second = await open("Desk");
+  expect(within(second).queryByRole("alert")).toBeNull();
+  expect(
+    within(second).getByRole("textbox", { name: "Computer public key" }),
+  ).toHaveValue("");
+});
+
+test("Home search stays focused through a subscription renewal and receives fresh status", async () => {
+  const { relay, peer } = await pairingPage();
+  await peer.pair("Build Mac");
+  await relay.home();
+  const first = await peer.subscribe();
+  const session = {
+    instanceId: crypto.randomUUID(),
+    agent: "codex",
+    folderLabel: "web",
+    name: "one",
+    state: "working",
+  };
+  await first.update(1, { kind: "snapshot", sessions: [session] });
+  await findFastControl("button", /one.*Working/);
+  click(
+    await findFastControl(
+      "button",
+      "View all",
+      screen.getByRole("region", { name: "Agent sessions" }),
+    ),
+  );
+  await fill(await screen.findByRole("searchbox"), "one");
+  const resume = relay.pauseRenewal();
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  await resume();
+  const next = await peer.subscribe();
+  await next.update(1, {
+    kind: "snapshot",
+    sessions: [{ ...session, state: "blocked" }],
+  });
+  await findFastControl("button", /one.*Needs input/);
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  expect(screen.getByRole("searchbox")).toHaveValue("one");
+});
+
+test("Devices can retry a failed subscription renewal without pairing again", async () => {
+  const { relay, peer } = await pairingPage();
+  await peer.pair("Build Mac");
+  relay.failRenewal();
+  click(await findFastControl("button", "More options for Build Mac"));
+  const retry = await findFastControl("menuitem", /Retry.*Not synced/);
+  await relay.retry(retry);
+  const viewer = await peer.subscribe();
+  await viewer.update(1, { kind: "snapshot", sessions: [] });
+  click(await findFastControl("button", "More options for Build Mac"));
+  await findFastControl("menuitem", "Manage pairing");
+  expect(queryFastControl("menuitem", /Retry/)).toBeNull();
+});
+
+test("partial admission preserves the other browser pairing", async () => {
+  const { relay, id, peer, desk } = await pairingPage(true);
+  await peer.pair("Build Mac");
+  await desk!.pair("Desk");
+  relay.admit([id]);
+  await relay.home();
+  const viewer = await peer.subscribe();
+  await viewer.update(1, {
+    kind: "snapshot",
+    sessions: [
+      {
+        instanceId: crypto.randomUUID(),
+        agent: "codex",
+        folderLabel: "web",
+        name: "one",
+        state: "working",
+      },
+    ],
+  });
+  await findFastControl("button", /one.*Working/);
+  click(await findFastControl("link", "Devices"));
+  click(await findFastControl("button", "More options for Desk"));
+  const manage = await findFastControl("menuitem", "Manage pairing");
+  expect(manage).toBeEnabled();
+});
 
 test("Devices manages pairing and a single computer never gets a separate home section", async () => {
   const connectionId = crypto.randomUUID();
@@ -2121,6 +2335,16 @@ test("home merges computers, updates status and opens only the selected Agent in
   expect(
     new URLSearchParams(location.search).has("pnl_agentSession"),
   ).toBeFalsy();
+  click(await findFastControl("button", /one.*Working/, catalog));
+  await findFastControl("tab", /Agent.*one/);
+  act(() => {
+    window.history.back();
+  });
+  await findFastControl("tab", /Agent.*two/);
+  desk.offline();
+  await viewer.update(3, { kind: "status", instanceId, state: "done" });
+  await findFastControl("button", /two.*Build Mac.*Ready/);
+  expect(queryFastControl("button", /two.*Desk/, catalog)).toBeNull();
 });
 
 test("Agent deep links stay on the dashboard without host capability", async () => {

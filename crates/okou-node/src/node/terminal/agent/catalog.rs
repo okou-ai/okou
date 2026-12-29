@@ -225,22 +225,22 @@ impl Tools {
         }
         Ok(stored.instance)
     }
-    pub(super) async fn address(&self, name: &str, id: Uuid) -> io::Result<String> {
+    pub(super) async fn target(&self, name: &str) -> io::Result<(Uuid, String)> {
         let row = self
             .sessions()
             .await?
             .into_iter()
             .find(|r| r.state != "ended" && r.name == name)
             .ok_or(io::ErrorKind::NotFound)?;
-        if self.instance(&row)? != id {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        row.address
+        let instance = self.instance(&row)?;
+        let address = row
+            .address
             .filter(|a| {
                 a.strip_prefix('t')
                     .is_some_and(|s| s.parse::<u64>().is_ok())
             })
-            .ok_or(io::ErrorKind::InvalidData.into())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok((instance, address))
     }
 }
 

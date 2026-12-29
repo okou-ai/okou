@@ -338,7 +338,7 @@ impl Monitor {
 const SHARED_WRITER: Uuid = Uuid::nil();
 
 struct Writer {
-    instance: Option<Uuid>,
+    instance: Uuid,
     session: Weak<Session>,
     task: JoinHandle<()>,
 }
@@ -375,7 +375,7 @@ impl Agents {
             if let Some(session) = writer.session.upgrade()
                 && !session.stop.is_cancelled()
             {
-                if expected.is_some() && writer.instance != expected {
+                if expected.is_some_and(|id| id != writer.instance) {
                     return Err(io::ErrorKind::NotFound.into());
                 }
                 return Ok(session);
@@ -383,26 +383,21 @@ impl Agents {
             // A concurrent last detach may still be releasing input.lock.
             (&mut writer.task).await?;
         }
-        // Exact attach uses the same exclusive input lease as kantutani.
-        // Resolve the verified instance under the lease and attach to its
-        // concrete Core address. Never re-resolve a mutable name at spawn.
-        let (cmd, lease) = if let Some(instance) = expected {
-            use std::os::unix::fs::OpenOptionsExt;
-            let file = std::fs::File::options()
-                .create(true)
-                .append(true)
-                .mode(0o600)
-                .open(tools.store(name)?.join("input.lock"))?;
-            file.try_lock().map_err(io::Error::other)?;
-            let address = tools.address(name, instance).await?;
-            let mut cmd = tools.helper("herdr-core");
-            cmd.args(["attach", &address, "--history", "0"]);
-            (cmd, Some(file))
-        } else {
-            let mut cmd = tools.command("attach");
-            cmd.arg("--").arg(name);
-            (cmd, None)
-        };
+        // Both entry points resolve the same immutable instance while holding
+        // kantutani's input lease. Never resolve the name again at spawn.
+        use std::os::unix::fs::OpenOptionsExt;
+        let lease = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(tools.store(name)?.join("input.lock"))?;
+        lease.try_lock().map_err(io::Error::other)?;
+        let (instance, address) = tools.target(name).await?;
+        if expected.is_some_and(|id| id != instance) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let mut cmd = tools.helper("herdr-core");
+        cmd.args(["attach", &address, "--history", "0"]);
         let (session, task) =
             Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, move || {
                 drop(lease)
@@ -411,7 +406,7 @@ impl Agents {
         writers.insert(
             name.to_owned(),
             Writer {
-                instance: expected,
+                instance,
                 session: Arc::downgrade(&session),
                 task,
             },
@@ -726,14 +721,17 @@ echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","ad
         let agents = Agents::default();
         assert!(matches!(agents.attach(&tools,"fix-login",Some(old)).await,
             Err(error) if error.kind()==io::ErrorKind::NotFound));
-        assert_eq!(tools.address("fix-login", current).await.unwrap(), "t7");
+        assert_eq!(
+            tools.target("fix-login").await.unwrap(),
+            (current, "t7".to_string())
+        );
         // A replacement between the list and the record read must fail closed.
         fs::write(
             &record,
             json!({"instance":current,"address":"t8"}).to_string(),
         )
         .unwrap();
-        assert!(tools.address("fix-login", current).await.is_err());
+        assert!(tools.target("fix-login").await.is_err());
     }
 
     #[tokio::test]
@@ -820,10 +818,15 @@ esac"#,
 case "$1" in
     agents) echo '[{"agent":"claude","executable":"/bin/claude"}]' ;;
     list) echo '[{"address":"t1","name":"one","agent":"claude","cwd":"/","state":"live","status":{"state":"blocked"}}]' ;;
-    attach) stty -echo; echo "attached $3"; read -r line; echo "received $line"; read -r more ;;
     *) exit 1 ;;
 esac"#,
         );
+        fs::create_dir(dir.join("one")).unwrap();
+        fs::write(
+            dir.join("one/session.json"),
+            json!({"instance":Uuid::new_v4(),"address":"t1"}).to_string(),
+        )
+        .unwrap();
         let fifo = dir.join("herdr-core.events");
         nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
         let mut events = fs::OpenOptions::new()
@@ -834,6 +837,10 @@ esac"#,
         executable(
             &dir.join("herdr-core"),
             r#"#!/bin/sh
+if [ "$1" = attach ]; then
+    stty -echo; echo "attached $2"; read -r line; echo "received $line"; read -r more
+    exit
+fi
 exec cat "$KANTUTANI_HC.events"
 "#,
         );
@@ -842,7 +849,7 @@ exec cat "$KANTUTANI_HC.events"
             dir: dir.to_owned(),
             shell: Arc::new(ShellEnv {
                 program: "/bin/sh".into(),
-                vars: None,
+                vars: Some([("KANTUTANI_HOME".to_owned(), dir.display().to_string())].into()),
             }),
         };
         let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
@@ -857,10 +864,10 @@ exec cat "$KANTUTANI_HC.events"
             let attach = json!({"type":"attach","name":"one"});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
-            displayed(&mut client, "attached one").await;
+            displayed(&mut client, "attached t1").await;
             write_json(&mut client, &attach).await.unwrap();
             let next = receive(&mut client, "snapshot").await;
-            displayed(&mut client, "attached one").await;
+            displayed(&mut client, "attached t1").await;
             for (view, data) in [(first, "stale\n"), (next, "fresh\n")] {
                 write_json(
                     &mut client,
@@ -969,6 +976,18 @@ done
             .unwrap();
             let first = receive(&mut a, "snapshot").await;
             displayed(&mut a, "shared-ready").await;
+            // Devices opened by name. Home must join this same live instance.
+            let tools = Tools {
+                dir: dir.clone(),
+                shell: shell.clone(),
+            };
+            let (instance, _) = tools.target("pair").await.unwrap();
+            let exact = agents.attach(&tools, "pair", Some(instance)).await.unwrap();
+            assert!(
+                matches!(agents.attach(&tools,"pair",Some(Uuid::new_v4())).await,
+                Err(error) if error.kind()==io::ErrorKind::NotFound)
+            );
+            drop(exact);
             send(&mut a, &first, "early\r").await;
             displayed(&mut a, "seen-early").await;
             write_json(&mut b, &json!({"type":"list"})).await.unwrap();

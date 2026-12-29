@@ -1,4 +1,4 @@
-import { currentCatalogTarget$ } from "./agent-catalog.ts";
+import { resolveCatalogTarget$ } from "./agent-catalog.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
@@ -20,7 +20,10 @@ export const openBrowserStream$ = command(
   ) => {
     const identity = get(authenticatedSessionKey$);
     const target =
-      operation === "agent" ? get(currentCatalogTarget$) : undefined;
+      operation === "agent"
+        ? await set(resolveCatalogTarget$, connectionId, signal)
+        : undefined;
+    signal.throwIfAborted();
     if (target === null || (target && target.host !== connectionId)) {
       return {
         status: 409,
