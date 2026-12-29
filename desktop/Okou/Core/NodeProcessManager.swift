@@ -7,7 +7,7 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue,
+    connectionId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
   case v3Presence(String)
@@ -22,11 +22,11 @@ public enum NodeControlMessage: Sendable, Equatable {
     let value: JSONValue
     switch self {
     case .configure(
-      let hostId, let workspaces, let permissions, let installationId,
+      let connectionId, let workspaces, let permissions, let installationId,
       let irohRelays, let irohRelayToken):
       var fields: [String: JSONValue] = [
         "type": .string("configure"),
-        "hostId": hostId.map(JSONValue.string) ?? .null,
+        "hostId": connectionId.map(JSONValue.string) ?? .null,
         "workspaces": .array(
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
@@ -213,7 +213,7 @@ public actor NodeProcessManager {
   private var v3Channel: String?
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
-  private var hostId: String?
+  private var connectionId: String?
   private var chromeRegistration: ChromeRegistration?
   private var chromeUpdates: AsyncStream<ChromeStatus>.Continuation?
   private var chromeRetry: Task<Void, Never>?
@@ -483,7 +483,7 @@ public actor NodeProcessManager {
     v3Channel = nil
     v3Requests?.finish()
     v3Requests = nil
-    hostId = nil
+    connectionId = nil
     guard let running = process else { return }
     if !exitWaiters.isEmpty {
       await withCheckedContinuation { exitWaiters.append($0) }
@@ -511,14 +511,14 @@ public actor NodeProcessManager {
   }
 
   public var nativeScreenEnabled: Bool {
-    hostId != nil && permissions["accessibility"].bool == true
+    connectionId != nil && permissions["accessibility"].bool == true
       && permissions["screenRecording"].bool == true
   }
 
-  public func setHostId(_ id: String?) {
-    guard hostId != id else { return }
-    if hostId != nil { stopChrome() }
-    hostId = id
+  public func setConnectionId(_ id: String?) {
+    guard connectionId != id else { return }
+    if connectionId != nil { stopChrome() }
+    connectionId = id
     sendConfiguration()
     startChromeIfNeeded()
   }
@@ -689,7 +689,7 @@ public actor NodeProcessManager {
   private func sendConfiguration() {
     _ = send(
       .configure(
-        hostId: hostId, workspaces: workspaces, permissions: permissions,
+        connectionId: connectionId, workspaces: workspaces, permissions: permissions,
         installationId: installationId, irohRelays: irohRelays,
         irohRelayToken: irohRelayToken))
   }

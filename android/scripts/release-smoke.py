@@ -578,9 +578,12 @@ def run_launch(
                 report, "am start", "shell", "am", "start", "-W", *launcher,
                 "-n", shlex.quote(component), timeout=45,
             )
-        if started.returncode or "Status: ok" not in started.stdout:
+        status = re.search(r"^Status: (ok|timeout)$", started.stdout, re.MULTILINE)
+        if started.returncode or not status:
             raise RuntimeError(f"Launcher failed: {started.stdout} {started.stderr}")
         surface = "mandatory-update surface" if expect_mandatory else "auth surface"
+        if status[1] == "timeout":
+            print(f"::warning::{description}: Android's launch wait expired. Checking the {surface}.", flush=True)
         wait_until(emulator, expected_surface, f"{description} {surface}", 45)
     except Exception:
         for filename, args, binary in (

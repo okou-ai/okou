@@ -121,7 +121,8 @@ pub struct HostRegisterBody {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRuntimeBody {
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     pub installation_id: String,
     pub connection_generation: i64,
     pub host_name: String,
@@ -136,7 +137,8 @@ pub struct HostRuntimeBody {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostEnrollResponse {
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     pub host_credential: String,
 }
 
@@ -144,7 +146,8 @@ pub struct HostEnrollResponse {
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
     pub v3_channel: String,
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     pub connection_generation: i64,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
@@ -156,7 +159,8 @@ pub struct HostRegisterResponse {
 #[serde(rename_all = "camelCase")]
 pub struct HostStateResponse {
     pub ok: bool,
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
@@ -452,11 +456,11 @@ impl ApiClient {
 
     pub(crate) async fn realtime_token(
         &self,
-        id: &str,
+        connection_id: &str,
         generation: i64,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
-        let body = serde_json::json!({"hostId":id, "connectionGeneration":generation});
+        let body = serde_json::json!({"hostId":connection_id, "connectionGeneration":generation});
         let response = self
             .authed_post(&url, &body, Duration::from_secs(10))
             .await?;
@@ -469,10 +473,13 @@ impl ApiClient {
 
     pub(crate) async fn v3_access(
         &self,
-        id: &str,
+        connection_id: &str,
         generation: i64,
     ) -> Result<serde_json::Value, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{id}/v3-access", self.base_url);
+        let url = format!(
+            "{}/api/computer-use/hosts/{connection_id}/v3-access",
+            self.base_url
+        );
         let body = serde_json::json!({"connectionGeneration":generation});
         self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
@@ -480,12 +487,12 @@ impl ApiClient {
 
     pub async fn stop_host(
         &self,
-        host_id: &str,
+        connection_id: &str,
         connection_generation: i64,
     ) -> Result<(), ApiError> {
         let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
         let payload = serde_json::json!({
-            "hostId": host_id,
+            "hostId": connection_id,
             "connectionGeneration": connection_generation,
         });
         let (status, bytes) = self
@@ -497,8 +504,11 @@ impl ApiClient {
         Err(classify_error(status, &bytes))
     }
 
-    pub async fn revoke_host(&self, host_id: &str) -> Result<(), ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/revoke", self.base_url);
+    pub async fn revoke_host(&self, connection_id: &str) -> Result<(), ApiError> {
+        let url = format!(
+            "{}/api/computer-use/hosts/{connection_id}/revoke",
+            self.base_url
+        );
         let payload = serde_json::json!({});
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(10))

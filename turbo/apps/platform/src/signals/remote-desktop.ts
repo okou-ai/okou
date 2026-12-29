@@ -11,6 +11,7 @@ import type { PrivacyStyle } from "../lib/desktop/privacy.ts";
 import { reverify$ } from "./reverification.ts";
 
 import { command, computed, state, type Command, type State } from "ccstate";
+import { timeout } from "signal-timers";
 import { uuid } from "zod";
 
 import {
@@ -75,6 +76,25 @@ interface CapturePreference {
   readonly watching: boolean;
 }
 
+function createPhaseUpdate(status$: State<DesktopPhase>) {
+  const resetConfirmation$ = resetSignal();
+  return command(({ get, set }, status: DesktopPhase, signal: AbortSignal) => {
+    const previous = get(status$);
+    if (typeof status === "object" && status.kind === "confirm") {
+      timeout(
+        () => {
+          status.answer(false);
+        },
+        60_000,
+        { signal: set(resetConfirmation$, signal) },
+      );
+    } else if (typeof previous === "object" && previous.kind === "confirm") {
+      set(resetConfirmation$);
+    }
+    set(status$, status);
+  });
+}
+
 function desktopMount(
   status$: State<DesktopPhase>,
   current$: State<DesktopClient | undefined>,
@@ -83,6 +103,7 @@ function desktopMount(
   displays$: State<DisplayMenu | undefined>,
 ) {
   const resetSession$ = resetSignal();
+  const updatePhase$ = createPhaseUpdate(status$);
   const resetSurface$ = resetSignal();
   return onRef(
     command(
@@ -103,7 +124,7 @@ function desktopMount(
             set(displays$, undefined);
           }
           set(current$, client);
-          set(status$, status);
+          set(updatePhase$, status, signal);
           set(syncClipboard$);
         };
         update("connecting");

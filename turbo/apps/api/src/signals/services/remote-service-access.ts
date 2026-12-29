@@ -90,7 +90,7 @@ export function servicePolicies(
 }
 
 type DeadlineRequest = RemoteDeviceOwner & {
-  targetHostId: string;
+  connectionId: string;
   credentialActive: SQL | undefined;
   services: readonly RemoteService[];
   service: ComputerService;
@@ -117,7 +117,7 @@ export const serviceDeadline$ = command(
       )
       .where(
         and(
-          eq(hosts.id, params.targetHostId),
+          eq(hosts.id, params.connectionId),
           eq(hosts.orgId, params.orgId),
           isNull(hosts.revokedAt),
           eq(hosts.connectionGeneration, generation),

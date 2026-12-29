@@ -44,3 +44,22 @@ public struct DesktopChatRequest: Decodable, Sendable {
     return request
   }
 }
+
+/// Only the installed app's connector callback can resume a pending chat request.
+public struct DesktopConnectorReturn: Encodable, Sendable {
+  public let attemptId: String
+  public let ticket: String
+
+  public init?(_ url: URL, bundleIdentifier: String) {
+    let address = url.absoluteString
+    let prefix = "\(bundleIdentifier)://connector-authorization/"
+    guard address.utf8.count <= 180, address.hasPrefix(prefix),
+      let match = address.dropFirst(prefix.count).wholeMatch(
+        of: /([0-9a-f-]{36})#ticket=([A-Za-z0-9_-]{43})/
+      ),
+      UUID(uuidString: String(match.1)) != nil
+    else { return nil }
+    attemptId = String(match.1)
+    ticket = String(match.2)
+  }
+}

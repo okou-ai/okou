@@ -1867,7 +1867,11 @@ export function ComposerPresentationRecommendations({
     }) ?? panels[0]!;
   const all = activePanel.value === "all";
   const items = activePanel.items.filter((item) => {
-    return matchesTemplateQuery(query, item.title, [item.slug]);
+    return matchesTemplateQuery(
+      query,
+      [item.title, item.englishTitle],
+      [item.slug],
+    );
   });
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;

@@ -13,6 +13,10 @@ import {
 import { command, computed, state } from "ccstate";
 import { openIsolatedWindow } from "@okouai/ui";
 import {
+  authorizeDesktopConnector,
+  connectorStartHeaders,
+} from "../../connectors-page/desktop-connector-authorization.ts";
+import {
   normalizeConnectorIcon,
   type ConnectorIconError,
 } from "../../../lib/normalize-connector-icon.ts";
@@ -384,6 +388,7 @@ async function startCustomConnectorOAuth(
       apiBase: "api",
     }).start({
       params: { id },
+      extraHeaders: connectorStartHeaders(),
       body: { account, completion: { mode: "web" } },
       fetchOptions: { signal },
     }),
@@ -447,18 +452,19 @@ const requestCustomConnectorAuthorizationWindow$ = command(
   },
 );
 
-const authorizeCustomConnector$ = command(
+const launchCustomConnectorAuthorization$ = command(
   async (
     { get, set },
     args: CustomConnectorAuthorizationArgs,
     signal: AbortSignal,
-  ): Promise<ConfirmedConnectorConnection | false> => {
+  ) => {
     // Open synchronously in the user gesture. An identity prompt renders on
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
-    let authWindow = get(reverificationExpected$)
-      ? null
-      : openCustomConnectorAuthorizationWindow();
+    let authWindow =
+      window.okouDesktop?.connector || get(reverificationExpected$)
+        ? null
+        : openCustomConnectorAuthorizationWindow();
     const closeWindow = () => {
       authWindow?.close();
     };
@@ -494,6 +500,9 @@ const authorizeCustomConnector$ = command(
       if (startResult.result === "connected") {
         return { kind: "connected" as const, startResult, account };
       }
+      if (window.okouDesktop?.connector) {
+        return { kind: "desktop" as const, startResult, account };
+      }
       if (authWindow) {
         authWindow.location.href = startResult.authorizationUrl;
         navigated = true;
@@ -526,11 +535,25 @@ const authorizeCustomConnector$ = command(
         authWindow: opened,
       };
     };
-    const launched = await launch().finally(() => {
+    return await launch().finally(() => {
       if (!navigated) {
         closeWindow();
       }
     });
+  },
+);
+
+const authorizeCustomConnector$ = command(
+  async (
+    { get, set },
+    args: CustomConnectorAuthorizationArgs,
+    signal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const launched = await set(
+      launchCustomConnectorAuthorization$,
+      args,
+      signal,
+    );
     signal.throwIfAborted();
     if (launched.kind === "dismissed") {
       return false;
@@ -546,24 +569,39 @@ const authorizeCustomConnector$ = command(
       );
       set(bumpReload$);
     } else {
-      await waitForCustomConnectorAuthorizationWindow(
-        launched.authWindow,
-        signal,
-      );
+      const target = { kind: "custom" as const, customConnectorId: args.id };
+      if (launched.kind === "desktop") {
+        connectionId = await authorizeDesktopConnector(
+          get(apiClient$),
+          launched.startResult,
+          target,
+          account,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (connectionId === null) {
+          return false;
+        }
+      } else {
+        await waitForCustomConnectorAuthorizationWindow(
+          launched.authWindow,
+          signal,
+        );
+        connectionId = await readConnectorOAuthCompletion(
+          get(apiClient$),
+          target,
+          account,
+          launched.startResult.oauthAttemptId,
+          signal,
+        );
+        signal.throwIfAborted();
+      }
       set(bumpReload$);
       const connectors = await get(customConnectors$);
       signal.throwIfAborted();
       connector = connectors.find((candidate) => {
         return candidate.id === args.id;
       });
-      connectionId = await readConnectorOAuthCompletion(
-        get(apiClient$),
-        { kind: "custom", customConnectorId: args.id },
-        account,
-        launched.startResult.oauthAttemptId,
-        signal,
-      );
-      signal.throwIfAborted();
       if (connectionId === null) {
         return false;
       }

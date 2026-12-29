@@ -82,8 +82,9 @@ pub fn write_private_file_new(path: &Path, content: &[u8]) -> io::Result<()> {
 pub struct NodeConfig {
     pub api_url: String,
     pub installation_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_id: Option<String>,
+    // Keep node.json readable by previously installed services.
+    #[serde(rename = "hostId", default, skip_serializing_if = "Option::is_none")]
+    pub connection_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,7 +96,7 @@ impl Default for NodeConfig {
         Self {
             api_url: env_non_empty("OKOU_API_URL").unwrap_or_else(|| DEFAULT_API_URL.to_string()),
             installation_id: Uuid::new_v4().to_string(),
-            host_id: None,
+            connection_id: None,
             host_name: None,
             host_credential: None,
         }
@@ -197,7 +198,7 @@ impl NodeConfig {
     }
 
     pub fn clear_credentials(&mut self) {
-        self.host_id = None;
+        self.connection_id = None;
         self.host_credential = None;
     }
 }
@@ -288,10 +289,7 @@ const TARGET_OPEN_FILES: libc::rlim_t = 10_240;
 #[cfg(not(target_os = "macos"))]
 const TARGET_OPEN_FILES: libc::rlim_t = 65_536;
 
-/// Raise this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, cap)`
-/// (`OPEN_MAX` = 10,240 on macOS, 65,536 on other Unix platforms) so concurrent
-/// pipe streams and subprocesses do not exhaust a low default soft descriptor limit.
-pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
+pub(crate) fn open_file_limit() -> Option<libc::rlimit> {
     let mut rl = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -300,6 +298,14 @@ pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl) } != 0 {
         return None;
     }
+    Some(rl)
+}
+
+/// Raise this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, cap)`
+/// (`OPEN_MAX` = 10,240 on macOS, 65,536 on other Unix platforms) so concurrent
+/// pipe streams and subprocesses do not exhaust a low default soft descriptor limit.
+pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
+    let mut rl = open_file_limit()?;
     let target = rl.rlim_max.min(TARGET_OPEN_FILES);
     if rl.rlim_cur >= target {
         return Some(rl.rlim_cur);
@@ -442,7 +448,7 @@ mod tests {
         let original = NodeConfig {
             api_url: "https://api.example.test".to_string(),
             installation_id: Uuid::new_v4().to_string(),
-            host_id: Some(Uuid::new_v4().to_string()),
+            connection_id: Some(Uuid::new_v4().to_string()),
             host_name: Some("dev-linux".to_string()),
             host_credential: Some("okou_gw_secret_credential".to_string()),
         };
