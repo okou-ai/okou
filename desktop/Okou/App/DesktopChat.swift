@@ -35,6 +35,7 @@ final class DesktopChat {
     let supportsAgentViewer = true
     let supportsTerminalSession = true
     let canCheckForUpdates: Bool
+    let availableUpdateVersion: String?
     let busy: Bool
     let access: String?
     let settings: Settings

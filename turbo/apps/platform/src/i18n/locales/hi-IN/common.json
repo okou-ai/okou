@@ -6580,6 +6580,8 @@
     "syncing": "सिंक हो रहा है…",
     "systemSettings": "सिस्टम सेटिंग्ज़",
     "title": "यह Mac",
+    "update": "अपडेट",
+    "updateAvailable": "Okou {{version}} उपलब्ध है",
     "updates": "अपडेट देखें…",
     "version": "v{{version}}"
   },

@@ -75,8 +75,11 @@ production feed and installation while using the isolated updater harness.
 Exercise native updates with complete signed/notarized apps, an
 isolated bundle/profile, and an HTTPS appcast using an already trusted
 certificate. Pinned Sparkle's code-signing-only validation rejects HTTP feeds.
-With a higher optional release and automatic checks previously enabled,
-verify the app stays on the installed version with no scheduled checks.
+With a higher optional release and automatic checks previously enabled, verify
+that chat shows the release in the sidebar without opening a window or downloading
+the package. Check at startup, after six hours, and once on wake after a missed
+interval. Open the reminder, verify that deferring keeps it and skipping the
+release clears it. Verify that a current install has no reminder.
 Exercise a local check and a remote request separately. Verify the remote
 install waits for active sessions. With a minimum version above the installed
 version, verify automatic download, replacement, and relaunch after draining

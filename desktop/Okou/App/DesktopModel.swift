@@ -98,6 +98,7 @@ final class DesktopModel: ObservableObject {
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
+  var availableUpdateVersion: String?
   @Published var showDiagnostics = false
   let computers = ComputersModel()
   @Published private(set) var computersAvailable = false
@@ -139,7 +140,8 @@ final class DesktopModel: ObservableObject {
       name: deviceName, version: version, connectionId: localConnectionId,
       status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
       chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
-      canCheckForUpdates: canCheckForUpdates, busy: busy,
+      canCheckForUpdates: canCheckForUpdates, availableUpdateVersion: availableUpdateVersion,
+      busy: busy,
       access: accessState.flatMap { $0.services.isEmpty ? nil : $0.accessLabel(at: accessNow) },
       settings: .init(
         keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,

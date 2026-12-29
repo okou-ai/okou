@@ -6637,6 +6637,8 @@
     "syncing": "Sincronizando…",
     "systemSettings": "Ajustes del Sistema",
     "title": "Este Mac",
+    "update": "Actualizar",
+    "updateAvailable": "Okou {{version}} está disponible",
     "updates": "Buscar actualizaciones…",
     "version": "v{{version}}"
   },

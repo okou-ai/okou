@@ -6580,6 +6580,8 @@
     "syncing": "Syncing…",
     "systemSettings": "System Settings",
     "title": "This Mac",
+    "update": "Update",
+    "updateAvailable": "Okou {{version}} is available",
     "updates": "Check for updates…",
     "version": "v{{version}}"
   },
