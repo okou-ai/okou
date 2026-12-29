@@ -459,17 +459,17 @@ async fn run_in_sandbox_does_not_reread_after_read_failure_until_a_wakeup() {
 }
 
 #[tokio::test]
-async fn run_in_sandbox_reads_api_active_input_only_on_wakeups() {
+async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake() {
     let mut server = RawHttpTestServer::spawn(vec![
         RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-        next_input("delivered after reconnect"),
+        next_input("delivered after missed wake"),
     ])
     .await;
     let notifications = ActiveInputNotifications::new();
     let run = ApiRun::start(&server, &notifications, Vec::new()).await;
     run.expect_next_request(&mut server, "initial next").await;
 
-    // No periodic recheck: time alone never triggers a read.
+    // Leave the pending input unannounced. Neither time nor a different Run wakes it.
     tokio::time::pause();
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_secs(10 * 60)).await;
@@ -477,9 +477,9 @@ async fn run_in_sandbox_reads_api_active_input_only_on_wakeups() {
     notifications.notify(RunId::new_v4());
     assert_idle_without_wakeup(&mut server, &run.overrides).await;
 
-    // An Ably reconnect wakes every active run.
-    notifications.notify_all();
-    run.expect_next_request(&mut server, "next after reconnect")
+    // Simulate the API sweep reissuing the missed wake for this Run.
+    notifications.notify(run.run_id);
+    run.expect_next_request(&mut server, "next after scheduled wake")
         .await;
     run.expect_control_calls(1).await;
     let overrides = run.finish().await;
@@ -489,52 +489,8 @@ async fn run_in_sandbox_reads_api_active_input_only_on_wakeups() {
     assert_eq!(calls[0].message_id, EVENT_ID);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&calls[0].payload).unwrap()["text"],
-        "delivered after reconnect"
+        "delivered after missed wake"
     );
-}
-
-#[tokio::test]
-async fn run_in_sandbox_reconnect_wakes_every_active_run() {
-    let mut first_server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-        next_input("first run input"),
-    ])
-    .await;
-    let mut second_server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-        next_input("second run input"),
-    ])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let first = ApiRun::start(&first_server, &notifications, Vec::new()).await;
-    let second = ApiRun::start(&second_server, &notifications, Vec::new()).await;
-    first
-        .expect_next_request(&mut first_server, "first run initial next")
-        .await;
-    second
-        .expect_next_request(&mut second_server, "second run initial next")
-        .await;
-
-    notifications.notify_all();
-
-    for (run, server) in [(&first, &mut first_server), (&second, &mut second_server)] {
-        run.expect_next_request(server, "next after reconnect")
-            .await;
-        run.expect_control_calls(1).await;
-    }
-    for (run, server, text) in [
-        (first, first_server, "first run input"),
-        (second, second_server, "second run input"),
-    ] {
-        let overrides = run.finish().await;
-        server.assert_finished().await;
-        let calls = overrides.process_control_calls();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&calls[0].payload).unwrap()["text"],
-            text
-        );
-    }
 }
 
 #[tokio::test]

@@ -271,11 +271,11 @@ the race is closed once the publishers and cleanup owners use the updated binary
 ### API active-input read recovery
 
 The Runner reads the run's next steerable input prompt from
-`GET /api/runners/runs/:runId/steerable-inputs/next` initially and after a wakeup:
-an `active-input` push for that run, or an Ably subscription connection or
-reconnection that wakes all active runs. A lagged notification receiver also
-wakes its reader because it may have missed a matching push. There is no periodic
-API recheck; the 250 ms polling delay applies only to the local queue. An eligible
+`GET /api/runners/runs/:runId/steerable-inputs/next` at startup and after an
+HTTP `active-input` wake for that run. The API's minute sweep reissues wakes
+for eligible pending inputs. A lagged notification receiver also wakes its
+reader because it may have missed a matching push. The Runner does not poll the
+API. The 250 ms polling delay applies only to the local queue. An eligible
 request-stage reset can recover once in the shared HTTP transport described below.
 
 A failed read emits `active-input source read failed; waiting for the next wakeup`
@@ -294,11 +294,11 @@ later wakeup. The Guest declares a backend-accepted input steered through
 does not make this declaration; the Guest makes a single attempt without retry.
 
 The [provider source](runner-provider/src/active_input.rs),
-[Ably wakeup routing](runner-provider/src/provider/api_ably_supervisor.rs),
+[HTTP wakeup routing](runner-supervisor/src/ingress/run_control.rs),
 [executor](runner-executor/src/executor/active_input.rs), and
 [Guest declaration worker](guest-agent/src/steered_inputs.rs) own these boundaries.
 The [active-input regression tests](runner-executor/src/executor/tests/agent_run_tests/active_input.rs)
-cover failed-read waits, the absence of periodic API reads, and reconnect wakeups.
+cover failed-read waits, the absence of periodic API reads, and recovery on a later targeted wake.
 
 ### Shared API request recovery
 

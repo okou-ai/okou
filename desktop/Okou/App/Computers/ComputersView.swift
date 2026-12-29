@@ -62,7 +62,7 @@ final class ComputersModel: ObservableObject {
 
   func checkConnection(_ selected: RemoteComputer?) {
     guard let viewer else { return }
-    let supported = viewer.mode == .desktop ? selected?.supportsDesktop : selected?.supportsTerminal
+    let supported = selected.map(viewer.mode.supported(by:))
     if selected?.id != viewer.computer.id
       || selected?.connection.id != viewer.computer.connection.id
       || supported != true
@@ -76,7 +76,7 @@ final class ComputersModel: ObservableObject {
     sessionId: String? = nil
   ) {
     guard computer.reachable(inventory.presence[computer.connection.id]),
-      mode == .desktop ? computer.supportsDesktop : computer.supportsTerminal
+      mode.supported(by: computer)
     else { return }
     if viewer?.mode == mode, viewer?.computer.connection.id == computer.connection.id { return }
     disconnect()
@@ -100,6 +100,7 @@ final class ComputersModel: ObservableObject {
     viewer.stop()
     switch viewer.mode {
     case .terminal: recent[viewer.computer.connection.id] = viewer.recent
+    case .agent: break
     case .desktop: inventory.rememberDesktopQuality(viewer.quality, for: viewer.computer)
     }
     self.viewer = nil

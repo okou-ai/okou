@@ -1,22 +1,20 @@
-package ai.okou.android.chat
+package ai.okou.android.settings
 
 import ai.okou.android.SuspendGate
-import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.completeOnExit
-import ai.okou.android.runStep
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.SubscriptionResetOutcome
-import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.settings.CodexResetModel.Phase
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,7 +32,7 @@ import org.junit.Test
 class CodexResetModelTest {
     @Test
     fun ordinaryDeniedReadClearsAccountCancelsQueuedReadAndRecoversOnExplicitTriggers() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("denied-account", "denied-op")
+        val request = CodexResetRequest("denied-account", "denied-op")
         var reads = 0
         var mode = "initial"
         val denyGate = SuspendGate()
@@ -72,10 +70,10 @@ class CodexResetModelTest {
                 assertEquals(1, reads)
 
                 mode = "deny-gated"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 denyGate.started.await()
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
-                runStep { model.onChatChanges(ChatChanges(runModels = true)) }
+                runStep { model.refreshVisible() }
+                runStep { model.refreshVisible() }
                 runStep { denyGate.release.complete(Unit) }
                 advanceUntilIdle()
 
@@ -86,7 +84,7 @@ class CodexResetModelTest {
                 assertEquals(2, reads)
 
                 mode = "transient"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 advanceUntilIdle()
                 val stillDenied = requireNotNull(model.state.value[request])
                 assertEquals(Phase.Unavailable, stillDenied.phase)
@@ -95,7 +93,7 @@ class CodexResetModelTest {
                 assertEquals(5, reads)
 
                 mode = "restored-resync"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 val recoveredByResync = requireNotNull(model.state.value[request])
                 assertEquals(Phase.Ready, recoveredByResync.phase)
                 assertEquals(
@@ -106,7 +104,7 @@ class CodexResetModelTest {
                 assertEquals(6, reads)
 
                 mode = "deny"
-                runStep { model.onChatChanges(ChatChanges(runModels = true)) }
+                runStep { model.refreshVisible() }
                 val deniedAgain = requireNotNull(model.state.value[request])
                 assertEquals(Phase.Unavailable, deniedAgain.phase)
                 assertNull(deniedAgain.account)
@@ -139,7 +137,7 @@ class CodexResetModelTest {
                 "mismatch" to { mismatch },
             )
         for ((name, failWith) in scenarios) {
-            val request = ConversationWorkspaceRequest.Reset("removed-$name", "op-$name")
+            val request = CodexResetRequest("removed-$name", "op-$name")
             var reads = 0
             var restored = false
             val gate = SuspendGate()
@@ -166,9 +164,9 @@ class CodexResetModelTest {
                     runStep { model.activate(request) }
                     assertEquals(Phase.Ready, model.state.value[request]?.phase)
 
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     gate.started.await()
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     runStep { gate.release.complete(Unit) }
                     advanceUntilIdle()
 
@@ -179,8 +177,8 @@ class CodexResetModelTest {
                     assertEquals(2, reads)
 
                     restored = true
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
-                    runStep { model.onChatChanges(ChatChanges(runModels = true)) }
+                    runStep { model.refreshVisible() }
+                    runStep { model.refreshVisible() }
                     runStep { model.deactivate(request) }
                     runStep { model.activate(request) }
                     advanceUntilIdle()
@@ -204,7 +202,7 @@ class CodexResetModelTest {
                 ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
             )
         for ((index, failure) in failures.withIndex()) {
-            val request = ConversationWorkspaceRequest.Reset("session-$index", "op-$index")
+            val request = CodexResetRequest("session-$index", "op-$index")
             var reads = 0
             val gate = SuspendGate()
             val reported = mutableListOf<ApiFailure>()
@@ -226,9 +224,9 @@ class CodexResetModelTest {
                     runStep { model.activate(request) }
                     assertEquals(Phase.Ready, model.state.value[request]?.phase)
 
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     gate.started.await()
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     runStep { gate.release.complete(Unit) }
                     advanceUntilIdle()
 
@@ -245,7 +243,7 @@ class CodexResetModelTest {
 
     @Test
     fun ordinaryTransientReadFailurePreservesAuthorizedAccount() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("transient-account", "transient-op")
+        val request = CodexResetRequest("transient-account", "transient-op")
         var mode = "initial"
         val service =
             fakeService(
@@ -264,19 +262,19 @@ class CodexResetModelTest {
             assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
 
             mode = "503"
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            runStep { model.refreshVisible() }
             advanceUntilIdle()
             assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
             assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
 
             mode = "network"
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            runStep { model.refreshVisible() }
             advanceUntilIdle()
             assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
             assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
 
             mode = "fresh"
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            runStep { model.refreshVisible() }
             assertEquals(Phase.Ready, model.state.value[request]?.phase)
             assertEquals("fresh@example.test", model.state.value[request]?.account?.accountEmail)
         }
@@ -284,7 +282,7 @@ class CodexResetModelTest {
 
     @Test
     fun lateCancelledReadResultDoesNotRestoreClearedAccountOnOrdinaryOrCompletedPaths() = runTest {
-        val ordinary = ConversationWorkspaceRequest.Reset("late-ordinary", "late-ordinary-op")
+        val ordinary = CodexResetRequest("late-ordinary", "late-ordinary-op")
         var ordinaryCalls = 0
         val ordinaryStaleStarted = CompletableDeferred<Unit>()
         val releaseOrdinaryStale = CompletableDeferred<Unit>()
@@ -309,7 +307,7 @@ class CodexResetModelTest {
                 runStep { model.activate(ordinary) }
                 assertEquals(Phase.Ready, model.state.value[ordinary]?.phase)
 
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 ordinaryStaleStarted.await()
                 runStep { model.deactivate(ordinary) }
                 runStep { model.activate(ordinary) }
@@ -323,7 +321,7 @@ class CodexResetModelTest {
             }
         }
 
-        val completed = ConversationWorkspaceRequest.Reset("late-completed", "late-completed-op")
+        val completed = CodexResetRequest("late-completed", "late-completed-op")
         var completedCalls = 0
         val completedStaleStarted = CompletableDeferred<Unit>()
         val releaseCompletedStale = CompletableDeferred<Unit>()
@@ -352,7 +350,7 @@ class CodexResetModelTest {
                 runStep { model.reset(completed, account) }
                 assertEquals(Phase.ResetDone, model.state.value[completed]?.phase)
 
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 completedStaleStarted.await()
                 runStep { model.deactivate(completed) }
                 runStep { model.activate(completed) }
@@ -375,7 +373,7 @@ class CodexResetModelTest {
 
     @Test
     fun completedResetClearsAccountOnDenialAndRemovalWhilePreservingOutcome() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("done-account", "done-op")
+        val request = CodexResetRequest("done-account", "done-op")
         var reads = 0
         var mode = "ready"
         val denyGate = SuspendGate()
@@ -413,9 +411,9 @@ class CodexResetModelTest {
                 assertEquals(2, reads)
 
                 mode = "deny-gated"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 denyGate.started.await()
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 runStep { denyGate.release.complete(Unit) }
                 advanceUntilIdle()
 
@@ -427,7 +425,7 @@ class CodexResetModelTest {
                 assertEquals(3, reads)
 
                 mode = "transient"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 advanceUntilIdle()
                 assertNull(model.state.value[request]?.account)
                 assertEquals(SubscriptionResetOutcome.RESET, model.state.value[request]?.outcome)
@@ -444,7 +442,7 @@ class CodexResetModelTest {
                 assertEquals(7, reads)
 
                 mode = "transient"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 advanceUntilIdle()
                 assertEquals(
                     "restored@example.test",
@@ -454,9 +452,9 @@ class CodexResetModelTest {
                 assertEquals(10, reads)
 
                 mode = "remove-gated"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 removeGate.started.await()
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 runStep { removeGate.release.complete(Unit) }
                 advanceUntilIdle()
 
@@ -468,7 +466,7 @@ class CodexResetModelTest {
                 assertEquals(11, reads)
 
                 mode = "restored"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 runStep { model.deactivate(request) }
                 runStep { model.activate(request) }
                 advanceUntilIdle()
@@ -482,7 +480,7 @@ class CodexResetModelTest {
 
     @Test
     fun completedResetSessionFailureClearsAccountCancelsQueuedReadAndPreservesOutcome() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("done-session", "done-session-op")
+        val request = CodexResetRequest("done-session", "done-session-op")
         var reads = 0
         val gate = SuspendGate()
         val reported = mutableListOf<ApiFailure>()
@@ -509,9 +507,9 @@ class CodexResetModelTest {
                 runStep { model.reset(request, account) }
                 assertEquals(Phase.ResetDone, model.state.value[request]?.phase)
 
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 gate.started.await()
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 runStep { gate.release.complete(Unit) }
                 advanceUntilIdle()
 
@@ -529,7 +527,7 @@ class CodexResetModelTest {
     @Test
     fun rejectedWritePreservesAuthorizedAccountAndUncertainWritePreservesOriginalIdentity() =
         runTest {
-            val rejected = ConversationWorkspaceRequest.Reset("write-reject", "write-reject-op")
+            val rejected = CodexResetRequest("write-reject", "write-reject-op")
             var readCount = 0
             var readMode = "ok"
             var writeError: ApiFailure = httpError(403)
@@ -556,7 +554,7 @@ class CodexResetModelTest {
                 assertEquals("readable@example.test", after403Write.account?.accountEmail)
                 assertEquals(1, readCount)
 
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 assertEquals(Phase.Ready, model.state.value[rejected]?.phase)
                 assertEquals(2, readCount)
 
@@ -568,7 +566,7 @@ class CodexResetModelTest {
                 assertEquals(2, readCount)
 
                 readMode = "404"
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 val afterAuthoritativeRead = requireNotNull(model.state.value[rejected])
                 assertEquals(Phase.Unavailable, afterAuthoritativeRead.phase)
                 assertNull(afterAuthoritativeRead.account)
@@ -576,8 +574,7 @@ class CodexResetModelTest {
                 assertEquals(3, readCount)
             }
 
-            val uncertain =
-                ConversationWorkspaceRequest.Reset("write-uncertain", "write-uncertain-op")
+            val uncertain = CodexResetRequest("write-uncertain", "write-uncertain-op")
             var uncertainReads = 0
             var writeAttempts = 0
             val uncertainService =
@@ -605,7 +602,7 @@ class CodexResetModelTest {
                     model.state.value[uncertain]?.account?.accountEmail,
                 )
 
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
                 assertEquals(1, uncertainReads)
 
@@ -627,7 +624,7 @@ class CodexResetModelTest {
 
     @Test
     fun queuedRefreshKeepsTheAccountVisibleWithoutFlashingReadFailed() = runTest {
-        val suppressReq = ConversationWorkspaceRequest.Reset("suppress", "suppress-op")
+        val suppressReq = CodexResetRequest("suppress", "suppress-op")
         var suppressReads = 0
         val finalAttemptGate = SuspendGate()
         val recoveryGate = SuspendGate()
@@ -661,13 +658,13 @@ class CodexResetModelTest {
                 observedPhases.clear()
 
                 completeOnExit(finalAttemptGate.release, recoveryGate.release) {
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     advanceAndRun(3_000L)
                     advanceAndRun(3_000L)
                     assertTrue(finalAttemptGate.started.isCompleted)
                     assertEquals(4, suppressReads)
 
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     runStep { finalAttemptGate.release.complete(Unit) }
                     assertTrue(recoveryGate.started.isCompleted)
                     assertEquals(5, suppressReads)
@@ -697,7 +694,7 @@ class CodexResetModelTest {
         runTest {
             // Duplicate mounts preserve Retry-After across one unmount; final unmount cancels
             // active retry work.
-            val dupReq = ConversationWorkspaceRequest.Reset("dup-account", "dup-op")
+            val dupReq = CodexResetRequest("dup-account", "dup-op")
             val dupTimes = mutableListOf<Long>()
             val dupRetryGate = SuspendGate()
             var cancelled = false
@@ -745,7 +742,7 @@ class CodexResetModelTest {
 
             // Final unmount during retry backoff cancels the scheduled retry and restores Ready
             // when a confirmed account exists.
-            val backoffReq = ConversationWorkspaceRequest.Reset("backoff-account", "backoff-op")
+            val backoffReq = CodexResetRequest("backoff-account", "backoff-op")
             val backoffTimes = mutableListOf<Long>()
             val backoffService =
                 fakeService(
@@ -761,7 +758,7 @@ class CodexResetModelTest {
             withModel(backoffService) { model ->
                 val start = testScheduler.currentTime
                 runStep { model.activate(backoffReq) }
-                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { model.refreshVisible() }
                 assertEquals(listOf(start, start), backoffTimes)
                 assertEquals(Phase.Reading, model.state.value[backoffReq]?.phase)
 
@@ -779,8 +776,8 @@ class CodexResetModelTest {
             }
 
             // Unrelated ResetRequests coalesce, retry, and cancel independently.
-            val firstReq = ConversationWorkspaceRequest.Reset("first-account", "first-op")
-            val secondReq = ConversationWorkspaceRequest.Reset("second-account", "second-op")
+            val firstReq = CodexResetRequest("first-account", "first-op")
+            val secondReq = CodexResetRequest("second-account", "second-op")
             val timesByAccount = mutableMapOf<String, MutableList<Long>>()
             val independentService =
                 fakeService(
@@ -833,7 +830,7 @@ class CodexResetModelTest {
         for ((index, failure) in sessionErrors.withIndex()) {
             for (retireOnFailure in listOf(false, true)) {
                 val req =
-                    ConversationWorkspaceRequest.Reset(
+                    CodexResetRequest(
                         "retry-session-$index-$retireOnFailure",
                         "retry-session-op-$index-$retireOnFailure",
                     )
@@ -866,11 +863,11 @@ class CodexResetModelTest {
                 ) { model ->
                     currentModel = model
                     runStep { model.activate(req) }
-                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    runStep { model.refreshVisible() }
                     completeOnExit(gate.release) {
                         advanceAndRun(3_000L)
                         assertTrue(gate.started.isCompleted)
-                        runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                        runStep { model.refreshVisible() }
                         runStep { gate.release.complete(Unit) }
                     }
                     advanceUntilIdle()
@@ -890,7 +887,7 @@ class CodexResetModelTest {
 
     @Test
     fun queuedRefreshPreservesTheCompletedResetOutcome() = runTest {
-        val doneReq = ConversationWorkspaceRequest.Reset("done-coalesce", "done-coalesce-op")
+        val doneReq = CodexResetRequest("done-coalesce", "done-coalesce-op")
         val doneTimes = mutableListOf<Long>()
         val doneService =
             fakeService(
@@ -916,9 +913,9 @@ class CodexResetModelTest {
 
             advanceAndRun(1_000L)
             runStep {
-                model.onChatChanges(ChatChanges(resync = true))
-                model.onChatChanges(ChatChanges(runModels = true))
-                model.onChatChanges(ChatChanges(resync = true))
+                model.refreshVisible()
+                model.refreshVisible()
+                model.refreshVisible()
             }
             assertEquals(listOf(start, start), doneTimes)
 
@@ -936,7 +933,7 @@ class CodexResetModelTest {
     fun resyncDuringHeldWriteDefersUntilSettleAndPreservesWriteOutcomes() = runTest {
         // 1. Held write succeeding: zero reads while held, duplicate reset ignored, exactly one
         // immediate post-reset refresh after settle.
-        val okReq = ConversationWorkspaceRequest.Reset("held-ok", "held-ok-op")
+        val okReq = CodexResetRequest("held-ok", "held-ok-op")
         var okReads = 0
         var okResets = 0
         val okWriteGate = SuspendGate()
@@ -970,9 +967,9 @@ class CodexResetModelTest {
                 assertEquals(1, okResets)
 
                 runStep {
-                    model.onChatChanges(ChatChanges(resync = true))
-                    model.onChatChanges(ChatChanges(runModels = true))
-                    model.onChatChanges(ChatChanges(resync = true))
+                    model.refreshVisible()
+                    model.refreshVisible()
+                    model.refreshVisible()
                     model.reset(okReq, account)
                 }
                 assertEquals(Phase.Applying, model.state.value[okReq]?.phase)
@@ -998,7 +995,7 @@ class CodexResetModelTest {
 
         // 2. Held write rejected (403) with a queued resync: zero reads while held, then one
         // authoritative refresh after settle.
-        val rejectedReq = ConversationWorkspaceRequest.Reset("held-reject", "held-reject-op")
+        val rejectedReq = CodexResetRequest("held-reject", "held-reject-op")
         var rejectedReads = 0
         var rejectedResets = 0
         val rejectedWriteGate = SuspendGate()
@@ -1028,8 +1025,8 @@ class CodexResetModelTest {
                 runStep { model.reset(rejectedReq, account) }
                 assertTrue(rejectedWriteGate.started.isCompleted)
                 runStep {
-                    model.onChatChanges(ChatChanges(resync = true))
-                    model.onChatChanges(ChatChanges(runModels = true))
+                    model.refreshVisible()
+                    model.refreshVisible()
                 }
                 assertEquals(Phase.Applying, model.state.value[rejectedReq]?.phase)
                 assertEquals(1, rejectedReads)
@@ -1052,9 +1049,9 @@ class CodexResetModelTest {
 
         // 3. Held write uncertain (503) with a queued resync: stays RetryApply, never reads or
         // submits a reset, and retryReset checks the original idempotency key.
-        val uncertainReq = ConversationWorkspaceRequest.Reset("held-uncertain", "uncertain-key")
+        val uncertainReq = CodexResetRequest("held-uncertain", "uncertain-key")
         var uncertainReads = 0
-        val resetKeys = mutableListOf<String>()
+        val attempts = mutableListOf<CodexResetRequest>()
         val uncertainWriteGate = SuspendGate()
         val uncertainService =
             fakeService(
@@ -1062,9 +1059,9 @@ class CodexResetModelTest {
                     uncertainReads++
                     resettableCodexSubscription(accountId, "original@example.test")
                 },
-                onReset = { _, key ->
-                    resetKeys += key
-                    if (resetKeys.size == 1) {
+                onReset = { accountId, key ->
+                    attempts += CodexResetRequest(accountId, key)
+                    if (attempts.size == 1) {
                         uncertainWriteGate.hold()
                         throw httpError(503)
                     } else {
@@ -1079,12 +1076,12 @@ class CodexResetModelTest {
                 runStep { model.reset(uncertainReq, account) }
                 assertTrue(uncertainWriteGate.started.isCompleted)
                 runStep {
-                    model.onChatChanges(ChatChanges(resync = true))
-                    model.onChatChanges(ChatChanges(runModels = true))
+                    model.refreshVisible()
+                    model.refreshVisible()
                 }
                 assertEquals(Phase.Applying, model.state.value[uncertainReq]?.phase)
                 assertEquals(1, uncertainReads)
-                assertEquals(listOf("uncertain-key"), resetKeys)
+                assertEquals(listOf(uncertainReq), attempts)
 
                 runStep { uncertainWriteGate.release.complete(Unit) }
             }
@@ -1095,7 +1092,7 @@ class CodexResetModelTest {
                 model.state.value[uncertainReq]?.account?.accountEmail,
             )
             assertEquals(1, uncertainReads)
-            assertEquals(listOf("uncertain-key"), resetKeys)
+            assertEquals(listOf(uncertainReq), attempts)
 
             runStep { model.retryReset(uncertainReq) }
             assertEquals(Phase.ResetDone, model.state.value[uncertainReq]?.phase)
@@ -1103,13 +1100,13 @@ class CodexResetModelTest {
                 SubscriptionResetOutcome.ALREADYREDEEMED,
                 model.state.value[uncertainReq]?.outcome,
             )
-            assertEquals(listOf("uncertain-key", "uncertain-key"), resetKeys)
+            assertEquals(listOf(uncertainReq, uncertainReq), attempts)
             assertEquals(2, uncertainReads)
         }
 
         // 4. Held write deactivated offscreen still completes without offscreen reads and
         // refreshes on next activate.
-        val offscreenReq = ConversationWorkspaceRequest.Reset("held-offscreen", "held-offscreen-op")
+        val offscreenReq = CodexResetRequest("held-offscreen", "held-offscreen-op")
         var offscreenReads = 0
         val offscreenWriteGate = SuspendGate()
         val offscreenService =
@@ -1133,7 +1130,7 @@ class CodexResetModelTest {
                 runStep { model.reset(offscreenReq, account) }
                 assertTrue(offscreenWriteGate.started.isCompleted)
                 runStep {
-                    model.onChatChanges(ChatChanges(resync = true))
+                    model.refreshVisible()
                     model.deactivate(offscreenReq)
                 }
                 assertEquals(Phase.Applying, model.state.value[offscreenReq]?.phase)
@@ -1157,7 +1154,7 @@ class CodexResetModelTest {
 
     @Test
     fun resetIgnoresTapWhileScheduledRefreshHasNotDispatched() = runTest {
-        val request = ConversationWorkspaceRequest.Reset("pre-dispatch", "pre-dispatch-op")
+        val request = CodexResetRequest("pre-dispatch", "pre-dispatch-op")
         var reads = 0
         var resets = 0
         val service =
@@ -1179,7 +1176,7 @@ class CodexResetModelTest {
             val initial = requireNotNull(model.state.value[request]?.account)
             assertEquals(1, reads)
 
-            model.onChatChanges(ChatChanges(resync = true))
+            model.refreshVisible()
             model.reset(request, initial)
             runCurrent()
 
@@ -1190,6 +1187,130 @@ class CodexResetModelTest {
                 "refreshed@example.test",
                 model.state.value[request]?.account?.accountEmail,
             )
+        }
+    }
+
+    @Test
+    fun confirmationRequiresTheReviewedAccountAndSettlesOnlyItsOwnRequest() = runTest {
+        val request = CodexResetRequest("account", "first")
+        val other = request.copy(idempotencyKey = "second")
+        val reviewed = resettableCodexSubscription(request.accountId, "before@example.test")
+        val updated = reviewed.copy(accountEmail = "after@example.test")
+        var account = reviewed
+        val writes = mutableListOf<CodexResetRequest>()
+        val service =
+            fakeService(
+                onSubscription = { account },
+                onReset = { id, key ->
+                    writes += CodexResetRequest(id, key)
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(service) { model ->
+            runStep {
+                model.activate(request)
+                model.activate(other)
+            }
+            assertTrue(model.currentEntry(request).canConfirm(reviewed))
+            account = updated
+            runStep { model.refreshVisible() }
+
+            val differentId = updated.copy(id = "another-account")
+            val entry = model.currentEntry(request)
+            assertFalse(entry.canConfirm(reviewed))
+            assertFalse(entry.canConfirm(differentId))
+            runStep {
+                model.reset(request, reviewed)
+                model.reset(request, differentId)
+            }
+            assertTrue(writes.isEmpty())
+
+            runStep { model.reset(request, updated) }
+            assertEquals(listOf(request), writes)
+            assertEquals(SubscriptionResetOutcome.RESET, model.currentEntry(request).outcome)
+            assertEquals(Phase.Ready, model.currentEntry(other).phase)
+        }
+    }
+
+    @Test
+    fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
+        val loading = CodexResetRequest("visible-account", "visible-op")
+        val readStarted = CompletableDeferred<Unit>()
+        val holdRead = CompletableDeferred<ModelAccountSubscription>()
+        var cancelled = false
+        val blockingService =
+            fakeService({
+                readStarted.complete(Unit)
+                try {
+                    holdRead.await()
+                } finally {
+                    cancelled = true
+                }
+            })
+        withModel(blockingService) { model ->
+            runStep { model.activate(loading) }
+            readStarted.await()
+            assertEquals(Phase.Reading, model.state.value[loading]?.phase)
+            runStep { model.deactivate(loading) }
+            assertEquals(true, cancelled)
+            assertEquals(null, model.state.value[loading])
+        }
+
+        val uncertain = CodexResetRequest("subscription", "operation")
+        val service =
+            fakeService(
+                onSubscription = { resettableCodexSubscription(it) },
+                onReset = { _, _ -> throw httpError(503) },
+            )
+        withModel(service) { model ->
+            runStep { model.activate(uncertain) }
+            val account = requireNotNull(model.state.value[uncertain]?.account)
+            runStep { model.reset(uncertain, account) }
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
+            model.deactivate(uncertain)
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
+        }
+    }
+
+    @Test
+    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
+        val request = CodexResetRequest("cancel-account", "cancel-op")
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondGate = SuspendGate()
+        val service =
+            fakeService({ accountId ->
+                if (++calls == 1) {
+                    firstStarted.complete(Unit)
+                    withContext(NonCancellable) {
+                        releaseFirst.await()
+                        throw httpError(400)
+                    }
+                } else {
+                    secondGate.hold()
+                    resettableCodexSubscription(accountId, "fresh@example.com")
+                }
+            })
+        withModel(service) { model ->
+            completeOnExit(releaseFirst, secondGate.release) {
+                runStep { model.activate(request) }
+                firstStarted.await()
+
+                runStep { model.deactivate(request) }
+                assertEquals(null, model.state.value[request])
+
+                runStep { model.activate(request) }
+                secondGate.started.await()
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+                runStep { releaseFirst.complete(Unit) }
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+                runStep { secondGate.release.complete(Unit) }
+                assertEquals(Phase.Ready, model.state.value[request]?.phase)
+                assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
+            }
         }
     }
 
@@ -1209,21 +1330,21 @@ class CodexResetModelTest {
         onFailure: (ApiFailure) -> Unit = { throw it },
         retireOnFailure: Boolean = false,
         block: suspend (CodexResetModel) -> Unit,
-    ) =
-        withActionCardModels(
-            build = { scope ->
-                val codexResetModel =
-                    CodexResetModel(
-                        service = service,
-                        onFailure = { failure ->
-                            onFailure(failure)
-                            if (retireOnFailure) scope.cancel()
-                        },
-                        scope = scope,
-                    )
-                ConversationActionCardStores(codexResets = codexResetModel)
-            },
-        ) {
-            block(checkNotNull(it.codexResets))
+    ) {
+        val job = Job(coroutineContext.job)
+        val model =
+            CodexResetModel(
+                service = service,
+                onFailure = { failure ->
+                    onFailure(failure)
+                    if (retireOnFailure) job.cancel()
+                },
+                scope = CoroutineScope(coroutineContext + job),
+            )
+        try {
+            block(model)
+        } finally {
+            job.cancelAndJoin()
         }
+    }
 }

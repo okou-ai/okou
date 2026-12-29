@@ -820,8 +820,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     OkouApp(
                         models =
                             OkouAppModels(
+                                identity = identity,
                                 chats = chats,
-                                history = history,
+                                authorizedHistory = history,
                                 composer = composer,
                                 computers = computers,
                             ),

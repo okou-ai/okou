@@ -32,7 +32,12 @@ export function MacViewerPrompt({
   const connection = device?.connections.find((c) => {
     return c.id === connectionId;
   });
-  const available = getNodeCapabilities(device, connection, now(), mac)[action];
+  const available =
+    getNodeCapabilities(device, connection, now(), mac)[action] &&
+    (action !== "terminal" ||
+      onConfirm ||
+      !sessionId ||
+      mac?.supportsTerminalSession);
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-5">
       <h2 className="max-w-full truncate text-base font-medium">

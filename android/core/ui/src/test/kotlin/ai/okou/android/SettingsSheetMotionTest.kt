@@ -41,39 +41,13 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     private val interactiveStates = mutableMapOf<Int, Boolean>()
     private val mountCounts = mutableMapOf<Int, Int>()
 
-    @Test
-    fun phoneBottomSheetShrinkAndGrowKeepHeadingAnchoredToSheetTop() =
-        assertShrinkAndGrow(
-            tag = "animated-sheet",
-            anchorLabel = "Phone sheet bottom must remain anchored",
-            headingLabel = "Heading must stay anchored to sheet top",
-            anchorFor = { _, bounds -> bounds.bottom },
-            verifySettled = { tallHeight, restingAnchor, shortBounds, regrownBounds ->
-                val message = "Settled sheet bottom must stay anchored"
-                assertDpClose(message, restingAnchor, shortBounds.bottom)
-                assertDpClose(
-                    "Regrown height must match original",
-                    tallHeight,
-                    regrownBounds.height,
-                )
-            },
-        )
+    @Test fun phoneSheetResizesFromTheBottom() = checkResize { it.bounds().bottom }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideCenteredDialogShrinkAndGrowKeepHeadingTopAlignedWhileCardStaysCentered() {
-        val density = compose.density
-        assertShrinkAndGrow(
-            tag = "centered-sheet",
-            anchorLabel = "Dialog card must stay vertically centered",
-            headingLabel = "Dialog heading must stay top-aligned",
-            anchorFor = { sheet, _ ->
-                with(density) {
-                    val rect = sheet.fetchSemanticsNode().boundsInWindow
-                    ((rect.top + rect.bottom) / 2f).toDp()
-                }
-            },
-        )
+    fun wideDialogResizesFromItsCenter() = checkResize { sheet ->
+        val rect = sheet.fetchSemanticsNode().boundsInWindow
+        with(compose.density) { ((rect.top + rect.bottom) / 2f).toDp() }
     }
 
     @Test
@@ -212,70 +186,43 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         }
     }
 
-    private fun assertShrinkAndGrow(
-        tag: String,
-        anchorLabel: String,
-        headingLabel: String,
-        anchorFor: (Node, DpRect) -> Dp,
-        verifySettled: (Dp, Dp, DpRect, DpRect) -> Unit = { _, _, _, _ -> },
-    ) {
+    private fun checkResize(anchor: (Node) -> Dp) {
         val detail = mutableStateOf(false)
-        setTwoPageSheet(detail = detail, tag = tag) { entryDetail ->
-            Box(Modifier.fillMaxWidth().height(if (entryDetail) 80.dp else 260.dp))
+        setTwoPageSheet(detail = detail, tag = "resizing-sheet") { child ->
+            Box(Modifier.fillMaxWidth().height(if (child) 80.dp else 260.dp))
         }
-        val sheet = compose.onNodeWithTag(tag)
-        val optionsHeading = compose.onNodeWithText("Options")
-        val workflowHeading = compose.onNodeWithText("Workflow")
-        val tallBounds = sheet.bounds()
-        val tallHeight = tallBounds.height
-        val restingAnchor = anchorFor(sheet, tallBounds)
-        val headingOffset = optionsHeading.bounds().top - tallBounds.top
+        val sheet = compose.onNodeWithTag("resizing-sheet")
+        val root = compose.onNodeWithText("Options")
+        val child = compose.onNodeWithText("Workflow")
+        val original = sheet.bounds()
+        val restingAnchor = anchor(sheet)
+        val inset = root.bounds().top - original.top
         compose.withManualClock {
-            fun sample(
-                phase: String,
-                entering: Node,
-                departing: Node,
-                update: () -> Unit,
-            ): Pair<List<Dp>, DpRect> {
-                trigger(update)
+            fun resize(showDetail: Boolean, entering: Node, leaving: Node) {
+                val start = sheet.bounds().height
+                trigger { detail.value = showDetail }
                 compose.drawFrame()
                 val heights =
                     List(6) {
                         compose.drawFrame()
-                        departing.assertDoesNotExist()
+                        leaving.assertDoesNotExist()
                         val bounds = sheet.bounds()
-                        val message = "$anchorLabel while $phase"
-                        assertDpClose(message, restingAnchor, anchorFor(sheet, bounds))
-                        assertDpClose(
-                            "$headingLabel while $phase",
-                            headingOffset,
-                            entering.bounds().top - bounds.top,
-                        )
+                        assertDpClose("Sheet anchor", restingAnchor, anchor(sheet))
+                        assertDpClose("Title inset", inset, entering.bounds().top - bounds.top)
                         bounds.height
                     }
-                // The height follows the disclosure spring, which has no fixed end; this is well
-                // past it.
                 compose.advanceAndSettle(1_000)
-                return heights to sheet.bounds()
+                val end = sheet.bounds().height
+                assertTrue(
+                    "Expected intermediate height between $start and $end, saw $heights",
+                    heights.any { it > minOf(start, end) + 2.dp && it < maxOf(start, end) - 2.dp },
+                )
+                assertDpClose("Settled anchor", restingAnchor, anchor(sheet))
             }
-            // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
-            // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
-            val (shrinkHeights, shortBounds) =
-                sample("shrinking", workflowHeading, optionsHeading) { detail.value = true }
-            val shortHeight = shortBounds.height
-            val diagnostic = "Expected sheet to shrink: $tallHeight -> $shortHeight"
-            assertTrue(diagnostic, shortHeight < tallHeight)
-            assertTrue(
-                "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
-                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
-            )
-            val (growHeights, regrownBounds) =
-                sample("growing", optionsHeading, workflowHeading) { detail.value = false }
-            assertTrue(
-                "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
-                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
-            )
-            verifySettled(tallHeight, restingAnchor, shortBounds, regrownBounds)
+            resize(true, child, root)
+            assertTrue(sheet.bounds().height < original.height)
+            resize(false, root, child)
+            assertDpClose("Restored height", original.height, sheet.bounds().height)
         }
     }
 

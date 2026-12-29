@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -254,71 +253,46 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         }
 
         val surface = compose.onNodeWithTag("feedback-surface")
-        val longText = compose.onNodeWithText(longMessage).assertIsDisplayed()
-        val shortText = compose.onNodeWithText(shortMessage)
-        val tallBounds = surface.bounds()
-        val tallHeight = tallBounds.bottom - tallBounds.top
-        val restingBottom = tallBounds.bottom
-        val restingTopOffset = longText.bounds().top - tallBounds.top
-        // iOS centres a one-line message in the 48 dp row and insets taller text by 2 dp, so each
-        // message has its own resting offset; while resizing, the message stays between the two.
-        var startTopOffset = restingTopOffset
-
+        val initial = surface.bounds()
+        var messageTop = compose.onNodeWithText(longMessage).bounds().top - initial.top
         compose.withManualClock {
-            fun sampleTransition(
-                message: String,
-                textNode: SemanticsNodeInteraction,
-                phase: String,
-                requireNonNegativeTop: Boolean = false,
-            ): List<Dp> {
+            fun resize(message: String) {
+                val start = surface.bounds().height
                 compose.updateAndSettle { content.value = content.value.copy(message = message) }
-                val offsets = mutableListOf<Dp>()
-                return buildList {
-                    repeat(6) {
+                val text = compose.onNodeWithText(message)
+                val frames =
+                    List(6) {
                         compose.drawFrame()
                         val bounds = surface.bounds()
-                        add(bounds.bottom - bounds.top)
-                        val reason =
-                            "Snackbar bottom should remain anchored while $phase: $restingBottom vs ${bounds.bottom}"
-                        assertTrue(reason, abs(restingBottom.value - bounds.bottom.value) <= 1f)
-                        val offset = textNode.bounds().top - bounds.top
-                        val failureMessage =
-                            "Message should not move above the surface while $phase: saw $offset"
-                        assertTrue(failureMessage, !requireNonNegativeTop || offset >= 0.dp)
-                        offsets += offset
-                    }
-                }
-                    .also {
-                        compose.advanceAndSettle(300)
-                        val settled = surface.bounds()
-                        val endTopOffset = textNode.bounds().top - settled.top
-                        val low = minOf(startTopOffset, endTopOffset).value - 2f
-                        val high = maxOf(startTopOffset, endTopOffset).value + 2f
-                        assertTrue(
-                            "Message should stay between its resting offsets while $phase: " +
-                                "$startTopOffset -> $endTopOffset, saw $offsets",
-                            offsets.all { it.value in low..high },
+                        assertEquals(
+                            "Snackbar bottom",
+                            initial.bottom.value,
+                            bounds.bottom.value,
+                            1f,
                         )
-                        startTopOffset = endTopOffset
+                        bounds.height to (text.bounds().top - bounds.top)
                     }
+                compose.advanceAndSettle(300)
+                val end = surface.bounds()
+                val offset = text.bounds().top - end.top
+                val low = minOf(messageTop, offset) - 2.dp
+                val high = maxOf(messageTop, offset) + 2.dp
+                for ((_, top) in frames) {
+                    assertTrue("Message offset $top outside $low..$high", top in low..high)
+                    if (message == longMessage) assertTrue(top >= 0.dp)
+                }
+                val smaller = minOf(start, end.height)
+                val larger = maxOf(start, end.height)
+                assertTrue(
+                    "Expected intermediate height between $start and ${end.height}",
+                    frames.any { (height, _) -> height > smaller + 2.dp && height < larger - 2.dp },
+                )
+                messageTop = offset
             }
-
-            val shrinkHeights = sampleTransition(shortMessage, shortText, "shrinking")
-            val shortBounds = surface.bounds()
-            val shortHeight = shortBounds.bottom - shortBounds.top
-            val diagnostic = "Expected snackbar to shrink: $tallHeight -> $shortHeight"
-            assertTrue(diagnostic, shortHeight < tallHeight)
-            assertTrue(
-                "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
-                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
-            )
-
-            val growHeights =
-                sampleTransition(longMessage, longText, "growing", requireNonNegativeTop = true)
-            assertTrue(
-                "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
-                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
-            )
+            resize(shortMessage)
+            assertTrue(surface.bounds().height < initial.height)
+            resize(longMessage)
+            assertEquals(initial.height, surface.bounds().height)
         }
     }
 

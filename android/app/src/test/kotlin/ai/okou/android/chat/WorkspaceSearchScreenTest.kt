@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.*
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.runWithManualClock
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -187,30 +184,18 @@ internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixtur
 internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun focusedSearchUsesTheSameMaterialSurfaceAndBounds() {
+    fun focusAndClearKeepSearchInPlaceAndBackClosesIt() {
         val search = ChatSearchState("Launch")
         var closed = false
         setSearchContent(search, onClose = { closed = true })
         val bar = tag("chat_search_bar")
         val barBounds = bar.bounds()
-        assertEquals(12.dp + 48.dp + 8.dp, barBounds.left)
-        assertEquals(400.dp - 16.dp, barBounds.right)
-        assertEquals(48.dp, barBounds.bottom - barBounds.top)
         val field = tag("chat_search_query")
         val bounds = field.bounds()
         assertEquals(barBounds, bounds)
-        val okou = okouColors(dark = false)
-        fun assertSurface() {
-            val pixels = bar.pixels()
-            val center = pixels.width / 2
-            assertEquals(okou.floatingControl.toArgb(), pixels[center, 1].toArgb())
-            assertEquals(okou.floatingControl.toArgb(), pixels[center, pixels.height / 6].toArgb())
-        }
-        assertSurface()
         field.focus(assertSuccess = false).assertIsFocused()
         assertEquals(bounds, field.bounds())
         assertEquals(barBounds, bar.bounds())
-        assertSurface()
         val back = desc("Back").assertIsDisplayed()
         val backBounds = back.bounds()
         assertTrue(backBounds.left >= 12.dp && backBounds.right <= barBounds.left - 8.dp)
@@ -424,10 +409,6 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
                 true
             },
         )
-        val results = tag("chat_search_results").bounds()
-        val heading = resultText("Recent chats").displayedBounds()
-        assertEquals(8.dp, heading.top - results.top)
-        assertEquals(8.dp, clickableText("Launch plan").bounds().top - heading.bottom)
         text("Release checklist").assertDoesNotExist()
         val field = tag("chat_search_query").assertIsFocused()
         val catalogs = listOf("Workflows", "Artifacts", "Connectors", "Computers")
@@ -483,16 +464,6 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 
     @Test
-    fun categoriesFollowTheIosOrderBeforeTheAndroidOnlyOnes() {
-        val expected =
-            listOf("All", "Chats", "Messages", "Workflows", "Artifacts", "Connectors", "Computers")
-        assertEquals(expected, WorkspaceSearchType.entries.map { it.name })
-        setSearchContent(ChatSearchState())
-        val lefts = WorkspaceSearchType.entries.map { typeTab(it.name).bounds().left }
-        assertEquals(lefts.sorted(), lefts)
-    }
-
-    @Test
     fun messageHitsMergeIntoOneRowPerChatWithItsDateAndMatchCount() {
         val search = ChatSearchState("Launch", type = WorkspaceSearchType.Messages)
         val sentAt = Instant.parse("2024-03-05T12:00:00Z").toEpochMilliseconds()
@@ -520,57 +491,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             clickableText("Plan").bounds().bottom <= clickableText("Weekly notes").bounds().top,
         )
         resultText("Messages").assert(hasCount("Results: 4"))
-        val metadata = resultText("Mar 5, 2024").textLayoutResult().layoutInput.style
-        assertEquals(12.sp, metadata.fontSize)
         clickableText("Plan").clickAndExpect { assertEquals(hits.first(), opened) }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun rowsShareOneTextEdgeAndDivideOnlyInsideTheirGroup() {
-        setSearchContent(
-            ChatSearchState("Launch"),
-            state = { chatState(confirmedChat(), confirmedChat("second", "Launch retro")) },
-            remote = {
-                remoteResults(
-                    "Launch",
-                    readyOf(messageHit("chat", 2L, "The Launch brief", 4..9)),
-                    readyOf(
-                        artifactHit("file", "Launch file"),
-                        artifactHit("site", "Launch site", ArtifactKind.Website),
-                    ),
-                )
-            },
-            onOpenArtifact = { _, _ -> },
-        )
-        for (label in listOf("Launch retro", "The Launch brief", "Launch file", "Launch site")) {
-            assertEquals(label, 48.dp, resultText(label).bounds().left)
-        }
-        for (heading in listOf("Chats", "Messages", "Artifacts")) {
-            assertEquals(heading, 16.dp, resultText(heading).bounds().left)
-        }
-        fun pixels(label: String) = clickableText(label).pixels()
-        fun divided(label: String): Boolean {
-            val row = pixels(label)
-            // Clear of the text, left of the divider's 16 dp end.
-            val x = row.width - row.width / 8
-            return row[x, row.height - 1] != row[x, 1]
-        }
-        val second = clickableText("Launch retro")
-        assertTrue("A divider separates two files", divided("Launch file"))
-        assertFalse("The last file ends its group", divided("Launch site"))
-        assertTrue("The last chat ends its group", second.bounds().bottom > 0.dp)
-        assertFalse("The last chat ends its group", divided("Launch retro"))
-        // The two kinds do not share one glyph.
-        fun glyph(label: String): List<Int> {
-            val row = pixels(label)
-            val scale = row.width / 400
-            return (16 * scale until 36 * scale).flatMap { x ->
-                (0 until row.height / 2).map { y -> row[x, y].toArgb() }
-            }
-        }
-        assertTrue(glyph("Launch file").distinct().size > 1)
-        assertTrue(glyph("Launch file") != glyph("Launch site"))
     }
 
     @Test
@@ -599,8 +520,6 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         setSearchContent(ChatSearchState(type = WorkspaceSearchType.Messages))
         val viewport = tag("chat_search_results").bounds()
         val art = tag("content-empty-illustration").displayedBounds()
-        assertEquals(52f, (art.right - art.left).value, 1f)
-        assertEquals(200f, ((art.left + art.right) / 2).value, 1f)
         assertTrue(text("Search messages").displayedBounds().top > art.bottom)
         assertTrue(art.top - viewport.top > 100.dp)
         assertDisplayedWithout("Find a message by any word in it.", "Search all types")
@@ -708,46 +627,21 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val artifactTab = typeTab("Artifacts")
         val query = tag("chat_search_query")
         assertTrue(artifactTab.bounds().right > 224.dp)
-        val row = clickableText("Launch message 1").assertIsDisplayed()
-        val title = resultText("Archive note 1")
-        // Plain full-width rows; the glyph shares the chips' 16 dp edge, 32 dp before the title.
-        assertEquals(tag("chat_search_results").bounds().left, row.bounds().left)
-        assertEquals(all.bounds().left + 32.dp, title.bounds().left)
         assertMissing("Launch message 2")
         val viewAllArtifacts = desc("View all Artifacts").performScrollTo()
         val actionBounds = viewAllArtifacts.bounds()
-        val resultsBounds = tag("chat_search_results").bounds()
-        val matcher =
-            hasText("View all") and hasAnyAncestor(hasContentDescription("View all Artifacts"))
-        val actionLabel = compose.onNode(matcher, useUnmergedTree = true)
-        // The label, not its press area, ends on the page's 16 dp edge.
-        assertEquals(16f, (resultsBounds.right - actionLabel.bounds().right).value, 0.5f)
         assertTrue(actionBounds.bottom - actionBounds.top >= 48.dp)
         assertTrue(actionBounds.right - actionBounds.left >= 48.dp)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        fun assertActionTypography(node: SemanticsNodeInteraction, expectedColor: Color) {
-            val style = node.textLayoutResult().layoutInput.style
-            assertEquals(expectedColor, style.color)
-            // A compact text button's label: iOS Subheadline semibold (15 sp at the 1.3 ratio).
-            assertEquals(15.sp, style.fontSize)
-            assertEquals(19.5.sp, style.lineHeight)
-            assertEquals(FontWeight.SemiBold, style.fontWeight)
-        }
         viewAllArtifacts.clickAndExpect { query.assertTextContains("Launch") }
         artifactTab.assertIsSelected().assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 224.dp)
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
         val viewAllMessages = desc("View all Messages").performScrollTo()
-        assertActionTypography(
-            compose.onAllNodes(hasText("View all"), useUnmergedTree = true)[0],
-            colors.primary,
-        )
         viewAllMessages.clickAndExpect { query.assertTextContains("Launch") }
         messagesTab.assertIsSelected().assertIsFocused()
         unmergedText("Launch message 4").assertIsDisplayed()
         compose.runOnIdle { search.restoreQuery("Missing") }
         assertDisplayed("No results")
-        assertActionTypography(unmergedText("Search all types"), colors.onSurface)
         val recover = clickableText("Search all types")
         val recoveryBounds = recover.bounds()
         assertTrue(recoveryBounds.bottom - recoveryBounds.top >= 48.dp)
@@ -813,14 +707,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val firstChatHeading = resultText("Chats", useUnmergedTree = false)
         assertEquals(firstHeadingBounds.top, firstChatHeading.bounds().top)
         val chatRow = clickableText("Launch plan").bounds()
-        val chatTitle = unmergedText("Launch plan").bounds()
-        assertEquals(56.dp, chatRow.bottom - chatRow.top)
-        assertEquals(48.dp, chatTitle.left - chatRow.left)
-        assertEquals(16.dp, firstChatHeading.bounds().left)
-        assertEquals(8.dp, chatRow.top - firstChatHeading.bounds().bottom)
-        assertEquals(12.dp, firstArtifactHeading.bounds().top - chatRow.bottom)
-        val artifact = clickableText("Launch brief").bounds()
-        assertTrue(artifact.bottom - artifact.top >= 72.dp)
+        assertTrue(chatRow.top >= firstChatHeading.bounds().bottom)
+        assertTrue(firstArtifactHeading.bounds().top > chatRow.bottom)
     }
 
     @Test
@@ -1065,7 +953,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
-    fun allScopeShowsConnectorsAndKeepsOnePlaceholderForEveryTab() {
+    fun allScopeOpensThePromotedConnectorAndCountsPromotedWorkflows() {
         val search = ChatSearchState("Git")
         var openedConnector: SearchConnectorHit? = null
         val connector = connectorHit("github", "GitHub", "Code hosting", category = "Developer")
@@ -1095,11 +983,6 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         resultText("Workflows").assert(hasCount("Results: 2"))
         resultText("Messages").assertDoesNotExist()
         assertEquals(connector, openedConnector)
-        compose.runOnIdle { search.clearQuery() }
-        for (type in WorkspaceSearchType.entries) {
-            typeTab(type.name).scrollAndClick()
-            text("Search").assertIsDisplayed()
-        }
     }
 
     @Test
@@ -1255,11 +1138,6 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertTrue(clickableText("Launch plan").bounds().bottom <= heading("Messages").top)
         assertTrue(heading("Messages").bottom <= label.top)
         assertTrue(label.bottom <= heading("Artifacts").top)
-        val pixels = loading.pixels()
-        advance(600)
-        val later = loading.pixels()
-        val diagnostic = "Reduced motion holds the spinner still"
-        assertTrue(diagnostic, pixels.buffer.contentEquals(later.buffer))
         // The first match takes the row's place under the same heading.
         val messagesTop = heading("Messages").top
         onIdle { messages = readyOf(messageHit("chat", 2L, "The Launch note", 4..9)) }

@@ -175,11 +175,21 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
-// Only panel names and opaque device and session IDs can cross the native pipe.
+// Only typed device and session targets can cross the native pipe.
 function computerRequest(action, connectionId, sessionId) {
   const validId = (id) =>
     typeof id === "string" &&
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+  if (action === "agent") {
+    if (
+      !validId(connectionId) ||
+      typeof sessionId !== "string" ||
+      !/^[a-z][a-z0-9_-]{0,31}$/.test(sessionId) ||
+      /^t[0-9]+$/.test(sessionId)
+    )
+      return null;
+    return { action, connectionId, agentName: sessionId };
+  }
   if (sessionId !== undefined) {
     if (action !== "terminal" || !validId(sessionId) || !validId(connectionId))
       return null;

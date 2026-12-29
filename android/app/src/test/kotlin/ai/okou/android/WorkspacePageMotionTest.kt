@@ -154,99 +154,27 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     @Test
     fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
-        val detail = mutableStateOf(false)
-        val hostEnabled = mutableStateOf(false)
-        var activeDetail = false
+        var detail by mutableStateOf(false)
+        var enabled by mutableStateOf(false)
         compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                Column {
-                    BooleanNavDisplay(
-                        detail.value,
-                        modifier =
-                            Modifier.size(320.dp, 240.dp)
-                                .background(Color.White)
-                                .testTag("motion viewport"),
-                        enabled = hostEnabled.value,
-                    ) { isDetail ->
-                        val interactive = LocalDestinationInteractive.current
-                        SideEffect { if (interactive) activeDetail = isDetail }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Box(
-                                Modifier.size(12.dp)
-                                    .background(if (isDetail) Color.Blue else Color.Red),
-                            )
-                        }
-                    }
-                    PageToggle("change page") { detail.value = !detail.value }
-                }
+            BooleanNavDisplay(detail, modifier = Modifier.fillMaxSize(), enabled = enabled) {
+                Text(if (it) "Detail" else "List")
             }
-        }
-        val settled = checkNotNull(marker(detail = false))
-        fun navigate(toDetail: Boolean) {
-            tag("change page").performClick()
-            advanceUntil("detail=$toDetail, requested=${detail.value}") {
-                compose.runOnIdle { activeDetail == toDetail }
-            }
-        }
-        fun assertSettled(isDetail: Boolean) {
-            assertEquals(Marker(settled.center, 1f), marker(detail = isDetail))
-            assertNull(marker(detail = !isDetail))
         }
         compose.runWithManualClock {
-            navigate(toDetail = true)
-            advanceFrame()
-            assertSettled(isDetail = true)
-
-            updateAndSettle { hostEnabled.value = true }
-            pumpFrames(1)
-            assertEquals(Marker(settled.center, 1f), marker(detail = true))
-            navigate(toDetail = false)
-            var sample: Marker? = null
-            repeat(16) {
-                if (sample == null) {
-                    val current = marker(detail = true)
-                    if (current != null && current.center != settled.center) sample = current
-                    else advanceFrame()
-                }
-            }
-            val moving = checkNotNull(sample) { "No intermediate frame for pop exiting detail" }
-            val message =
-                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
-            assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
-            advanceAndExpect(480) { assertSettled(isDetail = false) }
-        }
-    }
-
-    @Test
-    fun shareChromeCrossfadesOnlyItsPixelsAndSettlesAtZeroScale() {
-        val sharing = mutableStateOf(false)
-        compose.setOkouContent {
-            Box(Modifier.size(240.dp, 64.dp).background(Color.White).testTag("viewport")) {
-                ConversationShareChrome("chat", sharing.value, Alignment.TopStart) { active ->
-                    Box(
-                        Modifier.size(240.dp, 64.dp)
-                            .background(if (active) Color.Blue else Color.Red)
-                            .testTag(if (active) "share actions" else "chat actions")
-                            .clickable {},
-                    )
-                }
-            }
-        }
-        val actions = tag("chat actions")
-        val bounds = actions.bounds()
-        compose.runWithManualClock {
-            compose.runOnIdle { sharing.value = true }
-            val blended = transitionFrame("viewport") { it.blue in 0.05f..0.95f }.center()
-            assertTrue(blended.red > blended.green)
-            actions.assertDoesNotExist()
-            assertEquals(bounds, tag("share actions").bounds())
-            compose.runOnIdle {
-                motion.scaleFactor = 0f
-                sharing.value = false
-            }
-            advanceAndExpect(32) { assertEquals(Color.Red, pixels("viewport").center()) }
-            assertEquals(bounds, actions.bounds())
-            tag("share actions").assertDoesNotExist()
+            onIdle { detail = true }
+            advanceUntil("detail opens") { hasAny(hasText("Detail")) }
+            nextFrameAndSettle()
+            unmergedText("List").assertDoesNotExist()
+            val settled = text("Detail").bounds().left
+            updateAndSettle { enabled = true }
+            nextFrameAndSettle()
+            onIdle { detail = false }
+            advanceUntil("list returns") { hasAny(hasText("List")) }
+            advance(96)
+            assertTrue(unmergedText("Detail").bounds().left > settled)
+            advanceAndExpect(480) { unmergedText("Detail").assertDoesNotExist() }
+            text("List").assertIsDisplayed()
         }
     }
 
@@ -303,17 +231,12 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     @Test
     fun topBarTitleCrossfadesSameConversationAndSettlesAtZeroScale() {
         val title = mutableStateOf("New chat")
+        val slot = mutableStateOf("slot-1")
         compose.setOkouContent {
             Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
                 WorkspaceDetailTopBar(
                     title = title.value,
-                    titleTransitionKey = "slot-1",
-                    titleStyle =
-                        MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
-                            letterSpacing = 0.sp,
-                        ),
+                    titleTransitionKey = slot.value,
                     onBack = {},
                 )
             }
@@ -328,12 +251,13 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             text("Release notes")
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-            val frames = sampleBitmaps("bar")
-            advance(300)
+            advanceAndSettle(64)
+            val moving = bitmap("bar")
+            advanceAndSettle(300)
             val settled = bitmap("bar")
             assertFalse(initial.sameAs(settled))
-            val diagnostic = "Expected animated intermediate title frames"
-            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
+            assertFalse(moving.sameAs(initial))
+            assertFalse(moving.sameAs(settled))
             assertEquals(start, text("Release notes").bounds().left)
             compose.runOnIdle { title.value = "Draft title" }
             advanceUntil("top bar switches to Draft title") { hasAny(hasText("Draft title")) }
@@ -349,62 +273,20 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val message = "Expected reversed top bar pixels to match settled"
             assertTrue(message, settled.sameAs(reversed))
             compose.runOnIdle {
+                slot.value = "slot-2"
+                title.value = "Second chat"
+            }
+            advanceUntil("top bar snaps to Second chat") { hasAny(hasText("Second chat")) }
+            assertInstantBitmapChange("bar", settled)
+            val second = bitmap("bar")
+            compose.runOnIdle {
                 motion.scaleFactor = 0f
                 title.value = "Final title"
             }
             advanceUntil("top bar settles Final title at zero scale") {
                 hasAny(hasText("Final title"))
             }
-            assertInstantBitmapChange("bar", settled)
-        }
-    }
-
-    @Test
-    fun topBarTitleSnapsWhenConversationSlotKeyChanges() {
-        val slot = mutableStateOf("slot-1")
-        val title = mutableStateOf("First chat")
-        compose.setOkouContent {
-            Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
-                WorkspaceDetailTopBar(title.value, titleTransitionKey = slot.value, onBack = {})
-            }
-        }
-        val initial = bitmap("bar")
-        compose.runWithManualClock {
-            compose.runOnIdle {
-                slot.value = "slot-2"
-                title.value = "Second chat"
-            }
-            advanceUntil("top bar snaps to Second chat") { hasAny(hasText("Second chat")) }
-            assertInstantBitmapChange("bar", initial)
-        }
-    }
-
-    @Test
-    fun chatListRowTitleAnimatesOnLiveUpdateAndSettlesAtZeroScale() {
-        val uiState = mutableStateOf(titleListState(title = null))
-        compose.setOkouContent { TestChatListScreen(state = uiState.value) }
-        val rowTag = "chat_$TITLE_CHAT_A"
-        tag(rowTag).assertIsDisplayed().assertTextContains("New chat")
-        val initial = bitmap(rowTag)
-        compose.runWithManualClock {
-            val updated = hasTestTag(rowTag) and hasText("Build status")
-            compose.runOnIdle { uiState.value = titleListState(title = "Build status") }
-            advanceUntil("chat row switches to Build status") { hasAny(updated) }
-            tag(rowTag).assertIsDisplayed().assertTextContains("Build status")
-            node(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
-            val frames = sampleBitmaps(rowTag)
-            advance(300)
-            val settled = bitmap(rowTag)
-            assertFalse(initial.sameAs(settled))
-            val diagnostic = "Expected animated intermediate list-row title frames"
-            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
-            val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
-            compose.runOnIdle {
-                motion.scaleFactor = 0f
-                uiState.value = titleListState(title = "Renamed chat")
-            }
-            advanceUntil("chat row settles Renamed chat at zero scale") { hasAny(renamed) }
-            assertInstantBitmapChange(rowTag, settled)
+            assertInstantBitmapChange("bar", second)
         }
     }
 
@@ -453,11 +335,21 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val reason =
                 "Expected animated placement between $initialTop and $settledTop: $sampledTops"
             assertTrue(reason, sampledTops.any { it > initialTop && it < settledTop })
+            updateAndSettle {
+                uiState.value =
+                    uiState.value.withUpdates(
+                        threads = listOf(chatB, chatA.copy(title = "Renamed chat")),
+                    )
+            }
+            advanceUntil("row semantics switch to the current title") {
+                hasAny(hasTestTag(rowTagA) and hasText("Renamed chat"))
+            }
+            node(hasTestTag(rowTagA) and hasText("First chat")).assertDoesNotExist()
         }
     }
 
     @Test
-    fun shareChromeKeepsChildMountedWhenConversationBecomesEligible() {
+    fun shareChromePreservesTheMountedChildAndOnlyCrossfadesWithinTheChat() {
         val conversationId = mutableStateOf<String?>(null)
         val slotKey = mutableStateOf("slot-1")
         val sharing = mutableStateOf(false)
@@ -475,18 +367,23 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     Box(
                         Modifier.size(240.dp, 64.dp)
                             .background(if (active) Color.Blue else Color.Red)
-                            .testTag(if (active) "share actions" else "chat actions"),
+                            .testTag(if (active) "share actions" else "chat actions")
+                            .clickable {},
                     )
                 }
             }
         }
         val beforePromotion = checkNotNull(compose.runOnIdle { activeToken })
+        val actions = tag("chat actions")
+        val bounds = actions.bounds()
         compose.runOnIdle { conversationId.value = TITLE_CHAT_A }
         assertSame(beforePromotion, checkNotNull(compose.runOnIdle { activeToken }))
         compose.runWithManualClock {
             compose.runOnIdle { sharing.value = true }
             val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
             assertTrue("Expected blended share frame, saw $blended", blended.red > blended.green)
+            actions.assertDoesNotExist()
+            assertEquals(bounds, tag("share actions").bounds())
             compose.runOnIdle {
                 slotKey.value = "slot-2"
                 conversationId.value = "22222222-2222-4222-8222-222222222222"
@@ -496,6 +393,14 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 hasAny(hasTestTag("chat actions"))
             }
             assertEquals(Color.Red, pixels("chrome").center())
+            assertEquals(bounds, actions.bounds())
+            tag("share actions").assertDoesNotExist()
+            compose.runOnIdle {
+                motion.scaleFactor = 0f
+                sharing.value = true
+            }
+            advanceAndExpect(32) { assertEquals(Color.Blue, pixels("chrome").center()) }
+            tag("share actions").assertExists()
         }
     }
 
@@ -524,28 +429,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private fun pumpFrames(count: Int) = repeat(count) { nextFrameAndSettle() }
 
-    private data class Marker(val center: Float, val strength: Float)
-
-    private fun marker(detail: Boolean): Marker? {
-        val frame = pixels("motion viewport")
-        val samples =
-            (0 until frame.width).mapNotNull { x ->
-                val pixel = frame[x, frame.height / 2]
-                val strength = (if (detail) pixel.blue else pixel.red) - pixel.green
-                (x to strength).takeIf { strength > 0.05f }
-            }
-        return if (samples.isEmpty()) null
-        else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
-    }
-
     private fun bitmap(tag: String): Bitmap = tag(tag).captureToImage().asAndroidBitmap()
-
-    private fun sampleBitmaps(tag: String) = buildList {
-        repeat(14) {
-            advanceFrame()
-            add(bitmap(tag))
-        }
-    }
 
     private fun assertInstantBitmapChange(tag: String, before: Bitmap) {
         val immediate = bitmap(tag)

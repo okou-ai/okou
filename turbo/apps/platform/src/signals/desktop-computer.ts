@@ -63,6 +63,15 @@ export const openMacPanel$ = command(({ get }, action: MacPanel) => {
   }
 });
 
+export const openMacAgent$ = command(
+  ({ get }, connectionId: string, name: string) => {
+    const mac = get(native$);
+    if (mac?.computersAvailable && mac.supportsAgentViewer) {
+      window.okouDesktop?.computer?.open("agent", connectionId, name);
+    }
+  },
+);
+
 export const openMacViewer$ = command(
   (
     { get },
@@ -73,7 +82,13 @@ export const openMacViewer$ = command(
     const mac = get(native$);
     if (mac && canOpenViewer(mac, action, connectionId)) {
       if (action === "terminal" && sessionId) {
-        window.okouDesktop?.computer?.open("terminal", connectionId, sessionId);
+        if (mac.supportsTerminalSession) {
+          window.okouDesktop?.computer?.open(
+            "terminal",
+            connectionId,
+            sessionId,
+          );
+        }
       } else {
         window.okouDesktop?.computer?.open(action, connectionId);
       }

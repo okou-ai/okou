@@ -577,17 +577,6 @@ impl ConnectorRuntimeSyncHandle {
             .await;
     }
 
-    pub async fn notify_connector_runtime_sync_until_cancelled(
-        &self,
-        run_id: RunId,
-        target: ConnectorRuntimeTarget,
-        cancel: &CancellationToken,
-    ) {
-        self.core
-            .notify_connector_runtime_sync_until_cancelled(run_id, target, cancel)
-            .await;
-    }
-
     /// Admit a validated batch under one registry snapshot. A stopped
     /// coordinator cannot accept work. Unregistered targets need no wake.
     pub async fn notify_connector_runtime_batch(

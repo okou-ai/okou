@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ConversationCardOverlay.ExternalReview
 import ai.okou.android.chat.ConversationCardOverlay.RecoveryReset
 import ai.okou.android.chat.ConversationCardOverlay.Reset
+import ai.okou.android.settings.CodexResetModel
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,7 +37,6 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     val model = checkNotNull(cards.codexResets)
     val entry = model.activeEntry(target.request)
     if (entry.phase == CodexResetModel.Phase.Unavailable) return
-    val account = entry.account
     val displayLabel = target.account.visibleName ?: stringResource(R.string.recovery_account)
     OkouConfirmationDialog(
         title = stringResource(R.string.recovery_reset_title),
@@ -45,10 +45,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
         onConfirm = {
             if (cards.closeOverlay(target)) model.reset(target.request, target.account)
         },
-        confirmEnabled =
-            entry.phase == CodexResetModel.Phase.Ready &&
-                account?.canReset() == true &&
-                account.matchesReviewedAccount(target.account),
+        confirmEnabled = entry.canConfirm(target.account),
         destructive = true,
     ) {
         Text(stringResource(R.string.recovery_reset_confirmation, displayLabel))

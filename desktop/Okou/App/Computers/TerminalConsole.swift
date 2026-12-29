@@ -14,6 +14,7 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
   private var metrics: TerminalGridMetrics?
   private var viewport: InMemoryTerminalViewport?
   private var hostGrid: RemoteTerminal.Grid?
+  private var sharedGridFrame: NSSize?
   private var snapshot: Data?
   private var generation = UUID()
   private var wantsControl = false
@@ -45,11 +46,17 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
 
   override func layout() {
     super.layout()
+    // Honor another Agent viewer's grid until this window is resized.
+    if let sharedGridFrame, frame.size != sharedGridFrame {
+      self.sharedGridFrame = nil
+      hostGrid = nil
+    }
     fit()
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    guard let window, let surface, window.firstResponder === surface, window.attachedSheet == nil,
+    guard terminal?.agentName == nil, let window, let surface,
+      window.firstResponder === surface, window.attachedSheet == nil,
       event.type == .keyDown, event.charactersIgnoringModifiers == "d",
       event.modifierFlags.intersection([.shift, .control, .option, .command]) == .command
     else { return super.performKeyEquivalent(with: event) }
@@ -95,6 +102,7 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
       snapshot = data
       mount()
     case .size(let grid):
+      if wantsControl { sharedGridFrame = frame.size }
       hostGrid = grid
       fit()
     case .control(let enabled):
@@ -116,6 +124,7 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
     wantsControl = false
     snapshot = nil
     hostGrid = nil
+    sharedGridFrame = nil
     viewport = nil
     metrics = nil
     surface?.delegate = nil

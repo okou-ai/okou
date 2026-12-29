@@ -76,6 +76,11 @@ to launch the native viewer. Shared links ask for confirmation before
 connecting. Closing the panel or viewer disconnects it and leaves shell
 tasks running.
 
+With `localCodingAgents` enabled, **Open in a new window** on an active
+**Agent** tab attaches the native terminal to that named session. Manage
+sessions in the panel. Viewers share input and window size. Closing the
+window disconnects the viewer and leaves the agent running.
+
 ### Native Status navigation
 
 The View menu numbers shortcuts in toolbar order. With Computers visible,

@@ -47,7 +47,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -205,136 +204,67 @@ class ImageViewerPanRecompositionTest {
         return atRelease
     }
 
-    private fun ViewerHarness.assertScaleAndFit(scale: String?, before: SemanticsConfiguration) {
-        assertEquals("200%", stateDescription())
-        assertSame(scale, stateDescription())
-        val fit = customActions().single { it.label == "Fit image" }
-        compose.runOnIdle { assertTrue(fit.action()) }
-        compose.waitForIdle()
-        assertFalse(zoom.zoomable.isZoomed)
-        assertEquals("Fitted to screen", stateDescription())
-        assertNotSame(before, imageConfig())
-    }
-
     @Test
-    fun singleImageFixedScalePanAndFlingAvoidsRecompositionAndFormatting() = withTestBitmaps {
-        val harness = renderViewer(pageCount = 1)
+    fun panAndFlingKeepZoomSemanticsStableAndPagingLockedUntilFit() = withTestBitmaps {
+        val harness = renderViewer(pageCount = 2)
         settleAtTwoX(harness)
 
         val beforeOffset = harness.offset
         val beforeConfig = imageConfig()
-        val beforeScaleDescription = stateDescription()
+        val beforePagerConfig = pagerConfig()
+        assertNull(beforePagerConfig.getOrNull(SemanticsActions.PageRight))
 
-        slowDrag(deltaX = -48f, deltaY = -32f)
+        slowDrag(deltaX = -56f, deltaY = -24f)
         val afterDragOffset = harness.offset
         assertTrue(afterDragOffset.x < beforeOffset.x - 10f)
-        assertTrue(afterDragOffset.y < beforeOffset.y - 10f)
-        assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
+        assertEquals(0, harness.pager.currentPage)
 
-        val offsetAtRelease = harness.swipeAndRelease()
+        val offsetAtRelease = harness.swipeAndRelease(horizontal = true)
         val afterFlingOffset = harness.offset
         assertTrue(afterFlingOffset.x > offsetAtRelease.x + 5f)
+        assertEquals(0, harness.pager.currentPage)
         assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
         assertSame(beforeConfig, imageConfig())
-        harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
+        assertSame(beforePagerConfig, pagerConfig())
+        assertEquals("200%", stateDescription())
+        val fit = customActions().single { it.label == "Fit image" }
+        compose.runOnIdle { assertTrue(fit.action()) }
+        compose.waitForIdle()
+        assertEquals("Fitted to screen", stateDescription())
+        assertNotNull(pagerConfig().getOrNull(SemanticsActions.PageRight))
+
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(1, harness.pager.currentPage)
+        imageNode("Photo 2").assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
-    fun multiPageFixedScalePanAndFlingKeepsPagerLockedWithoutRebuildingPagingActions() =
-        withTestBitmaps {
-            val harness = renderViewer(pageCount = 2)
-            settleAtTwoX(harness)
+    fun panOffersOnlyReachableDirectionsAtEachEdge() = withTestBitmaps {
+        val harness = renderViewer(pageCount = 2)
+        settleAtTwoX(harness)
 
-            val beforeOffset = harness.offset
-            val beforeConfig = imageConfig()
-            val beforePagerConfig = pagerConfig()
-            val beforeScaleDescription = stateDescription()
-            val beforeNextAction = customActions().single { it.label == "Next image" }
-            assertNull(beforePagerConfig.getOrNull(SemanticsActions.PageRight))
-
-            slowDrag(deltaX = -56f, deltaY = -24f)
-            val afterDragOffset = harness.offset
-            assertTrue(afterDragOffset.x < beforeOffset.x - 10f)
-            assertEquals(0, harness.pager.currentPage)
-
-            val offsetAtRelease = harness.swipeAndRelease(horizontal = true)
-            val afterFlingOffset = harness.offset
-            assertTrue(afterFlingOffset.x > offsetAtRelease.x + 5f)
-            assertEquals(0, harness.pager.currentPage)
-            assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
-
-            assertSame(beforeConfig, imageConfig())
-            assertSame(beforePagerConfig, pagerConfig())
-            assertSame(beforeNextAction, customActions().single { it.label == "Next image" })
-            harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
-            val afterFitPagerConfig = pagerConfig()
-            assertNotSame(beforePagerConfig, afterFitPagerConfig)
-            assertNotNull(afterFitPagerConfig.getOrNull(SemanticsActions.PageRight))
-
-            compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
-            compose.waitForIdle()
-            assertEquals(1, harness.pager.currentPage)
-            imageNode("Photo 2").assertIsDisplayed().assertIsNotFocused()
-        }
-
-    @Test
-    fun fixedScalePanUpdatesEdgeAccessibilityActionsWithoutReformattingOrLockRecomposition() =
-        withTestBitmaps {
-            val harness = renderViewer(pageCount = 2)
-            settleAtTwoX(harness)
-
-            val beforeConfig = imageConfig()
-            val beforePagerConfig = pagerConfig()
-            val beforeScaleDescription = stateDescription()
-            val beforeNextAction = customActions().single { it.label == "Next image" }
-            assertTrue(
-                actionLabels().containsAll(listOf("Pan left", "Pan right", "Pan up", "Pan down")),
-            )
-
-            // Drag right to the left image edge: Pan left disappears while Pan right remains.
-            slowDrag(deltaX = 260f, deltaY = 0f, steps = 16)
-            assertEquals(Edge.START, harness.zoom.zoomable.scrollEdge.horizontal)
-            assertNotSame(beforeConfig, imageConfig())
-            assertFalse("Pan left" in actionLabels())
-            assertTrue("Pan right" in actionLabels())
-
-            // Drag left to the right image edge: Pan right disappears while Pan left remains.
-            slowDrag(deltaX = -520f, deltaY = 0f, steps = 26)
-            assertEquals(Edge.END, harness.zoom.zoomable.scrollEdge.horizontal)
-            assertTrue("Pan left" in actionLabels())
-            assertFalse("Pan right" in actionLabels())
-
-            // Return to horizontal interior: both horizontal pan actions are available again.
-            slowDrag(deltaX = 160f, deltaY = 0f, steps = 16)
-            assertEquals(Edge.NONE, harness.zoom.zoomable.scrollEdge.horizontal)
-            assertTrue("Pan left" in actionLabels())
-            assertTrue("Pan right" in actionLabels())
-
-            // Drag down to the top image edge: Pan up disappears while Pan down remains.
-            slowDrag(deltaX = 0f, deltaY = 260f, steps = 16)
-            assertEquals(Edge.START, harness.zoom.zoomable.scrollEdge.vertical)
-            assertFalse("Pan up" in actionLabels())
-            assertTrue("Pan down" in actionLabels())
-
-            // Drag up to the bottom image edge: Pan down disappears while Pan up remains.
-            slowDrag(deltaX = 0f, deltaY = -520f, steps = 26)
-            assertEquals(Edge.END, harness.zoom.zoomable.scrollEdge.vertical)
-            assertTrue("Pan up" in actionLabels())
-            assertFalse("Pan down" in actionLabels())
-
-            // Return to vertical interior: all four pan directions are available again.
-            slowDrag(deltaX = 0f, deltaY = 160f, steps = 16)
-            assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
-            assertTrue(
-                actionLabels().containsAll(listOf("Pan left", "Pan right", "Pan up", "Pan down")),
-            )
-
-            assertSame(beforePagerConfig, pagerConfig())
-            assertSame(beforeNextAction, customActions().single { it.label == "Next image" })
+        fun assertDirections(vararg directions: String) {
+            val actual = actionLabels().filter { it.startsWith("Pan ") }.toSet()
+            assertEquals(directions.map { "Pan $it" }.toSet(), actual)
             assertEquals("200%", stateDescription())
-            assertSame(beforeScaleDescription, stateDescription())
+            assertTrue("Next image" in actionLabels())
         }
+        assertDirections("left", "right", "up", "down")
+        slowDrag(260f, 0f, steps = 16)
+        assertDirections("right", "up", "down")
+        slowDrag(-520f, 0f, steps = 26)
+        assertDirections("left", "up", "down")
+        slowDrag(160f, 0f, steps = 16)
+        assertDirections("left", "right", "up", "down")
+        slowDrag(0f, 260f, steps = 16)
+        assertDirections("left", "right", "down")
+        slowDrag(0f, -520f, steps = 26)
+        assertDirections("left", "right", "up")
+        slowDrag(0f, 160f, steps = 16)
+        assertDirections("left", "right", "up", "down")
+    }
 
     @Test
     fun pinchDoubleTapAndKeyboardZoomUpdateScaleActionsAndLocks() = withTestBitmaps {
@@ -418,23 +348,18 @@ class ImageViewerPanRecompositionTest {
     }
 
     @Test
-    fun reducedMotionFixedScaleDragMovesImageWithoutFlingOrRedundantRecomposition() =
-        withTestBitmaps {
-            val harness = renderViewer(pageCount = 1, animationScale = 0f)
-            settleAtTwoX(harness)
+    fun reducedMotionSingleImageDragMovesImageWithoutFling() = withTestBitmaps {
+        val harness = renderViewer(pageCount = 1, animationScale = 0f)
+        settleAtTwoX(harness)
 
-            val beforeOffset = harness.offset
-            val beforeConfig = imageConfig()
-            val beforeScaleDescription = stateDescription()
+        val beforeOffset = harness.offset
 
-            val offsetAtRelease = harness.swipeAndRelease(settleMillis = 500L)
-            val afterAdvanceOffset = harness.offset
-            assertTrue(offsetAtRelease.x > beforeOffset.x + 10f)
-            assertTrue(abs(afterAdvanceOffset.x - offsetAtRelease.x) < 0.5f)
-            assertTrue(abs(afterAdvanceOffset.y - offsetAtRelease.y) < 0.5f)
-            assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
-
-            assertSame(beforeConfig, imageConfig())
-            harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
-        }
+        val offsetAtRelease = harness.swipeAndRelease(settleMillis = 500L)
+        val afterAdvanceOffset = harness.offset
+        assertTrue(offsetAtRelease.x > beforeOffset.x + 10f)
+        assertTrue(abs(afterAdvanceOffset.x - offsetAtRelease.x) < 0.5f)
+        assertTrue(abs(afterAdvanceOffset.y - offsetAtRelease.y) < 0.5f)
+        assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
+        assertEquals("200%", stateDescription())
+    }
 }

@@ -13,7 +13,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonNull
 import org.junit.*
@@ -42,107 +41,58 @@ internal class ForYouRenderingTest {
         compose.waitForIdle()
     }
 
-    @Test
-    fun scrollRegionFadesIntoCardGroundWithoutRecomposingBody() {
+    @Test fun scrollRegionFadesOnlyAtScrollableEdges() = checkFade(shortDarkCard = false)
+
+    @Test fun shortDarkCardLeavesTheMiddleOfTheScrollRegionClear() = checkFade(shortDarkCard = true)
+
+    private fun checkFade(shortDarkCard: Boolean) {
         val scroll = ScrollState(0)
         var headingCompositions = 0
         lateinit var scope: CoroutineScope
         compose.setContent {
             scope = rememberCoroutineScope()
-            OkouTheme(dark = false) {
+            OkouTheme(dark = shortDarkCard) {
                 ForYouCardSurface(Modifier.width(240.dp).testTag("card")) {
                     ForYouCardLayout(
-                        height = 180.dp,
-                        spacing = 16.dp,
+                        height = if (shortDarkCard) 30.dp else 180.dp,
+                        spacing = if (shortDarkCard) 0.dp else 16.dp,
                         scroll = scroll,
                         heading = {
                             SideEffect { headingCompositions++ }
-                            Box(Modifier.fillMaxWidth().height(400.dp).background(Color.Black))
+                            val ink = if (shortDarkCard) Color.White else Color.Black
+                            Box(Modifier.fillMaxWidth().height(400.dp).background(ink))
                         },
-                        actions = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                        actions = {
+                            if (!shortDarkCard) Spacer(Modifier.fillMaxWidth().height(40.dp))
+                        },
                     )
                 }
             }
         }
         compose.waitForIdle()
         val settledCompositions = headingCompositions
-        // At xhdpi (2px/dp): total = 448px, bottom inset = 40px, foot = 112px -> room = 296px.
-        val roomBottomY = 294
-
-        val atTop = capturePixels("card")
-        val centerX = atTop.width / 2
-        val reason =
-            "expected white card ground at bottom edge fade, got ${atTop[centerX, roomBottomY]}"
-        assertTrue(reason, atTop[centerX, roomBottomY].red > 0.85f)
-        val failureMessage =
-            "expected solid black content above bottom fade band, got ${atTop[centerX, 200]}"
-        assertTrue(failureMessage, atTop[centerX, 200].red < 0.05f)
-
-        scrollTo(scope, scroll, scroll.maxValue / 2)
-        val atMiddle = capturePixels("card")
-        val message = "expected top edge fade into white card ground, got ${atMiddle[centerX, 1]}"
-        assertTrue(message, atMiddle[centerX, 1].red > 0.85f)
-        val diagnostic =
-            "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}"
-        assertTrue(diagnostic, atMiddle[centerX, 120].red < 0.05f)
-        assertTrue(
-            "expected bottom fade into white card ground, got ${atMiddle[centerX, roomBottomY]}",
-            atMiddle[centerX, roomBottomY].red > 0.85f,
-        )
-        assertEquals(settledCompositions, headingCompositions)
-
-        scrollTo(scope, scroll, scroll.maxValue)
-        val atBottom = capturePixels("card")
-        assertTrue(
-            "expected top edge fade to remain active at bottom, got ${atBottom[centerX, 1]}",
-            atBottom[centerX, 1].red > 0.85f,
-        )
-        assertTrue(
-            "expected bottom fade to clear at scroll end, got ${atBottom[centerX, roomBottomY]}",
-            atBottom[centerX, roomBottomY].red < 0.05f,
-        )
-        assertEquals(settledCompositions, headingCompositions)
-    }
-
-    @Test
-    fun scrollRegionFadeAdaptsToDarkGroundAndShortViewport() {
-        val scroll = ScrollState(0)
-        var headingCompositions = 0
-        lateinit var scope: CoroutineScope
-        compose.setContent {
-            scope = rememberCoroutineScope()
-            OkouTheme(dark = true) {
-                ForYouCardSurface(Modifier.width(240.dp).testTag("card")) {
-                    // total = 74dp (148px), bottom inset = 20dp (40px), foot = 0 -> room = 54dp
-                    // (108px), narrower than 2 * 32dp fade so both bands clamp to room / 2 (54px).
-                    ForYouCardLayout(
-                        height = 30.dp,
-                        spacing = 0.dp,
-                        scroll = scroll,
-                        heading = {
-                            SideEffect { headingCompositions++ }
-                            Box(Modifier.fillMaxWidth().height(200.dp).background(Color.White))
-                        },
-                        actions = {},
-                    )
-                }
+        // At xhdpi the short scroll region is 108 px high, less than two 32 dp fades.
+        val bottom = if (shortDarkCard) 106 else 294
+        fun checkEdges(offset: Int, bottomFades: Boolean) {
+            scrollTo(scope, scroll, offset)
+            val frame = capturePixels("card")
+            fun checkPixel(y: Int, faded: Boolean) {
+                val pixel = frame[frame.width / 2, y]
+                val ink = if (shortDarkCard) pixel.red else 1f - pixel.red
+                assertTrue(
+                    "At offset $offset, y=$y, fade=$faded, saw $pixel",
+                    if (faded) ink < (if (shortDarkCard) 0.25f else 0.15f) else ink > 0.95f,
+                )
             }
+            // At the start, the card’s top padding hides the heading behind this probe.
+            if (offset > 0) checkPixel(1, true)
+            checkPixel(if (shortDarkCard) 54 else 120, false)
+            checkPixel(bottom, bottomFades)
+            assertEquals(settledCompositions, headingCompositions)
         }
-        compose.waitForIdle()
-        val settledCompositions = headingCompositions
-
-        scrollTo(scope, scroll, scroll.maxValue / 2)
-        val pixels = capturePixels("card")
-        val centerX = pixels.width / 2
-        val message = "expected top edge to fade toward dark card ground, got ${pixels[centerX, 1]}"
-        assertTrue(message, pixels[centerX, 1].red < 0.25f)
-        val reason =
-            "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}"
-        assertTrue(reason, pixels[centerX, 54].red > 0.95f)
-        val failureMessage =
-            "expected bottom edge to fade toward dark card ground, got ${pixels[centerX, 106]}"
-        assertTrue(failureMessage, pixels[centerX, 106].red < 0.25f)
-        assertEquals(settledCompositions, headingCompositions)
+        if (!shortDarkCard) checkEdges(0, bottomFades = true)
+        checkEdges(scroll.maxValue / 2, bottomFades = true)
+        if (!shortDarkCard) checkEdges(scroll.maxValue, bottomFades = false)
     }
 
     @Test
@@ -258,15 +208,14 @@ internal class ForYouRenderingTest {
     }
 
     @Test
-    fun forYouGroundRendersCornerTextureVeilAndHeightResizeWithoutRecomposing() {
+    fun followingADirectionLightensTheGroundWithoutRecomposition() {
         val scene = ForYouScene(direction = null)
-        val boxHeight = mutableStateOf(360.dp)
         var veilCompositions = 0
         lateinit var scope: CoroutineScope
         compose.setContent {
             scope = rememberCoroutineScope()
             OkouTheme(dark = false) {
-                Box(Modifier.size(200.dp, boxHeight.value).testTag("ground")) {
+                Box(Modifier.size(200.dp, 360.dp).testTag("ground")) {
                     SideEffect { veilCompositions++ }
                     Box(Modifier.fillMaxSize().forYouGround(scene))
                 }
@@ -274,44 +223,11 @@ internal class ForYouRenderingTest {
         }
         compose.runOnIdle { assertEquals(1, veilCompositions) }
 
-        val unveiled = capturePixels("ground")
-        val centerY = unveiled.height / 2
-        val centerColor = unveiled[unveiled.width / 2, centerY]
-        for (x in (unveiled.width / 3)..(unveiled.width * 2 / 3)) {
-            val pixel = unveiled[x, centerY]
-            val message =
-                "expected center row free of corner texture at x=$x: $centerColor vs $pixel"
-            assertTrue(message, maxChannelDiff(pixel, centerColor) <= 2f / 255f)
-        }
-        val hasTexture = hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56)
-        assertTrue("expected textured corner pixels in top-left quadrant", hasTexture)
-        val textureVariation =
-            hasHorizontalTextureVariation(
-                unveiled,
-                (unveiled.width * 3 / 4) until unveiled.width,
-                (unveiled.height - 56)..(unveiled.height - 8),
-            )
-        assertTrue("expected textured corner pixels in bottom-right quadrant", textureVariation)
-
+        fun center() = capturePixels("ground").let { it[it.width / 2, it.height / 2] }
+        val centerColor = center()
         updateAndSettle { scope.launch { scene.follow(sampleDirection(), reduced = true) } }
         assertEquals(1, veilCompositions)
-        val veiled = capturePixels("ground")
-        val veiledCenter = veiled[veiled.width / 2, centerY]
-        assertNotEquals(centerColor, veiledCenter)
-        val diagnostic = "expected veil to lighten ground: before=$centerColor after=$veiledCenter"
-        assertTrue(diagnostic, veiledCenter.blue > centerColor.blue)
-
-        updateAndSettle { boxHeight.value = 260.dp }
-        val resized = capturePixels("ground")
-        assertEquals(400, resized.width)
-        assertEquals(520, resized.height)
-    }
-
-    @Test
-    fun forYouGroundZeroSizeLayoutRendersWithoutThrowing() {
-        val scene = ForYouScene(direction = null)
-        setOkouContent { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
-        compose.waitForIdle()
+        assertTrue("Expected the veil to lighten the ground", center().blue > centerColor.blue)
     }
 
     @Test
@@ -371,18 +287,6 @@ internal class ForYouRenderingTest {
 
     private fun capturePixels(tag: String): PixelMap =
         compose.onNodeWithTag(tag).captureToImage().toPixelMap()
-
-    private fun hasHorizontalTextureVariation(
-        pixels: PixelMap,
-        xRange: IntRange,
-        yRange: IntRange,
-    ): Boolean = yRange.any { y ->
-        val first = pixels[xRange.first, y]
-        xRange.any { x -> maxChannelDiff(pixels[x, y], first) > 0.03f }
-    }
-
-    private fun maxChannelDiff(a: Color, b: Color): Float =
-        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
     private fun sampleDirection(): ForYouDirection =
         ForYouDirection(

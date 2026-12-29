@@ -4,11 +4,9 @@
 //! run. Both use the same event identity and materialized text. The Guest declares
 //! an accepted input steered; the Runner only forwards it once.
 //!
-//! An API source reads when the run starts and after each wakeup (an
-//! `active-input` push for the run, or an Ably reconnect). A failed read or a
-//! forward the Guest did not accept is not retried; the next wakeup reads
-//! again. An unsteered prompt stays queued for the next run; a budget warning
-//! expires with its target run.
+//! An API source reads at startup and on a wake for that run. The next wake
+//! recovers a missed notification or a failed read. An unsteered prompt stays
+//! queued for the next run. A budget warning expires with its target run.
 
 use std::time::Duration;
 

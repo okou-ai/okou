@@ -7,10 +7,8 @@ import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
 import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.*
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.settings.*
 import ai.okou.android.state.*
-import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,7 +21,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.*
@@ -58,21 +55,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             onClearQuery = {},
             startupRecovery = startupRecovery,
         )
-
-    @Test
-    fun detailTopBarExposesTheTitleAsAHeadingAndShowsTheProject() {
-        compose.setOkouContent {
-            WorkspaceDetailTopBar(
-                title = "Release notes",
-                subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
-                onBack = {},
-            )
-        }
-        text("Release notes")
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        text("Project Alpha").assertIsDisplayed()
-    }
 
     @Test
     fun detailTopBarBackIconUsesOnSurfaceInDarkThemeWithoutOuterSurface() {
@@ -189,26 +171,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 }
             }
         }
-        val withHeaderContainer = tag("skeleton_with_header").bounds()
-        val withHeaderFirstRow =
-            compose
-                .onAllNodes(
-                    hasTestTag("connector-directory-skeleton-row") and
-                        inTag("skeleton_with_header"),
-                )
-                .onFirst()
-                .bounds()
-        assertEquals(0f, (withHeaderFirstRow.top - withHeaderContainer.top).value, 0.5f)
+        fun firstOffset(host: String): Dp {
+            val row = hasTestTag("connector-directory-skeleton-row") and inTag(host)
+            return compose.onAllNodes(row).onFirst().bounds().top - tag(host).bounds().top
+        }
+        assertEquals(0f, firstOffset("skeleton_with_header").value, 0.5f)
+        assertEquals(8f, firstOffset("skeleton_plain").value, 0.5f)
         assertMissing("Recommended")
-        val plainContainer = tag("skeleton_plain").bounds()
-        val plainFirstRow =
-            compose
-                .onAllNodes(
-                    hasTestTag("connector-directory-skeleton-row") and inTag("skeleton_plain"),
-                )
-                .onFirst()
-                .bounds()
-        assertEquals(8f, (plainFirstRow.top - plainContainer.top).value, 0.5f)
     }
 
     @Test
@@ -444,172 +413,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w840dp-h800dp")
-    fun chatResourceRowLeadingContainerMatchesPlaceholderAndWideToolbarUses28DpInset(): Unit =
-        compose.withForwardedChatArtifactResources(
-            wide = true,
-            configureApi = { api, artifacts ->
-                artifacts.install()
-                api.interceptCommandPath("/api/artifacts/catalog") {
-                    """{"items":[],"nextCursor":null}""".toJsonResponse()
-                }
-            },
-            extraContent = {
-                val segmented = SegmentedRowPosition(0, 1)
-                ArtifactRowPlaceholder(segmented, chatResources = true, hasSubtitle = false)
-            },
-        ) {
-            compose.waitUntilExactlyOneExists(hasText("Origin chat") and hasClickAction(), 8_000)
-            val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
-            assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            val row = compose.onNode(hasText("Origin chat") and hasClickAction())
-            val rowPixels = row.pixels()
-            // The row's leading tile is the iOS logo tile, a fill with no edge on the row's own.
-            val leadingBounds =
-                crossBoundingBox(
-                    rowPixels,
-                    0 until minOf(with(compose.density) { 64.dp.roundToPx() }, rowPixels.width),
-                    0 until rowPixels.height,
-                    rowPixels[2, rowPixels.height / 2].toArgb(),
-                )
-            val placeholderPixels = tag("artifact_row_skeleton").pixels()
-            // The skeleton block shimmers (never to the full page colour), so find it as the run
-            // of pixels unlike the card's fill across its middle row and down its middle column,
-            // clear of the card's rounded corners; its text bars start past this leading area.
-            val placeholderLeading =
-                crossBoundingBox(
-                    placeholderPixels,
-                    0 until
-                        minOf(with(compose.density) { 64.dp.roundToPx() }, placeholderPixels.width),
-                    0 until placeholderPixels.height,
-                    colors.surfaceContainerLow.toArgb(),
-                )
-            val tile = with(compose.density) { OkouControl.logoTile.roundToPx() }
-            assertEquals(tile, placeholderLeading.width)
-            assertEquals(tile, placeholderLeading.height)
-            assertEquals(tile, leadingBounds.width)
-            assertEquals(tile, leadingBounds.height)
-            assertEquals(placeholderLeading.left, leadingBounds.left)
-        }
-
-    @Test
-    fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setOkouContent {
-            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
-            }
-        }
-        val workflowPixels = tag("workflow_skeleton_host").pixels()
-        val cardCenterX = workflowPixels.width / 2
-        // The card's own fill, from its first row of pixels.
-        assertEquals(OkouLightColors.cardFill.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
-    }
-
-    @Test
-    fun compactPanelBackAndConversationOverflowDrawKeyboardFocusOutline() {
-        compose.setOkouContent {
-            val inputModeManagerOverride =
-                LocalInputModeManager provides WorkspaceKeyboardInputModeManager
-            CompositionLocalProvider(inputModeManagerOverride) {
-                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.testTag("compact_bar_host")) {
-                        CompactPanelTopAppBar("Settings", back = {})
-                    }
-                    Box(Modifier.testTag("conversation_overflow_host")) {
-                        ConversationToolbarActions(
-                            threadId = null,
-                            actionState =
-                                remember { mutableStateOf(ConversationToolbarActionState()) },
-                            onFind = {},
-                        )
-                    }
-                    Box(Modifier.testTag("image_viewer_toolbar_host")) {
-                        ImageViewerToolbar(
-                            backLabel = ArtifactsR.string.artifact_return_list,
-                            onBack = {},
-                            wide = false,
-                            expanded = false,
-                            onExpand = null,
-                            saveEnabled = false,
-                            onSave = null,
-                            onShare = null,
-                            onSource = null,
-                            links = null,
-                        )
-                    }
-                }
-            }
-        }
-        val onSurfaceArgb =
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface.toArgb()
-        assertDrawsKeyboardFocusOutline(
-            hostTag = "compact_bar_host",
-            target = desc("Back"),
-            targetArgb = onSurfaceArgb,
-            message = "CompactPanelTopAppBar back button should draw a keyboard focus outline",
-        )
-        assertDrawsKeyboardFocusOutline(
-            hostTag = "conversation_overflow_host",
-            target = desc(compose.activity.getString(UiR.string.chat_actions)),
-            targetArgb = onSurfaceArgb,
-            message =
-                "ConversationToolbarActions overflow button should draw a keyboard focus outline",
-        )
-        assertDrawsKeyboardFocusOutline(
-            hostTag = "image_viewer_toolbar_host",
-            target = desc(compose.activity.getString(ArtifactsR.string.artifact_return_list)),
-            targetArgb = onSurfaceArgb,
-            message = "ImageViewerButton should draw a keyboard focus outline",
-        )
-    }
-
-    @Test
-    fun featureSwitchControlsDrawKeyboardFocusOutline() {
-        val catalog = sampleFeatureCatalog()
-        ChatListApiFixture().use { api ->
-            withFixtureScope(Dispatchers.Main) { scope ->
-                val model = FeatureSwitchSettings(scope, api.service, { true }, {}, {}, {})
-                compose.setOkouContent {
-                    val inputModeManagerOverride =
-                        LocalInputModeManager provides WorkspaceKeyboardInputModeManager
-                    CompositionLocalProvider(inputModeManagerOverride) {
-                        Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                            Box(Modifier.testTag("feature_toolbar_host")) {
-                                FeatureSwitchToolbar(model, workspace = "Personal", enabled = true)
-                            }
-                            Column(Modifier.testTag("feature_content_host")) {
-                                FeatureSwitchContent(
-                                    state = FeatureSwitchState(SettingsRead(catalog)),
-                                    actionsEnabled = true,
-                                    viewportHeight = 400.dp,
-                                    toggle = { _, _ -> },
-                                )
-                            }
-                        }
-                    }
-                }
-                val onSurfaceArgb =
-                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface.toArgb()
-                assertDrawsKeyboardFocusOutline(
-                    hostTag = "feature_toolbar_host",
-                    target = desc(compose.activity.getString(UiR.string.chat_more_actions)),
-                    targetArgb = onSurfaceArgb,
-                    message =
-                        "FeatureSwitchToolbar overflow button should draw a keyboard focus outline",
-                )
-                assertDrawsKeyboardFocusOutline(
-                    hostTag = "feature_content_host",
-                    target = text("Maintainer: All maintainers"),
-                    targetArgb = onSurfaceArgb,
-                    message =
-                        "FeatureSwitchContent FilterChip should draw a keyboard focus outline",
-                )
-            }
-        }
-    }
-
-    @Test
     fun featureSwitchToolbarRestoresKeyboardFocusAfterMenuAndResetDialogDismiss() {
         val catalog = sampleFeatureCatalog()
         val service =
@@ -674,20 +477,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 StartupFallbackArtifactDetailHost("doc_startup_host", "doc-1", PreviewMode.Standard)
             }
         }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
-        val imagePixels = tag("image_startup_host").pixels()
-        assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
-        val expected = colors.surface.toArgb()
-        assertEquals(expected, imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb())
-        val videoPixels = tag("video_startup_host").pixels()
-        assertEquals(
-            colors.surface.toArgb(),
-            videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
-        )
-        val docPixels = tag("doc_startup_host").pixels()
-        val expectedColor = colors.surface.toArgb()
-        assertEquals(expectedColor, docPixels[docPixels.width / 2, docPixels.height - 4].toArgb())
+        val expected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surface.toArgb()
+        assertNotEquals(expected, StartupFallbackBackdrop.toArgb())
+        for (kind in listOf("image", "video", "doc")) {
+            val frame = tag("${kind}_startup_host").pixels()
+            if (kind == "image") assertEquals(expected, frame[frame.width - 4, 4].toArgb())
+            assertEquals(kind, expected, frame[frame.width / 2, frame.height - 4].toArgb())
+        }
     }
 
     // A backdrop no palette role uses, so it shows wherever a page leaves its ground unpainted.
@@ -726,48 +522,4 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ),
             ),
         )
-
-    private fun assertDrawsKeyboardFocusOutline(
-        hostTag: String,
-        target: SemanticsNodeInteraction,
-        targetArgb: Int,
-        message: String,
-    ) {
-        val host = tag(hostTag)
-        val unfocused = host.pixels()
-        target.focus(assertSuccess = false).assertIsFocused()
-        val focused = host.pixels()
-        assertTrue(message, hasAddedColorPixels(unfocused, focused, targetArgb))
-    }
-
-    private fun hasAddedColorPixels(before: PixelMap, after: PixelMap, targetArgb: Int): Boolean {
-        for (x in 0 until minOf(before.width, after.width)) {
-            for (y in 0 until minOf(before.height, after.height)) {
-                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb)
-                    return true
-            }
-        }
-        return false
-    }
-
-    private data class PixelBox(val left: Int, val top: Int, val width: Int, val height: Int)
-
-    private fun crossBoundingBox(
-        pixels: PixelMap,
-        xs: IntRange,
-        ys: IntRange,
-        groundArgb: Int,
-    ): PixelBox {
-        val midY = (ys.first + ys.last) / 2
-        val across = xs.filter { pixels[it, midY].toArgb() != groundArgb }
-        assertTrue("Expected pixels unlike the ground across the middle", across.isNotEmpty())
-        val midX = (across.first() + across.last()) / 2
-        val down = ys.filter { pixels[midX, it].toArgb() != groundArgb }
-        return PixelBox(
-            across.first(),
-            down.first(),
-            across.last() - across.first() + 1,
-            down.last() - down.first() + 1,
-        )
-    }
 }

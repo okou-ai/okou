@@ -179,9 +179,7 @@ internal fun ExternalConversationCard(
         is ExternalConversationActionBlock.Connector ->
             ConnectorConversationCard(action, messageBlock, modifier)
         is ExternalConversationActionBlock.WorkspaceAction ->
-            when (val request = action.request) {
-                is ConversationWorkspaceRequest.Reset -> CodexResetCard(request, modifier)
-            }
+            CodexResetCard(action.request, modifier)
         is ExternalConversationActionBlock.BrowserAuthorization ->
             BrowserAuthorizationCard(
                 action.request,

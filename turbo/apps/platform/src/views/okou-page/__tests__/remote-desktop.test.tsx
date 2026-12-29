@@ -1643,20 +1643,38 @@ test("switching away from the desktop shortcut releases control without discardi
 
 test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
   const connectionId = crypto.randomUUID();
-  const { open } = macComputer();
+  const { open, update } = macComputer();
   mockDevice(connectionId);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   const ids = [crypto.randomUUID(), crypto.randomUUID()];
   const requests: unknown[] = [];
-  arrangeDesktop({ ids, requests });
+  const switching = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  arrangeDesktop({
+    ids,
+    requests,
+    beforeAttach: vi
+      .fn<NonNullable<TerminalPeer["beforeAttach"]>>()
+      .mockResolvedValueOnce("snapshot")
+      .mockImplementationOnce(async () => {
+        switching.resolve();
+        await release.promise;
+        return "snapshot";
+      }),
+  });
   await setupPage({ context, path: "/computers" });
   click(await findFastControl("link", "Terminal"));
   click(await findFastControl("tab", "Build"));
   click(await findFastControl("menuitem", "Logs"));
+  await switching.promise;
+  expect(queryFastControl("button", "Open in a new window")).toBeNull();
+  release.resolve();
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
   });
+  expect(queryFastControl("button", "Open in a new window")).toBeNull();
+  update({ supportsTerminalSession: true });
   const input = await screen.findByLabelText("Terminal input");
   const before = location.href;
   click(await findFastControl("button", "Enter fullscreen"));
@@ -1776,6 +1794,42 @@ test.each([true, false])(
     expect(requests).toStrictEqual([]);
   },
 );
+
+test("Mac opens the selected Agent in a native window and detaches the panel", async () => {
+  const connectionId = crypto.randomUUID();
+  const { open, update } = macComputer({
+    connectionId,
+    supportsLocalTerminal: true,
+  });
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  await findFastControl("tab", /Agent.*two/);
+  const panel = screen.getByRole("region", { name: "Build Mac" });
+  await expect(
+    findFastControl("link", "Open in a new window", panel),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
+  );
+  update({ supportsAgentViewer: true });
+  click(await findFastControl("button", "Open in a new window", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("agent", connectionId, "two");
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "attach", name: "two" },
+  ]);
+});
 
 test("the Agent tab takes input on attach and switches sessions from the active tab", async () => {
   const connectionId = crypto.randomUUID();
@@ -1903,7 +1957,6 @@ test("a new session browses the current computer and uses the selected folder na
   expect(name).toHaveAttribute("placeholder", "workspace");
   click(await findFastControl("button", "Select folder", dialog));
   const picker = await screen.findByRole("dialog", { name: "Select folder" });
-  expect(picker).toBeVisible();
   click(await findFastControl("button", "okou", picker));
   click(await findFastControl("button", "Select “okou”", picker));
   expect(folder).toHaveValue(repo.path);

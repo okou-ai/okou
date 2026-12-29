@@ -282,6 +282,16 @@ if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
 fi
 
+# Draining HTTP-only Runners can still own Runs when the API rolls back.
+if ! runner_control_floor=$(git show origin/main:.github/rollback-floors/runner-http-control-api) ||
+  [[ ! "$runner_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$runner_control_floor" origin/main; then
+  fail "Invalid Runner HTTP control API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$runner_control_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates HTTP control delivery to Runners: ${runner_control_floor}."
+fi
+
 # Web and Android rely on ordered For You reminders without an opt-in (#60110).
 if ! ordered_feed_floor=$(git show origin/main:.github/rollback-floors/ordered-credit-expiry-api) ||
   [[ ! "$ordered_feed_floor" =~ ^[0-9a-f]{40}$ ]] ||

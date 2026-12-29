@@ -395,7 +395,7 @@ test("a link to this Mac's desktop cannot open a viewer", async () => {
 });
 
 test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
-  const { open } = thisMacWindow();
+  const { open, update } = thisMacWindow();
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
   });
@@ -404,6 +404,11 @@ test("a link to this Mac's terminal requires a click before opening the native v
     context,
     path: `/computers?terminal=${localId}&session=${session}`,
   });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  expect(queryFastControl("button", "Open Terminal")).toBeNull();
+  update({ supportsTerminalSession: true });
   const button = await findFastControl("button", "Open Terminal");
   expect(open).not.toHaveBeenCalled();
   click(button);

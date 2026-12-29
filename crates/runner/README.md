@@ -12,8 +12,9 @@ and `runner start --help`.
 
 Official remote Runners receive complete execution publications through direct
 HTTP dispatch. The API sends cancellation, active input, Browser invalidation
-and connector sync requests to the assigned process over HTTP. Keep the Ably
-group receiver and its token issuer available for older API builds and rollback.
+and connector sync requests to the assigned process over HTTP, including while
+it drains. New processes do not subscribe to an Ably group. Keep the token
+endpoint available until the last older subscriber exits.
 Local execution, Runner output and client realtime are unchanged.
 
 Remote execution requires an official Runner configuration. Independent
@@ -189,10 +190,11 @@ HTTP admission does not confirm execution.
   failures count toward reconciliation errors without preventing provider
   cleanup. A binding may persist until reopen or teardown.
 
-Before switching a publisher, verify route support on all running and draining
-owners. Health alone cannot establish route support. Runner-first rollback
-enforces the [batched control minimum](../../.github/rollback-floors/runner-batched-control)
-even when the target API still publishes over Ably.
+Rollback requires a [Runner with batched HTTP control](../../.github/rollback-floors/runner-batched-control)
+and an [API that sends all four actions over HTTP](../../.github/rollback-floors/runner-http-control-api).
+To restore an older API publisher, first restore dual-capable Runners and
+verify every running and draining owner can receive its messages before
+changing the API floor. A healthy process alone does not prove compatibility.
 
 ## Recover an incomplete mount in a retained Home
 

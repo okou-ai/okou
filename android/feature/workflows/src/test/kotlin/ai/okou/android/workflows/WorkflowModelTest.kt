@@ -364,6 +364,7 @@ internal abstract class WorkflowModelTestFixture {
             }
         var updateInstructions: (suspend (String, UpdateWorkflowRequest) -> WorkflowDetail)? = null
         val toggleRequests = mutableListOf<Pair<String, Boolean>>()
+        val runRequests = mutableListOf<String>()
         val workflowUpdates = mutableListOf<UpdateWorkflowRequest>()
         var detailReads = 0
             private set
@@ -527,7 +528,10 @@ internal abstract class WorkflowModelTestFixture {
 
         override suspend fun chatAutomations(threadId: String) = chatRead(threadId)
 
-        override suspend fun runAutomation(id: String) = manualRun(id)
+        override suspend fun runAutomation(id: String): WorkflowRunResponse {
+            runRequests += id
+            return manualRun(id)
+        }
 
         override suspend fun workflowAutomation(id: String): WorkflowAutomation =
             error("Unexpected automation read")
@@ -870,6 +874,29 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         )
     }
 
+    @Test
+    fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
+        val active = service.boundRule()
+        service.chatRead = { listOf(active) }
+        visitChat()
+        val rule = openRule(active.copy(workflow = null))
+        advance(590_000)
+        service.toggle = { _, _ -> rule.paused() }
+        toggleAndRun(rule)
+        assertEquals(listOf(rule.paused()), automations)
+        showDirectory(false)
+
+        advance(10_001)
+        model.showChatAutomations("one")
+        assertNull(chatState.rules)
+        model.showChatAutomations(null)
+        val _ = service.holdDetail()
+        openWorkflow(tab = Tab.Automations)
+        assertNull(ui.detail)
+    }
+}
+
+internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
     private fun WorkflowTestScope.leaveChatDuringRun(
         target: WorkflowAutomationVariant1,
         sibling: WorkflowAutomationVariant1? = null,
@@ -898,6 +925,62 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         assertEquals(listOf(moved), chatState.rules)
         assertNull(chatState.outcome)
+    }
+
+    private fun WorkflowTestScope.deliverRunDuringChatRetry(
+        target: WorkflowAutomationVariant1,
+        read: suspend (String) -> List<WorkflowAutomation>,
+    ) {
+        val receipt = leaveChatDuringRun(target)
+        service.chatRead = read
+        showChat("two")
+        advance(1_000)
+        completeAndRun(receipt, WorkflowRunResponse("two", null))
+    }
+
+    @Test
+    fun movedRunKeepsTheOpenChatsRetryDeadlineAndAttemptLimit() = workflowTest {
+        val target = service.boundRule()
+        val attempts = mutableListOf<Long>()
+        deliverRunDuringChatRetry(target) {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        advance(26_000)
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertTrue(chatState.failure is WorkflowReadFailure.Failed)
+        assertEquals(listOf(target.id), service.runRequests)
+    }
+
+    @Test
+    fun scheduledRetryPublishesTheMovedRule() = workflowTest {
+        val target = service.boundRule()
+        val moved = target.copy(chatThreadId = "two")
+        val attempts = mutableListOf<Long>()
+        deliverRunDuringChatRetry(target) {
+            attempts += currentTime
+            if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+            listOf(moved)
+        }
+        advance(8_000)
+
+        assertEquals(listOf(0L, 9_000L), attempts)
+        assertEquals(listOf(moved), chatState.rules)
+        assertEquals(listOf(target.id), service.runRequests)
+    }
+
+    @Test
+    fun switchingChatsAfterAMovedRunDoesNotInheritTheRetryDelay() = workflowTest {
+        val target = service.boundRule()
+        val other = target.copy(id = "other", chatThreadId = "three")
+        deliverRunDuringChatRetry(target) { threadId ->
+            if (threadId == "two") throw httpError(429, retryAfter = 9)
+            listOf(other)
+        }
+        showChat("three")
+
+        assertEquals(listOf(other), chatState.rules)
     }
 
     @Test
@@ -941,27 +1024,6 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(listOf(moved), rulesFor())
         awaitFailedChatRefresh()
         assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
-    }
-
-    @Test
-    fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
-        val active = service.boundRule()
-        service.chatRead = { listOf(active) }
-        visitChat()
-        val rule = openRule(active.copy(workflow = null))
-        advance(590_000)
-        service.toggle = { _, _ -> rule.paused() }
-        toggleAndRun(rule)
-        assertEquals(listOf(rule.paused()), automations)
-        showDirectory(false)
-
-        advance(10_001)
-        model.showChatAutomations("one")
-        assertNull(chatState.rules)
-        model.showChatAutomations(null)
-        val _ = service.holdDetail()
-        openWorkflow(tab = Tab.Automations)
-        assertNull(ui.detail)
     }
 }
 
