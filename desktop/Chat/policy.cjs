@@ -42,6 +42,7 @@ function permissionRequestHandler(contents, origin) {
         details.isMainFrame &&
         internal(details.requestingUrl, origin) &&
         (microphone ||
+          permission === "fullscreen" ||
           permission === "notifications" ||
           permission === "clipboard-sanitized-write"),
     );
@@ -104,10 +105,11 @@ function configureNavigation(
     child.on("will-attach-webview", (event) => event.preventDefault());
   });
   contents.session.setPermissionCheckHandler(
-    (wc, permission, url) =>
+    (wc, permission, url, details) =>
       wc === contents &&
       internal(url, origin) &&
-      ["media", "notifications"].includes(permission),
+      (["media", "notifications"].includes(permission) ||
+        (permission === "fullscreen" && details.isMainFrame)),
   );
   contents.session.setPermissionRequestHandler(
     permissionRequestHandler(contents, origin),

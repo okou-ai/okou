@@ -1,6 +1,6 @@
 "use strict";
 
-// PR runner only. Exercise the packaged preload, navigation and menu code with a
+// PR runner only. Exercise the packaged preload, permissions and menus with a
 // local fixture, without a workspace, account, server or real attachment.
 const assert = require("node:assert/strict");
 const { readFileSync, mkdtempSync } = require("node:fs");
@@ -16,6 +16,7 @@ const { configureNavigation, canNavigate } = require(
 const origin = "https://chat.example.test";
 const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
 <img src="/thumb.png" draggable="false">
+<video controls playsinline></video>
 <script>
 const image = document.querySelector("img");
 image.addEventListener("contextmenu", async e=>{
@@ -59,6 +60,25 @@ async function checkNavigation(win) {
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
   assert.deepEqual(opened, links);
   console.log("Separate links preserved the original page and draft");
+}
+
+async function checkVideoFullscreen(win) {
+  const wc = win.webContents;
+  const entered = once(win, "enter-full-screen");
+  await wc.executeJavaScript(
+    'document.querySelector("video").requestFullscreen()',
+    true,
+  );
+  await entered;
+  assert.equal(
+    await wc.executeJavaScript("document.fullscreenElement?.tagName"),
+    "VIDEO",
+  );
+  const left = once(win, "leave-full-screen");
+  await wc.executeJavaScript("document.exitFullscreen()");
+  await left;
+  assert.equal(await wc.executeJavaScript("document.fullscreenElement"), null);
+  console.log("Chat video entered and exited fullscreen");
 }
 
 async function run() {
@@ -135,6 +155,7 @@ async function run() {
   await wc.loadURL(origin);
   win.focus();
   await checkNavigation(win);
+  await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(
     "image.decode().then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))",
@@ -206,7 +227,7 @@ async function run() {
 }
 app.enableSandbox();
 setTimeout(() => {
-  console.error("Chat navigation or context menu check timed out");
+  console.error("Chat navigation, fullscreen or context menu check timed out");
   app.exit(1);
 }, 20000);
 run().catch((error) => {
