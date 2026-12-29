@@ -56,6 +56,7 @@ import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.restoreOrClearFocus
@@ -70,6 +71,8 @@ import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.SettingsFocusAction
 import ai.okou.android.settings.SettingsPageAvailability
+import ai.okou.android.settings.SettingsPlaceholder
+import ai.okou.android.settings.SettingsReadError
 import ai.okou.android.settings.SettingsReturnFocus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
@@ -653,10 +656,10 @@ private fun ColumnScope.WorkspaceSettingsContent(
             )
         }
         SettingsDestination.ModelUsage -> {
-            if (settings != null && pages.showModelUsage) {
+            if (redirect == null) {
                 ModelUsagePage(
                     workspaceName = workspaceName,
-                    model = settings.modelUsage,
+                    model = settings?.modelUsage?.takeIf { pages.showModelUsage },
                     timezone = confirmedTimezone,
                     startupReadFailed = startupReadFailed,
                 )
@@ -679,6 +682,19 @@ private fun ColumnScope.WorkspaceSettingsContent(
                         }
                     },
                 )
+            } else if (redirect == null) {
+                if (startupReadFailed) SettingsReadError()
+                else {
+                    SettingsPlaceholder(
+                        loadingLabel =
+                            stringResource(SettingsR.string.settings_feature_switches_refreshing),
+                        visible =
+                            rememberContentPresentationSkeleton(
+                                settingsState?.conversationOptions?.initialReadStartedAt,
+                                preparing = true,
+                            ),
+                    )
+                }
             }
         }
         SettingsDestination.FeatureSwitches -> {

@@ -96,6 +96,14 @@ Applied it to this device.` On iOS keep appearance on the device and AI consent
 per account, refreshing workspace resources on opening Settings and foreground
 return.
 
+When Android restores [Developer options](developer-options.md) or
+[Model usage](models.md#model-usage) with access still unknown, keep Back
+available and follow [first-read feedback](../shared/state-and-feedback.md#content-reads).
+Keep diagnostics and usage data hidden and the usage filters disabled until
+access is granted. Continue the same loading feedback through the first usage
+read. If access is denied or the initial access check fails, return to Settings
+with keyboard focus on `Account and security` or `Subscriptions`, respectively.
+
 ### Usage filters
 
 [Model usage](models.md#model-usage) and
@@ -250,6 +258,9 @@ and selectable license text. Back restores search, scroll and focus.
 
 - Check group order, conditional entries, navigation, Back and focus in both
   presentations.
+- Restore Developer options and Model usage during a slow access check. Verify
+  Back, unavailable actions, uninterrupted loading on grant and return focus
+  on denial or failure.
 - Change appearance and language with a draft open. Confirm independent
   recovery for failed preferences.
 - Check partial Suggestions, source controls and Morning Brief repair after a

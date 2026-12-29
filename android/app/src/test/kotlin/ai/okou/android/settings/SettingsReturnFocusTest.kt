@@ -467,6 +467,92 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
+    fun restoredDeveloperOptionsWaitsForAccessAndReturnsToAccountOnRevocation() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            awaitLabel("Feature switches", 5_000)
+
+            val loading = desc("Refreshing feature switches")
+            fun checkPending() {
+                assertDisplayedWithout("Developer options", "Build commit", "Feature switches")
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            awaitLabel("Feature switches", 5_000).assertIsEnabled()
+            loading.assertDoesNotExist()
+
+            app.settings.enabledFeatureSwitches = emptyList()
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            waitExists(hasText("Account and security") and isFocused(), 5_000)
+            assertMissing("Developer options", "Feature switches")
+            loading.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun restoredModelUsageKeepsLoadingUntilDataArrivesAndReturnsToSubscriptionsOnCheckFailure() {
+        app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Model usage", 5_000))
+            awaitLabel("170K", 5_000)
+
+            val loading = desc("Refreshing model usage")
+            fun checkPending() {
+                assertDisplayedWithout("Model usage", "170K", "Total tokens")
+                text("Today").assertIsDisplayed().assertIsNotEnabled()
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            val usage = LatchGate()
+            app.transport.interceptCommandPath("/api/usage/subscription-tokens") {
+                usage.hold(10)
+                null
+            }
+            releaseLatches(usage.release) {
+                restoreWithPendingAccess(replaceSession) {
+                    checkPending()
+                    assertEquals(1L, usage.started.count)
+                }
+                waitMainIdle("Granted access starts the usage read", 5_000) {
+                    usage.started.count == 0L
+                }
+                text("Today").assertIsEnabled()
+                loading.assertIsDisplayed()
+            }
+            awaitLabel("170K", 5_000)
+            loading.assertDoesNotExist()
+
+            val reads = app.settings.modelUsageReads.size
+            restoreWithPendingAccess(replaceSession, failCheck = true, pending = ::checkPending)
+            waitExists(hasText("Subscriptions") and isFocused(), 5_000)
+            assertMissing("Model usage", "170K")
+            loading.assertDoesNotExist()
+            assertEquals(reads, app.settings.modelUsageReads.size)
+        }
+    }
+
+    private fun restoreWithPendingAccess(
+        replaceSession: () -> Unit,
+        failCheck: Boolean = false,
+        pending: () -> Unit,
+    ) {
+        val gate = LatchGate()
+        app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+            gate.hold(10)
+            if (failCheck) errorResponse("BAD_REQUEST", "Unavailable", 400) else null
+        }
+        releaseLatches(gate.release) {
+            replaceSession()
+            waitMainIdle("Restored Settings page checks access", 5_000) { gate.started.count == 0L }
+            desc("Back").assertIsDisplayed().assertIsEnabled()
+            advance(ContentReadFeedbackDelayMillis + 48)
+            pending()
+        }
+    }
+
+    @Test
+    @KeyboardInput
     fun staleSettingsReturnRetiresOnRouteExitAndAccountChange() {
         withSettingsSession { focus, setMode, _, _ ->
             // Opening a chat from Credit usage leaves Settings and retires the pending return.

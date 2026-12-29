@@ -6,6 +6,7 @@ import ai.okou.android.push.*
 import ai.okou.android.push.NotificationPostResult as PostResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -13,11 +14,46 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.time.TestTimeSource
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
 internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
+
+    @Test
+    fun usageReadInheritsTheRemainingAccessDelay() {
+        val waiting = mutableStateOf(true)
+        val state = mutableStateOf(ModelUsageState())
+        compose.mainClock.autoAdvance = false
+        compose.setScaledContent(widthDp = 320, fontScale = 2f) {
+            ModelUsageContent(
+                workspaceName = "Acme",
+                state = state.value,
+                waitingForAccess = waiting.value,
+                onSelectRange = {},
+            )
+        }
+        val loading = desc("Refreshing model usage")
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis / 2)
+        loading.assertDoesNotExist()
+        val filter = text("Today")
+        val bounds = filter.assertIsNotEnabled().getUnclippedBoundsInRoot()
+
+        compose.runOnIdle { Snapshot.withMutableSnapshot { waiting.value = false } }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(bounds, filter.assertIsEnabled().getUnclippedBoundsInRoot())
+        compose.runOnIdle {
+            Snapshot.withMutableSnapshot {
+                state.value =
+                    ModelUsageState(
+                        data = SettingsRead(initialReadStartedAt = TestTimeSource().markNow()),
+                    )
+            }
+        }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis / 2 + 48)
+        loading.assertIsDisplayed()
+    }
 
     @Test
     fun emptyRangeShowsEmDashAndHidesModelSection() {
