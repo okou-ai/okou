@@ -139,8 +139,10 @@ class StatusChatsWidgetPublisher(
     private val authentication: Authentication? = null,
     private val is24HourFormat: () -> Boolean = { false },
 ) {
+    private class PendingWrite(val lastPublished: StatusChatsWidgetSnapshot?)
+
     private val access = Mutex()
-    private var pendingWrite = false
+    private var pendingWrite: PendingWrite? = null
     private var sharedTimeContext: WidgetTimeContext? = null
     private var cleared = false
     private var pendingClear = false
@@ -186,16 +188,26 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 // The saved content survives process death. Only the display context is local.
+                val retry = pendingWrite
                 val saved =
                     when {
-                        pendingWrite || pendingClear -> null
+                        retry != null -> retry.lastPublished
+                        pendingClear -> null
                         store.hasCachedValue -> store.peekCached()
                         else -> store.read()
                     }
                 if (
                     saved == null || snapshot.copy(updatedAtMillis = saved.updatedAtMillis) != saved
                 ) {
-                    writeLocked(snapshot)
+                    // Live workspace data can arrive before authentication finishes initializing.
+                    val initializing = authentication?.state?.value?.initialized == false
+                    writeLocked(snapshot, allowInitializing = initializing)
+                    return@withLock
+                }
+
+                // Reconcile unsettled storage without advancing the visible content timestamp.
+                if (retry != null) {
+                    writeLocked(saved)
                     return@withLock
                 }
 
@@ -249,7 +261,6 @@ class StatusChatsWidgetPublisher(
                         nowMillis = clock(),
                     ) ?: return@withLock false
                 writeLocked(updated)
-                true
             }
         }
 
@@ -297,32 +308,50 @@ class StatusChatsWidgetPublisher(
             if (!beforeRead.initialized || beforeRead.failed) return null
         }
         val snapshot = store.read() ?: return null
-        if (auth == null) return snapshot
-        val latestAuth = auth.state.value
-        if (!latestAuth.initialized || latestAuth.failed) return null
-        if (latestAuth.authorizesWidgetSnapshot(snapshot)) return snapshot
-        clearLocked()
-        return null
+        return snapshot.takeIf { authorizeLocked(it) }
     }
 
-    private suspend fun writeLocked(snapshot: StatusChatsWidgetSnapshot) {
+    private suspend fun authorizeLocked(
+        snapshot: StatusChatsWidgetSnapshot,
+        allowInitializing: Boolean = false,
+    ): Boolean {
+        val auth = authentication?.state?.value ?: return true
+        if (auth.failed) return false
+        if (!auth.initialized) return allowInitializing
+        if (auth.authorizesWidgetSnapshot(snapshot)) return true
+        // A late confirmation must neither restore cleared rows nor erase a newer workspace.
+        val cached = store.peekCached() ?: pendingWrite?.lastPublished
+        if (cached != null && !auth.authorizesWidgetSnapshot(cached)) clearLocked()
+        return false
+    }
+
+    private suspend fun writeLocked(
+        snapshot: StatusChatsWidgetSnapshot,
+        allowInitializing: Boolean = false,
+    ): Boolean {
         currentCoroutineContext().ensureActive()
-        // A failed or cancelled write can leave an uncommitted snapshot in the cache.
-        pendingWrite = true
+        if (!authorizeLocked(snapshot, allowInitializing)) return false
+        // A cancelled write can change the cache without reaching the launcher.
+        if (pendingWrite == null) pendingWrite = PendingWrite(store.peekCached())
         sharedTimeContext = null
         cleared = false
         if (store.write(snapshot)) {
-            pendingWrite = false
+            pendingWrite = null
             pendingClear = false
-            sharedTimeContext = timeContext()
+        } else {
+            // The launcher still receives the new content when only persistence fails.
+            pendingWrite = PendingWrite(snapshot)
         }
+        if (!authorizeLocked(snapshot, allowInitializing)) return false
+        sharedTimeContext = timeContext()
         onChanged(snapshot)
+        return true
     }
 
     private suspend fun clearLocked(notify: Boolean = true): Boolean =
         withContext(NonCancellable) {
             val persisted = store.clear()
-            pendingWrite = false
+            pendingWrite = null
             sharedTimeContext = null
             cleared = persisted
             pendingClear = !persisted
