@@ -578,7 +578,7 @@ test(
       expect.objectContaining({
         channel_id: channelId,
         content:
-          "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: http://localhost:3002/computers",
+          "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: http://localhost:3002/?pnl_type=queue",
         message_reference: expect.objectContaining({
           message_id: secondMention.id,
         }),
