@@ -37,6 +37,7 @@ import { useClerkMembershipHttp } from "./helpers/clerk-http";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -235,7 +236,7 @@ async function installedBot(
     botName,
     avatarUrl: "https://example.com/okou-feishu.png",
   });
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
+  installWorkflowStorageHttp(context);
   await updateFeatureSwitchesForUser(context, admin, {
     [PLATFORMS[platform].featureSwitch]: true,
   });
@@ -674,7 +675,7 @@ async function connectWithRejectedWelcome(
     botName: "Owner Managed Bot",
     avatarUrl: "https://example.com/okou-feishu.png",
   });
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
+  installWorkflowStorageHttp(context);
   const apiOrigin = PLATFORMS[platform].apiOrigin;
   let rejectedKey: string | undefined;
   server.use(
