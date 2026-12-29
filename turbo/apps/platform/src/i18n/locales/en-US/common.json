@@ -1609,7 +1609,7 @@
       },
       "back": "All capabilities",
       "build": {
-        "description": "Code with Okou in a folder on your computer.",
+        "description": "Code with Okou in a folder on your computer. Edit local files, run terminal commands, and ship without leaving your workspace.",
         "title": "Build"
       },
       "capabilities": "Explore Okou capabilities",

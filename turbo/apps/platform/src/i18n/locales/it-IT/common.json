@@ -1623,7 +1623,7 @@
       },
       "back": "Tutte le funzionalità",
       "build": {
-        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
+        "description": "Scrivi codice con Okou in una cartella del tuo computer. Modifica file locali, esegui comandi da terminale e rilascia senza lasciare il tuo spazio di lavoro.",
         "title": "Sviluppa"
       },
       "capabilities": "Cosa può fare Okou?",

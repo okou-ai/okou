@@ -1604,7 +1604,7 @@
       },
       "back": "Semua kemampuan",
       "build": {
-        "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
+        "description": "Tulis kode bersama Okou dalam folder di komputer Anda. Edit file lokal, jalankan perintah terminal, dan kirim perubahan tanpa meninggalkan ruang kerja Anda.",
         "title": "Kembangkan"
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",

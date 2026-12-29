@@ -1604,7 +1604,7 @@
       },
       "back": "返回全部功能",
       "build": {
-        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。直接编辑本地文件、运行终端命令，无需离开工作区即可交付。",
         "title": "开发"
       },
       "capabilities": "Okou 能做什么",

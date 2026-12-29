@@ -1623,7 +1623,7 @@
       },
       "back": "Todos os recursos",
       "build": {
-        "description": "Programe com o Okou em uma pasta no seu computador.",
+        "description": "Programe com o Okou em uma pasta no seu computador. Edite arquivos locais, execute comandos no terminal e entregue sem sair do seu espaço de trabalho.",
         "title": "Desenvolver"
       },
       "capabilities": "O que o Okou pode fazer?",

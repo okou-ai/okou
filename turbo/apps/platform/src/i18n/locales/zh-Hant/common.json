@@ -1604,7 +1604,7 @@
       },
       "back": "返回所有功能",
       "build": {
-        "description": "在電腦上選個資料夾，和 Okou 一起寫程式。",
+        "description": "在電腦上選個資料夾，和 Okou 一起寫程式。直接編輯本機檔案、執行終端機指令，無需離開工作區即可交付。",
         "title": "開發"
       },
       "capabilities": "Okou 能做什麼",
