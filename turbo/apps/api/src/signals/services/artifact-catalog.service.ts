@@ -422,6 +422,7 @@ function insertPublication(
     ),
     environment: env("ENV"),
     type: "artifact.created",
+    catalogProductId: env("OKOU_REWARD_CATALOG_PRODUCT_ID"),
     kind,
     orgId: values.orgId,
     userId: values.authorUserId,
