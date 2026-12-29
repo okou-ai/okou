@@ -154,13 +154,13 @@ Rolling back to a producer without the binding stops delivery.
 
 For eligible successful Runs the API Worker awaits a pending `background_jobs`
 insert and publishes only the terminal event ID on `okou.chat.completion-push.v1`.
-The private chat tail takes that job and checks which configured transports
-have subscriptions. It skips the summary if none do. After generating a shared
-summary, it reads current registrations for the matching native transports so
-a device can refresh its binding while the model runs. Each sender rechecks
-the recipient before delivery. Give the tail the same target-specific `GCP_MTLS`
-and production `APNS` bindings as the API. Failed Runs and standalone Node
-delivery stay inline.
+The private chat tail takes that job and skips summary generation if no
+configured transport has a subscription. After generating one shared summary,
+it checks all configured transports again. A browser or phone can register
+on a previously unused platform while the model runs and receive the alert.
+Each sender rechecks the recipient before delivery. Give the tail the same
+target-specific `GCP_MTLS` and production `APNS` bindings as the API.
+Failed Runs and standalone Node delivery stay inline.
 
 The minute background-job cron picks up at most four missed wake-ups per pass.
 It takes the oldest unexpired notifications first and uses any remaining slots

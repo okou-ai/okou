@@ -17,6 +17,8 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { captureNotificationSummaries } from "./helpers/openrouter";
 import { createWebPushProvider } from "./helpers/web-push";
 import {
   createChatEventsFixture,
@@ -261,7 +263,9 @@ function setupActor(
 
   async function requestCompletion(
     run: Awaited<ReturnType<typeof launchRun>>,
-    outcome: { readonly exitCode: 0 } | { readonly exitCode: 1; error: string },
+    outcome:
+      | { readonly exitCode: 0; readonly lastEventSequence?: number }
+      | { readonly exitCode: 1; error: string },
   ) {
     const response = await host.request("/api/webhooks/run/complete", {
       method: "POST",
@@ -423,6 +427,67 @@ describe("Android FCM push delivery", () => {
     await delivery;
     expect(fcm.impersonations).toHaveLength(1);
     expect(fcm.fcmRequests).toHaveLength(0);
+  });
+
+  it("includes the first Android and iOS registrations added during the summary with Web in the foreground", async () => {
+    const apns = createApnsFixture(context);
+    const fcm = setupGoogleFcmMocks(apns.handler);
+    const { actor, launchRun, requestCompletion, deliver } = setupActor(
+      member,
+      fcm.host,
+    );
+    const web = await createWebPushProvider(context);
+    const browser = await web.subscribe(actor);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: actor.userId }],
+    });
+    const started = createDeferredPromise<void>(context.signal);
+    const resume = createDeferredPromise<void>(context.signal);
+    const summaries = captureNotificationSummaries(() => {
+      started.resolve();
+      return resume.promise;
+    });
+    const run = await launchRun("Prepare a report");
+    await createWebhookCallbackApi(context).requestAgentEvents(
+      {
+        runId: run.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: { content: [{ type: "text", text: "Report" }] },
+          },
+        ],
+      },
+      run.webhookHeaders,
+      [200],
+    );
+    await requestCompletion(run, { exitCode: 0, lastEventSequence: 0 });
+
+    const delivery = deliver();
+    await started.promise;
+    const android = await registerAndroidDevice(actor);
+    const ios = await registerIosPush(context, actor);
+    resume.resolve();
+    await delivery;
+    await deliver();
+    expect(summaries).toHaveLength(1);
+    expect(browser.readPushUrls()).toStrictEqual([]);
+    expect(fcm.fcmRequests).toMatchObject([
+      { body: { message: { token: android.fcmToken } } },
+    ]);
+    expect(
+      JSON.parse(fcm.fcmRequests[0]?.body.message.data.okou ?? "{}"),
+    ).toMatchObject({ runId: run.runId, body: "Original report ready" });
+    expect(apns.requests).toMatchObject([
+      {
+        path: `/3/device/${ios.deviceToken}`,
+        payload: {
+          aps: { alert: { body: "Original report ready" } },
+          okou: { runId: run.runId },
+        },
+      },
+    ]);
   });
 
   it("sends only a cleared iOS badge when the thread is muted during the membership check", async () => {

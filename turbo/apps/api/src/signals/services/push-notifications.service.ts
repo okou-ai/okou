@@ -21,7 +21,7 @@ import {
   isClerkSessionCheckUnavailable,
 } from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
-import { and, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { projects } from "@okouai/db/schema/project";
@@ -169,7 +169,7 @@ function threadAllowsPush(thread: PushThread) {
 }
 
 const preparePushTargets$ = command(
-  async ({ get, set }, run: RunPush, signal: AbortSignal) => {
+  async ({ get }, run: RunPush, signal: AbortSignal) => {
     const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
     const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
     const web = publicKey && privateKey ? { publicKey, privateKey } : undefined;
@@ -208,27 +208,51 @@ const preparePushTargets$ = command(
           eq(androidPushRegistrations.enabled, true),
         ),
       );
+    const iosSubscribed = exists(iosRegistrations);
     const androidSubscribed = fcmConfigured
       ? exists(androidRegistrations)
       : sql`false`;
-    // Check only for candidates here. The same installation can re-register
-    // while the model is generating the shared notification summary.
+    const thread = pushThreadCondition(run);
+    let summary: string | null = null;
+    if (run.status === "completed" && run.lastResultText) {
+      // Only decide whether to generate a summary. A platform can gain its
+      // first subscription while the model is running.
+      const [subscribed] = await db
+        .select({ id: chatThreads.id })
+        .from(chatThreads)
+        .where(and(thread, or(webSubscribed, iosSubscribed, androidSubscribed)))
+        .limit(1);
+      signal.throwIfAborted();
+      if (!subscribed) {
+        return;
+      }
+      summary = await generateChatNotificationSummary(
+        await get(openRouterKey$),
+        {
+          prompt: run.prompt,
+          resultText: run.lastResultText,
+          runId: run.runId,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+
     const [channels] = await db
       .select({
         web: webSubscribed.mapWith(pgBooleanDecoder),
-        ios: exists(iosRegistrations).mapWith(pgBooleanDecoder),
+        ios: iosSubscribed.mapWith(pgBooleanDecoder),
         android: androidSubscribed.mapWith(pgBooleanDecoder),
       })
       .from(chatThreads)
-      .where(pushThreadCondition(run))
+      .where(thread)
       .limit(1);
     signal.throwIfAborted();
     if (!channels || (!channels.web && !channels.ios && !channels.android)) {
       return;
     }
 
-    const delivery = await set(buildRunPush$, run, signal);
-    signal.throwIfAborted();
+    const delivery = buildRunPush(run, summary);
     const ios = channels.ios ? await iosRegistrations : [];
     signal.throwIfAborted();
     const android = channels.android ? await androidRegistrations : [];
@@ -310,34 +334,24 @@ function iosUnreadBadge(userId: string) {
   );
 }
 
-const buildRunPush$ = command(
-  async ({ get }, run: RunPush, signal: AbortSignal): Promise<PushDelivery> => {
-    const { runId, threadId, userId, orgId, prompt, status } = run;
-    const summary =
-      run.status === "completed" && run.lastResultText
-        ? await generateChatNotificationSummary(
-            await get(openRouterKey$),
-            { prompt, resultText: run.lastResultText, runId },
-            signal,
-          )
-        : null;
-    return {
-      runId,
-      threadId,
-      userId,
-      orgId,
-      status,
-      notification: {
-        title: prompt.slice(0, 60),
-        body:
-          run.status === "failed"
-            ? `Task failed: ${run.displayErrorMessage.slice(0, 80)}`
-            : (summary ?? "Your task is complete"),
-        url: `/chats/${threadId}`,
-      },
-    };
-  },
-);
+function buildRunPush(run: RunPush, summary: string | null): PushDelivery {
+  const { runId, threadId, userId, orgId, prompt, status } = run;
+  return {
+    runId,
+    threadId,
+    userId,
+    orgId,
+    status,
+    notification: {
+      title: prompt.slice(0, 60),
+      body:
+        run.status === "failed"
+          ? `Task failed: ${run.displayErrorMessage.slice(0, 80)}`
+          : (summary ?? "Your task is complete"),
+      url: `/chats/${threadId}`,
+    },
+  };
+}
 
 /**
  * Send push notifications to all registered devices for a user.

@@ -21,6 +21,7 @@ import {
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { createRunEstimatesFixture } from "../signals/routes/__tests__/helpers/run-estimates-fixture";
 import {
+  captureNotificationSummaries,
   OPENROUTER_URL,
   openRouterTextRequest,
   openRouterTextResponse,
@@ -563,18 +564,7 @@ async function completeReportForPush(onSummary?: () => Promise<void>) {
   const apns = createApnsProvider(context);
   const host = workerHost({ apnsProvider: apns.handler });
   const trace = captureCompletionPushes();
-  const summaries: string[] = [];
-  server.use(
-    http.post(OPENROUTER_URL, async ({ request }) => {
-      const parsed = openRouterTextRequest(await request.json());
-      if (parsed.messages[0]?.content.includes("short notification sentence")) {
-        summaries.push(parsed.messages[1]?.content ?? "");
-        await onSummary?.();
-        return openRouterTextResponse("Original report ready");
-      }
-      return openRouterTextResponse("Report");
-    }),
-  );
+  const summaries = captureNotificationSummaries(onSummary);
   const prompt = "Prepare the quarterly report for the board";
   const run = await member.launchChatRun({ prompt });
   const headers = { authorization: `Bearer ${run.execution.sandboxToken}` };
@@ -730,6 +720,23 @@ async function prepareIosPushWithDelayedSummary() {
   const device = await registerIosPush(context, report.actor);
   return { ...report, device, started, resume };
 }
+
+test("completion includes the first Web subscription added during the summary", async () => {
+  const { member, host, trace, summaries, apns, run, started, resume } =
+    await prepareIosPushWithDelayedSummary();
+  const web = await createWebPushProvider(context);
+  const browser = await web.subscribe(createBddApi(context).user());
+  const delivery = host.tail([trace]);
+  await started.promise;
+  await browser.register(member.actor);
+  resume.resolve();
+  await delivery;
+  expect(summaries).toHaveLength(1);
+  expect(browser.readPushUrls()).toStrictEqual([
+    `${env("APP_URL")}/chats/${run.threadId}`,
+  ]);
+  expect(apns.requests).toHaveLength(1);
+});
 
 test("clearing the iOS badge during the summary preserves the alert with a zero badge", async () => {
   const { actor, host, trace, apns, device, started, resume } =
