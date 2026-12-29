@@ -15,7 +15,7 @@ use crate::resource_budget::ResourceBudget;
 use crate::status::StatusTracker;
 use crate::tests::status_active_run_records;
 use runner_lifecycle::active_runs::ActiveRuns;
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use runner_types::ids::RunId;
 use tracing_subscriber::prelude::*;
 use tracing_test_support::CapturedEvents;
@@ -513,7 +513,7 @@ struct CleanupPanickedJobFixture {
     status_path: std::path::PathBuf,
     status: Arc<StatusTracker>,
     idle_pool: SharedIdlePool,
-    tokens: RunCancellationRegistry,
+    tokens: RunControlRegistry,
     orphans: OrphanedActiveRuns,
     _dir: tempfile::TempDir,
 }
@@ -527,7 +527,7 @@ impl CleanupPanickedJobFixture {
             Arc::new(tokio::sync::Mutex::new(IdlePool::new(IdlePoolConfig {
                 max_idle: 10,
             })));
-        let tokens = RunCancellationRegistry::new();
+        let tokens = RunControlRegistry::new();
         let orphans = OrphanedActiveRuns::new();
 
         Self {
@@ -551,7 +551,7 @@ impl CleanupPanickedJobFixture {
         run_id: RunId,
         sandbox_id: SandboxId,
         cleanup_state: RunCleanupState,
-        cancellation: RunCancellationRegistration,
+        cancellation: RunRegistration,
     ) {
         cleanup_panicked_job(
             run_id,

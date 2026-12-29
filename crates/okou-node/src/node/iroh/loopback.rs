@@ -54,8 +54,8 @@ pub(crate) fn start(ctx: Arc<NodeContext>, identity: IrohIdentity, shutdown: Can
                 Some(_) = tasks.join_next() => {}
                 accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
                     let Ok((tcp, _)) = accepted else { break };
-                    if let Some(host) = ctx.node_id() {
-                        tasks.spawn(handle(tcp, host, ctx.clone(), identity.clone(), sessions.clone()));
+                    if let Some(connection_id) = ctx.node_id() {
+                        tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
                     }
                 }
             }
@@ -122,14 +122,14 @@ async fn authorize(
     ws: &mut Socket,
     ctx: &NodeContext,
     identity: &IrohIdentity,
-    host: &str,
+    connection_id: &str,
     challenge: Uuid,
 ) -> Option<(iroh::Endpoint, iroh::EndpointAddr)> {
     let nonce = Uuid::new_v4();
-    let proof = format!("okou-loopback-v3\n{host}\n{challenge}\n{nonce}");
+    let proof = format!("okou-loopback-v3\n{connection_id}\n{challenge}\n{nonce}");
     let signature = identity.secret_key().sign(proof.as_bytes());
     ws.send(Message::text(json!({
-        "hostId": host, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
+        "hostId": connection_id, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
     }).to_string())).await.ok()?;
 
     // Dial only the signed target, never arbitrary URLs supplied by a web page.
@@ -142,7 +142,7 @@ async fn authorize(
     let grant = claims.bridge?;
     if nonce != grant.nonce
         || claims.service != Some(Service::Control)
-        || ctx.node_id().as_deref() != Some(host)
+        || ctx.node_id().as_deref() != Some(connection_id)
     {
         return None;
     }
@@ -168,7 +168,7 @@ async fn authorize(
 
 async fn handle(
     tcp: TcpStream,
-    host: String,
+    connection_id: String,
     ctx: Arc<NodeContext>,
     identity: IrohIdentity,
     sessions: Sessions,
@@ -188,7 +188,7 @@ async fn handle(
     let revoke = ctx.session_token();
     let Ok(Some((endpoint, target))) = timeout(
         HANDSHAKE,
-        authorize(&mut ws, &ctx, &identity, &host, challenge),
+        authorize(&mut ws, &ctx, &identity, &connection_id, challenge),
     )
     .await
     else {

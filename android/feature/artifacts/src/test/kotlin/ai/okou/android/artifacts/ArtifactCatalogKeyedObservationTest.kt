@@ -674,6 +674,36 @@ class ArtifactCatalogKeyedObservationTest {
     }
 
     @Test
+    fun chatRevalidationClearsBothMissingAndSharedDenialAfterSwitchingChats() {
+        val personalStatus = AtomicInteger(404)
+        withKeyedCatalog(
+            catalogStatus = {
+                when (it) {
+                    chatA -> personalStatus.get()
+                    null -> 403
+                    else -> 200
+                }
+            },
+        ) {
+            val directory = model.directory().also { owners.put("directory", it) }
+            model.setActive(true, qA)
+            awaitFailure(qA, fMissing)
+            directory.setActive(true)
+            awaitFailure(qA, fDenied)
+
+            personalStatus.set(200)
+            reenter(qA)
+            awaitCatalog(qA, clear = true)
+            switchCatalog(qB, clear = true)
+
+            val recovered = catalog(qA)
+            assertNull(recovered.failedRead)
+            assertEquals(listOf("art-$chatA"), recovered.itemIds())
+            assertEquals(fDenied, directory.observeCatalog(qAll).value.failedRead)
+        }
+    }
+
+    @Test
     fun keyedPreviewLinkEditorsEvictOnUnavailableChatAndPreserveSharedCacheOnChildClear() {
         val cachedId = "10000000-1000-4000-8000-000000000202"
         val healthyId = "10000000-1000-4000-8000-000000000203"
@@ -727,16 +757,8 @@ class ArtifactCatalogKeyedObservationTest {
                 assertTrue(previewReqs.isEmpty())
                 assertEditorEvicted(directEd, directSrc)
 
-                fun borrow() =
-                    ArtifactCatalogModel(
-                        api.artifacts,
-                        sharedInlineImages = model.inlineImages,
-                        sharedLinkEditors = model.linkEditors,
-                    ) {
-                        throw AssertionError("Unexpected session failure", it)
-                    }
-                val child = borrow()
-                val sibling = borrow()
+                val child = model.directory()
+                val sibling = model.directory()
                 owners.put("child", child, childOwners)
                 owners.put("sibling", sibling, siblingOwners)
 

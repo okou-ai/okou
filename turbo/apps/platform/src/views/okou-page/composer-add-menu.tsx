@@ -372,7 +372,7 @@ export function ComposerAddMenu({
             size="icon-sm"
             iconSize="md"
             shape={shape}
-            className="shrink-0"
+            className="shrink-0 @max-[20rem]/composer:w-7"
             aria-label={label}
           />
         }

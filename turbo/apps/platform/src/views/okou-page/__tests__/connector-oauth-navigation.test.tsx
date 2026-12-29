@@ -6,6 +6,7 @@ import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { acme, design } from "./switcher-directory-fixture.ts";
 import {
@@ -92,6 +93,81 @@ test.each([
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   },
 );
+
+test.each([
+  ["app.okou.ai", "ai.okou.desktop"],
+  ["staging-app.omby.ai", "ai.okou.desktop.dev"],
+] as const)(
+  "a signed-out browser hands only a one-time Desktop ticket back from %s",
+  async (host, scheme) => {
+    const navigation = context.mocks.browser.locationAssign();
+    context.mocks.api(
+      connectorOAuthCompletionContract.submitReturn,
+      ({ body, respond }) => {
+        expect(body.query).toStrictEqual({
+          code: "port-code",
+          state: "review",
+        });
+        return respond(200, { attemptId, ticket, desktopReturn: true });
+      },
+    );
+    await setupPage({
+      context,
+      auth: null,
+      host,
+      path: "/connectors/github/callback?state=review&code=port-code",
+    });
+    const destination =
+      scheme + "://connector-authorization/" + attemptId + "#ticket=" + ticket;
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      destination,
+    );
+    expect(navigation.calls).toStrictEqual([destination]);
+    expect(location.search + location.hash).toBe("");
+    expect(screen.queryByText("Connected")).toBeNull();
+  },
+);
+
+test("Desktop can cancel a browser connection without opening a popup or waiting for a receipt", async () => {
+  const authorizationUrl = "https://stripe.example.test/approval";
+  const provider = context.mocks.deferred<null>();
+  const open = vi.fn<(id: string, url: string) => Promise<string | null>>(
+    () => {
+      return provider.promise;
+    },
+  );
+  const cancel = vi.fn<(id: string) => void>(() => {
+    provider.resolve(null);
+  });
+  desktop(undefined, undefined, { open, cancel });
+  const popup = context.mocks.browser.open(null);
+  mockPublicConnectorStatus(context, [
+    catalogConnector({
+      slug: "stripe",
+      label: "Stripe",
+      method: browserAuthMethod(),
+    }),
+  ]);
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ request, respond }) => {
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton("Connect Stripe"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, authorizationUrl);
+  });
+  expect(popup.calls).toStrictEqual([]);
+  click(await findButton("Cancel"));
+  await expect(
+    findEnabledButton("Connect Stripe"),
+  ).resolves.toBeInTheDocument();
+  expect(cancel).toHaveBeenCalledWith(attemptId);
+});
 
 const originalToken = "original-token";
 

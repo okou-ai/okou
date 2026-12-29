@@ -666,15 +666,21 @@ impl StagedFile {
         file: &fs::File,
         target: &Path,
         mode: WriteMode,
-        creation_mode: Option<Mode>,
+        attributes: Option<FileAttributes>,
+        cancelled: &CancellationToken,
     ) -> Result<Option<String>> {
+        if let Some(attrs) = &attributes {
+            file.set_modified(attrs.modified)?;
+        }
+        file.sync_all()?;
+        check_active(cancelled)?;
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
         check_parent(target, &self.directory.handle)?;
         // As with PUT replacements, only grant access after syncing the bytes
         // and checking that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
-            && let Some(requested) = creation_mode
+            && let Some(requested) = attributes.map(|a| a.mode)
         {
             self.apply_creation_mode(file, requested)?;
         }
@@ -813,11 +819,72 @@ impl Destination {
         }
     }
 
-    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
-        let mode = match self.existing {
+    fn mode(&self) -> WriteMode {
+        match &self.existing {
             None => WriteMode::Create,
-            Some(meta) => WriteMode::IfVersion(local::FileVersion::from(&meta).token()),
+            Some(meta) => WriteMode::IfVersion(local::FileVersion::from(meta).token()),
+        }
+    }
+
+    // With O_TMPFILE the kernel applies this directory's creation permissions
+    // to the real file without exposing a staging name. linkat is exclusive.
+    #[cfg(target_os = "linux")]
+    fn create_unnamed(
+        &self,
+        data: &[u8],
+        attrs: &FileAttributes,
+        cancelled: &CancellationToken,
+    ) -> Result<bool> {
+        use rustix::fs::{AtFlags, OFlags, linkat, openat};
+        use rustix::io::Errno;
+        let dir = &self.directory.handle;
+        let mut file = match openat(
+            dir,
+            ".",
+            OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
+            attrs.mode,
+        ) {
+            Ok(fd) => fs::File::from(fd),
+            // Linux filesystems differ in anonymous inode support.
+            Err(Errno::OPNOTSUPP | Errno::INVAL | Errno::ISDIR | Errno::NOENT) => return Ok(false),
+            Err(error) => return Err(error.into()),
         };
+        std::io::Write::write_all(&mut file, data)?;
+        file.set_modified(attrs.modified)?;
+        file.sync_all()?;
+        check_active(cancelled)?;
+        check_parent(&self.path, dir)?;
+        let name = self.path.file_name().ok_or(Error::PermissionDenied)?;
+        match linkat(&file, "", dir, name, AtFlags::EMPTY_PATH) {
+            Ok(()) => Ok(true),
+            // Some kernels allow O_TMPFILE but restrict AT_EMPTY_PATH. The
+            // anonymous file was never linked, so named staging is still safe.
+            Err(Errno::NOENT | Errno::PERM | Errno::OPNOTSUPP | Errno::INVAL) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    // Process buffered entries directly on a batch worker.
+    pub(super) fn publish_bytes(
+        self,
+        data: &[u8],
+        attrs: FileAttributes,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        check_active(cancelled)?;
+        #[cfg(target_os = "linux")]
+        if self.existing.is_none() && self.create_unnamed(data, &attrs, cancelled)? {
+            return Ok(());
+        }
+        let mode = self.mode();
+        let (stage, mut file) = StagedFile::create(self.directory, Mode::RUSR | Mode::WUSR)?;
+        std::io::Write::write_all(&mut file, data)?;
+        stage.publish(&file, &self.path, mode, Some(attrs), cancelled)?;
+        Ok(())
+    }
+
+    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
+        let mode = self.mode();
         tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
             .await
             .map_err(io::Error::from)?
@@ -856,14 +923,9 @@ impl Upload {
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
-            if let Some(attrs) = &attributes {
-                file.set_modified(attrs.modified)?;
-            }
-            file.sync_all()?;
-            check_active(cancelled)?;
-            let version =
-                self.stage
-                    .publish(&file, &self.path, self.mode, attributes.map(|a| a.mode))?;
+            let version = self
+                .stage
+                .publish(&file, &self.path, self.mode, attributes, cancelled)?;
             let Some(host) = self.host else {
                 return Ok(version);
             };

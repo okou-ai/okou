@@ -75,7 +75,7 @@ import {
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const ENTRY_CLASS_NAME =
-  "h-8 gap-2 rounded-surface-compact border border-surface-border bg-card px-[11px] text-foreground shadow-surface data-popup-open:bg-state-hover";
+  "h-8 min-w-0 gap-2 rounded-surface-compact border border-surface-border bg-card px-[11px] text-foreground shadow-surface data-popup-open:bg-state-hover";
 
 function QuestRing({ completed, total }: { completed: number; total: number }) {
   const fraction = completed / total;
@@ -809,7 +809,7 @@ function GetStartedEntrySkeleton() {
       )}
     >
       <QuestRing completed={0} total={1} />
-      <span className="text-[13px] font-medium">
+      <span className="truncate text-[13px] font-medium">
         {t(($) => {
           return $.chat.homePage.getStarted.title;
         })}
@@ -889,7 +889,7 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
     return (
       <>
         <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="text-[13px] font-medium">
+        <span className="truncate text-[13px] font-medium">
           {t(($) => {
             return $.chat.homePage.getStarted.title;
           })}
@@ -900,7 +900,7 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
   return (
     <>
       <QuestRing completed={counter.completed} total={counter.total} />
-      <span className="text-[13px] font-medium">
+      <span className="truncate text-[13px] font-medium">
         {t(($) => {
           return $.chat.homePage.getStarted.title;
         })}

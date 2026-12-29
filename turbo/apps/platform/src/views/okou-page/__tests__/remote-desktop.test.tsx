@@ -1726,6 +1726,43 @@ test("folding a desktop releases input and restores the same viewer in view-only
   });
 });
 
+test("the desktop toolbar can fold the panel without closing it and close it after reopening", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  const input = await within(panel).findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  click(await findFastControl("button", "Toggle right panel", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeVisible();
+  });
+  const reopen = await findFastControl("button", "Toggle right panel");
+  expect(reopen).toHaveAttribute("aria-pressed", "false");
+  click(reopen);
+  await waitFor(() => {
+    expect(panel).toBeVisible();
+  });
+  expect(within(panel).getByLabelText("Remote input")).toHaveTextContent(
+    "View only",
+  );
+  click(await findFastControl("button", "Close", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+});
+
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);

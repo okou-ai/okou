@@ -80,7 +80,7 @@ import {
   insertConnectorOAuthState$,
   type StoredBuiltinOAuthState,
 } from "./connector-oauth-state.service";
-import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "./connector-runtime-wakeup.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -329,7 +329,7 @@ const publishAutomaticConnectionSignals$ = command(
         connectorSlug: args.connectorSlug,
       }),
       set(
-        publishConnectorRuntimeSyncWakeups$,
+        wakeConnectorRuntimes$,
         {
           scope: { orgId: args.orgId, userId: args.userId },
           targets: [{ kind: "builtin", connectorSlug: args.connectorSlug }],
@@ -784,8 +784,8 @@ export const completeBuiltinConnectorAutomatic$ = command(
   ): Promise<CompletedBuiltinAutomaticOAuth> => {
     const { stored } = callback;
     const nativeAppReturn = connectorHttpsReturn(stored);
-    // COMMIT may finish after cancellation; publish its wakeup before the
-    // route observes the cancelled request.
+    // A commit can finish after cancellation. Wake the affected runtimes
+    // before the route observes the cancelled request.
     const contract = await set(
       currentBuiltinAutomaticContract$,
       {

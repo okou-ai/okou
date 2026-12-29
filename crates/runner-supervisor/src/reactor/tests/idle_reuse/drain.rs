@@ -196,7 +196,7 @@ async fn job_completing_during_active_draining_is_not_parked() {
         "vm0/default",
         Some(context_with_session(run_id, "sess-late-park")),
     );
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     // Enter Draining with an independently blocked idle cleanup and active job.
     env.drain();
@@ -227,7 +227,7 @@ async fn job_completing_during_active_draining_is_not_parked() {
     assert_eq!(c.unwrap().exit_code, 0);
     // Only the reactor's job-result branch retires this registration. It must
     // progress while the separate idle cleanup still owns its lease.
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     assert_eq!(budget.allocated().2, 1);
 
     assert_eq!(
@@ -280,7 +280,7 @@ async fn soft_drain_resume_opens_parking_before_running_ack() {
         "vm0/default",
         Some(context_with_session(run_id, "sess-soft-resume-race")),
     );
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     env.drain();
     wait_parking_state(

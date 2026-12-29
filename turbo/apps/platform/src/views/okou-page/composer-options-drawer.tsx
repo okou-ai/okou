@@ -8,7 +8,9 @@ import {
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-export function ComposerImageDrawer({
+export type ComposerOptionLayout = "inline" | "popover" | "drawer";
+
+export function ComposerOptionsDrawer({
   trigger,
   label,
   children,

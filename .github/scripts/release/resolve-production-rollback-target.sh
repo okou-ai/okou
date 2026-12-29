@@ -18,7 +18,7 @@ readonly CHAT_INDICATORS_CHANGED_PUBLISHER_COMMIT=ac0609591b2a0a5f159afb50b7561d
 # #40232 installs Pi's runtime with Runner. URL-free APIs cannot serve earlier
 # Guests during the Runner-first rollback interval, even for an older API target.
 readonly BUNDLED_ONLY_CLI_RUNNER_COMMIT=dfff1605013103371cd90962ee5b54c80fc93140
-# Rollback starts Runner before switching API. Its CLI must already read
+# Runner can roll back before the API. Its CLI must already read
 # standalone and Android connections in the Run directory (#58877).
 readonly REMOTE_DIRECTORY_READER_COMMIT=dd2aafc0a6287cf153965e2fda3db78d192781a4
 readonly DIRECT_DISPATCH_GZIP_READER_COMMIT=dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290
@@ -141,7 +141,7 @@ readonly RUN_REFERENCE_PREPARATION_PATH=.github/rollback-floors/run-reference-pr
 # #41393 prepared inline file injection before release 2 emits it.
 readonly AGENT_INSTRUCTIONS_RUNNER_READER_COMMIT=da0dc9cd1b21ecdd91200fb1cad8600ee5fdfd29
 # #44189 prepared immutable content publishers and the hash-addressed Runner reader.
-# Rollback starts Runner before API, so both artifacts must retain that preparation.
+# Either rollback can finish first, so both artifacts must retain that preparation.
 readonly CONTENT_BUNDLE_PREPARATION_COMMIT=fc8f99468cc7946843620ff655ae22c09f9cb2ae
 readonly CONTENT_BUNDLE_REFERENCE_ONLY_API_PATH=.github/rollback-floors/content-bundle-reference-only-api
 readonly SEED_SKILL_BUNDLE_ONLY_API_PATH=.github/rollback-floors/seed-skill-bundle-only-api
@@ -283,7 +283,7 @@ if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
 fi
 
-# Draining HTTP-only Runners can still own Runs when the API rolls back.
+# Draining Runners still need HTTP controls for their active Runs after API rollback.
 if ! runner_control_floor=$(git show origin/main:.github/rollback-floors/runner-http-control-api) ||
   [[ ! "$runner_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$runner_control_floor" origin/main; then
@@ -2150,14 +2150,14 @@ fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
-# During Runner-first rollback the serving API still sends batched invalidations.
+# Runner can roll back first, so the tag must support the serving API's HTTP controls.
 if ! batched_control_floor=$(git show "origin/main:.github/rollback-floors/runner-batched-control") ||
   [[ ! "$batched_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$batched_control_floor" origin/main; then
   fail "Invalid Runner batched control rollback floor on main."
 fi
 if ! git merge-base --is-ancestor "$batched_control_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates batched control: ${batched_control_floor}."
+  fail "Runner release ${runner_tag} is below the HTTP control rollback floor: ${batched_control_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')

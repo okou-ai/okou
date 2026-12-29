@@ -120,7 +120,7 @@ impl fmt::Debug for TokenDetails {
 /// A message received from an Ably channel.
 #[derive(Debug, Clone)]
 pub struct Message {
-    /// Event name (e.g. "job", "events", "status").
+    /// Event name (e.g. `"update"` or `"status"`).
     pub name: Option<String>,
     /// Message payload after MessagePack normalization and supported Ably
     /// `encoding` processing.
@@ -287,7 +287,7 @@ pub struct SubscribeConfig {
     /// Return a [`TokenRequestStatus`] or [`reqwest::Error`] to preserve HTTP
     /// status. During renewal and reconnect, only HTTP 403 is terminal.
     pub get_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
-    /// Channel name to subscribe to (e.g. `"runner-group:my-group"`).
+    /// Channel name to subscribe to (e.g. `"events:updates"`).
     pub channel: String,
     /// Optional channel parameters (e.g. `{"rewind": "2m"}`).
     pub channel_params: Option<HashMap<String, String>>,

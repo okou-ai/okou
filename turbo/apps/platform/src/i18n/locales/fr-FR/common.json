@@ -71,6 +71,12 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Tous les artéfacts",
+      "gitChanges": "Modifications Git",
+      "openChat": "Maintenez la touche {{modifier}} enfoncée et cliquez sur une discussion dans la barre latérale pour l’ouvrir ici.",
+      "title": "Ouvrir dans le panneau de droite"
+    },
     "pwaNavigation": {
       "back": "Retour",
       "backToChats": "Retour aux discussions",
@@ -1624,7 +1630,7 @@
       },
       "back": "Toutes les fonctionnalités",
       "build": {
-        "description": "Codez avec Okou dans un dossier de votre ordinateur.",
+        "description": "Codez avec Okou dans un dossier de votre ordinateur. Modifiez vos fichiers locaux, exécutez des commandes dans le terminal et livrez sans quitter votre espace de travail.",
         "title": "Développer"
       },
       "capabilities": "Que peut faire Okou ?",
@@ -2688,6 +2694,7 @@
     },
     "taskChips": {
       "colorPlay": "Jeux de couleurs",
+      "imageModel": "Modèle d’image",
       "inMotion": "En mouvement",
       "motionBadge": "Animé",
       "presentationTemplates": "Modèles de présentation",
@@ -2699,7 +2706,9 @@
         "previousPage": "Page précédente",
         "website": "Modèles de site web"
       },
+      "shortPresentation": "Diapos",
       "signatureStyles": "Styles signature",
+      "switchTask": "Changer de tâche",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2708,6 +2717,7 @@
         "website": "Site",
         "workflow": "Workflow"
       },
+      "taskSettings": "Paramètres de {{task}}",
       "visualization": {
         "allCharts": "Tous les graphiques",
         "back": "Retour aux options des graphiques",
@@ -4480,6 +4490,7 @@
       "backToWorkflows": "Retour aux workflows",
       "disabledAt": "Mise en pause le {{time}}",
       "enable": "Activer",
+      "enabledTitle": "Automatisation activée",
       "loadFailed": "Impossible de charger cette automatisation",
       "loadingAutomation": "Chargement de l’automatisation",
       "otherWorkspace": "Cette automatisation se trouve dans {{workspace}}. Changez d’espace de travail pour la consulter.",
@@ -4498,12 +4509,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Compris",
-      "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
       "expiresAt": "Date d’expiration",
       "expiringCredits": "Crédits arrivant à expiration",
       "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
       "week": "Vos crédits achetés expirent dans les 7 prochains jours"
     },
+    "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
     "retry": "Réessayer"
   },
   "friendReferrals": {
@@ -5058,8 +5069,8 @@
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
-        "developerCopy": "Associez votre abonnement actuel pour exécuter des tâches avec votre forfait. Vous pouvez le faire plus tard.",
-        "developerTitle": "Quel agent de programmation utilisez-vous ?",
+        "credits": "Crédits Okou",
+        "creditsCopy": "Aucun abonnement nécessaire.",
         "no": "Commencer avec Okou",
         "noCopy": "Obtenez de l’aide pour votre première tâche.",
         "title": "Comment souhaitez-vous commencer avec Okou ?",

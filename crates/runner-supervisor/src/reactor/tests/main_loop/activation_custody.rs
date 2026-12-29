@@ -58,14 +58,14 @@ async fn four_blocked_activations_retain_the_original_claim_bound() {
             .unwrap();
         assert_eq!(owner["sandbox_id"], sandbox_id.to_string());
         assert_eq!(owner["phase"], "preparing");
-        assert!(env.cancel_tokens.handle(*run_id).await.is_some());
+        assert!(env.run_registry.handle(*run_id).await.is_some());
     }
     assert_eq!(budget.allocated().2, MAX_IN_FLIGHT_ACCEPTANCES);
     assert_eq!(
         env.handle.claim_candidates().len(),
         MAX_IN_FLIGHT_ACCEPTANCES
     );
-    assert!(env.cancel_tokens.handle(later).await.is_none());
+    assert!(env.run_registry.handle(later).await.is_none());
     gate.release_many(usize::MAX);
     drop(foreground);
     for (run_id, _, sandbox_id) in &runs {
@@ -97,7 +97,7 @@ async fn four_blocked_activations_retain_the_original_claim_bound() {
     );
     assert!(env.handle.max_claim_in_flight() <= MAX_IN_FLIGHT_ACCEPTANCES);
     for run_id in runs.into_iter().map(|r| r.0).chain([later]) {
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     }
 }
 
@@ -181,7 +181,7 @@ async fn unpolled_ready_activation(hard_stop: bool) {
         .unwrap();
     assert_ne!(done.exit_code, 0);
     assert!(done.error.is_some());
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     assert_eq!(budget.allocated(), (0, 0, 0));
     assert!(!env.active_runs.contains(run_id));
     assert_eq!(overrides.destroy_call_count(), 1);

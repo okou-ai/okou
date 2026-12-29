@@ -110,18 +110,6 @@ internal fun ViewModelStore.workspaceEntries(
             onUnavailable = history::forgetWarmedHistory,
         )
     }
-    lateinit var evictCatalogs: () -> Unit
-    val onCatalogDenied = { evictCatalogs() }
-    val search = workspaceModel {
-        WorkspaceSearchModel(
-            owner,
-            identity,
-            searchRecents,
-            authorized,
-            onFailure,
-            onCatalogDenied = onCatalogDenied,
-        )
-    }
     val chatArtifacts =
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(
@@ -129,29 +117,22 @@ internal fun ViewModelStore.workspaceEntries(
                 cache = ChatArtifactCache(cache),
                 catalogChanges = artifactChanges().forChatCatalog(realtime.changes),
                 unavailableThreads = history.unavailableThreads,
-                onCatalogDenied = onCatalogDenied,
-                onArtifactsUnavailable = search::artifactsUnavailable,
                 authorized = authorized,
                 sessionFailure = onFailure,
             )
         }
-    val artifacts = workspaceModel {
-        ArtifactCatalogModel(
-            owner.artifacts,
-            catalogChanges = realtime.changes,
-            onCatalogDenied = onCatalogDenied,
-            onCatalogRefreshed = search::catalogRefreshed,
-            sharedInlineImages = chatArtifacts.inlineImages,
-            sharedLinkEditors = chatArtifacts.linkEditors,
-            sharedActions = chatArtifacts.actions,
-            authorized = authorized,
-            sessionFailure = onFailure,
+    val search = workspaceModel {
+        WorkspaceSearchModel(
+            owner,
+            identity,
+            searchRecents,
+            authorized,
+            onFailure,
+            onCatalogDenied = chatArtifacts::evictDeniedCatalogs,
         )
     }
-    evictCatalogs = {
-        search.evictDeniedArtifacts()
-        artifacts.evictDeniedCatalogs()
-        chatArtifacts.evictDeniedCatalogs()
+    val artifacts = workspaceModel {
+        chatArtifacts.directory(catalogChanges = realtime.changes, search = search)
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(

@@ -535,7 +535,7 @@ describe("chat-thread-queue-pick", () => {
           active.runId,
         );
       };
-      // The Runner can wake for the queued input and again on reconnect.
+      // The minute sweep can repeat a wake while the Run completes.
       // Each read may see the pending prompt or an already retired Run.
       const readOnWakeup = async () => {
         const { input } = await readNext();

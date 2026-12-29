@@ -70,6 +70,12 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "全部成果",
+      "gitChanges": "Git 变更",
+      "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
+      "title": "在右侧打开"
+    },
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -1605,7 +1611,7 @@
       },
       "back": "返回全部功能",
       "build": {
-        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。直接编辑本地文件、运行终端命令，无需离开工作区即可交付。",
         "title": "开发"
       },
       "capabilities": "Okou 能做什么",
@@ -2629,6 +2635,7 @@
     },
     "taskChips": {
       "colorPlay": "随心换色",
+      "imageModel": "图片模型",
       "inMotion": "流动光影",
       "motionBadge": "动态",
       "presentationTemplates": "演示稿模板",
@@ -2640,7 +2647,9 @@
         "previousPage": "上一页",
         "website": "网站模板"
       },
+      "shortPresentation": "演示",
       "signatureStyles": "风格精选",
+      "switchTask": "切换任务",
       "tasks": {
         "document": "文档",
         "image": "图片生成",
@@ -2649,6 +2658,7 @@
         "website": "网站",
         "workflow": "工作流"
       },
+      "taskSettings": "{{task}}设置",
       "visualization": {
         "allCharts": "全部图表",
         "back": "返回图表选项",
@@ -4412,6 +4422,7 @@
       "backToWorkflows": "返回工作流",
       "disabledAt": "{{time}} 暂停",
       "enable": "启用",
+      "enabledTitle": "自动化已启用",
       "loadFailed": "无法加载此自动化",
       "loadingAutomation": "正在加载自动化",
       "otherWorkspace": "此自动化位于 {{workspace}}。请切换工作区以查看。",
@@ -4429,12 +4440,12 @@
     },
     "creditExpiry": {
       "acknowledge": "知道了",
-      "dismissFailed": "未能关闭提醒，请重试。",
       "expiresAt": "到期时间",
       "expiringCredits": "即将到期的积分",
       "lastDay": "已购积分将在 24 小时内到期",
       "week": "已购积分将在 7 天内到期"
     },
+    "dismissFailed": "未能关闭提醒，请重试。",
     "retry": "重试"
   },
   "friendReferrals": {
@@ -4985,8 +4996,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
-        "developerCopy": "绑定已有订阅，任务就能使用你套餐里的额度。也可以稍后再绑定。",
-        "developerTitle": "你用的是哪个编程助手？",
+        "credits": "Okou 积分",
+        "creditsCopy": "无需连接订阅。",
         "no": "直接使用 Okou",
         "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",

@@ -14,6 +14,10 @@ its native Status page and opens the configured Web app in the default browser.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
+The File menu follows the same rule. The chat and native windows share one
+Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
+in chat quits just the chat window. Use **Quit Okou** in the status menu to
+stop the host as well.
 
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
@@ -435,7 +439,7 @@ Opt-in HTTP task metrics retain bounded
 DNS, connection, TLS, response timing, connection reuse/proxy flags, and protocol
 information. HTTP status and allowlisted headers survive a response-body failure
 when URLSession's task metrics retain them. Missing metrics remain unavailable.
-Raw URLs, host IDs/names, request/response bodies, credentials, cookies, and error
+Raw URLs, connection IDs, host names, request/response bodies, credentials, cookies, and error
 descriptions are excluded. Events use an event-local context, not shared breadcrumbs.
 Retry, authentication, command execution, and cancellation behavior are unchanged.
 The SDK owns delivery and caching; a capture call does not prove ingestion.
@@ -633,7 +637,7 @@ Native Desktop uses the Clerk SDK's current session token for registration,
 presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
-The host ID and generation are ordinary identifiers, not bearer credentials.
+The connection ID and generation identify the registered connection. Requests still require authentication.
 
 SDK reads and HTTP share a bounded deadline. A rejected bearer gets one forced
 SDK refresh; an unavailable provider pauses execution without clearing Keychain.

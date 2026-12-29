@@ -197,7 +197,11 @@ async fn run_forwarder(
             biased;
             () = stop.cancelled() => return,
             () = job_cancel.cancelled() => return,
-            () = source.wait_until_next_read() => {}
+            ready = source.wait_until_next_read() => {
+                if !ready {
+                    return;
+                }
+            }
         }
     }
 }

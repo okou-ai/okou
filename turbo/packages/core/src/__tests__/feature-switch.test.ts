@@ -57,6 +57,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
+    FeatureSwitchKey.WorkspacePanelToggle,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,

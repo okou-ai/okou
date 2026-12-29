@@ -7,7 +7,7 @@ use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_res
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, HttpClient, HttpClientConfig,
-    JobProvider, RunCancellationRegistry,
+    JobProvider, RunControlRegistry,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +53,7 @@ async fn provider() -> TestResult<(tempfile::TempDir, RawHttpTestServer, Arc<Api
             lock_path: directory.path().join("catalog.lock"),
         },
         CancellationToken::new(),
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
     );
     // Its separately exported shutdown already retains custody. Retire it
     // through the public API so it cannot mask the remaining worker owners.

@@ -174,6 +174,45 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test("Folding a batch preserves the expanded draft and the reviewer's selection", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, [id], "Proposal review"),
+    ),
+  });
+  const fixture = batchMailPageFixture();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+    },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  const selected = await within(panel).findByRole("checkbox", {
+    name: "Select Proposal 1",
+  });
+  click(selected);
+  click(await findMailButton("Expand all", panel));
+  const body = await within(panel).findByText("Message contents 1");
+  click(await findMailButton("Toggle right panel", panel));
+  await waitFor(() => {
+    expect(body).not.toBeVisible();
+  });
+  click(await findMailButton("Toggle right panel"));
+  await waitFor(() => {
+    expect(body).toBeVisible();
+  });
+  expect(selected).not.toBeChecked();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test.each(["collapse", "close"] as const)(
   "An expanded batch row drops its late MIME preview on %s",
   async (action) => {

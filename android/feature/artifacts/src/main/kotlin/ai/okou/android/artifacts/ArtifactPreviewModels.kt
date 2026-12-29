@@ -23,30 +23,6 @@ import okio.ByteString
 
 private val nextDocumentOverlayNumber = AtomicLong(1L)
 
-interface ArtifactCatalogCache {
-    suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog?
-
-    suspend fun saveArtifactCatalog(
-        threadId: String,
-        snapshot: ConfirmedArtifactCatalog,
-        appendedTo: ConfirmedArtifactCatalog?,
-    )
-
-    suspend fun deleteArtifactCatalog(threadId: String? = null)
-
-    suspend fun invalidateArtifactCatalogs(ids: Set<String>)
-
-    suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats?
-
-    suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?)
-
-    suspend fun loadWorkflowResources(): ConfirmedWorkflowResources?
-
-    suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?)
-
-    suspend fun deleteRelatedResources(threadId: String?)
-}
-
 data class ArtifactCatalogChange(
     override val resync: Boolean = false,
     override val list: Boolean = false,

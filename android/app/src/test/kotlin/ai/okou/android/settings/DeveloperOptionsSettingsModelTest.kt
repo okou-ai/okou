@@ -555,7 +555,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     ): Unit = runTest {
         val requestGate = SuspendGate()
         withSettingsOwner(arrayOf(requestGate.release)) { api, owner ->
-            val fixture = SettingsApiFixture(api)
+            val fixture = api.installSettings()
             if (enabled != null) fixture.enabledFeatureSwitches = enabled
             val notices = mutableListOf<Notice>()
             val effective = mutableListOf<Map<String, Boolean>>()

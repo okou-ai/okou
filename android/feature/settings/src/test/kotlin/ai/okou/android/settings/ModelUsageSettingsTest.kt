@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.settings.ModelUsageRange as Range
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
@@ -13,7 +12,22 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelUsageSettingsTest {
-    private suspend fun TestScope.withModelUsage(
+    private fun runUsageTest(
+        releases: Array<out CompletableDeferred<Unit>>,
+        block: suspend TestScope.(SettingsApiFixture, CanonicalWorkspaceSettingsService) -> Unit,
+    ) {
+        val fixture = SettingsApiFixture()
+        runSettingsApiTest({ fixture.commands.commandResponse(it) }) { api ->
+            try {
+                block(fixture, api.service)
+            } finally {
+                releases.forEach { it.complete(Unit) }
+                cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
+            }
+        }
+    }
+
+    private fun withModelUsage(
         vararg releases: CompletableDeferred<Unit>,
         isAuthorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
@@ -21,26 +35,25 @@ class ModelUsageSettingsTest {
         intercept:
             (suspend (Range, String, suspend () -> ModelUsageSnapshot) -> ModelUsageSnapshot)? =
             null,
-        block: suspend (SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
+        block: suspend TestScope.(SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
     ) =
-        withSettingsOwner(releases) { api, owner ->
-            val fixture = SettingsApiFixture(api)
+        runUsageTest(releases) { fixture, canonical ->
             val clock = TestTimeSource()
             val service =
-                if (intercept == null) api.service
+                if (intercept == null) canonical
                 else
-                    object : WorkspaceSession by api.service {
+                    object : ModelUsageService {
                         override suspend fun subscriptionTokenUsage(
                             range: Range,
                             timezone: String,
                         ): ModelUsageSnapshot =
                             intercept(range, timezone) {
-                                api.service.subscriptionTokenUsage(range, timezone)
+                                canonical.subscriptionTokenUsage(range, timezone)
                             }
                     }
             val model =
                 ModelUsageSettings(
-                    owner,
+                    backgroundScope,
                     service,
                     isAuthorized,
                     onSessionFailure,
@@ -50,7 +63,7 @@ class ModelUsageSettingsTest {
             block(fixture, model, clock)
         }
 
-    private suspend fun TestScope.withCreditUsage(
+    private fun withCreditUsage(
         vararg releases: CompletableDeferred<Unit>,
         isAuthorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
@@ -64,15 +77,14 @@ class ModelUsageSettingsTest {
                 suspend () -> CreditUsageRecordPage,
             ) -> CreditUsageRecordPage)? =
             null,
-        block: suspend (SettingsApiFixture, CreditUsageSettings, TestTimeSource) -> Unit,
+        block: suspend TestScope.(SettingsApiFixture, CreditUsageSettings, TestTimeSource) -> Unit,
     ) =
-        withSettingsOwner(releases) { api, owner ->
-            val fixture = SettingsApiFixture(api)
+        runUsageTest(releases) { fixture, canonical ->
             val clock = TestTimeSource()
             val service =
-                if (interceptRecord == null) api.service
+                if (interceptRecord == null) canonical
                 else
-                    object : WorkspaceSession by api.service {
+                    object : CreditUsageService by canonical {
                         override suspend fun usageRecord(
                             range: Range,
                             timezone: String,
@@ -80,12 +92,12 @@ class ModelUsageSettingsTest {
                             pageSize: Int,
                         ): CreditUsageRecordPage =
                             interceptRecord(range, timezone, page) {
-                                api.service.usageRecord(range, timezone, page, pageSize)
+                                canonical.usageRecord(range, timezone, page, pageSize)
                             }
                     }
             val model =
                 CreditUsageSettings(
-                    scope = owner,
+                    scope = backgroundScope,
                     service = service,
                     authorized = isAuthorized,
                     onSessionFailure = onSessionFailure,
@@ -115,7 +127,7 @@ class ModelUsageSettingsTest {
         """{"period":null,"rows":[${rows.joinToString(",")}],"totalCredits":$totalCredits,"pagination":{"page":$page,"pageSize":$pageSize,"total":$total}}"""
 
     @Test
-    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
+    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() {
         val thirdReadGate = SuspendGate()
         var reads = 0
         withModelUsage(
@@ -126,7 +138,8 @@ class ModelUsageSettingsTest {
                 proceed()
             },
         ) { fixture, model, clock ->
-            expectCurrent { assertEquals(0, fixture.modelUsageReads.size) }
+            runCurrent()
+            assertEquals(0, fixture.modelUsageReads.size)
 
             model.show("Asia/Shanghai")
             val loaded = model.state.first { it.data.value != null }
@@ -165,7 +178,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = runTest {
+    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() {
         val todayGate = SuspendGate()
         withModelUsage(
             todayGate.release,
@@ -185,18 +198,25 @@ class ModelUsageSettingsTest {
             runStep { todayGate.release.complete(Unit) }
             assertEquals(Range.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
+
+            model.setForeground(false)
+            model.selectRange(Range.Today)
+            assertNull(model.state.value.data.value)
+            model.selectRange(Range.Last7Days)
+            assertEquals(sevenDay.data.value, model.state.value.data.value)
             assertEquals(listOf("7d" to "America/Los_Angeles"), fixture.modelUsageReads.toList())
         }
     }
 
     @Test
-    fun timezoneChangeRequestsUpdatedTimezoneWithoutReusingOldTimezoneCache() = runTest {
+    fun timezoneChangeRequestsUpdatedTimezoneWithoutReusingOldTimezoneCache() {
         withModelUsage { fixture, model, _ ->
             model.show("Asia/Shanghai")
             val shanghai = model.state.first { it.data.value?.timezone == "Asia/Shanghai" }
             assertEquals("Asia/Shanghai", shanghai.timezone)
 
             model.setTimezone("America/New_York")
+            assertNull(model.state.value.data.value)
             val ny = model.state.first { it.data.value?.timezone == "America/New_York" }
             assertEquals("America/New_York", ny.timezone)
             val expected = listOf("today" to "Asia/Shanghai", "today" to "America/New_York")
@@ -205,7 +225,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = runTest {
+    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() {
         val release = CompletableDeferred<Unit>()
         val refreshReady = CompletableDeferred<Unit>()
         var reads = 0
@@ -244,7 +264,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun http404ClearsCacheAndNotifiesSwitchDisabled() = runTest {
+    fun http404ClearsCacheAndNotifiesSwitchDisabled() {
         var disabledCount = 0
         withModelUsage(onSwitchDisabled = { disabledCount++ }) { fixture, model, _ ->
             model.show("UTC")
@@ -256,11 +276,15 @@ class ModelUsageSettingsTest {
             assertEquals(1, disabledCount)
             assertNull(model.state.value.data.value)
             assertEquals(Range.Today, model.state.value.selectedRange)
+
+            model.hide()
+            model.show("UTC", foreground = false)
+            assertNull(model.state.value.data.value)
         }
     }
 
     @Test
-    fun leaveSettingsResetsSelectedRangeWhilePreservingFreshCache() = runTest {
+    fun leaveSettingsResetsSelectedRangeWhilePreservingFreshCache() {
         withModelUsage { _, model, _ ->
             model.show("Asia/Tokyo")
             model.state.first { it.data.value != null }
@@ -278,30 +302,37 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() = runTest {
+    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() {
         val readGate = SuspendGate()
         var authorized = true
+        var reads = 0
         withModelUsage(
             readGate.release,
             isAuthorized = { authorized },
             onSessionFailure = {},
             intercept = { _, _, proceed ->
                 val response = proceed()
-                readGate.hold()
+                if (++reads == 2) withContext(NonCancellable) { readGate.hold() }
                 response
             },
         ) { _, model, _ ->
             model.show("UTC")
+            model.state.first { it.data.value != null }
+            model.refreshIfVisible()
             readGate.started.await()
             authorized = false
             model.synchronizeAfterSessionFailure()
             runStep { readGate.release.complete(Unit) }
             assertNull(model.state.value.data.value)
+
+            authorized = true
+            model.show("UTC", foreground = false)
+            assertNull(model.state.value.data.value)
         }
     }
 
     @Test
-    fun http403EvictsAllCachedRangeSnapshotsWithoutRefreshFailure() = runTest {
+    fun http403EvictsAllCachedRangeSnapshotsWithoutRefreshFailure() {
         withModelUsage(onSessionFailure = {}) { fixture, model, _ ->
             model.show("UTC")
             model.state.first { it.data.value != null }
@@ -328,7 +359,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun pausingCreditUsageClearsRefreshFailureAndKeepsCachedTabs() = runTest {
+    fun pausingCreditUsageClearsRefreshFailureAndKeepsCachedTabs() {
         withCreditUsage(onSessionFailure = {}) { fixture, model, _ ->
             model.show("UTC", isAdmin = true)
             val mine = model.state.first { it.myData.value != null }
@@ -353,7 +384,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun independentRangesAndTenMinuteCachePerTabAndTimezone() = runTest {
+    fun independentRangesAndTenMinuteCachePerTabAndTimezone() {
         withCreditUsage(onSessionFailure = {}) { fixture, model, clock ->
             model.show(timezone = "Asia/Shanghai", isAdmin = true)
             val mine = model.state.first { it.myData.value != null }
@@ -376,24 +407,45 @@ class ModelUsageSettingsTest {
             assertNotNull(model.state.value.myData.value)
             assertFalse(model.state.value.myData.refreshing)
 
-            // Expire cache past 10 minutes and fail refresh -> keeps last loaded data + Snackbar
-            // receipt.
-            clock += 11.minutes
-            fixture.creditUsageRecordStatus = 500
-            model.hide()
-            model.show(timezone = "Asia/Shanghai", isAdmin = true)
-            assertNull(model.state.first { it.myData.initialFailure }.myData.value)
+            // Pause reads so only cached snapshots can repopulate either tab.
+            model.setForeground(false)
+            model.selectRange(Range.Last7Days)
+            assertNull(model.state.value.myData.value)
+            assertEquals(Range.BillingPeriod, model.state.value.teamRange)
+            model.selectTab(CreditUsageTab.Team)
+            model.selectRange(Range.Yesterday)
+            val selected = model.state.value
+            assertEquals(CreditUsageTab.Team, selected.selectedTab)
+            assertEquals(Range.Last7Days, selected.myRange)
+            assertEquals(Range.Yesterday, selected.teamRange)
+            assertNull(selected.teamData.value)
 
-            // Leaving Settings resets tab and ranges back to defaults.
+            // Leaving Settings resets both choices, but preserves fresh snapshots.
             model.leaveSettings()
+            model.show("Asia/Shanghai", isAdmin = true, foreground = false)
             assertEquals(CreditUsageTab.Mine, model.state.value.selectedTab)
             assertEquals(Range.Today, model.state.value.myRange)
             assertEquals(Range.BillingPeriod, model.state.value.teamRange)
+            model.setTimezone("UTC")
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
+            clock += 9.minutes
+            model.setTimezone("Asia/Shanghai")
+            assertEquals(mine.myData.value, model.state.value.myData.value)
+            assertEquals(team.teamData.value, model.state.value.teamData.value)
+
+            // Reopening at the ten-minute boundary requires a fresh read.
+            clock += 1.minutes
+            fixture.creditUsageRecordStatus = 500
+            model.hide()
+            model.show(timezone = "Asia/Shanghai", isAdmin = true)
+            val expired = model.state.first { it.myData.unavailable }
+            assertTrue(expired.myData.initialFailure)
+            assertNull(expired.teamData.value)
         }
     }
 
     @Test
-    fun loadMoreAppendsDeduplicatedRowsAndFailsPassivelyOnError() = runTest {
+    fun loadMoreAppendsDeduplicatedRowsAndFailsPassivelyOnError() {
         withCreditUsage(onSessionFailure = {}, pageSize = 3) { fixture, model, _ ->
             val row1 = creditRow("t1", "One", 10, 100)
             val row2 = creditRow("t2", "Two", 8, 80, "2026-12-13T09:00:00Z")
@@ -427,9 +479,10 @@ class ModelUsageSettingsTest {
 
             model.loadMore()
             val page2 = model.state.first { it.myData.value?.rows?.size == 4 }
+            val appended = checkNotNull(page2.myData.value)
             val expected = listOf("t1", "t2", null, "t3")
-            assertEquals(expected, page2.myData.value!!.rows.map { it.threadId })
-            assertFalse(page2.myData.value!!.hasMore)
+            assertEquals(expected, appended.rows.map { it.threadId })
+            assertFalse(appended.hasMore)
             assertFalse(page2.loadMoreFailed)
 
             // Verify passive tail failure when page 2 fails on a fresh range.
@@ -448,14 +501,15 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun rangeChangeDiscardsInFlightLoadMoreResult() = runTest {
+    fun rangeChangeDiscardsInFlightLoadMoreResult() {
         val page2Gate = SuspendGate()
         withCreditUsage(
             page2Gate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
-                if (page == 2) page2Gate.hold()
-                proceed()
+                val result = proceed()
+                if (page == 2) withContext(NonCancellable) { page2Gate.hold() }
+                result
             },
         ) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { range, _, page, _ ->
@@ -467,18 +521,18 @@ class ModelUsageSettingsTest {
             model.loadMore()
             page2Gate.started.await()
             model.selectRange(Range.Yesterday)
-            val switched =
-                model.state.first {
-                    it.myRange == Range.Yesterday &&
-                        it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
-                }
+            model.state.first {
+                it.myRange == Range.Yesterday &&
+                    it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
+            }
             runStep { page2Gate.release.complete(Unit) }
-            assertEquals(listOf("yesterday-1"), switched.myData.value!!.rows.map { it.threadId })
+            val current = checkNotNull(model.state.value.myData.value)
+            assertEquals(listOf("yesterday-1"), current.rows.map { it.threadId })
         }
     }
 
     @Test
-    fun aBillingRefreshSupersedesPagingAndCoalescesFurtherInvalidations() = runTest {
+    fun aBillingRefreshSupersedesPagingAndCoalescesFurtherInvalidations() {
         val pageHeld = CompletableDeferred<Unit>()
         val refreshGate = SuspendGate()
         val releasePage = CompletableDeferred<Unit>()
@@ -524,11 +578,14 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun teamUsage403RevertsToMyUsageClearsSnapshotsAndNotifiesRevocation() = runTest {
+    fun teamUsage403RevertsToMyUsageClearsSnapshotsAndNotifiesRevocation() {
         var revokedCalls = 0
         withCreditUsage(onAdminRevoked = { revokedCalls++ }) { fixture, model, _ ->
             model.show(timezone = "UTC", isAdmin = true)
             model.state.first { it.myData.value != null }
+            model.selectTab(CreditUsageTab.Team)
+            model.state.first { it.teamData.value != null }
+            model.selectTab(CreditUsageTab.Mine)
 
             fixture.creditUsageMembersStatus = 403
             model.selectTab(CreditUsageTab.Team)
@@ -537,11 +594,17 @@ class ModelUsageSettingsTest {
             assertNull(reverted.teamData.value)
             assertEquals(1, revokedCalls)
             assertNotNull(reverted.myData.value)
+
+            model.setForeground(false)
+            model.setAdmin(true)
+            model.selectTab(CreditUsageTab.Team)
+            assertEquals(CreditUsageTab.Team, model.state.value.selectedTab)
+            assertNull(model.state.value.teamData.value)
         }
     }
 
     @Test
-    fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() = runTest {
+    fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() {
         val secondReadGate = SuspendGate()
         var page1Calls = 0
         withCreditUsage(
@@ -579,7 +642,7 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun teamUsage401ReportsSessionFailureWithoutRevokingAdminOrRefreshingMine() = runTest {
+    fun teamUsage401ReportsSessionFailureWithoutRevokingAdminOrRefreshingMine() {
         var authorized = true
         var sessionFailures = 0
         var revokedCalls = 0
@@ -596,21 +659,27 @@ class ModelUsageSettingsTest {
             model.show(timezone = "UTC", isAdmin = true)
             model.state.first { it.myData.value != null }
             val mineReadsBefore = fixture.creditUsageRecordReads.size
+            model.selectTab(CreditUsageTab.Team)
+            model.state.first { it.teamData.value != null }
 
             fixture.creditUsageMembersStatus = 401
-            model.selectTab(CreditUsageTab.Team)
+            model.refreshIfVisible()
             sessionFailed.await()
             runStep { model.synchronizeAfterSessionFailure() }
 
             assertEquals(1, sessionFailures)
             assertEquals(0, revokedCalls)
             assertEquals(mineReadsBefore, fixture.creditUsageRecordReads.size)
-            assertNull(model.state.value.teamData.value)
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
+
+            authorized = true
+            model.show("UTC", isAdmin = true, foreground = false)
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
         }
     }
 
     @Test
-    fun loadMore403ClearsLoadedRowsAndSnapshots() = runTest {
+    fun loadMore403ClearsLoadedRowsAndSnapshots() {
         withCreditUsage(onSessionFailure = {}, pageSize = 1) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { _, _, page, _ ->
                 creditPage(creditRow("t-$page", "Row $page"), page = page)

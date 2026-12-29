@@ -101,7 +101,28 @@ if (
     }
   });
 
+  let menuCommand;
+  let chatList = null;
+  const menuState = () =>
+    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList);
+  ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
+
   contextBridge.exposeInMainWorld("okouDesktop", {
+    applicationMenu: {
+      subscribe: (run) => {
+        menuCommand = run;
+        menuState();
+        return () => {
+          if (menuCommand !== run) return;
+          menuCommand = undefined;
+          menuState();
+        };
+      },
+      setChatList: (state) => {
+        chatList = state;
+        menuState();
+      },
+    },
     contextMenu: async (actions, file) => {
       if (!contextClick?.deref()?.eventPhase) return;
       contextClick = undefined;
@@ -123,6 +144,12 @@ if (
       ),
     failed: () => ipcRenderer.send("chat:failed"),
     manageAccount: () => ipcRenderer.send("chat:open", "settings"),
+    connector: {
+      open: (attemptId, url) =>
+        ipcRenderer.invoke("chat:connector", attemptId, url),
+      cancel: (attemptId) =>
+        ipcRenderer.send("chat:cancel-connector", attemptId),
+    },
     computer: {
       open: (action, connectionId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.

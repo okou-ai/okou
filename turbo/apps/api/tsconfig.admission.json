@@ -257,7 +257,7 @@
     "src/signals/services/direct-run-ownership.service.ts",
     "src/signals/services/direct-run-preparation.service.ts",
     "src/signals/services/pick-chat-run.service.ts",
-    "src/signals/services/pending-input-notification.service.ts",
+    "src/signals/services/runner-input.service.ts",
     "src/signals/services/queued-chat-thread.service.ts",
     "src/signals/services/run-execution-publication.service.ts",
     "src/signals/services/thread-run-prompt/agent.ts",

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
@@ -66,15 +66,22 @@ function CapabilityCopy({
   title,
   description,
   className,
+  titleClassName,
 }: {
   readonly title: string;
   readonly description: string;
   /** The copy column's width, which stops short of the card's drawing. */
   readonly className: string;
+  readonly titleClassName?: string;
 }) {
   return (
     <div className={cn("relative z-[2] flex flex-col items-start", className)}>
-      <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
+      <h2
+        className={cn(
+          "text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground",
+          titleClassName,
+        )}
+      >
         {title}
       </h2>
       {/* Balanced, so a description that wraps never leaves one word alone
@@ -236,11 +243,11 @@ function ChristmasOfferEntry() {
           </span>
           <span
             aria-hidden="true"
-            className="text-emerald-900/40 dark:text-sky-200/40"
+            className="text-emerald-900/40 dark:text-sky-200/40 @max-[28rem]/chat-header:hidden"
           >
             &middot;
           </span>
-          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75">
+          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75 @max-[28rem]/chat-header:sr-only">
             {t(($) => {
               return $.billing.christmasOffer.holiday;
             })}
@@ -327,19 +334,17 @@ function BuildCapabilityCard({
   return (
     <section
       ref={setCard}
-      className={cn(
-        CAPABILITY_CARD,
-        "min-h-42 @2xl:col-span-full @2xl:min-h-39",
-      )}
+      className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-full @2xl:py-5.5")}
       aria-label={title}
     >
       <CapabilityArt card="build" />
       <CapabilityCopy
         title={title}
+        titleClassName="text-xl font-semibold"
         description={t(($) => {
           return $.chat.capabilityHome.build.description;
         })}
-        className="max-w-80 @max-[580px]:max-w-40"
+        className="max-w-md @max-[580px]:max-w-52"
       />
       <BuildActions signals={signals} />
     </section>
@@ -651,14 +656,16 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <ChatPageHeader className="hidden justify-end gap-2 md:flex">
-          <ChristmasOfferEntry />
-          <GetStartedEntry
-            onCreate={(kind) => {
-              detach(openCapability(kind, pageSignal), Reason.DomCallback);
-            }}
-          />
-        </ChatPageHeader>
+        <ChatPageActions>
+          <div className="flex min-w-0 items-center gap-2">
+            <ChristmasOfferEntry />
+            <GetStartedEntry
+              onCreate={(kind) => {
+                detach(openCapability(kind, pageSignal), Reason.DomCallback);
+              }}
+            />
+          </div>
+        </ChatPageActions>
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>
