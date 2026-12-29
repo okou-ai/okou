@@ -246,6 +246,13 @@ final class NativeEntryTests: XCTestCase {
 
     let use = hint.useButton
     try await eventually { hint.hitTest(use.center, with: nil) === use }
+    // Dismissing and reopening the hint must still require an explicit Use tap.
+    XCTAssertTrue(input.resignFirstResponder())
+    try await eventually { container.hitTest(trailing, with: nil) === tap }
+    tap.sendActions(for: .touchUpInside)
+    XCTAssertTrue(input.isFirstResponder)
+    XCTAssertEqual(chat.draft, "")
+    try await eventually { hint.hitTest(use.center, with: nil) === use }
     // Tapping the line above the inline target must leave the suggestion unaccepted.
     let above = CGPoint(x: use.center.x, y: try XCTUnwrap(input.font).lineHeight / 2)
     (container.hitTest(above, with: nil) as? UIControl)?.sendActions(for: .touchUpInside)
