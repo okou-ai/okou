@@ -6,6 +6,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.WorkspaceConversationEditorActions
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
@@ -287,7 +288,7 @@ internal fun AssistantRecoveryPanel(
                                     FailureKind.Timeout,
                                     FailureKind.Autonomy,
                                     FailureKind.OutputLimit ->
-                                        UiR.string.conversation_action_continue
+                                        CardsR.string.conversation_action_continue
                                     else -> UiR.string.okou_retry
                                 },
                             )

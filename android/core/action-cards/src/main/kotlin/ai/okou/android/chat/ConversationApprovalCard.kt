@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.core.actioncards.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
 import ai.okou.android.designsystem.components.content.ChatCardSummary
@@ -174,7 +175,7 @@ fun ConversationApprovalActions(content: @Composable () -> Unit) {
 fun ConversationApprovalDone(onClick: () -> Unit) {
     ConversationApprovalActions {
         OkouActionButton(
-            label = stringResource(UiR.string.conversation_action_done),
+            label = stringResource(R.string.conversation_action_done),
             onClick = onClick,
             treatment = OkouActionTreatment.Outline,
         )

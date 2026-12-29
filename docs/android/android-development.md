@@ -49,6 +49,12 @@ Gradle's task graph alone would permit (such as `A implementation B` paired with
 the appropriate `:core:*` module instead of adding `:feature:*` to `:feature:*`
 dependencies.
 
+Keep shared conversation actions in `:core:action-cards`. It depends on
+`:core:ui` for the design system and the same frame measurement that Markdown
+uses. Feature modules own request parsing and operations. The app supplies the
+authorized continuation that sends follow-ups. This keeps the card library
+independent of feature modules and the chat API.
+
 ## State and Async Work
 
 Follow [CCState principles on Android](android-ccstate.md) for single-source,

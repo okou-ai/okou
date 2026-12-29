@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
@@ -75,7 +76,7 @@ fun BankingActionCard(
     val status =
         when {
             note != null -> stringResource(note.labelRes)
-            loading -> stringResource(UiR.string.conversation_approval_loading)
+            loading -> stringResource(CardsR.string.conversation_approval_loading)
             followup == FollowupState.Sending -> stringResource(UiR.string.composer_sending)
             matchesRequest ->
                 stringResource(BankingR.string.banking_active, state.activeGrantAccountIds.size)
@@ -127,7 +128,7 @@ private fun BankingDetailActions(
         state.status == null || state.hasManageableAccounts && !continues ->
             ConversationApprovalDone(close)
         continues -> {
-            val continueLabel = stringResource(UiR.string.conversation_action_continue)
+            val continueLabel = stringResource(CardsR.string.conversation_action_continue)
             val sendingLabel = stringResource(UiR.string.composer_sending)
             val sending = card.followup == FollowupState.Sending
             ConversationApprovalActions {
@@ -237,7 +238,7 @@ internal fun bankingNote(
             ActionStatusNote(BankingR.string.banking_revoking)
         writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
         followup == FollowupState.Failed && state.matches(request) ->
-            followupStatusCopy(followup, failedRes = UiR.string.chat_connector_followup_failed)
+            followupStatusCopy(followup, failedRes = CardsR.string.chat_connector_followup_failed)
         else ->
             followupStatusCopy(followup)
                 ?: when {

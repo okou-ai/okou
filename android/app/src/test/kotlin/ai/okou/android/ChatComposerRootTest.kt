@@ -5,6 +5,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerPersistence as Persistence
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.conversation.R as ConversationR
@@ -111,7 +112,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         openPersonalChat()
         val draft = "Keep this unsent draft"
         input().performTextInput(draft)
-        val resume = hasText(str(UiR.string.conversation_action_continue)) and hasClickAction()
+        val resume = hasText(str(CardsR.string.conversation_action_continue)) and hasClickAction()
         val options = tag("chat-options-button")
         clickBeforeNextFrame(options, awaitMatch(resume and isEnabled()), sendButton())
         awaitTagNode("chat-options-files").assertIsDisplayed()

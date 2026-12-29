@@ -21,6 +21,7 @@ dependencies {
     api(libs.datastore.preferences.core)
     api(libs.lifecycle.viewmodel.ktx)
     api(libs.okhttp)
+    implementation(project(":core:action-cards"))
     implementation(project(":core:api-settings"))
     implementation(project(":core:markdown"))
     implementation(libs.appcompat)

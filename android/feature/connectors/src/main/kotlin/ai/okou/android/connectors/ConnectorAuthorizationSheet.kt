@@ -21,6 +21,7 @@ import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.chat.trimJsWhitespace
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
@@ -205,7 +206,7 @@ internal fun verificationOnlySheetSpec(
     verify: (() -> Unit)?,
 ): ConnectorSheetSpec =
     ConnectorSheetSpec(
-        title = stringResource(UiR.string.conversation_action_unavailable_title),
+        title = stringResource(CardsR.string.conversation_action_unavailable_title),
         onDismiss = cancel,
         contentKey = Unit,
         dismissible = canDismiss,

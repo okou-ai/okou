@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ConnectorConversationAction as ConversationAction
-import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
@@ -140,7 +140,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() =
         compose.withConnectorServer(customApi(failGetStatus = 500)) {
             renderCard(reconnectBlock())
-            val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
+            val failedText =
+                compose.activity.getString(CardsR.string.conversation_action_check_failed)
             waitAny(hasText(failedText, substring = true))
             assertFalse(hasAny(hasText(customId, substring = true)))
         }

@@ -6,6 +6,7 @@ import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -47,7 +48,7 @@ internal fun ConnectorPolicyApprovalCard(
                 when (action) {
                     is MemberApproval ->
                         if (entry?.needsPolicyChange == true) UiR.string.access_allow
-                        else UiR.string.conversation_action_continue
+                        else CardsR.string.conversation_action_continue
                     is Permissions -> ConnectorsR.string.chat_connector_review
                 },
         )
@@ -61,7 +62,7 @@ internal fun ConnectorPolicyApprovalCard(
         when {
             note != null -> stringResource(note.labelRes)
             status.loading || status.pending -> status.label()
-            else -> stringResource(UiR.string.conversation_approval_waiting)
+            else -> stringResource(CardsR.string.conversation_approval_waiting)
         }
     // A permission is reviewed in the conversation's own sheet, which forgets the chosen duration
     // when it closes. Retrying the follow-up needs no review.
@@ -186,7 +187,7 @@ private fun MemberApprovalFacts(
     }
     OkouApprovalSection {
         val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
-        name?.let { OkouApprovalDetailRow(stringResource(UiR.string.approval_service), it) }
+        name?.let { OkouApprovalDetailRow(stringResource(CardsR.string.approval_service), it) }
         member?.let {
             OkouApprovalDetailRow(
                 stringResource(ConnectorsR.string.approval_member),
@@ -213,7 +214,7 @@ private fun PermissionFacts(action: Permissions, entry: ConnectorPolicyApprovalS
     for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
         OkouApprovalSection {
             OkouApprovalDetailRow(
-                stringResource(UiR.string.approval_service),
+                stringResource(CardsR.string.approval_service),
                 rows.first().connectorLabel,
             )
             for (row in rows) {
@@ -306,7 +307,7 @@ private fun PermissionReviewSheet(
     val readFailed = entry.phase == Phase.ReadFailed
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
-    val continueLabel = stringResource(UiR.string.conversation_action_continue)
+    val continueLabel = stringResource(CardsR.string.conversation_action_continue)
     val changeLabel =
         stringResource(
             if (action.allow) UiR.string.access_allow else UiR.string.access_deny,
@@ -315,8 +316,8 @@ private fun PermissionReviewSheet(
     val status =
         when {
             busy -> null
-            reading -> ActionStatusNote(UiR.string.conversation_action_checking)
-            readFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
+            reading -> ActionStatusNote(CardsR.string.conversation_action_checking)
+            readFailed -> ActionStatusNote(CardsR.string.conversation_action_check_failed)
             entry.phase == Phase.ApplyFailed ->
                 ActionStatusNote(ConnectorsR.string.chat_connector_apply_failed, error = true)
             !needed && !canConfirm ->
@@ -337,7 +338,7 @@ private fun PermissionReviewSheet(
             }
             if (entry.request.prompt != null) {
                 ConversationApprovalNote(
-                    stringResource(UiR.string.conversation_approval_continues),
+                    stringResource(CardsR.string.conversation_approval_continues),
                 )
             }
             ConversationApprovalActions {
