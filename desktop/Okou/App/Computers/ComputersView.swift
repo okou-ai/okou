@@ -161,7 +161,7 @@ struct ComputersView: View {
       directory.mount(model)
     }
     .onDisappear { directory.unmount() }
-    .onChange(of: model.runtime.hostId) { refresh() }
+    .onChange(of: model.runtime.connectionId) { refresh() }
     .onChange(of: selected) { directory.checkConnection(selected) }
     .onChange(of: query) {
       collapsed.removeAll()

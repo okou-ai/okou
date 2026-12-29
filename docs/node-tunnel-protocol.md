@@ -48,8 +48,8 @@ discard that socket and stop automatic dialing for the failed exchange.
 Fresh demand starts a new handshake with a new challenge and ticket.
 
 The resident node checks Host and Origin. It signs the newline-separated
-values `okou-loopback-v3`, local host ID, browser challenge and fresh node
-nonce with its registered iroh key. The existing connect request verifies
+values `okou-loopback-v3`, local connection ID, browser challenge and fresh
+node nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
 The node verifies the ticket and nonce and dials only the signed endpoint and
@@ -75,15 +75,29 @@ using `bufferedAmount`. These messages stay on the local machine.
 ### Presence and access
 
 The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
-A device sends its installation and runtime state to `register`. Its subsequent
-`state`, `realtime-token` and `unregister` requests carry `hostId` and
-`connectionGeneration` in the body. The same device credential or signed-in
-session must authorize that generation. Thread endpoints require the Run
+A device sends its installation and runtime state to `register`. Its
+`connectionId` stays the same across restarts. For deployed clients, the
+registration response and subsequent `state`, `realtime-token` and
+`unregister` requests carry that UUID as `hostId`. The device ticket's
+`aud` and the device's `welcome.nodeId` carry the same UUID.
+
+Each registration has a `connectionGeneration`. The same device credential
+or signed-in session must authorize that generation. Thread endpoints require the Run
 assignment and endpoint proof described below. A device cannot use a Run
 credential, and a Run cannot use a device credential.
 
 Registration returns a generation-specific `v3Channel`. The host authenticates
-with the API to attach and publish presence.
+with the API to attach and publish presence. A standalone node uses
+`computer-use-node:<connectionId>:<connectionGeneration>` and its connection
+ID as the Ably client ID. The server checks the owning account and organization
+before issuing credentials. For standalone nodes, both required identity fields
+in the v1 relay token contain `connection:<connectionId>`. Relay selection and
+scope checks still use the actual organization.
+
+Only a user session can list assigned workspace paths or sync personal and
+workspace skills. The standalone credential can read access versions for its
+own generation. Shared members are identified by a connection-specific UUID.
+
 Ably owns online status and reconnects. Notifications carry no grants,
 credentials or operation payloads. Each new device session requires an attached
 host and a fresh generation-bound access check with the API.
@@ -301,7 +315,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "version": 3,
   "endpointId": "<iroh endpoint ID>",
   "transportPath": "direct",
-  "nodeId": "<host id>",
+  "nodeId": "<connection ID>",
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
@@ -404,8 +418,8 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Device host ID or Sandbox Thread ID                                       |
-| `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
+| `aud`            | Device connection ID or Sandbox Thread ID                                 |
+| `sub`            | Authorized subject, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
 | `scope`          | One device or Sandbox service                                             |
@@ -416,6 +430,10 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `access_version` | Registration generation and applicable access counters for a device       |
 | `operations`     | Required operation allowlist for a device service                         |
 
+- For standalone devices, the access subject is `<connectionId>` for the
+  account that enrolled the device and `<connectionId>:member:<memberId>` for
+  a shared member. Other targets use `<orgId>:<userId>`. Interactive stream
+  grants use the same subject with the `:owner` suffix as their session.
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
   Rotating the key means adding a new `kid`; the API publishes every active
