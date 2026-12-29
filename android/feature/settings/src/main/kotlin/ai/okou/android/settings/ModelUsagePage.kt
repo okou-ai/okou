@@ -75,13 +75,13 @@ val ModelUsageRange.labelRes: Int
 @Composable
 fun ColumnScope.ModelUsagePage(
     workspaceName: String,
-    model: ModelUsageSettings,
+    model: ModelUsageSettings?,
     timezone: String,
     startupReadFailed: Boolean = false,
 ) {
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
-    if (activated) {
+    if (activated && model != null) {
         DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
             if (active) {
@@ -93,12 +93,13 @@ fun ColumnScope.ModelUsagePage(
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
     }
-    val state by model.state.collectAsStateWithLifecycle()
+    val state = model?.state?.collectAsStateWithLifecycle()?.value ?: remember { ModelUsageState() }
     ModelUsageContent(
         workspaceName = workspaceName,
         state = state,
+        waitingForAccess = model == null,
         startupReadFailed = startupReadFailed,
-        onSelectRange = model::selectRange,
+        onSelectRange = { model?.selectRange(it) },
     )
 }
 
@@ -106,6 +107,7 @@ fun ColumnScope.ModelUsagePage(
 internal fun ColumnScope.ModelUsageContent(
     workspaceName: String,
     state: ModelUsageState,
+    waitingForAccess: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectRange: (ModelUsageRange) -> Unit,
 ) {
@@ -116,6 +118,7 @@ internal fun ColumnScope.ModelUsageContent(
         role = Role.RadioButton,
         label = { stringResource(it.labelRes) },
         modifier = Modifier.fillMaxWidth(),
+        enabled = !waitingForAccess,
         ground = LocalOkouColors.current.groupedBackground,
         onSelect = onSelectRange,
     )
@@ -124,7 +127,11 @@ internal fun ColumnScope.ModelUsageContent(
     when {
         usage == null && (startupReadFailed || state.data.unavailable) -> SettingsReadError()
         usage == null -> {
-            val showSkeleton = rememberContentPresentationSkeleton(state.data.initialReadStartedAt)
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    state.data.initialReadStartedAt,
+                    preparing = waitingForAccess,
+                )
             ModelUsageSkeleton(visible = showSkeleton)
         }
         else -> {
