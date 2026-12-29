@@ -263,7 +263,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",
-    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    description:
+      "Hide Okou’s avatar in chat replies on Web, iOS and Android. On Web, show the selected model’s icon beside the new chat greeting.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {

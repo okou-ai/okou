@@ -13,6 +13,30 @@ const PROVIDER_ICONS: Readonly<
   "built-in": { url: platformOkouMarkDarkImg, invertInDarkMode: true },
 });
 
+// Chat identifies Gemini by model brand. Settings identify the Antigravity account.
+const CHAT_MODEL_ICONS = Object.freeze({
+  ...PROVIDER_ICONS,
+  antigravity: settingsIcon("gemini"),
+});
+
+export function ChatModelIcon({
+  type,
+  size,
+  className,
+}: {
+  type: ModelProviderType | undefined;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <ConnectorIcon
+      icon={type && CHAT_MODEL_ICONS[type]}
+      size={size}
+      className={className}
+    />
+  );
+}
+
 export function ProviderIcon({
   type,
   size,
