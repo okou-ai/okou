@@ -451,7 +451,14 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun oneConfirmedGrantCannotSettleAQueuedChangeForOtherDevices() = runFixture { fixture ->
+    fun grantKeepsOtherCardsDisabledAfterSyncDuringBackoff() =
+        grantDuringLastAttempt(syncAt = 1_000L)
+
+    @Test
+    fun grantKeepsOtherCardsDisabledAfterSyncDuringLastAttempt() =
+        grantDuringLastAttempt(syncAt = 18_000L)
+
+    private fun grantDuringLastAttempt(syncAt: Long) = runFixture { fixture ->
         val card = noFollowupRequest()
         val other = card.copy(deviceId = "other", actionId = "other-action")
         val device = fixture.directory("Desktop").devices.single()
@@ -466,11 +473,13 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             fixture.allow(card)
             fixture.readDirectory = {
                 if (fixture.directoryReads == 4) last.hold()
-                throw httpError(429, retryAfter = 0)
+                throw httpError(429, retryAfter = 9)
             }
             fixture.emitDirectoryChange()
-            assertTrue(last.started.isCompleted)
+            fixture.advance(syncAt)
             fixture.emitDirectoryChange()
+            fixture.advance(18_000L - syncAt)
+            assertTrue(last.started.isCompleted)
             runStep { grant.release.complete(Unit) }
         }
         runCurrent()

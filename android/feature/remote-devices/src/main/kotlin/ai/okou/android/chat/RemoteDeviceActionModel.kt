@@ -190,6 +190,7 @@ class RemoteDeviceActionModel(
 
     private val mutable = MutableStateFlow(Snapshot(evaluatedAt = clock.now()))
     private val directoryEpoch = AtomicLong(0L)
+    // Only a full directory read started after the change can clear it.
     private var invalidatedThrough = 0L
     private var activeDirectoryReadEpoch: Long? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
@@ -350,10 +351,10 @@ class RemoteDeviceActionModel(
     ) {
         val epoch = checkNotNull(activeDirectoryReadEpoch)
         val now = clock.now()
-        mutable.update { snapshot ->
+        val updated = mutable.updateAndGet { snapshot ->
             if (epoch < snapshot.lastPublishedEpoch) {
-                // A grant can confirm one device without satisfying a queued directory change.
-                return@update if (directory == null && epoch <= invalidatedThrough) {
+                // Confirming a single device cannot settle a directory change for other cards.
+                return@updateAndGet if (directory == null && invalidatedThrough != 0L) {
                     snapshot.copy(directoryStatus = DirectoryStatus.Failed)
                 } else snapshot
             }
@@ -371,6 +372,13 @@ class RemoteDeviceActionModel(
                 lastPublishedEpoch = epoch,
             )
         }
+        if (directory != null && updated.lastPublishedEpoch == epoch) {
+            confirmDirectoryRead(epoch)
+        }
+    }
+
+    private fun confirmDirectoryRead(epoch: Long) {
+        if (epoch > invalidatedThrough) invalidatedThrough = 0L
     }
 
     private fun finishDirectoryRead() {
@@ -457,8 +465,7 @@ class RemoteDeviceActionModel(
             )
         }
         if (updated.lastPublishedEpoch == epoch) {
-            // A full read started after the change also covers it for the background reader.
-            if (epoch > invalidatedThrough) invalidatedThrough = 0L
+            confirmDirectoryRead(epoch)
             syncHostPresence(refresh = true)
         }
         return updated.devices.takeIf { updated.directoryStatus != DirectoryStatus.Failed }
