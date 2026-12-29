@@ -263,7 +263,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
 
     @Test
     fun csvFindCombinesSortingWithFilteringAndCopiesTheWholeTable() {
-        val raw = "Owner,Score,Team\nCara,10,Core\nAda,2,Core\nBob,30,Mobile"
+        // The filter hides the score that sets the column width.
+        val raw = "Owner,Score,Team\nCara,10,Core\nAda,2,Core\nBob,123456789012345678,Mobile"
         val table = parseStructured(ArtifactDocumentFormat.Csv, raw)
         val controller =
             renderTextFindPreview(

@@ -212,6 +212,12 @@ class ArtifactMarkdownFindLogicTest {
         controller.commitQuery("alphab")
         controller.applyDebouncedQuery("alphab")
         assertEquals(0, controller.activeMatchIndex)
+
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 1, count = 2))
+        controller.clearQuery()
+        assertEquals("", controller.debouncedQuery)
+        assertEquals(0, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Idle, controller.status)
     }
 
     @Test
