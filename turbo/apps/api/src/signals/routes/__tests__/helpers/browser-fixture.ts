@@ -229,6 +229,7 @@ export function createBrowserFixtures(
     };
     const owned = await publicChatActor(context, {
       clockTime: START,
+      stripeTransport: "http",
       skipPersonalModel: model === "auto",
       optionalEnvironmentNames: ["OKOU_BROWSER_USE_API_KEY"],
       runner: { ...runner, runnerIdentity },
