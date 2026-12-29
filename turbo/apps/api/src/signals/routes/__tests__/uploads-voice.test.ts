@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { describe, beforeEach, expect, it } from "vitest";
-import { createTestWorker } from "../../../../scripts/worker-test-runtime.mjs";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import {
+  compileTestWorker,
+  type TestWorkerFactory,
+} from "../../../../scripts/worker-test-runtime.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import type { StorageBindings } from "../../../lib/request-runtime";
@@ -17,28 +27,33 @@ describe("private voice uploads in workerd", () => {
   const packets = Array.from({ length: 250 }, () => {
     return "+P/+";
   }); // 5 s of mono Opus silence.
-  let worker: Awaited<ReturnType<typeof createTestWorker>>;
+  let createWorker: TestWorkerFactory;
+  let worker: ReturnType<TestWorkerFactory>;
   let storage: StorageBindings;
-  beforeEach(async () => {
-    worker = await createTestWorker(
+
+  beforeAll(async () => {
+    createWorker = await compileTestWorker(
       'export { VoiceUpload } from "./src/lib/voice-upload"; export default {};',
-      {
-        name: "voice-upload",
-        durableObjects: {
-          VOICE_UPLOADS: { className: "VoiceUpload", useSQLite: true },
-        },
-        r2Buckets: ["PRIVATE_ARTIFACTS_BUCKET"],
-      },
     );
+  });
+
+  beforeEach(async () => {
+    worker = createWorker({
+      name: "voice-upload",
+      durableObjects: {
+        VOICE_UPLOADS: { className: "VoiceUpload", useSQLite: true },
+      },
+      r2Buckets: ["PRIVATE_ARTIFACTS_BUCKET"],
+    });
+    onTestFinished(() => {
+      return worker.dispose();
+    });
     storage = {
       VOICE_UPLOADS: await worker.getDurableObjectNamespace("VOICE_UPLOADS"),
       PRIVATE_ARTIFACTS_BUCKET: await worker.getR2Bucket(
         "PRIVATE_ARTIFACTS_BUCKET",
       ),
     } as unknown as StorageBindings;
-    return () => {
-      return worker.dispose();
-    };
   });
 
   function patch(body: VoicePatch) {

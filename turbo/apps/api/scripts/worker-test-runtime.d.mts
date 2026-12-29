@@ -1,7 +1,6 @@
 import type { Miniflare, V4WorkerOptions } from "miniflare";
 
-export function createTestWorker(
-  contents: string,
+export type TestWorkerFactory = (
   options: Pick<
     V4WorkerOptions,
     | "name"
@@ -11,4 +10,6 @@ export function createTestWorker(
     | "r2Buckets"
     | "durableObjects"
   >,
-): Promise<Miniflare>;
+) => Miniflare;
+
+export function compileTestWorker(contents: string): Promise<TestWorkerFactory>;

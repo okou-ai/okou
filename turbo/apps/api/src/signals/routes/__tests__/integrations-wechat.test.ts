@@ -22,10 +22,21 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { getResponse, HttpResponse, http, HttpHandler } from "msw";
-import { assert, beforeEach, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { object } from "zod";
 
-import { createTestWorker } from "../../../../scripts/worker-test-runtime.mjs";
+import {
+  compileTestWorker,
+  type TestWorkerFactory,
+} from "../../../../scripts/worker-test-runtime.mjs";
 import { requestDeadline } from "../../../__tests__/deadline";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
@@ -822,14 +833,11 @@ function installWechatFileStorage() {
 }
 
 describe("WeChat attachment delivery in workerd", () => {
-  let runtime: Awaited<ReturnType<typeof createTestWorker>>;
+  let createWorker: TestWorkerFactory;
+  let runtime: ReturnType<TestWorkerFactory>;
 
-  beforeEach(async () => {
-    // Miniflare requires a password even for the CI PostgreSQL service with trust auth.
-    const database = new URL(env("DATABASE_URL"));
-    database.password ||= "postgres";
-    runtime = await createTestWorker(
-      `
+  beforeAll(async () => {
+    createWorker = await compileTestWorker(`
       import { createAppWithRoutes } from "./src/app-factory-core";
       import { integrationsWechatFileRoutes } from "./src/signals/routes/integrations-wechat-files";
       import { mockEnv } from "./src/lib/env";
@@ -846,34 +854,39 @@ describe("WeChat attachment delivery in workerd", () => {
           return app.fetch(request);
         },
       };
-    `,
-      {
-        name: "wechat-outbound",
-        hyperdrives: { HYPERDRIVE: database.href },
-        bindings: {
-          API_VALIDATED_ENV: JSON.stringify({
-            ...apiTestEnvironment,
-            APP_URL,
-            AXIOM_TOKEN_TELEMETRY: undefined,
-            SECRETS_KMS_KEY_ID: env("SECRETS_KMS_KEY_ID"),
-          }),
-        },
-        async outboundService(request) {
-          const response = await getResponse(
-            server.listHandlers().filter((handler) => {
-              return handler instanceof HttpHandler;
-            }),
-            request,
-          );
-          if (!response) {
-            throw new Error(
-              `Unhandled Worker request to ${new URL(request.url).origin}`,
-            );
-          }
-          return response;
-        },
+    `);
+  });
+
+  beforeEach(() => {
+    // Miniflare requires a password even for the CI PostgreSQL service with trust auth.
+    const database = new URL(env("DATABASE_URL"));
+    database.password ||= "postgres";
+    runtime = createWorker({
+      name: "wechat-outbound",
+      hyperdrives: { HYPERDRIVE: database.href },
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ...apiTestEnvironment,
+          APP_URL,
+          AXIOM_TOKEN_TELEMETRY: undefined,
+          SECRETS_KMS_KEY_ID: env("SECRETS_KMS_KEY_ID"),
+        }),
       },
-    );
+      async outboundService(request) {
+        const response = await getResponse(
+          server.listHandlers().filter((handler) => {
+            return handler instanceof HttpHandler;
+          }),
+          request,
+        );
+        if (!response) {
+          throw new Error(
+            `Unhandled Worker request to ${new URL(request.url).origin}`,
+          );
+        }
+        return response;
+      },
+    });
     return () => {
       return runtime.dispose();
     };
