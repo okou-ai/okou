@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use guest_contracts::active_input::{ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input};
 use raw_http_test_support::clock::advance_timer_phase;
+use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tracing::Level;
@@ -31,11 +32,15 @@ const READ_FAILED: &str = "active-input source read failed; waiting for the next
 // Long enough for an unwanted automatic read or forward to reach the fixture.
 const NO_WAKEUP_WINDOW: Duration = Duration::from_millis(300);
 
-fn next_input(prompt: &str) -> RawHttpAction {
+fn input_response(input: Value) -> RawHttpAction {
     RawHttpAction::Respond(json_response(
         "200 OK",
-        &format!(r#"{{"input":{{"eventId":"{EVENT_ID}","prompt":"{prompt}"}}}}"#),
+        &json!({ "input": input }).to_string(),
     ))
+}
+
+fn next_input(prompt: &str) -> RawHttpAction {
+    input_response(json!({ "eventId": EVENT_ID, "prompt": prompt }))
 }
 
 fn next_request_path(run_id: RunId) -> String {
@@ -148,13 +153,15 @@ impl ApiRun {
         self.overrides.process_control_calls()
     }
 
-    async fn expect_delivery(self, text: &str) {
-        self.expect_control_calls(1).await;
+    async fn expect_deliveries(self, expected: &[(&str, &str)]) {
+        self.expect_control_calls(expected.len()).await;
         let calls = self.finish().await;
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].message_id, EVENT_ID);
-        let frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
-        assert_eq!(frame.into_parts(), (EVENT_ID.into(), text.into()));
+        assert_eq!(calls.len(), expected.len());
+        for (call, &(id, text)) in calls.iter().zip(expected) {
+            assert_eq!(call.message_id, id);
+            let frame = guest_contracts::active_input::decode_active_input(&call.payload).unwrap();
+            assert_eq!(frame.into_parts(), (id.into(), text.into()));
+        }
     }
 }
 
@@ -389,7 +396,7 @@ async fn run_in_sandbox_forwards_local_active_inputs_in_order() {
     );
     let payloads = calls
         .iter()
-        .map(|call| serde_json::from_slice::<serde_json::Value>(&call.payload).unwrap())
+        .map(|call| serde_json::from_slice::<Value>(&call.payload).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(payloads[0]["text"], "first");
     assert_eq!(payloads[1]["text"], "duplicate");
@@ -415,7 +422,7 @@ async fn run_in_sandbox_does_not_reread_after_read_failure_until_a_wakeup() {
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let mut run = ApiRun::start(
         vec![
-            RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
+            input_response(Value::Null),
             RawHttpAction::Respond(json_response(
                 "503 Service Unavailable",
                 r#"{"error":"transient"}"#,
@@ -433,21 +440,25 @@ async fn run_in_sandbox_does_not_reread_after_read_failure_until_a_wakeup() {
     assert_eq!(failures[0].level, Level::ERROR);
 
     run.wake().await;
-    run.expect_delivery("delivered after wakeup").await;
+    run.expect_deliveries(&[(EVENT_ID, "delivered after wakeup")])
+        .await;
     assert_eq!(read_failures(&captured).len(), 1);
 }
 
 #[tokio::test]
 async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake() {
+    let first_id = uuid::Uuid::new_v4().to_string();
     let mut run = ApiRun::start(
         vec![
-            RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
+            input_response(json!({ "eventId": first_id, "prompt": "initial" })),
             next_input("delivered after missed wake"),
         ],
         vec![],
     )
     .await;
     run.expect_read().await;
+    // Guest delivery confirms the first HTTP read finished before the clock advances.
+    run.expect_control_calls(1).await;
 
     // Neither elapsed time nor a hint for another Run triggers a read.
     advance_timer_phase(Duration::from_secs(10 * 60)).await;
@@ -455,7 +466,11 @@ async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake()
     run.expect_idle().await;
 
     run.wake().await;
-    run.expect_delivery("delivered after missed wake").await;
+    run.expect_deliveries(&[
+        (&first_id, "initial"),
+        (EVENT_ID, "delivered after missed wake"),
+    ])
+    .await;
 }
 
 #[tokio::test]
@@ -563,7 +578,7 @@ async fn run_in_sandbox_rereads_after_consecutive_failures_only_on_wakeup() {
     assert!(run.overrides.process_control_calls().is_empty());
 
     run.wake().await;
-    run.expect_delivery("next delivered").await;
+    run.expect_deliveries(&[(EVENT_ID, "next delivered")]).await;
 }
 
 #[tokio::test]
@@ -581,7 +596,8 @@ async fn run_in_sandbox_logs_lost_next_response_and_rereads_on_wakeup() {
     run.expect_read().await;
     run.expect_idle().await;
     run.wake().await;
-    run.expect_delivery("retrieved delivery").await;
+    run.expect_deliveries(&[(EVENT_ID, "retrieved delivery")])
+        .await;
     let failures = read_failures(&captured);
     assert_eq!(failures.len(), 1);
     let event = &failures[0];
@@ -692,7 +708,7 @@ async fn assert_uncertain_delivery_is_suppressed(outcome: sandbox::ProcessContro
         vec![
             next_input("uncertain delivery"),
             next_input("uncertain delivery"),
-            RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
+            input_response(Value::Null),
         ],
         vec![outcome],
     )
@@ -750,23 +766,16 @@ async fn assert_uncertain_delivery_is_suppressed(outcome: sandbox::ProcessContro
 
 #[tokio::test]
 async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
-    let voice = serde_json::json!({
+    let voice = json!({
         "fileIds": ["eaad4257-5fc9-46b3-af2d-b88ef97abd21","889aaa05-9ac1-4ea5-b1ff-7f0b81117e1f"],
         "transcribePrompt": "transcribe"
     });
-    let response = serde_json::json!({"input": {
+    let input = json!({
         "eventId": EVENT_ID,
         "prompt": "transcribe and summarize",
         "voice": voice
-    }});
-    let mut run = ApiRun::start(
-        vec![RawHttpAction::Respond(json_response(
-            "200 OK",
-            &response.to_string(),
-        ))],
-        vec![],
-    )
-    .await;
+    });
+    let mut run = ApiRun::start(vec![input_response(input)], vec![]).await;
     run.expect_read().await;
     run.expect_control_calls(1).await;
     let calls = run.finish().await;
@@ -781,19 +790,12 @@ async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
 
 #[tokio::test]
 async fn active_input_preserves_the_identity_of_a_tracked_whisper() {
-    let response = serde_json::json!({"input": {
+    let input = json!({
         "eventId": EVENT_ID,
         "prompt": "Wrap up",
         "innerVoice": true
-    }});
-    let mut run = ApiRun::start(
-        vec![RawHttpAction::Respond(json_response(
-            "200 OK",
-            &response.to_string(),
-        ))],
-        vec![],
-    )
-    .await;
+    });
+    let mut run = ApiRun::start(vec![input_response(input)], vec![]).await;
     run.expect_read().await;
     run.expect_control_calls(1).await;
     let calls = run.finish().await;
