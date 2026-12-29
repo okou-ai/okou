@@ -199,13 +199,14 @@ Surface colors and iOS veiled glass treatment follow
 Directory catalog cards (Connectors, Workflows, Computers) use `CardFill`
 (Android) or `Card` with `0.5pt` `Border` hairline (iOS) at `20`-unit corners
 (`8`–`10` card gap, `16` leading / `6` trailing / `12` vertical padding, `12`
-internal gaps, no footer rule): `44`-unit logo tile (`64` on detail, `27%`
-corners, `24`-unit mark or neutral fallback), single-line medium title, up to
-two muted supporting lines (or attention label), and a trailing `48`-unit slot
-holding a `16`-unit chevron (added/connected) or `32`-unit `+` tile (`8`-unit
-corners). On Android the whole card opens the item (`SecondaryContainer` active
-in two panes); on iOS unconnected cards let `+` start adding directly while the
-card opens detail.
+internal gaps, no footer rule, end-aligned natural-width buttons on Android):
+`44`-unit logo tile (`64` on detail, `27%` corners, `24`-unit mark or neutral
+fallback), single-line medium title, up to two muted supporting lines (or
+attention label), and a trailing `48`-unit slot holding a `16`-unit chevron
+(added/connected) or `32`-unit `+` tile (`8`-unit corners; `TonalFill` on
+Android, outlined square on iOS). On Android the whole card opens the item
+(`SecondaryContainer` active in two panes); on iOS unconnected cards let `+`
+start adding directly while the card opens detail.
 
 ### Inline text actions
 

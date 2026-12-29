@@ -264,7 +264,7 @@ corners) with `16`-tall text bars (`8` corners, `8` gaps).
 ### Reading jump
 
 Place one centered [floating control](../shared/components.md#floating-controls)
-(flat borderless `FloatingControl` on Android; native Liquid Glass on iOS)
+(no edge or amber ring on Android)
 with `arrow-down` above the composer when away from the end. On Android, glide
 to the end over `250ms` (`transition`), starting one screen above the end from
 more than eight rows back so a long chat does not rush past; on iOS, use native
@@ -419,7 +419,7 @@ Order tonal actions as model switch, retry or continuation, then reset, with
 Align one compact row with the prose at the end of each turn with available
 actions. Omit it during share selection. Use `16`-unit icons at a `32`-unit
 horizontal pitch (preserving `48dp` vertical touch-target expansion on Android
-and `36 × 44pt` inline targets on iOS per
+and `36pt` tall × `44pt` wide inline targets on iOS per
 [accessibility targets](../shared/foundations.md#spacing-shape-and-accessibility)).
 Style icons and Credit usage in `Placeholder` (`gray-600`) at rest; checked
 rating toggles use `OnSecondaryContainer` on `SecondaryContainer`, preserving

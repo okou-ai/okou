@@ -27,12 +27,12 @@ Keep the editor open for suggestions, sheets and For You direction editing.
 Fold an empty editor without quotes when focus leaves or the keyboard hides.
 Move height, corners, text, toolbar and recording tray together with
 [composer motion](../shared/motion.md#shared-mobile-motion-tokens). Preserve
-focus and keyboard state. Use flat borderless `ComposerFill` with no edge or
-amber ring on Android (native Liquid Glass on iOS) and the
+focus and keyboard state. Use the
 [user-message paragraph metrics](conversation.md#inline-references) from the
 first keystroke, including quote notes.
 
-- **Android** uses a flat frame. Inset concentric toolbar targets `4dp` from
+- **Android** uses a flat borderless `ComposerFill` frame with no edge or amber
+  ring. Inset concentric toolbar targets `4dp` from
   the bottom and sides. Align open text with the `+` glyph (`20dp` in a
   `48dp` target, disabled while locked or unready). Leave `8dp` after `+` and
   `4dp` before the trailing control in the capsule. Allow the taller of `48dp`
