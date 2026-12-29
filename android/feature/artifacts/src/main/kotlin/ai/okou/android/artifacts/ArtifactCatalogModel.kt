@@ -239,6 +239,7 @@ private constructor(
     private var activeCatalogState = ArtifactCatalogState()
     private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
     private val relatedChatsCache = LinkedHashMap<String, ConfirmedRelatedChats>(8, 0.75f, true)
+    private val deniedRelatedChats = mutableSetOf<String>()
     private val workflowReferences = LinkedHashMap<String, ThreadWorkflowReferences>(8, 0.75f, true)
     private var workspaceWorkflows: ConfirmedWorkflowResources? = null
     private var workspaceWorkflowsConfirmedOrder = -1L
@@ -332,6 +333,7 @@ private constructor(
         workspaceCatalogDenied = false
         catalogs.clear()
         relatedChatsCache.clear()
+        deniedRelatedChats.clear()
         thumbnails.evictAll()
         activeCatalogState = ArtifactCatalogState()
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
@@ -459,7 +461,21 @@ private constructor(
 
     private fun resolveCatalog(query: ArtifactQuery): ArtifactCatalogState {
         if (cleared) return ArtifactCatalogState(query = query)
-        if (activeCatalogState.query == query) return activeCatalogState
+        val state =
+            if (activeCatalogState.query == query) activeCatalogState else inactiveCatalog(query)
+        // The transcript can supply an origin even when there are no cached related rows.
+        if (query.chatThreadId !in deniedRelatedChats) return state
+        return state.copy(
+            relatedChats =
+                RelatedChatResourcesState(
+                    failure = RelatedChatReadFailure.AccessLost,
+                    checking = state.relatedChats.checking,
+                    refreshFailure = state.relatedChats.refreshFailure,
+                ),
+        )
+    }
+
+    private fun inactiveCatalog(query: ArtifactQuery): ArtifactCatalogState {
         if (workspaceCatalogDenied) {
             return ArtifactCatalogState(query = query, failedRead = ArtifactCatalogFailure.Denied)
         }
@@ -850,7 +866,8 @@ private constructor(
             if (!isAuthorized()) return@request
             val startedAt = wallMillis()
             val previous = activeCatalogState.relatedChats
-            val base = previous.confirmed ?: restoreRelatedChats(threadId)
+            val denied = threadId in deniedRelatedChats
+            val base = if (denied) null else previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             if (!isAuthorized()) return@request
             val confirmedAt = base?.oldestConfirmation
@@ -871,14 +888,16 @@ private constructor(
                         val communicating = async { communications.read() }
                         created.await() to communicating.await()
                     }
+                currentCoroutineContext().ensureActive()
+                if (!isAuthorized()) return@request
+                val failed = createdResult.isFailure || communicatingResult.isFailure
+                if (!failed) deniedRelatedChats.remove(threadId)
                 val updated =
                     ConfirmedRelatedChats(
                             createdResult.getOrNull() ?: base?.created,
                             communicatingResult.getOrNull() ?: base?.communicating,
                         )
-                        .takeIf { it.oldestConfirmation != null }
-                currentCoroutineContext().ensureActive()
-                if (!isAuthorized()) return@request
+                        .takeIf { it.oldestConfirmation != null && !(denied && failed) }
                 if (updated != null) {
                     relatedChatsCache.remember(threadId, updated, 8) {
                         catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
@@ -889,7 +908,6 @@ private constructor(
                         }
                     }
                 }
-                val failed = createdResult.isFailure || communicatingResult.isFailure
                 val sessionFailed =
                     createdResult.exceptionOrNull()?.isWorkspaceSessionFailure() == true ||
                         communicatingResult.exceptionOrNull()?.isWorkspaceSessionFailure() == true
@@ -902,7 +920,7 @@ private constructor(
                     return@request
                 }
                 val refreshFailure =
-                    if (failed && updated != null) ArtifactRefreshFailure() else null
+                    if (failed && (updated != null || denied)) ArtifactRefreshFailure() else null
                 updateCatalog {
                     it.copy(
                         relatedChats =
@@ -921,6 +939,7 @@ private constructor(
             } catch (_: RelatedChatAccessLost) {
                 currentCoroutineContext().ensureActive()
                 relatedRefresh.discardPending()
+                deniedRelatedChats.add(threadId)
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
                     storeCatalog(allowUnauthorized = true) {
@@ -928,14 +947,7 @@ private constructor(
                     }
                 }
                 if (!cleared) {
-                    updateCatalog {
-                        it.copy(
-                            relatedChats =
-                                RelatedChatResourcesState(
-                                    failure = RelatedChatReadFailure.AccessLost,
-                                ),
-                        )
-                    }
+                    updateCatalog { it.copy(relatedChats = RelatedChatResourcesState()) }
                 }
             }
         }
