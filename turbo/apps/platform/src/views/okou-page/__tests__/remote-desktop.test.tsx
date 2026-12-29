@@ -34,6 +34,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import terminalStyles from "./terminal-stream-fixture.css?inline";
@@ -2830,6 +2831,33 @@ async function desktopWithClipboard(
   const peer = await side.promise;
   return { display, inputs, renewals, ...peer };
 }
+
+test("an unsupported clipboard permission on focus still allows manual paste", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const query = vi
+    .spyOn(navigator.permissions, "query")
+    .mockRejectedValue(new TypeError("Unsupported permission"));
+  const read = vi.spyOn(navigator.clipboard, "read").mockResolvedValue([]);
+  const { display, receive, send } = await desktopWithClipboard();
+  fireEvent.focus(window);
+  await waitFor(() => {
+    expect(query).toHaveBeenCalledWith({ name: "clipboard-read" });
+  });
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return "paste";
+      },
+    },
+  });
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("paste"));
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  expect(read).not.toHaveBeenCalled();
+  expect(sentry.reports).toStrictEqual([]);
+});
 
 test("a denied clipboard write can be retried with a user gesture on the same desktop", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();

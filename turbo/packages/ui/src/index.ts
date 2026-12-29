@@ -187,6 +187,7 @@ export {
   openIsolatedWindow,
   openIsolatedWindowAt,
 } from "./lib/open-isolated-window";
+export { clipboardReadPermission } from "./lib/clipboard-read-permission";
 export {
   BrandGithub,
   BrandNotion,
