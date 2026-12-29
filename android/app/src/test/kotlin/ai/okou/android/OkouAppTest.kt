@@ -236,22 +236,18 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                                 ),
                                             ),
                                         )
-                                        SettingsScreen(
-                                            models = {
-                                                if (defaultModel != null)
-                                                    DefaultModelSetting(
-                                                        defaultModel,
-                                                        snackbar,
-                                                        onFeedbackInOverlay = {
-                                                            feedbackInOverlay = it
-                                                        },
-                                                    )
-                                            },
-                                            myOkou = {},
-                                            workspacePreferences = {
-                                                MemberPreferencesSettings(models.preferences)
-                                            },
-                                        )
+                                        if (defaultModel != null) {
+                                            SettingsGroup {
+                                                DefaultModelSetting(
+                                                    defaultModel,
+                                                    snackbar,
+                                                    onFeedbackInOverlay = {
+                                                        feedbackInOverlay = it
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        MemberPreferencesSettings(models.preferences)
                                     },
                                     onWorkspaceApplied = onWorkspaceApplied,
                                 )

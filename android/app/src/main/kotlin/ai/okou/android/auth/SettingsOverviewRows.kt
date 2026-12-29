@@ -9,13 +9,12 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouAccountRow
-import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.readInstalledVersion
+import ai.okou.android.settings.WorkspaceCardIcon
 import ai.okou.android.showFeedbackFailure
-import androidx.annotation.DrawableRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -43,15 +42,6 @@ internal fun SettingsProfileCard(account: NativeAccount?) {
             AccountAvatar(account, OkouAvatarSize.account)
         }
     }
-}
-
-/**
- * The icon of a row that shares a card with a 40 dp mark (the workspace logo), centred in the
- * mark's slot so every title in the card starts on one edge.
- */
-@Composable
-internal fun WorkspaceCardIcon(@DrawableRes icon: Int) {
-    OkouRowLeading(slot = OkouAvatarSize.account) { SettingsIcon(icon) }
 }
 
 /** iOS "Open Okou on web": the whole product in the browser, not a page inside the app. */
