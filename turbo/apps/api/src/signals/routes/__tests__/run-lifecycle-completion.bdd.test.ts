@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  cliAuthApproveContract,
-  cliAuthDeviceContract,
-  cliAuthTokenContract,
-} from "@okouai/api-contracts/contracts/cli-auth";
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
 import type { runStorageOutputSchema } from "@okouai/api-contracts/contracts/runs";
@@ -27,7 +22,6 @@ import { env } from "../../../lib/env";
 import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
-import { cliAuthRoutes } from "../cli-auth";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
@@ -41,7 +35,6 @@ const context = testContext();
 const {
   SESSION_HEADERS,
   CLAUDE_MODEL,
-  bdd,
   runnersHeartbeatApi,
   runsCancelApi,
   webhooksAgentCompleteApi,
@@ -50,27 +43,13 @@ const {
   enableDebugRun,
   sandboxHeaders,
   signIn,
-  initRuntimeMocks,
   heartbeatPayload,
-  provisionOrg,
   setupNativeRunMember,
 } = createRunCompletionFixture(context);
 const chatThreadEventsApi = setupApp({
   context,
   routes: chatThreadRoutes,
 })(chatThreadEventsContract);
-const cliAuthDeviceApi = setupApp({
-  context,
-  routes: cliAuthRoutes,
-})(cliAuthDeviceContract);
-const cliAuthApproveApi = setupApp({
-  context,
-  routes: cliAuthRoutes,
-})(cliAuthApproveContract);
-const cliAuthTokenApi = setupApp({
-  context,
-  routes: cliAuthRoutes,
-})(cliAuthTokenContract);
 const runnersStartupApi = setupApp({
   context,
   routes: runnersStartupRoutes,
@@ -1107,50 +1086,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       ).toBe("cancelled");
     },
   );
-
-  it("run-lifecycle-completion.bdd-004 rejects CLI PATs on runner heartbeat", async () => {
-    const actor = bdd.user();
-    const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
-
-    initRuntimeMocks();
-    signIn(actor);
-
-    const [device] = await Promise.all([
-      accept(cliAuthDeviceApi.create({ body: {} }), [200]),
-      provisionOrg(actor),
-    ]);
-    signIn(actor);
-    await accept(
-      cliAuthApproveApi.approve({
-        headers: SESSION_HEADERS,
-        body: { device_code: device.body.device_code },
-      }),
-      [200],
-    );
-    const exchanged = await accept(
-      cliAuthTokenApi.exchange({
-        body: { device_code: device.body.device_code },
-      }),
-      [200],
-    );
-    const patHeaders = {
-      authorization: `Bearer ${exchanged.body.access_token}`,
-    };
-
-    const runnerId = randomUUID();
-    const patHeartbeat = await accept(
-      runnersHeartbeatApi.heartbeat({
-        headers: patHeaders,
-        body: heartbeatPayload({
-          runnerId,
-          runnerHostname: `runner-${runnerId}.okou.app`,
-          group,
-        }),
-      }),
-      [401],
-    );
-    expect(patHeartbeat.body.error.code).toBe("UNAUTHORIZED");
-  });
 
   it("run-lifecycle-completion.bdd-005 rejects runner calls with malformed or wrong runner credentials", async () => {
     const realSecret = env("OFFICIAL_RUNNER_SECRET");

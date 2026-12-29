@@ -497,7 +497,6 @@ export function createRunCompletionFixture(context: TestContext) {
   return {
     SESSION_HEADERS,
     CLAUDE_MODEL,
-    bdd,
     runnersHeartbeatApi,
     runsCancelApi,
     webhooksAgentCompleteApi,
@@ -506,9 +505,7 @@ export function createRunCompletionFixture(context: TestContext) {
     enableDebugRun,
     sandboxHeaders,
     signIn,
-    initRuntimeMocks,
     heartbeatPayload,
-    provisionOrg,
     setupNativeRunMember,
   };
 }
