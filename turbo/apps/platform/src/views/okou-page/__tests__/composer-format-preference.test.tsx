@@ -102,19 +102,19 @@ test.each([
   "Switching again updates immediately and $outcome",
   async ({ changeWorkspace }) => {
     context.mocks.data.userPreferences({ presentationFormat: "html" });
-    const first = context.mocks.deferred<void>();
+    const first = context.mocks.deferred<AbortSignal>();
     const release = context.mocks.deferred<void>();
     const writes: string[] = [];
     context.mocks.api(
       userPreferencesContract.update,
-      async ({ body, respond }) => {
+      async ({ request, body, respond }) => {
         const format = body.presentationFormat;
         if (!format) {
           throw new Error("Expected a presentation format");
         }
         writes.push(format);
         if (writes.length === 1) {
-          first.resolve();
+          first.resolve(request.signal);
           await release.promise;
         }
         return respond(200, preferences(format));
@@ -124,13 +124,14 @@ test.each([
     try {
       click(trigger);
       click(await screen.findByRole("option", { name: "PowerPoint" }));
-      await first.promise;
+      const superseded = await first.promise;
       expect(trigger).toHaveTextContent("PowerPoint");
       click(trigger);
       click(await screen.findByRole("option", { name: "Web slides" }));
       expect(trigger).toHaveTextContent("Web slides");
       await waitFor(() => {
         expect(writes).toStrictEqual(["pptx", "html"]);
+        expect(superseded.aborted).toBeTruthy();
       });
       if (changeWorkspace) {
         act(() => {

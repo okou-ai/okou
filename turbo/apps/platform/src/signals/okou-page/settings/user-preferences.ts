@@ -1,4 +1,3 @@
-import pLimit from "p-limit";
 import { command, computed, state } from "ccstate";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
@@ -6,15 +5,12 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  authenticatedSessionGuard$,
-  authenticatedSessionKey$,
-  clerk$,
-} from "../../auth.ts";
+import { authenticatedSessionGuard$, clerk$ } from "../../auth.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
+import { resetSignal } from "../../utils.ts";
 
 const preferenceReload$ = state(0);
 
@@ -91,13 +87,20 @@ export const userPreferences$ = computed(async (get) => {
   return preferences;
 });
 
-const persistUserPreference$ = command(
+// All composers share the workspace preference. Start the new selection
+// immediately and retire any earlier format request before its next await.
+const replaceFormatWrite$ = resetSignal();
+
+export const updateUserPreference$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
-    signal: AbortSignal,
+    parent: AbortSignal,
   ) => {
+    parent.throwIfAborted();
     const format = update.presentationFormat;
+    const signal =
+      format === undefined ? parent : set(replaceFormatWrite$, parent);
     const assertCurrent =
       format === undefined ? undefined : await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
@@ -127,28 +130,6 @@ const persistUserPreference$ = command(
     set(initialized$, null);
     set(preferenceReload$, (value) => {
       return value + 1;
-    });
-  },
-);
-
-// One queue per authenticated session, shared by all mounted composers.
-const formatWrites$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  return pLimit(1);
-});
-
-export const updateUserPreference$ = command(
-  ({ get, set }, update: UpdateUserPreferencesRequest, signal: AbortSignal) => {
-    if (update.presentationFormat === undefined) {
-      return set(persistUserPreference$, update, signal);
-    }
-    const enqueue = get(formatWrites$);
-    return enqueue(() => {
-      signal.throwIfAborted();
-      if (get(formatWrites$) !== enqueue) {
-        throw new DOMException("Session changed", "AbortError");
-      }
-      return set(persistUserPreference$, update, signal);
     });
   },
 );
