@@ -60,7 +60,7 @@ test("unified Home keeps Build across refreshes without developer onboarding", a
       .map((heading) => {
         return heading.textContent;
       }),
-  ).toStrictEqual(["Build", "Research", "Create"]);
+  ).toStrictEqual(["Research", "Create", "Build"]);
   const research = within(cards).getByRole("region", { name: "Research" });
   click(await findFastControl("button", "Find early users", research));
   const earlyUsers = await screen.findByRole("region", {

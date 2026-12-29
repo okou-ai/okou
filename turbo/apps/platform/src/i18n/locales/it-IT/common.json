@@ -1624,10 +1624,10 @@
       "earlyUsers": {
         "items": {
           "beta": "Chi potrebbe testare la mia beta?",
-          "demand": "Chi cerca uno strumento come il mio?",
+          "creators": "Quali creator raggiungono il mio pubblico?",
+          "customers": "Chi potrebbero essere i miei primi clienti?",
           "launch": "Dove posso annunciare il lancio?",
           "pilots": "Quali team potrebbero avviare un progetto pilota?",
-          "reviews": "Chi recensisce strumenti simili?",
           "switching": "Chi vuole cambiare strumento?"
         },
         "prompt": "{{task}} Prima chiedimi cosa sto creando e per chi. Poi proponimi una breve lista con un link e una motivazione per ogni voce.",

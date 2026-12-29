@@ -1610,10 +1610,10 @@
       "earlyUsers": {
         "items": {
           "beta": "Who could test my beta?",
-          "demand": "Who’s asking for a tool like mine?",
+          "creators": "Which creators reach my audience?",
+          "customers": "Who could be my first customers?",
           "launch": "Where can I share my launch?",
           "pilots": "Which teams might try a pilot?",
-          "reviews": "Who reviews tools like mine?",
           "switching": "Who’s looking to switch?"
         },
         "prompt": "{{task}} First ask what I’m building and who it’s for. Then share a shortlist with a link and a reason for each match.",

@@ -17,7 +17,6 @@ import {
   Handshake,
   Link2,
   Megaphone,
-  MessageCircleQuestion,
   MessagesSquare,
   MicVocal,
   Network,
@@ -25,7 +24,7 @@ import {
   Podcast,
   Search,
   SlidersHorizontal,
-  Video,
+  Users,
   Workflow,
   X,
   Zap,
@@ -80,12 +79,12 @@ const PEOPLE_SUGGESTIONS = [
 ] as const;
 
 const EARLY_USER_SUGGESTIONS = [
-  { id: "demand", Icon: MessageCircleQuestion },
-  { id: "switching", Icon: ArrowRightLeft },
+  { id: "customers", Icon: Users },
+  { id: "creators", Icon: Handshake },
   { id: "beta", Icon: FlaskConical },
   { id: "pilots", Icon: Building2 },
   { id: "launch", Icon: MessagesSquare },
-  { id: "reviews", Icon: Video },
+  { id: "switching", Icon: ArrowRightLeft },
 ] as const;
 
 const RESEARCH_SUGGESTIONS = [

@@ -325,7 +325,7 @@ function BuildCapabilityCard({
       ref={setCard}
       className={cn(
         CAPABILITY_CARD,
-        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
+        "min-h-42 @2xl:col-span-full @2xl:min-h-39",
       )}
       aria-label={title}
     >
@@ -374,11 +374,7 @@ function CapabilityCards({
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      {showBuild ? (
-        <BuildCapabilityCard signals={signals} />
-      ) : (
-        <ExploreCapabilityCard signals={signals} kind="search" />
-      )}
+      {!showBuild && <ExploreCapabilityCard signals={signals} kind="search" />}
       <ExploreCapabilityCard
         signals={signals}
         kind="research"
@@ -446,7 +442,11 @@ function CapabilityCards({
           <ChallengeTemplateEntry />
         </div>
       </section>
-      {!showBuild && <WorkflowCapabilityCard signals={signals} />}
+      {showBuild ? (
+        <BuildCapabilityCard signals={signals} />
+      ) : (
+        <WorkflowCapabilityCard signals={signals} />
+      )}
     </div>
   );
 }

@@ -363,7 +363,10 @@ test("developers can find early users and explore topics from the Research card"
   const research = await screen.findByRole("region", { name: "Research" });
   click(await findAction("button", "Find early users", research));
   await expect(
-    screen.findByText("Who’s asking for a tool like mine?"),
+    screen.findByText("Who could be my first customers?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Which creators reach my audience?"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
@@ -462,7 +465,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
       .map((heading) => {
         return heading.textContent;
       }),
-  ).toStrictEqual(["Build", "Research", "Create"]);
+  ).toStrictEqual(["Research", "Create", "Build"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(
