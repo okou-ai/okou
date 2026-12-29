@@ -102,9 +102,10 @@ feedback unless explicitly specified here or in
 
 ## Search bars and filters
 
-- **Search bar:** Capsule input with leading `20`-unit `search` icon in
-  `Placeholder`, `Body` input text, stable height and start edge across focus
-  changes, and native IME composition/selection.
+- **Search bar:** Capsule input (`16`-unit inner horizontal padding, `8`-unit
+  gap from the leading `20`-unit `search` icon in `Placeholder` to `Body` input
+  text), stable height and start edge across focus changes, and native IME
+  composition/selection.
 - **Filter chips and strips:** `36`-unit single-line capsules (`8` gaps) in
   horizontal scrolling rails aligned to `16`. Keep label weight constant between
   unselected (`OnSurfaceVariant`) and selected (`OnSurface`) so selection never
@@ -255,12 +256,15 @@ flush with prose; on iOS, `36pt` tall × `44pt` wide minimum target with `16pt`
     (`>= 480dp`):_ `ModalBottomSheet` on `GroupedBackground`, `28dp` top
     corners, `36dp` `gray-400` drag handle (`8dp` padding, `48dp` touch area)
     when draggable, `16dp` side / `22dp` bottom padding + insets, scroll-to-drag
-    handoff, `16dp` scroll-edge fades. _Wide regular-height:_ centered dialog
+    handoff, `16dp` scroll-edge fades (foot only under a compact-height app
+    bar). _Wide regular-height:_ centered dialog
     (`28dp` corners, `460dp` max width, no handle, `16dp` side / `22dp` bottom).
     _Compact height (`< 480dp`):_ full-window square panel with small
     `TopAppBar` (Back, `titleMedium`, `1dp` `OutlineVariant` divider), `16dp`
     side / `12dp` bottom + insets. _Alignment:_ cards/fields/buttons at `16dp`;
-    titles/headers/row text/notes at `32dp`; `titleMedium` inline title; keep
+    titles/headers/row text/notes at `32dp` (Back takes that edge on a pushed
+    page; compact-height app bars keep Material's title inset); `titleMedium`
+    inline title; keep
     reading footers pinned while `>= 1` body line fits (tightening gaps first),
     keeping the compact app bar fixed while `>= 1` `48dp` target fits below.
   - **iOS sheets:** Native sheets hosting a navigation stack and inset-grouped

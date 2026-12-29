@@ -7,15 +7,14 @@ focused and keyboard open. Keep the placeholder `Search` in every category.
 Use the shared [search field, filters and iOS sheet](../shared/components.md#search-bars-and-filters)
 and [result rows](../shared/components.md#list-rows-and-segmented-lists).
 
-On Android, expand the field (`12dp` inner horizontal padding, `8dp` gap from
-the `20dp` leading `search` icon to text) across the existing Inbox header.
-Replace the workspace and menu controls with Back and the field while the list
-fades into results. Keep the leading edge and pane steady through keyboard
-changes. Reverse on exit (and smoothly shrink the field back toward the Inbox
-header during predictive Back, fading in the workspace switcher and list menu
-over live Home and cancelling cleanly if released early), retaining the outgoing
-query visually while immediately removing its input and accessibility actions.
-Returning from a result on a phone restores Search directly.
+On Android, expand the field across the existing Inbox header. Replace the
+workspace and menu controls with Back and the field while the list fades into
+results. Keep the leading edge and pane steady through keyboard changes. Reverse
+on exit (and smoothly shrink the field back toward the Inbox header during
+predictive Back, fading in the workspace switcher and list menu over live Home
+and cancelling cleanly if released early), retaining the outgoing query visually
+while immediately removing its input and accessibility actions. Returning from a
+result on a phone restores Search directly.
 
 ## Categories and filters
 

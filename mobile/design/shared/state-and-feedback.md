@@ -120,9 +120,10 @@ failure without shifting existing items.
   heading, slots, and card action area, and keep placeholders non-interactive.
   Refresh progress overlays a full-width indeterminate Material 3
   `LinearProgressIndicator` (`4dp` tall, `2dp` corners, `Primary` active /
-  `SecondaryContainer` track, `>= 3:1`) at the top content edge without
-  consuming height or touches, fading over `150ms` (`press`, static at reduced
-  motion) with a read-specific accessible label.
+  `SecondaryContainer` track, `>= 3:1`) at the top content edge (below app bar,
+  filter strip, or panel title) without consuming height or touches, fading over
+  `150ms` (`press`, static at reduced motion) with a read-specific accessible
+  label.
 - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and card
   inline reads use a quiet muted spinner + label row, and in-flow problem lines
   use a hairline status banner card. Routine sync stays silent and shows
@@ -219,11 +220,11 @@ expansion, auto-read, and queue delivery silent.
   newest valid Undo (pausing/resuming remaining time across interrupting errors)
   → ordinary results; two-pane peers keep separate hosts, modal takeovers share
   one host/timer.
-- **iOS:** Liquid Glass feedback card (`20pt` radius; floats under the For You
-  header so it never covers directions), omitting `✕` on plain confirmations and
-  supporting a leading mini spinner while retrying. Finished-action feedback
-  expires after `6s` visible idle, pausing during touch, VoiceOver, or
-  backgrounding and restarting after handoff or foregrounding.
+- **iOS:** Liquid Glass feedback card (`20pt` radius), omitting `✕` on plain
+  confirmations and supporting a leading mini spinner while retrying.
+  Finished-action feedback expires after `6s` visible idle, pausing during
+  touch, VoiceOver, or backgrounding and restarting after handoff or
+  foregrounding.
 
 ## Error copy and formatting
 
