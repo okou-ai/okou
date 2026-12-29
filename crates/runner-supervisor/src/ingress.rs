@@ -298,7 +298,10 @@ impl IngressHandler {
             "disposition": disposition.as_str(),
         })
         .to_string();
-        let status = if disposition == dispatch::Disposition::Busy {
+        let status = if matches!(
+            disposition,
+            dispatch::Disposition::Busy | dispatch::Disposition::HomeBusy
+        ) {
             StatusCode::TOO_MANY_REQUESTS
         } else {
             StatusCode::OK

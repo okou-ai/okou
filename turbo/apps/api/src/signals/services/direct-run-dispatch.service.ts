@@ -54,6 +54,7 @@ import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
 
 const MAX_HOME_DEFERRAL_MS = 1000;
+const MAX_HOME_HANDOFF_MS = 3000;
 const FINAL_HOME_DELIVERY_MARGIN_MS = 1000;
 type UnacceptedRunResult =
   typeof failUnacceptedRun$ extends Command<Promise<infer Result>, infer _Args>
@@ -250,7 +251,7 @@ function startPreCommitOffer(
         heartbeatGeneration: target.heartbeatGeneration,
         profile: args.input.profile,
         notAfter: window.notAfter,
-        completedPredecessorRunId: first.completedPredecessorRunId,
+        completedPredecessorRunId: args.input.predecessorRunId ?? undefined,
         executionContext: completion.executionContext,
       });
       if (
@@ -480,6 +481,7 @@ interface DispatchOffer extends SerializedDispatch {
   readonly busyRetry?: {
     readonly until: number;
     readonly retryAtExpiry: boolean;
+    readonly handoffUntil?: number;
   };
 }
 
@@ -490,6 +492,7 @@ interface WireDispatchOffer extends Omit<DispatchOffer, "body"> {
 
 const mayHaveTakenCustody = {
   busy: false,
+  homeBusy: false,
   "not-delivered": false,
   unknown: true,
 } as const;
@@ -513,10 +516,7 @@ function remainingDelivery(window: DeliveryWindow): number {
   );
 }
 
-function serializeDispatch({
-  completedPredecessorRunId,
-  ...envelope
-}: DispatchEnvelope): SerializedDispatch {
+function serializeDispatch(envelope: DispatchEnvelope): SerializedDispatch {
   const { executionContext } = envelope;
   const { platformEnvironment } = executionContext;
   const token = platformEnvironment.OKOU_TOKEN;
@@ -538,25 +538,19 @@ function serializeDispatch({
         }
       : envelope,
   );
-  const ordinary = { body, bodyBytes: Buffer.byteLength(body, "utf8") };
-  return completedPredecessorRunId
-    ? (appendDispatchHint(ordinary, { completedPredecessorRunId }) ?? ordinary)
-    : ordinary;
+  return { body, bodyBytes: Buffer.byteLength(body, "utf8") };
 }
 
-// Optional scheduling hints must never push a valid dispatch over the wire limit.
 function appendDispatchHint(
   dispatch: SerializedDispatch,
   hint: Pick<
     DispatchEnvelope,
     "completedPredecessorRunId" | "preferredHomeCheckout"
   >,
-): SerializedDispatch | undefined {
+): SerializedDispatch {
   const suffix = "," + JSON.stringify(hint).slice(1);
   const bodyBytes = dispatch.bodyBytes - 1 + Buffer.byteLength(suffix, "utf8");
-  return bodyBytes <= RUNNER_DISPATCH_MAX_BODY_BYTES
-    ? { body: dispatch.body.slice(0, -1) + suffix, bodyBytes }
-    : undefined;
+  return { body: dispatch.body.slice(0, -1) + suffix, bodyBytes };
 }
 
 function hasPreferredHomeWait(
@@ -575,43 +569,46 @@ function createDispatchOffer(
   ordinaryBody: SerializedDispatch,
   preference: PlacementPreference | undefined,
   window: DeliveryWindow,
+  handoff?: HomeHandoff,
 ): DispatchOffer {
-  if (!preference) {
-    return ordinaryBody;
-  }
-  const expiresAt = Date.parse(preference.expiresAt);
-  const ordinaryOffer = {
-    ...ordinaryBody,
-    busyRetry: { until: expiresAt, retryAtExpiry: false },
-  };
-  if (!hasPreferredHomeWait(preference)) {
-    return ordinaryOffer;
+  if (!handoff) {
+    return attachBusyRetry(ordinaryBody, preference);
   }
   const sentAt = now();
-  const retryDeadline = Math.floor(
+  const handoffUntil = Math.floor(
     Math.min(
-      sentAt + MAX_HOME_DEFERRAL_MS,
+      handoff.until,
       sentAt + remainingDelivery(window) - FINAL_HOME_DELIVERY_MARGIN_MS,
-      expiresAt,
-      Date.parse(preference.home.homeWaitUntil),
     ),
   );
-  if (retryDeadline <= sentAt) {
-    return ordinaryOffer;
+  // Capacity retries belong only to the first owner. Keep their short deadline
+  // on the wire until old Runner processes and rollback builds retire (#61127).
+  const waitUntil = hasPreferredHomeWait(preference)
+    ? Math.min(
+        sentAt + MAX_HOME_DEFERRAL_MS,
+        Date.parse(preference.expiresAt),
+        Date.parse(preference.home.homeWaitUntil),
+        handoffUntil,
+      )
+    : 0;
+  const { predecessorRunId } = handoff;
+  if (handoffUntil > sentAt) {
+    const hinted = appendDispatchHint(handoff.base, {
+      preferredHomeCheckout: { predecessorRunId, waitUntil, handoffUntil },
+    });
+    if (hinted.bodyBytes <= RUNNER_DISPATCH_MAX_BODY_BYTES) {
+      return {
+        ...hinted,
+        busyRetry: {
+          until: waitUntil,
+          retryAtExpiry: waitUntil > sentAt,
+          handoffUntil,
+        },
+      };
+    }
   }
-  const hinted = appendDispatchHint(ordinaryBody, {
-    preferredHomeCheckout: {
-      predecessorRunId: preference.predecessorRunId,
-      waitUntil: retryDeadline,
-    },
-  });
-  if (!hinted) {
-    return ordinaryOffer;
-  }
-  return {
-    ...hinted,
-    busyRetry: { until: retryDeadline, retryAtExpiry: true },
-  };
+  // Timing is optional. Expiry or a tight body budget must keep the source.
+  return attachBusyRetry(ordinaryBody, preference);
 }
 
 function isCurrentOwner(
@@ -652,10 +649,10 @@ async function encodeWireBody(
   };
 }
 
-function attachBusyRetry(
-  wire: PreEncodedWireOffer,
+function attachBusyRetry<T extends PreEncodedWireOffer>(
+  wire: T,
   preference: PlacementPreference | undefined,
-): WireDispatchOffer {
+): T & Pick<DispatchOffer, "busyRetry"> {
   if (!preference) {
     return wire;
   }
@@ -695,19 +692,29 @@ function startFirstOfferEncoding(
 function busyRetryRemaining(
   observation: keyof typeof mayHaveTakenCustody,
   busyRetry: DispatchOffer["busyRetry"],
-  finalAttempt: boolean,
+  attemptedAt: number,
 ) {
-  if (observation !== "busy" || !busyRetry || finalAttempt) {
+  if (!busyRetry || (observation !== "busy" && observation !== "homeBusy")) {
     return undefined;
   }
-  const remaining = busyRetry.until - now();
+  const homeBusy = observation === "homeBusy";
+  const until = homeBusy ? busyRetry.handoffUntil : busyRetry.until;
+  if (until === undefined || attemptedAt >= until) {
+    return undefined;
+  }
+  const remaining = until - now();
   // A busy response sent during deferral can arrive after it expires.
-  return remaining > 0 ? remaining : busyRetry.retryAtExpiry ? 0 : undefined;
+  return remaining > 0
+    ? remaining
+    : homeBusy || busyRetry.retryAtExpiry
+      ? 0
+      : undefined;
 }
 
 async function resolveWireOffer(args: {
   readonly body: SerializedDispatch;
   readonly preference: PlacementPreference | undefined;
+  readonly handoff: HomeHandoff | undefined;
   readonly preparedFirstOffer: WireDispatchOffer | undefined;
   readonly window: DeliveryWindow;
   readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
@@ -720,7 +727,7 @@ async function resolveWireOffer(args: {
   }
   const encodeStartedAt = monotonicNow();
   const offer = await encodeDispatchOffer(
-    createDispatchOffer(args.body, args.preference, args.window),
+    createDispatchOffer(args.body, args.preference, args.window, args.handoff),
     args.window,
   );
   return {
@@ -739,6 +746,7 @@ const offerToProcess$ = command(
     args: {
       readonly target: DirectRunCandidate;
       readonly preference: PlacementPreference | undefined;
+      readonly handoff: HomeHandoff | undefined;
       readonly runId: string;
       readonly body: SerializedDispatch;
       readonly preparedFirstOffer: WireDispatchOffer | undefined;
@@ -774,8 +782,7 @@ const offerToProcess$ = command(
         return uncertain ? ("uncertain" as const) : ("not-accepted" as const);
       }
       const { busyRetry } = offer;
-      const finalAttempt =
-        busyRetry?.retryAtExpiry === true && now() >= busyRetry.until;
+      const attemptedAt = now();
       const observation = await postRunnerDispatch(
         {
           target: args.target,
@@ -786,7 +793,7 @@ const offerToProcess$ = command(
           serviceToken: args.token,
           timeoutMs: Math.min(15_000, remaining),
           firstRankedTarget: args.preparationTiming !== undefined,
-          homeWaitUntil: busyRetry?.retryAtExpiry ? busyRetry.until : undefined,
+          homeWaitUntil: busyRetry?.handoffUntil,
           preparationTiming,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
         },
@@ -798,22 +805,28 @@ const offerToProcess$ = command(
         return "accepted" as const;
       }
       if (observation === "rejected") {
-        return "not-accepted" as const;
+        return "rejected" as const;
       }
       uncertain ||= mayHaveTakenCustody[observation];
       const busyRemaining = uncertain
         ? Infinity
-        : busyRetryRemaining(observation, busyRetry, finalAttempt);
+        : busyRetryRemaining(observation, busyRetry, attemptedAt);
       if (busyRemaining === undefined) {
         return "not-accepted" as const;
       }
       if (busyRemaining === 0) {
         continue;
       }
+      // Check a releasing Home promptly. Ambiguous requests stay on the
+      // original delivery backoff, even if a later attempt returns busy.
+      const backoff =
+        !uncertain && observation === "homeBusy"
+          ? 100
+          : Math.min(2000, 100 * 2 ** Math.min(retry++, 5));
       const wait = Math.min(
         remainingDelivery(args.window),
         busyRemaining,
-        Math.min(2000, 100 * 2 ** Math.min(retry++, 5)) * (1 + Math.random()),
+        backoff * (1 + Math.random()),
       );
       if (wait <= 0) {
         return uncertain ? ("uncertain" as const) : ("not-accepted" as const);
@@ -880,7 +893,7 @@ function* dispatchCandidates({
     if (!target) {
       return;
     }
-    yield target;
+    yield { target, firstAttempt: attempted.size === 0 };
     attempted.add(target.runnerId);
   }
 }
@@ -1053,45 +1066,70 @@ const prepareTargetOwnershipAndOffer$ = command(
   },
 );
 
+interface HomeHandoff {
+  readonly base: SerializedDispatch;
+  readonly predecessorRunId: string;
+  readonly until: number;
+}
+
 function resolveTargetDispatchBody(args: {
   readonly delivery: PreparedRunDelivery;
   readonly target: DirectRunCandidate;
-  readonly preference: PlacementPreference | undefined;
+  readonly rejectedPredecessorHost: string | undefined;
   readonly window: DeliveryWindow;
   readonly firstAttempt: boolean;
   readonly preEncodedWindowValid: boolean;
 }) {
-  const {
-    delivery,
-    target,
-    preference,
-    window,
-    firstAttempt,
-    preEncodedWindowValid,
-  } = args;
-  const { preEncodedFirstOffer } = delivery;
+  const { delivery, target, window, firstAttempt, preEncodedWindowValid } =
+    args;
+  const { preEncodedFirstOffer, input } = delivery;
+  // Only the first owner gets a capacity retry budget. An explicit refusal
+  // can expose a draining producer before its heartbeat reaches the API.
+  const preference =
+    firstAttempt && target.reuse.kind === "preference"
+      ? target.reuse
+      : undefined;
+  const predecessor = input.predecessorRunId ?? undefined;
+  const timed =
+    hasPreferredHomeWait(preference) ||
+    target.hostname === args.rejectedPredecessorHost;
   const usePreEncoded =
     firstAttempt &&
     preEncodedWindowValid &&
     preEncodedFirstOffer !== undefined &&
     isSameTarget(target, preEncodedFirstOffer.target) &&
-    !hasPreferredHomeWait(preference);
-  const body = usePreEncoded
+    !timed;
+  const base = usePreEncoded
     ? preEncodedFirstOffer.body
     : serializeDispatch({
         runnerId: target.runnerId,
         heartbeatGeneration: target.heartbeatGeneration,
         profile: delivery.input.profile,
         notAfter: window.notAfter,
-        completedPredecessorRunId: target.completedPredecessorRunId,
+        completedPredecessorRunId: timed ? undefined : predecessor,
         executionContext: delivery.executionContext,
       });
+  // Check the source-only body against the wire limit before writing ownership.
+  // An optional deadline can replace this suffix after the write.
+  const handoff =
+    timed && predecessor
+      ? {
+          base,
+          predecessorRunId: predecessor,
+          until: input.createdAt.getTime() + MAX_HOME_HANDOFF_MS,
+        }
+      : undefined;
+  const body = handoff
+    ? appendDispatchHint(base, {
+        completedPredecessorRunId: handoff.predecessorRunId,
+      })
+    : base;
   const offerEncodeSource = usePreEncoded
     ? ("pre_commit" as const)
     : firstAttempt && delivery.preEncodeAttempted
       ? ("post_commit_rebuilt" as const)
       : ("post_commit" as const);
-  return { body, usePreEncoded, offerEncodeSource };
+  return { body, usePreEncoded, offerEncodeSource, preference, handoff };
 }
 
 function resolveDeliveryWindow(
@@ -1121,24 +1159,16 @@ export const dispatchPreparedRun$ = command(
         get(apiStartTime$),
       );
       const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
-      let firstCandidateAttempt = true;
-      for (const target of dispatchCandidates(args)) {
+      let rejectedPredecessorHost: string | undefined;
+      for (const { target, firstAttempt } of dispatchCandidates(args)) {
         if (remainingDelivery(window) <= 0) {
           break;
         }
-        const firstAttempt = firstCandidateAttempt;
-        firstCandidateAttempt = false;
-        // Fallback reuses placement evidence only. The timed offer and its
-        // busy retry budget belong exclusively to the first owner.
-        const preference =
-          firstAttempt && target.reuse.kind === "preference"
-            ? target.reuse
-            : undefined;
-        const { body, usePreEncoded, offerEncodeSource } =
+        const { body, usePreEncoded, offerEncodeSource, preference, handoff } =
           resolveTargetDispatchBody({
             delivery: args,
             target,
-            preference,
+            rejectedPredecessorHost,
             window,
             firstAttempt,
             preEncodedWindowValid,
@@ -1177,6 +1207,7 @@ export const dispatchPreparedRun$ = command(
           {
             target,
             preference,
+            handoff,
             runId: input.run.id,
             body,
             preparedFirstOffer: ready.preparedFirstOffer,
@@ -1201,6 +1232,10 @@ export const dispatchPreparedRun$ = command(
           ? offering.finally(snapshot.schedule)
           : offering);
         uncertain = delivery === "uncertain";
+        rejectedPredecessorHost =
+          delivery === "rejected" && target.isPredecessorProcess
+            ? target.hostname
+            : undefined;
         if (delivery === "accepted" || delivery === "uncertain") {
           return { kind: delivery, terminal: null, failure: undefined };
         }

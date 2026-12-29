@@ -27,6 +27,21 @@ On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
 The CLI still decides whether to continue. Keep session IDs, paths, signed
 URLs, hashes and contents out of labels.
 
+## Home handoff across Runner processes
+
+For a follow-up with a known terminal predecessor, disk checkout must verify
+the image generation under the entry lock. An older image can still be valid
+on disk when the intervening Run could not publish. Treat a different generation
+as a miss and apply the same source requirement to an eligible Session restore.
+This check is independent of routing preference and survives its expiry.
+
+During promotion the old and new processes can share the entry lock. A selected
+replacement can probe it before accepting custody. Only senders offering a
+separate `handoffUntil` deadline can receive HTTP 429 `homeBusy` for a confirmed
+conflict. Ordinary `busy` retains its own retry policy. Both responses apply to
+one attempt and cannot settle an earlier ambiguous delivery. Retries preserve
+the original bytes, owner and deadline.
+
 ## Measuring startup reuse
 
 For each Run with a reuse key, keep the last `runner_sandbox_startup` by

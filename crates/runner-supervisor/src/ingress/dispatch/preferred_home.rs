@@ -16,6 +16,7 @@ use crate::job_acceptance::supplied_handoff_source;
 
 // Cap the consumer's remaining preference and the single filesystem probe.
 pub(super) const MAX_WAIT_MS: u64 = 1_000;
+pub(super) const MAX_HANDOFF_MS: u64 = 3_000;
 const PROBE_BUDGET: Duration = Duration::from_millis(50);
 
 pub(crate) struct PreferredHomeProbe {

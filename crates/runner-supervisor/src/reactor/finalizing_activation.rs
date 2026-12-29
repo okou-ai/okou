@@ -371,6 +371,7 @@ async fn run_finalizing_activation(
     // handoff, retain any source selected before unpark could change inventory.
     let required_home_source_run_id = if home_fallback {
         preferred_home_source
+            .or(handoff_context.completed_predecessor_run_id)
             .or(selected_home_source_run_id)
             .or_else(|| {
                 ctx.home_cache_snapshot

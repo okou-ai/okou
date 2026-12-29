@@ -57,6 +57,10 @@ interface CapturedDispatch {
   readonly encoding: string | null;
 }
 
+type DispatchDisposition = (
+  envelope: DispatchEnvelope,
+) => "accepted" | "busy" | "homeBusy" | "rejected";
+
 interface RegisteredRunner {
   readonly runnerId: string;
   readonly heartbeatGeneration: number;
@@ -293,9 +297,7 @@ function createRunnerRegistry(group: string) {
       readonly activeReuseProducers?: readonly ActiveReuseProducer[];
       readonly mode?: RunnerHeartbeatBody["mode"];
       readonly ingressServiceActive?: boolean;
-      readonly disposition?: (
-        envelope: DispatchEnvelope,
-      ) => "busy" | "rejected";
+      readonly disposition?: DispatchDisposition;
     } = {},
   ): Promise<RegisteredRunner> {
     const runnerId = options.runnerId ?? randomUUID();
@@ -347,7 +349,12 @@ function createRunnerRegistry(group: string) {
               runId: envelope.executionContext.runId,
               disposition,
             },
-            { status: disposition === "busy" ? 429 : 200 },
+            {
+              status:
+                disposition === "busy" || disposition === "homeBusy"
+                  ? 429
+                  : 200,
+            },
           );
         },
       ),
@@ -443,6 +450,7 @@ function createRunnerRegistry(group: string) {
 async function setupTerminalPredecessor(
   status: "completed" | "cancelled" | "failed",
   initialize: boolean,
+  disposition?: DispatchDisposition,
 ) {
   const clock = now();
   mockNow(clock);
@@ -467,6 +475,7 @@ async function setupTerminalPredecessor(
   const [runnerA] = await Promise.all([
     registry.registerRunner({
       heartbeatGeneration: 7,
+      disposition,
     }),
     (async () => {
       context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
@@ -972,7 +981,7 @@ describe("Independent finalizing resource dispatch", () => {
       };
       expect(next.dispatch.envelope.runnerId).toBe(owners[expected].runnerId);
       expect(next.dispatch.envelope.completedPredecessorRunId).toBe(
-        expected === "finalizing" ? fixture.predecessor.runId : undefined,
+        fixture.predecessor.runId,
       );
       expect(next.dispatch.envelope.notAfter).toBe(
         exact.dispatches[0]?.envelope.notAfter,
@@ -989,6 +998,7 @@ describe("Independent finalizing resource dispatch", () => {
     async () => {
       const fixture = await setupTerminalPredecessor("completed", true);
 
+      const startedAt = fixture.clock + 2000;
       const [, replacement] = await Promise.all([
         fixture.registry.sendHeartbeat(fixture.runnerA, {
           snapshotSequence: 2,
@@ -1005,6 +1015,14 @@ describe("Independent finalizing resource dispatch", () => {
           heartbeatGeneration: 8,
           hostname: fixture.runnerA.hostname,
           maxConcurrent: 1,
+          disposition: () => {
+            if (now() >= startedAt + 1650) {
+              return "accepted";
+            }
+            // Publication outlasts the capacity deadline by two responses.
+            mockNow(now() === startedAt ? startedAt + 1100 : startedAt + 1650);
+            return "homeBusy";
+          },
         }),
         fixture.registry.registerRunner({
           heartbeatGeneration: 2,
@@ -1012,7 +1030,7 @@ describe("Independent finalizing resource dispatch", () => {
         }),
       ]);
 
-      mockNow(fixture.clock + 2000);
+      mockNow(startedAt);
 
       const next = await fixture.launchChatRun({
         threadId: fixture.predecessor.threadId,
@@ -1025,8 +1043,97 @@ describe("Independent finalizing resource dispatch", () => {
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         replacement.heartbeatGeneration,
       );
+      expect(replacement.dispatches).toHaveLength(3);
+      for (const attempt of replacement.dispatches) {
+        expect(attempt.bytes).toBe(next.dispatch.bytes);
+      }
+      expect(next.dispatch.envelope.preferredHomeCheckout).toStrictEqual({
+        predecessorRunId: fixture.predecessor.runId,
+        waitUntil: startedAt + 1000,
+        handoffUntil: startedAt + 3000,
+      });
     },
   );
+
+  it("keeps the original handoff deadline when the old Sandbox holder rejects before its drain heartbeat", async () => {
+    let retiring = false;
+    const fixture = await setupTerminalPredecessor("completed", true, () => {
+      if (!retiring) {
+        return "accepted";
+      }
+      mockNow(now() + 120);
+      return "rejected";
+    });
+    const startedAt = fixture.clock + 25_000;
+    mockNow(startedAt);
+    retiring = true;
+    await fixture.registry.sendHeartbeat(fixture.runnerA, {
+      heldSandboxStates: [
+        {
+          reuseKey: fixture.reuseKey,
+          lastCompletedAt: fixture.completedAtIso,
+          reusableSandbox: {
+            profile: DEFAULT_PROFILE,
+            sourceRunId: fixture.predecessor.runId,
+          },
+        },
+      ],
+    });
+    let locked = true;
+    const replacement = await fixture.registry.registerRunner({
+      hostname: fixture.runnerA.hostname,
+      heartbeatGeneration: 8,
+      disposition: () => {
+        if (!locked) {
+          return "accepted";
+        }
+        locked = false;
+        return "homeBusy";
+      },
+    });
+    const next = await fixture.launchChatRun({
+      threadId: fixture.predecessor.threadId,
+      prompt: "Continue during promotion",
+    });
+    expect(next.dispatch.envelope.runnerId).toBe(replacement.runnerId);
+    expect(next.dispatch.envelope.preferredHomeCheckout).toStrictEqual({
+      predecessorRunId: fixture.predecessor.runId,
+      waitUntil: 0,
+      handoffUntil: startedAt + 3000,
+    });
+    expect(replacement.dispatches).toHaveLength(2);
+    expect(replacement.dispatches[0]?.bytes).toBe(next.dispatch.bytes);
+  });
+
+  it("fences a generic disk hit after a skipped publication without a timed retry", async () => {
+    const fixture = await setupTerminalPredecessor("completed", true);
+    mockNow(fixture.clock + 30_000);
+    const holder = await fixture.registry.registerRunner({
+      heldHomeStates: [
+        {
+          reuseKey: fixture.reuseKey,
+          lastCompletedAt: fixture.completedAtIso,
+          homeCaches: [
+            {
+              profile: DEFAULT_PROFILE,
+              homeAffinityVersion: 1,
+              sourceRunId: randomUUID(),
+            },
+          ],
+        },
+      ],
+    });
+    const next = await fixture.launchChatRun({
+      threadId: fixture.predecessor.threadId,
+      prompt: "Continue after a missed write",
+    });
+    expect(holder.dispatches).toHaveLength(1);
+    expect(next.dispatch.envelope.runnerId).toBe(holder.runnerId);
+    expect(next.dispatch.envelope.completedPredecessorRunId).toBe(
+      fixture.predecessor.runId,
+    );
+    expect(next.dispatch.envelope.preferredHomeCheckout).toBeUndefined();
+  });
 
   it(
     "runner-finalizing-source-012 bounds Home dispatch and same-byte retry with drain-expiry",
@@ -1112,9 +1219,9 @@ describe("Independent finalizing resource dispatch", () => {
         largePrompt,
       );
       expect(fallbackDispatch.envelope.preferredHomeCheckout).toBeUndefined();
-      expect(
-        fallbackDispatch.envelope.completedPredecessorRunId,
-      ).toBeUndefined();
+      expect(fallbackDispatch.envelope.completedPredecessorRunId).toBe(
+        fixture.predecessor.runId,
+      );
       expect(fallbackDispatch.envelope.notAfter).toBe(
         firstPreferred.envelope.notAfter,
       );

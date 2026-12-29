@@ -184,16 +184,23 @@ async fn same_bytes_are_admitted_at_preference_expiry_while_home_is_still_locked
     let intake = Arc::new(intake);
     let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
     let run_id = RunId::new_v4();
-    let body = preferred_body(identity, run_id, source);
+    let mut offer: serde_json::Value =
+        serde_json::from_str(&preferred_body(identity, run_id, source)).unwrap();
+    offer["notAfter"] = json!(5_000);
+    offer["preferredHomeCheckout"]["handoffUntil"] = json!(4_000);
+    let body = offer.to_string();
 
-    let mut first = submit(&intake, identity, run_id, body.clone(), 1_000);
-    tokio::select! {
-        result = &mut first => assert_eq!(result.unwrap(), Disposition::Busy),
-        _ = receiver.recv() => panic!("contended offer took custody before expiry"),
+    // A real lock can outlive both the short offer and the routing window.
+    for now in [1_000, 2_650, 3_800] {
+        let mut attempt = submit(&intake, identity, run_id, body.clone(), now);
+        tokio::select! {
+            result = &mut attempt => assert_eq!(result.unwrap(), Disposition::HomeBusy),
+            _ = receiver.recv() => panic!("contended offer took custody before expiry"),
+        }
     }
 
     // Advance only the request clock. The original Home lock stays held.
-    let mut retry = submit(&intake, identity, run_id, body, 1_500);
+    let mut retry = submit(&intake, identity, run_id, body, 4_000);
     let work = tokio::select! {
         work = receiver.recv() => work.expect("same-byte retry entered admission"),
         result = &mut retry => panic!("same-byte retry finished before admission: {result:?}"),

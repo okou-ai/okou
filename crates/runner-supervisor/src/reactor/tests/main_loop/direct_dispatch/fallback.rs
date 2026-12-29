@@ -59,6 +59,13 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     assert_eq!(busy.2["disposition"], "busy");
     assert!(env.run_registry.handle(run_id).await.is_none());
 
+    // A replacement can receive only a lock budget after an explicit refusal.
+    // The original sender above still gets the plain busy disposition.
+    preferred["preferredHomeCheckout"]["waitUntil"] = json!(0);
+    preferred["preferredHomeCheckout"]["handoffUntil"] =
+        json!(crate::ingress::dispatch::now_ms() + 3_000);
+    let body = preferred.to_string();
+
     // Ambiguous local producers cannot bypass the cross-process lock probe,
     // even when one matches the preferred disk generation.
     let local_predecessor =
@@ -69,7 +76,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
         .register(RunId::new_v4(), Some(key.into()), "vm0/default".into());
     let busy = client(&socket, identity, run_id, &body).await;
     assert_eq!(busy.0, 429);
-    assert_eq!(busy.2["disposition"], "busy");
+    assert_eq!(busy.2["disposition"], "homeBusy");
     drop(other);
     drop(local_predecessor);
 
@@ -176,6 +183,8 @@ enum Available {
     UnadvertisedHomeOnFresh,
     DifferentPreferredHomeSource,
     DifferentPreferredHomeSourceAfterHandoff,
+    StaleHome,
+    StaleHomeAfterHandoff,
     ReplacedHome,
     Blank,
     Home,
@@ -218,6 +227,16 @@ async fn supplied_preference_fences_blank_home_after_local_handoff_falls_back() 
 }
 
 #[tokio::test]
+async fn ordinary_dispatch_cannot_skip_a_completed_run_without_a_home_publication() {
+    assert_fallback(Available::StaleHome).await;
+}
+
+#[tokio::test]
+async fn ordinary_handoff_fallback_rejects_an_older_advertised_home() {
+    assert_fallback(Available::StaleHomeAfterHandoff).await;
+}
+
+#[tokio::test]
 async fn supplied_fallback_keeps_selected_home_source_through_blank_activation() {
     assert_fallback(Available::ReplacedHome).await;
 }
@@ -248,6 +267,11 @@ async fn assert_fallback(available: Available) {
         Available::UnadvertisedHomeOnBlank
             | Available::UnadvertisedHomeOnFresh
             | Available::DifferentPreferredHomeSource
+            | Available::StaleHome
+    );
+    let stale_home = matches!(
+        available,
+        Available::StaleHome | Available::StaleHomeAfterHandoff
     );
     let different_preferred_home_source = matches!(
         available,
@@ -281,6 +305,7 @@ async fn assert_fallback(available: Available) {
             | Available::DifferentPreferredHomeSourceAfterHandoff
             | Available::ReplacedHome
             | Available::Home
+            | Available::StaleHomeAfterHandoff
     );
     // Publish real home bytes and control the finalizing producer transition
     // while the successor enters by HTTP.
@@ -316,6 +341,7 @@ async fn assert_fallback(available: Available) {
             | Available::LateHome
             | Available::UnadvertisedHomeOnBlank
             | Available::DifferentPreferredHomeSourceAfterHandoff
+            | Available::StaleHomeAfterHandoff
             | Available::ReplacedHome
             | Available::Blank
     ) {
@@ -371,6 +397,10 @@ async fn assert_fallback(available: Available) {
             "predecessorRunId": RunId::new_v4(),
             "waitUntil": 0,
         });
+    } else if stale_home {
+        body["completedPredecessorRunId"] = json!(RunId::new_v4());
+    } else if matches!(available, Available::UnadvertisedHomeOnFresh) {
+        body["completedPredecessorRunId"] = json!(source);
     }
     assert_eq!(
         client(&socket, identity, run_id, &body.to_string()).await.2["disposition"],
@@ -456,7 +486,7 @@ async fn assert_fallback(available: Available) {
         unpark.release_many(usize::MAX);
     }
     execution.wait_entered(1, WAIT).await.unwrap();
-    if different_preferred_home_source {
+    if different_preferred_home_source || stale_home {
         let other_source_unused = if blank.is_some() {
             overrides.home_drive_replacements().is_empty()
         } else {

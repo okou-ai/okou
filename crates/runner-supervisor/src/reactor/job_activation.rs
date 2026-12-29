@@ -120,14 +120,21 @@ impl JobActivationResult {
         mut self,
         ctx: &SpawnContext,
         jobs: &mut JoinSet<JobResult>,
+        completed_predecessor: Option<RunId>,
     ) -> ReactorResult<Self> {
         if let Some(mut activation) = self.prepared.take() {
             let setup = activation
                 .setup()
                 .map_err(|error| ReactorError::Internal(error.to_string()))?;
             let home_policy = home_prepare_policy_for_job(setup, ctx);
-            let request = finish_spawn_job_request(&mut activation)
+            let mut request = finish_spawn_job_request(&mut activation)
                 .map_err(|error| ReactorError::Internal(error.to_string()))?;
+            // An ordinary checkout still checks the preceding generation. Supplying
+            // its identity must not change the lock wait policy selected above.
+            request.job_profile.required_home_source_run_id = request
+                .job_profile
+                .required_home_source_run_id
+                .or(completed_predecessor);
             spawn_job(request, home_policy, ctx, jobs);
         }
         Ok(self)

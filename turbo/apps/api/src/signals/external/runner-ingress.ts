@@ -13,7 +13,7 @@ import { recordSandboxOperation } from "./sandbox-op-log";
 type RunnerDispatchEncoding = "identity" | "gzip";
 
 type DispatchObservation =
-  "accepted" | "rejected" | "busy" | "unknown" | "not-delivered";
+  "accepted" | "rejected" | "busy" | "homeBusy" | "unknown" | "not-delivered";
 
 // Compress payloads exceeding a single 10-MSS TCP slow-start flight / 16 KiB TLS record.
 const gzipMinBodyBytes = 16 * 1024;
@@ -259,7 +259,10 @@ async function observeRunnerDispatch(
     return "unknown";
   }
   if (response.status === 429) {
-    return parsed.data.disposition === "busy" ? "busy" : "unknown";
+    return parsed.data.disposition === "busy" ||
+      parsed.data.disposition === "homeBusy"
+      ? parsed.data.disposition
+      : "unknown";
   }
   return parsed.data.disposition === "accepted" ||
     parsed.data.disposition === "rejected"

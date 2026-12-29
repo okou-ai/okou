@@ -25,6 +25,8 @@ const MAX_VALIDITY_MS: u64 =
 pub(crate) enum Disposition {
     /// This HTTP attempt acquired no custody. Says nothing about an earlier attempt.
     Busy,
+    /// No custody. Only send to peers that offered a separate Home lock deadline.
+    HomeBusy,
     Pending,
     Accepted(Instant),
     Rejected,
@@ -36,6 +38,7 @@ impl Disposition {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Busy => "busy",
+            Self::HomeBusy => "homeBusy",
             Self::Pending => "pending",
             Self::Accepted(_) => "accepted",
             Self::Rejected => "rejected",
@@ -122,6 +125,7 @@ struct PreferredHomeCheckout {
     predecessor_run_id: RunId,
     // Bounds deferral before custody. A late retry still selects this source.
     wait_until: u64,
+    handoff_until: Option<u64>,
 }
 
 struct Record {
@@ -292,10 +296,19 @@ impl DispatchIntake {
                 && hint.wait_until <= envelope.not_after
                 && context.reuse_key().is_some_and(|key| !key.is_empty())
         });
+        // Old API senders only understand Busy. Retire the short probe and
+        // response path after sender drain and rollback exclusion (#61127).
+        let handoff_until = preferred_home.as_ref().and_then(|hint| {
+            hint.handoff_until.filter(|&until| {
+                until >= hint.wait_until
+                    && until <= envelope.not_after
+                    && until <= now.saturating_add(preferred_home::MAX_HANDOFF_MS)
+            })
+        });
         let probe = self.preferred_home_probe.as_ref().and_then(|probe| {
             let hint = preferred_home.as_ref()?;
-            let remaining = hint.wait_until.checked_sub(now)?;
-            if remaining > preferred_home::MAX_WAIT_MS {
+            let remaining = handoff_until.unwrap_or(hint.wait_until).checked_sub(now)?;
+            if handoff_until.is_none() && remaining > preferred_home::MAX_WAIT_MS {
                 return None;
             }
             probe.start(
@@ -337,6 +350,9 @@ impl DispatchIntake {
                     drop(records);
                     if contended {
                         tracing::info!(%run_id, "preferred dispatch deferred on Home checkout contention");
+                        if handoff_until.is_some() {
+                            return Disposition::HomeBusy;
+                        }
                     }
                     return Disposition::Busy;
                 };

@@ -18,11 +18,14 @@ export const runnerDispatchEnvelopeSchema = object({
   profile: string(),
   notAfter: number().int().nonnegative(),
   executionContext: executionContextSchema,
-  // The API has seen this Run terminate. Only extends the wait for that local producer.
+  // Fence disk and backup reads even when no timed checkout was requested.
+  // Only a matching local producer can use this to extend a live handoff.
   completedPredecessorRunId: uuid().optional(),
   preferredHomeCheckout: object({
     predecessorRunId: uuid(),
     waitUntil: number().int().nonnegative(),
+    // Opt in to homeBusy. Older receivers still use the short waitUntil.
+    handoffUntil: number().int().nonnegative().optional(),
   }).nullish(),
 });
 
@@ -32,6 +35,7 @@ export const runnerDispatchResponseSchema = object({
   runId: uuid(),
   disposition: zEnum([
     "busy",
+    "homeBusy",
     "pending",
     "accepted",
     "rejected",
