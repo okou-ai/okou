@@ -12,6 +12,7 @@ import {
   catalogConnector,
 } from "./chat-capability-connector-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import {
@@ -32,6 +33,7 @@ import {
   findButton,
   findEnabledButton,
   promptEvent,
+  queryButton,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { batchOutlookDraft, mailResponse } from "./mail-batch-test-helpers.ts";
@@ -1363,13 +1365,12 @@ test.each([true, false])(
     const id = crypto.randomUUID();
     const message =
       "Gmail could not provide this email. Check access in Gmail.";
-    let reads = 0;
-    context.mocks.api(mailContract.getDraft, ({ respond }) => {
-      reads++;
-      if (reads < 3) {
-        return respond(409, { error: { code: "CONFLICT", message } });
-      }
-      return respond(200, mailResponse(id, gmailDraft({ subject: "Budget" })));
+    let preview = Promise.resolve<MailDraft | null>(null);
+    context.mocks.api(mailContract.getDraft, async ({ respond }) => {
+      const draft = await preview;
+      return draft
+        ? respond(200, mailResponse(id, draft))
+        : respond(409, { error: { code: "CONFLICT", message } });
     });
     installCapabilityChat({ events: completedConversation(mailUrl(id)) });
     await setupPage({
@@ -1380,18 +1381,34 @@ test.each([true, false])(
     });
     await readyChat();
     const card = await screen.findByTestId("mail-draft-card-shell");
-    for (const expected of [1, 2]) {
-      const retry = await findEnabledButton("Try again", card);
-      expect(within(card).getByText("Couldn’t load email")).toBeInTheDocument();
+    await within(card).findByText("Couldn’t load email");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+
+    const refresh = context.mocks.deferred<MailDraft | null>();
+    preview = refresh.promise;
+    context.mocks.ably.triggerOnChannel(
+      "user-org:test-user-123:org_default",
+      `mailDraftChanged:${id}`,
+    );
+    try {
+      await within(card).findByText("Loading email details");
+      expect(within(card).queryByText("Couldn’t load email")).toBeNull();
+      expect(action("Try again", card)).toHaveAttribute("aria-busy", "true");
       expect(screen.queryByText(message)).not.toBeInTheDocument();
-      expect(reads).toBe(expected);
-      click(retry);
+    } finally {
+      refresh.resolve(null);
     }
+    await within(card).findByText("Couldn’t load email");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+
+    preview = Promise.resolve(gmailDraft({ subject: "Budget" }));
+    const retry = await findEnabledButton("Try again", card);
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
     await expect(
       within(card).findByText("Budget"),
     ).resolves.toBeInTheDocument();
     expect(screen.queryByText(message)).not.toBeInTheDocument();
-    expect(reads).toBe(3);
   },
 );
 
@@ -1430,7 +1447,7 @@ test("an open chat mail panel offers retry for a failed refresh but not a denial
   status = 403;
   click(retry);
   await screen.findByText("This email is no longer available.");
-  expect(retry).not.toBeInTheDocument();
+  expect(queryButton("Try again")).toBeNull();
   expect(screen.queryByText("Review denied")).not.toBeInTheDocument();
 });
 
