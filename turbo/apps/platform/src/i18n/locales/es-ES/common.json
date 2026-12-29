@@ -71,6 +71,10 @@
     "total": "Tokens totales"
   },
   "appShell": {
+    "panelStart": {
+      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en otro chat para abrirlo aquí.",
+      "title": "Abrir en el panel derecho"
+    },
     "pwaNavigation": {
       "back": "Volver",
       "backToChats": "Volver a los chats",

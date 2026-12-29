@@ -70,6 +70,10 @@
     "total": "कुल टोकन"
   },
   "appShell": {
+    "panelStart": {
+      "openChat": "किसी दूसरी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर उस पर क्लिक करें।",
+      "title": "दाएँ पैनल में खोलें"
+    },
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",

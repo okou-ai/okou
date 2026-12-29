@@ -1,10 +1,13 @@
 import { command, computed, state } from "ccstate";
+import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
 
 // Register only parameters that replace an owner. A new file, mail selection
 // or device tab must leave its enclosing panel alive.
 export const panelOwnerKeys = {
+  start: [],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   local: ["projectId"],
@@ -66,6 +69,14 @@ export function panelParams(
   }
   return next;
 }
+
+// The guide follows the current chat, even when navigation retains the panel.
+export const panelStartThreadId$ = computed((get) => {
+  return get(panelSearchParams$).get("pnl_type") === "start" &&
+    get(workspacePanelToggleEnabled$)
+    ? get(currentChatThreadId$)
+    : null;
+});
 
 export function sideChatId(params: URLSearchParams) {
   return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;

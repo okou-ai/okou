@@ -71,6 +71,10 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "panelStart": {
+      "openChat": "Maintenez la touche {{modifier}} enfoncée et cliquez sur une autre discussion pour l’ouvrir ici.",
+      "title": "Ouvrir dans le panneau de droite"
+    },
     "pwaNavigation": {
       "back": "Retour",
       "backToChats": "Retour aux discussions",

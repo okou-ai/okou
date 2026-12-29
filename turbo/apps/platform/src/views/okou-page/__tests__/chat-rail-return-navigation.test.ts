@@ -57,6 +57,7 @@ async function openChatWorkspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
   keepPanel = false,
+  panelToggle = true,
 ) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
@@ -72,7 +73,7 @@ async function openChatWorkspace(
     path,
     featureSwitches: {
       [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.WorkspacePanelToggle]: panelToggle,
     },
   });
   await waitFor(() => {
@@ -189,9 +190,6 @@ test("Cmd+Shift+B keeps the same side chat and history entry while folding and u
 
 test("The right panel button follows the visible header and shares the shortcut's selection", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   await openChatWorkspace([release, incident], "/chats/" + release.id);
   const user = userEvent.setup();
   const name = "Toggle right panel";
@@ -200,8 +198,13 @@ test("The right panel button follows the visible header and shares the shortcut'
   await user.hover(show);
   await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent("⌘⇧B");
   await user.click(show);
-  const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
-  const hide = await findFastControl("button", name, artifacts);
+  const guide = await screen.findByRole("complementary", {
+    name: "Open in the right panel",
+  });
+  expect(guide).toHaveTextContent(
+    "Hold ⌥ and click another chat to open it here.",
+  );
+  const hide = await findFastControl("button", name, guide);
   expect(hide).toHaveAttribute("aria-pressed", "true");
   expect(show).not.toBeInTheDocument();
   expect(hide).toHaveAttribute(
@@ -209,22 +212,30 @@ test("The right panel button follows the visible header and shares the shortcut'
     "Meta+Shift+B Control+Shift+B",
   );
   await user.click(hide);
-  expect(artifacts).not.toBeVisible();
+  expect(guide).not.toBeVisible();
   await expect(findFastControl("button", name)).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
   );
   await user.keyboard("{Meta>}{Shift>}b{/Shift}{/Meta}");
   await waitFor(() => {
-    expect(artifacts).toBeVisible();
+    expect(guide).toBeVisible();
   });
+  fireEvent.click(await findFastControl("link", "Incident notes"), {
+    altKey: true,
+  });
+  await waitFor(() => {
+    expect(location.search).toBe(sideChatQuery);
+  });
+  expect(guide).not.toBeInTheDocument();
 });
 
 test("A folded device list can be reopened from its own chat action", async () => {
   await openChatWorkspace([release], "/chats/" + release.id);
   const devices = await findFastControl("button", "Remote devices");
-  click(devices);
   const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  click(await findFastControl("button", "Toggle right panel"));
+  click(await findFastControl("button", "Remote devices", panel));
   const fold = await findFastControl("button", "Toggle right panel", panel);
   expect(devices).toHaveAttribute("aria-pressed", "true");
   click(fold);
@@ -267,11 +278,40 @@ test("an inherited folded URL stays folded across chats until the same panel is 
   expect(location.search).toBe(query);
 });
 
-test("Ctrl+Shift+B opens this chat's artifacts and a new side chat replaces the folded panel", async () => {
+test("The guide opens artifacts for the current chat after switching chats", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [], nextCursor: null });
   });
-  await openChatWorkspace([release, incident], "/chats/" + release.id);
+  await openChatWorkspace([release, incident], "/chats/" + release.id, true);
+  fireEvent.keyDown(document, panelKey());
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  await within(panel).findByRole("heading", {
+    name: "Open in the right panel",
+  });
+  expect(panel).toHaveTextContent(
+    "Hold Alt and click another chat to open it here.",
+  );
+  click(await findFastControl("link", "Incident notes"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + incident.id);
+  });
+  click(await findFastControl("button", "Artifacts", panel));
+  await screen.findByTestId("thread-sidebar-artifacts");
+  expect(location.search).toBe(
+    `?pnl_type=artifacts&pnl_threadId=${incident.id}`,
+  );
+});
+
+test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces the folded panel", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await openChatWorkspace(
+    [release, incident],
+    "/chats/" + release.id,
+    false,
+    false,
+  );
   fireEvent.keyDown(document, panelKey());
   const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
   expect(location.search).toBe(

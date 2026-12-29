@@ -70,6 +70,10 @@
     "total": "Token 總數"
   },
   "appShell": {
+    "panelStart": {
+      "openChat": "按住 {{modifier}} 點選其他對話，即可在這裡開啟。",
+      "title": "在右側開啟"
+    },
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",

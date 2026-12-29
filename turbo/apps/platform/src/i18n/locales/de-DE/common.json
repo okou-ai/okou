@@ -70,6 +70,10 @@
     "total": "Token insgesamt"
   },
   "appShell": {
+    "panelStart": {
+      "openChat": "Halte {{modifier}} gedrückt und klicke auf einen anderen Chat, um ihn hier zu öffnen.",
+      "title": "Im rechten Bereich öffnen"
+    },
     "pwaNavigation": {
       "back": "Zurück",
       "backToChats": "Zurück zu Chats",

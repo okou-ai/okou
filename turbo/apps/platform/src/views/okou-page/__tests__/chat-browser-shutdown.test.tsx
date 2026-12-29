@@ -17,7 +17,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-async function sidebar() {
+async function sidebar(from: "card" | "guide" = "card") {
   const { cdp, viewer } = arrangeNativePage(context);
   context.mocks.api(browserContract.open, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
@@ -49,8 +49,13 @@ async function sidebar() {
       [FeatureSwitchKey.WorkspacePanelToggle]: true,
     },
   });
-  const card = await findFastControl("button", /Open .*browser/i);
-  click(card);
+  if (from === "guide") {
+    click(await findFastControl("button", "Toggle right panel"));
+    const panel = screen.getByTestId("chat-thread-sidebar-pane");
+    click(await findFastControl("button", "Cloud browser", panel));
+  } else {
+    click(await findFastControl("button", /Open .*browser/i));
+  }
   await expectStreamingAt("https://example.com");
   return {
     cdp,
@@ -60,7 +65,7 @@ async function sidebar() {
 }
 
 test("Folding the browser keeps the live view until the user closes it", async () => {
-  const { close, cdp } = await sidebar();
+  const { close, cdp } = await sidebar("guide");
   const view = screen.getByRole("img", { name: "Live browser view" });
   const name = "Toggle right panel";
   click(await findFastControl("button", name));
