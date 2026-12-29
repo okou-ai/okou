@@ -16,13 +16,14 @@ import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { dailyCheckIns } from "@okouai/db/schema/daily-check-in";
 import { optionalEnv } from "../../lib/env";
 import { command } from "ccstate";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import {
   type SQL,
   and,
   or,
   eq,
   ne,
+  lt,
   lte,
   isNull,
   inArray,
@@ -78,45 +79,94 @@ function factScope({ userId, orgId, admin }: TaskIdentity) {
   );
 }
 
+function slackClaim(orgId: string | typeof tasks.orgId, teamKey?: SQL) {
+  return new QueryBuilder()
+    .select({ id: getStartedClaims.id })
+    .from(getStartedClaims)
+    .where(
+      and(
+        or(
+          eq(getStartedClaims.orgId, orgId),
+          teamKey ? eq(getStartedClaims.rewardKey, teamKey) : undefined,
+        ),
+        eq(getStartedClaims.questKey, "slack"),
+        eq(getStartedClaims.status, "granted"),
+      ),
+    );
+}
+
+function slackPaymentForOrg(orgId: string | typeof tasks.orgId) {
+  return new QueryBuilder()
+    .select({ id: payments.sourceEventId })
+    .from(payments)
+    .where(and(eq(payments.orgId, orgId), eq(payments.questKey, "slack")))
+    .limit(1);
+}
+
+// A reinstall cannot transfer the messaging choice. The invoice identifies the
+// winning authorization. While it is pending, use the first fact in scan order.
+function slackByActor(userId: string) {
+  const db = new QueryBuilder();
+  // Either the Okou workspace or the Slack team can have used its slot.
+  const earlier = alias(tasks, "earlier_installation");
+  const teamId = sql`${tasks.input}->>'workspaceId'`;
+  const prior = db
+    .select({ id: earlier.id })
+    .from(earlier)
+    .where(
+      and(
+        eq(sql`${earlier.input}->>'type'`, "slack.oauth-authorized"),
+        lt(earlier.sequence, tasks.sequence),
+        or(
+          eq(earlier.orgId, tasks.orgId),
+          eq(sql`${earlier.input}->>'workspaceId'`, teamId),
+        ),
+      ),
+    );
+  const payment = slackPaymentForOrg(tasks.orgId);
+  const recorded = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.userId, userId),
+        eq(eventType, "slack.oauth-authorized"),
+        notExists(slackClaim(tasks.orgId, sql`'slack:' || (${teamId})`)),
+        sql`coalesce(${payment} = ${tasks.id}, ${notExists(prior)})`,
+      ),
+    );
+  const legacy = db
+    .select({ id: getStartedClaims.id })
+    .from(getStartedClaims)
+    .where(
+      and(
+        eq(getStartedClaims.actorUserId, userId),
+        eq(getStartedClaims.questKey, "slack"),
+        eq(getStartedClaims.status, "granted"),
+      ),
+    );
+  return anyMatch(exists(recorded), exists(legacy));
+}
+
 function linkChecks({ userId, orgId, admin }: TaskIdentity) {
   const db = new QueryBuilder();
+  const shared = artifactRewardsEnabled();
+  const installed = exists(
+    db
+      .select({ orgId: slackOrgInstallations.orgId })
+      .from(slackOrgInstallations)
+      .where(eq(slackOrgInstallations.orgId, orgId)),
+  );
   return {
-    // A workspace may have been connected by a different admin. Only the
-    // installer used their personal choice, even after switching workspaces.
-    slackByActor: artifactRewardsEnabled()
-      ? anyMatch(
-          exists(
-            db
-              .select({ id: tasks.id })
-              .from(tasks)
-              .where(
-                and(
-                  eq(tasks.userId, userId),
-                  eq(eventType, "slack.oauth-authorized"),
-                ),
-              ),
-          ),
-          exists(
-            db
-              .select({ id: getStartedClaims.id })
-              .from(getStartedClaims)
-              .where(
-                and(
-                  eq(getStartedClaims.actorUserId, userId),
-                  eq(getStartedClaims.questKey, "slack"),
-                  eq(getStartedClaims.status, "granted"),
-                ),
-              ),
-          ),
-        )
+    slackByActor: shared
+      ? slackByActor(userId)
       : sql`false`.mapWith(pgBooleanDecoder),
-    slackInstalled: admin
-      ? exists(
-          db
-            .select({ orgId: slackOrgInstallations.orgId })
-            .from(slackOrgInstallations)
-            .where(eq(slackOrgInstallations.orgId, orgId)),
-        ).mapWith(pgBooleanDecoder)
+    slackUnavailable: admin
+      ? sql`${or(
+          installed,
+          shared ? exists(slackClaim(orgId)) : undefined,
+          shared ? exists(slackPaymentForOrg(orgId)) : undefined,
+        )}`.mapWith(pgBooleanDecoder)
       : sql`false`.mapWith(pgBooleanDecoder),
     phoneLinked: exists(
       db
@@ -137,7 +187,7 @@ function visibleTasks(
   phoneDone: boolean,
   links: {
     slackByActor: boolean;
-    slackInstalled: boolean;
+    slackUnavailable: boolean;
     slackPaid?: boolean;
   },
 ) {
@@ -147,7 +197,7 @@ function visibleTasks(
   let offersSlackAlternative = false;
   if (artifactRewardsEnabled()) {
     keys.push("presentation", "website");
-    const slackAvailable = admin && !links.slackInstalled;
+    const slackAvailable = admin && !links.slackUnavailable;
     if (links.slackByActor && (!phoneDone || links.slackPaid)) {
       keys.push("slack");
     } else if (phoneAvailable) {
@@ -470,7 +520,7 @@ function statusTasks(
   row: {
     phoneLinked: boolean;
     slackByActor: boolean;
-    slackInstalled: boolean;
+    slackUnavailable: boolean;
     groups: { key: GetStartedQuestKey; completed: number; paid: number }[];
   },
 ) {
@@ -480,7 +530,7 @@ function statusTasks(
       return g.key === "imessage" && g.completed > 0;
     });
   const choice = visibleTasks(identity, phoneDone, {
-    slackInstalled: row.slackInstalled,
+    slackUnavailable: row.slackUnavailable,
     slackByActor: row.slackByActor,
     // Linking the phone later must not hide a settled Slack reward.
     slackPaid: row.groups.some((group) => {
@@ -490,7 +540,9 @@ function statusTasks(
 
   return {
     ...choice,
-    slackDone: artifactRewardsEnabled() ? row.slackByActor : row.slackInstalled,
+    slackDone: artifactRewardsEnabled()
+      ? row.slackByActor
+      : row.slackUnavailable,
   };
 }
 
@@ -504,7 +556,7 @@ function slackProgress(
   }
   return admin
     ? anyMatch(
-        links.slackInstalled,
+        links.slackUnavailable,
         completed("slack", "slack.oauth-authorized"),
       )
     : sql`false`.mapWith(pgBooleanDecoder);
@@ -587,7 +639,7 @@ export const readGetStartedProgress$ = command(
         presentation: completed("presentation", "artifact.created"),
         website: completed("website", "artifact.created"),
         workflow: completed("workflow", "workflow.run-completed"),
-        slackInstalled: links.slackInstalled,
+        slackUnavailable: links.slackUnavailable,
         slack: slackProgress(links, admin, completed),
         invite:
           admin && showInvites
@@ -630,7 +682,7 @@ export const readGetStartedProgress$ = command(
       throw new Error("Missing task progress");
     }
     const { keys } = visibleTasks(identity, done.imessage, {
-      slackInstalled: done.slackInstalled,
+      slackUnavailable: done.slackUnavailable,
       slackByActor: done.slack,
     });
     return {

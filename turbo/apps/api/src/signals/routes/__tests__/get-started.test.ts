@@ -259,3 +259,75 @@ test("counts one messaging step and offers only channels available to the member
     expect.objectContaining({ key: "slack", rewardAmount: 50 }),
   ]);
 });
+
+test.each(["same", "different"] as const)(
+  "reinstalling a rewarded Slack team in the %s workspace preserves the next admin’s iMessage choice",
+  async (workspace) => {
+    const integrations = createBddIntegrationApi(context);
+    integrations.configureSlackAppMocks();
+    integrations.configureAgentPhoneProvider();
+    useCreationRewards(context);
+    const orgId = `org_${randomUUID()}`;
+    const first = integrations.user({ orgId, orgRole: "org:admin" });
+    const secondOrg = workspace === "same" ? orgId : `org_${randomUUID()}`;
+    const second = integrations.user({
+      orgId: secondOrg,
+      orgRole: "org:admin",
+    });
+    const { teamId } = await integrations.installSlackWorkspace(first);
+    const messaging = async (userId: string, workspaceId: string) => {
+      signIn(userId, workspaceId, "org:admin");
+      const { body } = await accept(
+        app(getStartedContract).status({ headers }),
+        [200],
+      );
+      await expect(progress()).resolves.toStrictEqual(body.progress);
+      return body.quests.filter((quest) => {
+        return quest.key === "slack" || quest.key === "imessage";
+      });
+    };
+    await postTaskInvoicePaid(context.signal, {
+      orgId,
+      userId: first.userId,
+      rewardKey: `slack:${teamId}`,
+      credits: 50,
+      target: "org",
+    });
+    await createPublicSlackOrgApi(context).uninstallWorkspace(teamId);
+    if (workspace === "same") {
+      const personal = await messaging(second.userId, secondOrg);
+      expect(personal[0]?.offersSlackAlternative).toBeUndefined();
+    }
+    await integrations.installSlackWorkspace(second, { teamId });
+    await expect(messaging(second.userId, secondOrg)).resolves.toStrictEqual([
+      expect.objectContaining({
+        key: "imessage",
+        completedCount: 0,
+        canEarnMore: true,
+        earnedCredits: 0,
+      }),
+    ]);
+    await postTaskInvoicePaid(context.signal, {
+      orgId: secondOrg,
+      userId: second.userId,
+      rewardKey: `imessage:${second.userId}:agentphone-link`,
+      credits: 50,
+    });
+    await expect(messaging(second.userId, secondOrg)).resolves.toStrictEqual([
+      expect.objectContaining({
+        key: "imessage",
+        claimedCount: 1,
+        earnedCredits: 50,
+        rewardTarget: "user",
+      }),
+    ]);
+    await expect(messaging(first.userId, orgId)).resolves.toStrictEqual([
+      expect.objectContaining({
+        key: "slack",
+        claimedCount: 1,
+        earnedCredits: 50,
+        rewardTarget: "org",
+      }),
+    ]);
+  },
+);
