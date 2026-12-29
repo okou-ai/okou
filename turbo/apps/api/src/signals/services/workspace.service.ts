@@ -70,12 +70,12 @@ export function mergeWorkspaceSkills(
 }
 
 function activeOwnedHostWhere(params: {
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly orgId: string;
   readonly userId: string;
 }) {
   return and(
-    eq(computerUseHosts.id, params.hostId),
+    eq(computerUseHosts.id, params.connectionId),
     eq(computerUseHosts.orgId, params.orgId),
     eq(computerUseHosts.userId, params.userId),
     isNull(computerUseHosts.revokedAt),
@@ -99,7 +99,7 @@ const publishHostWorkspacesChangedIfConnected$ = command(
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
-        hostId: host.id,
+        connectionId: host.id,
         supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       });
@@ -131,13 +131,7 @@ export const upsertWorkspace$ = command(
         status: computerUseHosts.status,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     if (!host) {
@@ -341,13 +335,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     set(publishHostWorkspacesChangedIfConnected$, params, host);
@@ -459,7 +447,7 @@ export const listHostWorkspaceTargets$ = command(
   async (
     { get },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
     },
@@ -494,7 +482,7 @@ export const listHostWorkspaceTargets$ = command(
       .from(projects)
       .where(
         and(
-          eq(projects.connectionId, params.hostId),
+          eq(projects.connectionId, params.connectionId),
           eq(projects.orgId, params.orgId),
           eq(projects.userId, params.userId),
           eq(projects.archived, false),
@@ -536,7 +524,7 @@ export const syncOwnedSkills$ = command(
   async (
     { set },
     args: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
       readonly workspaceId?: string;
@@ -559,7 +547,7 @@ export const syncOwnedSkills$ = command(
           .where(
             and(
               eq(projects.id, args.workspaceId),
-              eq(projects.connectionId, args.hostId),
+              eq(projects.connectionId, args.connectionId),
               eq(projects.orgId, args.orgId),
               eq(projects.userId, args.userId),
             ),

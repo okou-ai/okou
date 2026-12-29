@@ -1226,7 +1226,7 @@ function registerConnectTools(
       "remote_enroll",
       routes.enroll,
       ["okou:remote:read", "okou:remote:connect"],
-      "Only when the user asks to add a Linux or macOS host. Call without arguments for commands to run on that target, then with its Host ID to verify ownership before installing the user service and to check online status. Requires a shell on the target and user approval. For outbound connections use remote_setup.",
+      "Only when the user asks to add a Linux or macOS host. Call without arguments for commands to run on that target, then pass its connectionId to verify ownership before installing the user service and to check online status. Requires a shell on the target and user approval. For outbound connections use remote_setup.",
       writeAnnotations,
     ],
     [

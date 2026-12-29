@@ -33,14 +33,15 @@ no shell there, the user can run the commands locally.
    and code from `okou-node login`. They must approve with the same account
    and organization. Stop on denial, expiry or failure. The host credential
    stays on the computer.
-3. Pass only the `Host ID` from `status --verbose` to `remote_enroll` as
-   `{"hostId":"<uuid>"}`. After verifying ownership, the tool returns
+3. Pass only the `Connection ID` from the status output to `remote_enroll` as
+   `{"connectionId":"<uuid>"}`. After verifying ownership, the tool returns
    `install` for a newly enrolled host. Run it once on the same computer.
 4. Check local status for a connected background service and repeat the
-   call with the same Host ID to verify `online`. A container may be online
+   call with the same `connectionId` to verify `online`. A container may be online
    only while the foreground process runs. For an offline existing host,
    check `okou-node doctor` before making changes.
 
+Match `connectionId` to `connections[].id` in `remote_list` to find the device.
 Enrollment grants no Control or Network access. Follow the connection
 flow below to request those permissions.
 

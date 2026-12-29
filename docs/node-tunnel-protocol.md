@@ -75,9 +75,11 @@ using `bufferedAmount`. These messages stay on the local machine.
 ### Presence and access
 
 The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
-A device sends its installation and runtime state to `register`. Its subsequent
-`state`, `realtime-token` and `unregister` requests carry `hostId` and
-`connectionGeneration` in the body. The same device credential or signed-in
+A device sends its installation and runtime state to `register`. The returned
+`connectionId` identifies the same connection across restarts. The deployed
+wire format spells it `hostId` in the registration response and in subsequent
+`state`, `realtime-token` and `unregister` requests, alongside
+`connectionGeneration`. The same device credential or signed-in
 session must authorize that generation. Thread endpoints require the Run
 assignment and endpoint proof described below. A device cannot use a Run
 credential, and a Run cannot use a device credential.

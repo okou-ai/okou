@@ -132,7 +132,7 @@ final class DesktopModel: ObservableObject {
     return "localHost.\(identity.userId).\(org)"
   }
   var localConnectionId: String? {
-    runtime.hostId ?? localConnectionKey.flatMap { preferences.string($0) }
+    runtime.connectionId ?? localConnectionKey.flatMap { preferences.string($0) }
   }
   var chatComputer: DesktopChat.Computer {
     DesktopChat.Computer(
@@ -251,7 +251,9 @@ final class DesktopModel: ObservableObject {
         let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
-        if let id = state.hostId, let key = self.localConnectionKey, self.preferences.string(key) != id {
+        if let id = state.connectionId, let key = self.localConnectionKey,
+          self.preferences.string(key) != id
+        {
           try? self.preferences.set(key, .string(id))
         }
         self.runtime = state
@@ -482,7 +484,7 @@ final class DesktopModel: ObservableObject {
       },
       currentHost: { [weak self] in
         guard let self, self.ready, self.runtime.status == "online" else { return nil }
-        return self.runtime.hostId
+        return self.runtime.connectionId
       },
       open: { NSWorkspace.shared.open($0) })
   }

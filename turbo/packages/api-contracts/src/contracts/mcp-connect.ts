@@ -36,7 +36,7 @@ export const mcpConnectContract = initContract().router({
   enroll: {
     ...post,
     path: "/internal/mcp/remote/enroll",
-    body: object({ hostId: uuid().optional() }).strict(),
+    body: object({ connectionId: uuid().optional() }).strict(),
   },
   list: {
     ...post,

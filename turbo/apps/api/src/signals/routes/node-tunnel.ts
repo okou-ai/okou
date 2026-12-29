@@ -102,7 +102,7 @@ const hostUnsupported = Object.freeze({
 type NodeAccess =
   | {
       readonly status: "allowed";
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly hostKind: ComputerUseHostKind;
       readonly connectionGeneration: number;
       readonly ownerId: string;
@@ -150,7 +150,7 @@ const resolveNodeAccess$ = command(
             resolveBrowserNodeAccess$,
             {
               ...params,
-              targetHostId: connectionId,
+              connectionId,
               terminal:
                 options.kind === "grant" && options.operation !== "desktop",
               localAgent:
@@ -168,7 +168,7 @@ const resolveNodeAccess$ = command(
                 credentialActive: get(agentCredential$)?.active,
                 chrome,
                 service: options.service,
-                targetHostId: connectionId.toLowerCase(),
+                connectionId: connectionId.toLowerCase(),
               },
               signal,
             )
@@ -191,7 +191,7 @@ const resolveNodeAccess$ = command(
     }
     return {
       status: "allowed",
-      hostId: access.hostId,
+      connectionId: access.connectionId,
       hostKind: access.hostKind,
       connectionGeneration: access.connectionGeneration,
       ownerId: access.ownerId,
@@ -312,6 +312,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     return undefined;
   }
   const { bridge } = body.data;
+  const { hostId: connectionId } = bridge;
   const auth = get(remoteIdentity$);
   if (
     auth.tokenType !== "session" ||
@@ -324,7 +325,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .from(computerUseHosts)
     .where(
       and(
-        eq(computerUseHosts.id, bridge.hostId),
+        eq(computerUseHosts.id, connectionId),
         ne(computerUseHosts.hostKind, "android"),
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
@@ -336,7 +337,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
   }
   const valid = verifyEd25519Hex(
     local.transport.endpointId,
-    `okou-loopback-v3\n${bridge.hostId}\n${bridge.challenge}\n${bridge.nonce}`,
+    `okou-loopback-v3\n${connectionId}\n${bridge.challenge}\n${bridge.nonce}`,
     bridge.signature,
   );
   return valid ? bridge.nonce : null;
@@ -490,7 +491,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const deadline = effectiveDeadline(access.accessDeadline, expiresAt);
 
   const { ticket, ticketExp } = signNodeTicket({
-    nodeId: access.hostId,
+    nodeId: access.connectionId,
     orgId: auth.orgId,
     userId: auth.userId,
     scope: grantedServices,
@@ -518,7 +519,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       ticketExp,
       bridgeNonce,
       target: {
-        nodeId: access.hostId,
+        nodeId: access.connectionId,
         endpointId: targetEndpointId,
         ...routes,
       },
@@ -611,7 +612,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return hostUnsupported;
   }
   const grant = signStreamGrant({
-    nodeId: access.hostId,
+    nodeId: access.connectionId,
     orgId: auth.orgId,
     userId: auth.userId,
     endpointId: access.irohTransport.endpointId,

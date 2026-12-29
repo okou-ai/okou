@@ -269,8 +269,25 @@ function enrollRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
   );
 }
 
-function nodeHostMismatch(auth: HostRouteAuth, hostId: string): boolean {
-  return auth.kind === "node" && auth.identity.boundHostId !== hostId;
+// Both the path-based API and v3 call the connection ID "hostId" on the wire.
+type ConnectionFields<T> = Omit<T, "hostId"> & {
+  readonly connectionId: string;
+};
+
+function connectionFields<T extends { readonly hostId: string }>({
+  hostId: connectionId,
+  ...fields
+}: T): ConnectionFields<T> {
+  return { ...fields, connectionId };
+}
+
+function nodeConnectionMismatch(
+  auth: HostRouteAuth,
+  connectionId: string,
+): boolean {
+  return (
+    auth.kind === "node" && auth.identity.boundConnectionId !== connectionId
+  );
 }
 
 function hostBodyHandler<
@@ -290,15 +307,15 @@ function hostBodyHandler<
     ctx: { readonly get: Getter; readonly set: Setter },
     input: {
       readonly auth: HostRouteAuth;
-      readonly params: TParams;
+      readonly params: ConnectionFields<TParams>;
       readonly body: TBody;
     },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
   return command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
-    const params = ctx.get(params$);
-    if (nodeHostMismatch(auth, params.hostId)) {
+    const params = connectionFields(ctx.get(params$));
+    if (nodeConnectionMismatch(auth, params.connectionId)) {
       return forbiddenHost;
     }
     const body = await ctx.get(body$);
@@ -310,7 +327,7 @@ function hostBodyHandler<
   });
 }
 
-// Installed clients put the host ID in the path. The shared v3 routes
+// Installed clients put the connection ID in the path. The shared v3 routes
 // carry it in the validated body, with exactly the same authority checks.
 function generationHandlers<TBody, TResult>(
   params$: Computed<{ hostId: string }>,
@@ -318,7 +335,7 @@ function generationHandlers<TBody, TResult>(
   v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
   run: (
     ctx: { readonly get: Getter; readonly set: Setter },
-    input: { auth: HostRouteAuth; body: TBody & { hostId: string } },
+    input: { auth: HostRouteAuth; body: ConnectionFields<TBody> },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
@@ -327,7 +344,7 @@ function generationHandlers<TBody, TResult>(
       hostBodyHandler(params$, body$, (ctx, { auth, params, body }, signal) => {
         return run(
           ctx,
-          { auth, body: { ...body, hostId: params.hostId } },
+          { auth, body: { ...body, connectionId: params.connectionId } },
           signal,
         );
       }),
@@ -339,11 +356,11 @@ function generationHandlers<TBody, TResult>(
         if (!body.ok) {
           return body.response;
         }
-        const { hostId } = body.data;
-        if (nodeHostMismatch(auth, hostId)) {
+        const fields = connectionFields(body.data);
+        if (nodeConnectionMismatch(auth, fields.connectionId)) {
           return forbiddenHost;
         }
-        return run(ctx, { auth, body: body.data }, signal);
+        return run(ctx, { auth, body: fields }, signal);
       }),
     ),
   };
@@ -383,7 +400,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      hostId: result.hostId,
+      hostId: result.connectionId,
       hostCredential: result.hostCredential,
     },
   };
@@ -440,7 +457,7 @@ const register$ = command(
             {
               ...registration,
               hostKind: registration.hostKind ?? "standalone",
-              hostId: auth.identity.boundHostId,
+              connectionId: auth.identity.boundConnectionId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
               credentialHash: auth.identity.credentialHash,
@@ -480,13 +497,13 @@ const register$ = command(
     return {
       status: 200 as const,
       body: {
-        hostId: result.hostId,
+        hostId: result.connectionId,
         connectionGeneration: result.connectionGeneration,
         rendezvous: false as const,
         v3Channel: computerUseHostChannelName(
           auth.identity.userId,
           auth.identity.orgId,
-          result.hostId,
+          result.connectionId,
           result.connectionGeneration,
         ),
         ...relay,
@@ -536,7 +553,7 @@ const stateHandlers = generationHandlers(
       status: 200 as const,
       body: {
         ok: true as const,
-        hostId: result.hostId,
+        hostId: result.connectionId,
         ...relay,
       },
     };
@@ -612,7 +629,7 @@ const unregisterHandlers = generationHandlers(
     }
     return {
       status: 200 as const,
-      body: { ok: true as const, hostId: result.hostId },
+      body: { ok: true as const, hostId: result.connectionId },
     };
   },
 );
@@ -624,7 +641,7 @@ const revoke$ = hostBodyHandler(
     const result = await set(
       revokeNodeComputerUseHost$,
       {
-        hostId: params.hostId,
+        connectionId: params.connectionId,
         orgId: auth.identity.orgId,
         userId: auth.identity.userId,
         ...(auth.kind === "node"
@@ -639,7 +656,7 @@ const revoke$ = hostBodyHandler(
     }
     return {
       status: 200 as const,
-      body: { ok: true as const, hostId: result.hostId },
+      body: { ok: true as const, hostId: result.connectionId },
     };
   },
 );
@@ -648,14 +665,14 @@ const workspacesParams$ = pathParamsOf(contract.workspaces);
 const hostWorkspaces$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const params = get(workspacesParams$);
-    if (nodeHostMismatch(auth, params.hostId)) {
+    const params = connectionFields(get(workspacesParams$));
+    if (nodeConnectionMismatch(auth, params.connectionId)) {
       return forbiddenHost;
     }
     const result = await set(
       listHostWorkspaceTargets$,
       {
-        hostId: params.hostId,
+        connectionId: params.connectionId,
         orgId: auth.identity.orgId,
         userId: auth.identity.userId,
       },
@@ -687,7 +704,7 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
       const host = await set(
         resolveComputerUseHost$,
         {
-          hostId: params.hostId,
+          connectionId: params.connectionId,
           connectionGeneration: body.connectionGeneration,
           ...auth.identity,
         },
@@ -700,12 +717,9 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
       const result = await set(
         syncOwnedSkills$,
         {
-          hostId: params.hostId,
+          ...params,
           orgId: auth.identity.orgId,
           userId: auth.identity.userId,
-          ...("workspaceId" in params
-            ? { workspaceId: params.workspaceId }
-            : {}),
           skillsHash: body.skillsHash,
           skills: body.skills,
         },

@@ -282,7 +282,7 @@ const notifyDesktopHostsAccessChanged$ = command(
       const target = {
         userId: input.owner.userId,
         orgId: input.owner.orgId,
-        hostId: host.id,
+        connectionId: host.id,
         supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
@@ -644,7 +644,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
-    hostId: deleted.id,
+    connectionId: deleted.id,
     supportedCapabilities: deleted.supportedCapabilities,
     connectionGeneration: deleted.generation,
   });
@@ -725,7 +725,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    set(requestComputerUpdate$, { ...host, hostId: host.id }),
+    set(requestComputerUpdate$, { ...host, connectionId: host.id }),
     signal,
   );
   signal.throwIfAborted();

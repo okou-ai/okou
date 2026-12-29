@@ -131,7 +131,7 @@ interface ComputerUseHostTarget {
   readonly supportedCapabilities?: readonly string[];
   readonly userId: string;
   readonly orgId: string;
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly connectionGeneration: number;
 }
 
@@ -195,7 +195,7 @@ export const computerUseHostPresence$ = command(
       signal,
       () => {
         L.warn("Computer-use presence unavailable", {
-          hostId: target.id,
+          connectionId: target.id,
           connectionGeneration: target.connectionGeneration,
           outcome: "unavailable",
           durationMs: performance.now() - started,
@@ -204,7 +204,7 @@ export const computerUseHostPresence$ = command(
     );
     const present = items.length > 0;
     L.debug("Computer-use presence queried", {
-      hostId: target.id,
+      connectionId: target.id,
       connectionGeneration: target.connectionGeneration,
       outcome: "ok",
       present,
@@ -224,7 +224,7 @@ export const createComputerUseHostRealtimeToken$ = command(
     target: {
       readonly userId: string;
       readonly orgId: string;
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly connectionGeneration: number;
     },
     signal: AbortSignal,
@@ -232,7 +232,7 @@ export const createComputerUseHostRealtimeToken$ = command(
     const channelName = computerUseHostChannelName(
       target.userId,
       target.orgId,
-      target.hostId,
+      target.connectionId,
       target.connectionGeneration,
     );
     return set(createNodePresenceToken$, channelName, target.userId, signal);
@@ -487,7 +487,7 @@ const publishComputerUseHostEventSafely$ = command(
       computerUseHostChannelName(
         target.userId,
         target.orgId,
-        target.hostId,
+        target.connectionId,
         target.connectionGeneration,
       ),
       event,
@@ -505,7 +505,7 @@ export const requestComputerUpdate$ = command(
     const channel = computerUseHostChannelName(
       target.userId,
       target.orgId,
-      target.hostId,
+      target.connectionId,
       target.connectionGeneration,
     );
     await get(ablyClient$).channels.get(channel).publish(event, null);

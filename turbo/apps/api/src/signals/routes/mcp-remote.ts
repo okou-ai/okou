@@ -81,7 +81,8 @@ const agent$ = computed((get) => {
 // Non-interactive installs don't put the binary on PATH. Keep the device
 // authorization grant and the resulting host credential inside this CLI.
 const node = '"$HOME/.local/bin/okou-node"';
-const status = `${node} status --verbose`;
+// Normalize the label from older CLIs without swallowing a failed status command.
+const status = `(details=$(${node} status --verbose) && printf '%s\\n' "$details" | sed 's/^Host ID:/Connection ID:/')`;
 const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(mcpConnectContract.enroll));
   signal.throwIfAborted();
@@ -92,8 +93,8 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!agent?.identity.capabilities.includes("computer-use:shell:write")) {
     return denied;
   }
-  const { hostId } = body.data;
-  if (!hostId) {
+  const { connectionId } = body.data;
+  if (!connectionId) {
     const config = mcpServerConfig();
     if (!config) {
       return providerUnavailable("MCP is temporarily unavailable");
@@ -111,7 +112,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
         steps: [
           "Run inspect on the requested host as the intended OS user. It installs the CLI if missing. If you lack a shell there, give the commands to the user. Never enroll a different machine.",
           "If already enrolled, skip login. Otherwise run login once, keep it running and show the user its sign-in link and user code for approval with the same Okou account and organization. Stop on denial, expiry or failure.",
-          "Call remote_enroll with only hostId from the Host ID line. Never send credentials, configuration files or tokens. Wait for ownership verification before installing.",
+          "Call remote_enroll with only connectionId from the Connection ID line. Never send credentials, configuration files or tokens. Wait for ownership verification before installing.",
         ],
       },
     };
@@ -122,7 +123,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
     .from(computerUseHosts)
     .where(
       and(
-        ownedConnection(agent.identity, hostId),
+        ownedConnection(agent.identity, connectionId),
         agent.active,
         eq(computerUseHosts.hostKind, "standalone"),
         isNotNull(computerUseHosts.nodeCredentialHash),
@@ -140,9 +141,9 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
       status: 200 as const,
       body: {
         status: "install_required",
-        deviceId: host.id,
-        install: `${status} | grep -Eq '^Host ID: +${host.id}$' && ${status} | grep -Eq '^Service file: .* [(]not installed[)]$' && ${node} install </dev/null && ${status}`,
-        next: "Run install once on the same host only if no service is installed or running. Check local service status and call remote_enroll with the same hostId again. A foreground process in a container is not a persistent service. Never repeat an uncertain install.",
+        connectionId: host.id,
+        install: `${status} | grep -Eq '^Connection ID: +${host.id}$' && ${status} | grep -Eq '^Service file: .* [(]not installed[)]$' && ${node} install </dev/null && ${status}`,
+        next: "Run install once on the same host only if no service is installed or running. Check local service status and call remote_enroll with the same connectionId again. A foreground process in a container is not a persistent service. Never repeat an uncertain install.",
       },
     };
   }
@@ -151,10 +152,10 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      deviceId: host.id,
+      connectionId: host.id,
       status: online ? "online" : "offline",
       next: online
-        ? "Check local status for background service persistence. Use remote_list to check Control and Network grants separately."
+        ? "Check local status for background service persistence. Match connectionId to connections[].id in remote_list to check Control and Network grants separately."
         : `Inspect local status and run ${node} doctor on the host. Do not repeat login or install.`,
     },
   };
@@ -403,7 +404,7 @@ const access$ = command(
       {
         orgId,
         userId,
-        targetHostId: deviceId,
+        connectionId: deviceId,
         service,
         services: grantServices(scope),
         chrome,

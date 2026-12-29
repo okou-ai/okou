@@ -62,7 +62,7 @@ public enum HostAuthorityFailure: Sendable {
 
 public struct RuntimeState: Sendable {
   public var status = "offline"
-  public var hostId: String?
+  public var connectionId: String?
   public var lastError: String?
   public var authorityFailure: HostAuthorityFailure?
   public var updateRequired = false
@@ -88,14 +88,14 @@ public actor HostRuntime {
   private var running = false
   private var acceptingCommands = false
   private struct Connection: Sendable {
-    let hostId: String
+    let id: String
     let generation: Int
     let channel: String
     init?(registration: ComputerUseHostRegistration) {
       guard !registration.v3Channel.isEmpty,
         UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
-      hostId = registration.hostId
+      id = registration.hostId
       generation = registration.connectionGeneration
       channel = registration.v3Channel
     }
@@ -105,7 +105,7 @@ public actor HostRuntime {
       if route == ApiRoutes.nodeV3State || route == ApiRoutes.nodeV3RealtimeToken
         || route == ApiRoutes.nodeV3Unregister
       {
-        fields["hostId"] = .string(hostId)
+        fields["hostId"] = .string(id)
       }
       fields["connectionGeneration"] = .number(Double(generation))
       return .object(fields)
@@ -347,7 +347,7 @@ public actor HostRuntime {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
-    await node.setHostId(connection.hostId)
+    await node.setConnectionId(connection.id)
     let requests = await node.startPresence(connection.channel)
     presenceTask = Task {
       for await message in requests {
@@ -359,7 +359,7 @@ public actor HostRuntime {
       await node.setIrohRelays(relays, token: registration.irohRelayToken)
     }
     lastObservedState = advertisedFingerprint(advertised)
-    state.hostId = connection.hostId
+    state.connectionId = connection.id
     state.status = "connecting"
     state.lastError = nil
     await publish()
@@ -427,7 +427,7 @@ public actor HostRuntime {
     }
     connection = nil
     state.status = "offline"
-    state.hostId = nil
+    state.connectionId = nil
     state.accessState = nil
     await publish()
   }
@@ -566,7 +566,7 @@ public actor HostRuntime {
     case "realtime-token":
       route = ApiRoutes.nodeV3RealtimeToken
     case "v3-access":
-      route = ApiRoutes.computerUseHostV3Access(hostId: connection.hostId)
+      route = ApiRoutes.computerUseHostV3Access(hostId: connection.id)
     default: return
     }
     do {
@@ -598,7 +598,7 @@ public actor HostRuntime {
       do {
         let provider = tokenProvider
         let response = try await api.authenticatedRequest(
-          ApiRoutes.computerUseHostWorkspaces(hostId: connection.hostId),
+          ApiRoutes.computerUseHostWorkspaces(hostId: connection.id),
           body: nil,
           timeout: 10,
           tokenProvider: { forceRefresh in
@@ -625,7 +625,7 @@ public actor HostRuntime {
         guard running, acceptingCommands, generation == current else { return }
         if personalScan.hash != targetList.personalSkillsHash {
           _ = try? await request(
-            ApiRoutes.computerUseHostPersonalSkills(hostId: connection.hostId),
+            ApiRoutes.computerUseHostPersonalSkills(hostId: connection.id),
             connection: connection,
             body: .object([
               "skillsHash": .string(personalScan.hash),
@@ -646,7 +646,7 @@ public actor HostRuntime {
           if workspaceScan.hash != workspace.skillsHash {
             _ = try? await request(
               ApiRoutes.computerUseHostWorkspaceSkills(
-                hostId: connection.hostId, workspaceId: workspace.id),
+                hostId: connection.id, workspaceId: workspace.id),
               connection: connection,
               body: .object([
                 "skillsHash": .string(workspaceScan.hash),
@@ -788,7 +788,7 @@ public actor HostRuntime {
       guard running, acceptingCommands, generation == current else { return nil }
       guard (200..<300).contains(response.status) else { return nil }
       let directory = try response.decode(RemoteDeviceDirectory.self)
-      return RemoteDeviceAccessState.from(directory: directory, hostId: connection.hostId)
+      return RemoteDeviceAccessState.from(directory: directory, connectionId: connection.id)
     } catch {
       // Remote access indicator sync is best-effort; never disrupt host liveness.
       return nil
