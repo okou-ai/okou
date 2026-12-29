@@ -2649,6 +2649,7 @@
     },
     "taskChips": {
       "colorPlay": "Farbenspiel",
+      "imageModel": "Bildmodell",
       "inMotion": "In Bewegung",
       "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
@@ -2660,7 +2661,9 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "shortPresentation": "Folien",
       "signatureStyles": "Stilauswahl",
+      "switchTask": "Aufgabe wechseln",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",
@@ -2669,6 +2672,7 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "taskSettings": "Einstellungen für {{task}}",
       "visualization": {
         "allCharts": "Alle Diagramme",
         "back": "Zurück zu den Diagrammoptionen",

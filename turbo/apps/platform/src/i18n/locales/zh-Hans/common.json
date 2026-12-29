@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "随心换色",
+      "imageModel": "图片模型",
       "inMotion": "流动光影",
       "motionBadge": "动态",
       "presentationTemplates": "演示稿模板",
@@ -2640,7 +2641,9 @@
         "previousPage": "上一页",
         "website": "网站模板"
       },
+      "shortPresentation": "演示",
       "signatureStyles": "风格精选",
+      "switchTask": "切换任务",
       "tasks": {
         "document": "文档",
         "image": "图片生成",
@@ -2649,6 +2652,7 @@
         "website": "网站",
         "workflow": "工作流"
       },
+      "taskSettings": "{{task}}设置",
       "visualization": {
         "allCharts": "全部图表",
         "back": "返回图表选项",

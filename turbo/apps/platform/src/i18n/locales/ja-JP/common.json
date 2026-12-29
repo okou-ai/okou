@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "カラーアレンジ",
+      "imageModel": "画像モデル",
       "inMotion": "光の動き",
       "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
@@ -2640,7 +2641,9 @@
         "previousPage": "前のページ",
         "website": "ウェブサイトテンプレート"
       },
+      "shortPresentation": "スライド",
       "signatureStyles": "厳選スタイル",
+      "switchTask": "タスクを切り替え",
       "tasks": {
         "document": "文書",
         "image": "画像",
@@ -2649,6 +2652,7 @@
         "website": "サイト",
         "workflow": "ワークフロー"
       },
+      "taskSettings": "{{task}}の設定",
       "visualization": {
         "allCharts": "すべてのグラフ",
         "back": "グラフの設定に戻る",

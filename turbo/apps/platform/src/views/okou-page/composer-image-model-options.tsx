@@ -13,7 +13,7 @@ import {
   selectComposerImageModel$,
 } from "../../signals/okou-page/composer-image-model.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useMediaQuery } from "@okouai/ui";
+import type { ComposerOptionLayout } from "./composer-options-drawer.tsx";
 import { ComposerImageSize } from "./composer-image-size.tsx";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -22,12 +22,13 @@ import { ImageModelPicker } from "./components/image-model-picker.tsx";
 export function ComposerImageModelOptions({
   signals,
   showSize,
+  layout,
 }: {
   readonly signals: ComposerSignals;
   readonly showSize: boolean;
+  readonly layout: ComposerOptionLayout;
 }) {
   const { t } = useTranslation();
-  const mobile = useMediaQuery("(width < 640px)") && showSize;
   const selected = useLastResolved(effectiveImageModel$);
   const modelSelection = useLastResolved(signals.model.modelSelection$);
   const models = useLastResolved(userModels$);
@@ -48,7 +49,7 @@ export function ComposerImageModelOptions({
     <>
       <ImageModelPicker
         composer={{
-          mobile,
+          layout,
           off,
           nativeFallback,
           onTurnOff: () => {
@@ -57,7 +58,9 @@ export function ComposerImageModelOptions({
         }}
         preferred={draft ?? selected ?? null}
         label={t(($) => {
-          return $.settings.paidTools.tools["image-generation"].name;
+          return layout === "inline"
+            ? $.settings.paidTools.tools["image-generation"].name
+            : $.chat.taskChips.imageModel;
         })}
         disabled={
           enabled.state !== "hasData" || (change.state === "loading" && !draft)
@@ -68,7 +71,7 @@ export function ComposerImageModelOptions({
         }}
       />
       {showSize && (
-        <ComposerImageSize create={signals.create} mobile={mobile} />
+        <ComposerImageSize create={signals.create} layout={layout} />
       )}
     </>
   );

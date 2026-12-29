@@ -123,7 +123,7 @@ test("chat-composer-keyboard-003 Control Enter sends the complete Linux draft af
   await findFastControl("button", /Stop/i);
 });
 
-test("chat-composer-keyboard-005 Android keyboard height and Control distinguish newline from sending", async () => {
+function mockKeyboardViewport() {
   const viewport = Object.assign(new EventTarget(), {
     height: innerHeight,
     width: 390,
@@ -132,6 +132,37 @@ test("chat-composer-keyboard-005 Android keyboard height and Control distinguish
     scale: 1,
   });
   vi.stubGlobal("visualViewport", viewport);
+  return viewport;
+}
+
+test("opening task settings keeps the keyboard from moving the target between press and release", async () => {
+  const viewport = mockKeyboardViewport();
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(width < 640px)";
+  });
+  await setupPage({ context, path: "/?compose=1" });
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findFastControl("button", "Presentation"));
+  const editor = await findComposerEditor();
+  await user.click(editor);
+  viewport.height = innerHeight - 320;
+  viewport.dispatchEvent(new Event("resize"));
+  await waitFor(() => {
+    expect(document.documentElement.dataset.keyboardOpen).toBe("true");
+  });
+  const trigger = await findFastControl("button", "Presentation settings");
+  await user.pointer({ keys: "[MouseLeft>]", target: trigger });
+  expect(editor).toHaveFocus();
+  await user.pointer({ keys: "[/MouseLeft]", target: trigger });
+  await screen.findByRole("dialog", { name: "Presentation settings" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+});
+
+test("chat-composer-keyboard-005 Android keyboard height and Control distinguish newline from sending", async () => {
+  const viewport = mockKeyboardViewport();
   context.mocks.browser.userAgent(
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
   );

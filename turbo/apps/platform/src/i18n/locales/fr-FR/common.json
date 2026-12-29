@@ -2688,6 +2688,7 @@
     },
     "taskChips": {
       "colorPlay": "Jeux de couleurs",
+      "imageModel": "Modèle d’image",
       "inMotion": "En mouvement",
       "motionBadge": "Animé",
       "presentationTemplates": "Modèles de présentation",
@@ -2699,7 +2700,9 @@
         "previousPage": "Page précédente",
         "website": "Modèles de site web"
       },
+      "shortPresentation": "Diapos",
       "signatureStyles": "Styles signature",
+      "switchTask": "Changer de tâche",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2708,6 +2711,7 @@
         "website": "Site",
         "workflow": "Workflow"
       },
+      "taskSettings": "Paramètres de {{task}}",
       "visualization": {
         "allCharts": "Tous les graphiques",
         "back": "Retour aux options des graphiques",

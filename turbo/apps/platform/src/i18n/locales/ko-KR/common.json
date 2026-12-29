@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "컬러 플레이",
+      "imageModel": "이미지 모델",
       "inMotion": "움직이는 빛",
       "motionBadge": "모션",
       "presentationTemplates": "프레젠테이션 템플릿",
@@ -2640,7 +2641,9 @@
         "previousPage": "이전 페이지",
         "website": "웹사이트 템플릿"
       },
+      "shortPresentation": "슬라이드",
       "signatureStyles": "엄선한 스타일",
+      "switchTask": "작업 전환",
       "tasks": {
         "document": "문서",
         "image": "이미지",
@@ -2649,6 +2652,7 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "taskSettings": "{{task}} 설정",
       "visualization": {
         "allCharts": "모든 차트",
         "back": "차트 옵션으로 돌아가기",
