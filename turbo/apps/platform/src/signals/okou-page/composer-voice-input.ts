@@ -365,7 +365,16 @@ function createVoiceDraftMutations(
     }
     const upload = await set(data.startUpload$, id, signal);
     signal.throwIfAborted();
-    await withRecordingFailureToast(
+    // Capture takes ownership only once the browser has opened the microphone.
+    using pendingUpload = {
+      started: false,
+      [Symbol.dispose]() {
+        if (!this.started && !signal.aborted) {
+          set(data.discardUpload$, id, signal);
+        }
+      },
+    };
+    pendingUpload.started = await withRecordingFailureToast(
       set(
         capture.start$,
         {

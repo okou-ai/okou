@@ -1,3 +1,4 @@
+import pLimit from "p-limit";
 import { command, computed, state } from "ccstate";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
@@ -5,7 +6,11 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { authenticatedSessionGuard$, clerk$ } from "../../auth.ts";
+import {
+  authenticatedSessionGuard$,
+  authenticatedSessionKey$,
+  clerk$,
+} from "../../auth.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
@@ -86,7 +91,7 @@ export const userPreferences$ = computed(async (get) => {
   return preferences;
 });
 
-export const updateUserPreference$ = command(
+const persistUserPreference$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
@@ -122,6 +127,28 @@ export const updateUserPreference$ = command(
     set(initialized$, null);
     set(preferenceReload$, (value) => {
       return value + 1;
+    });
+  },
+);
+
+// One queue per authenticated session, shared by all mounted composers.
+const formatWrites$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return pLimit(1);
+});
+
+export const updateUserPreference$ = command(
+  ({ get, set }, update: UpdateUserPreferencesRequest, signal: AbortSignal) => {
+    if (update.presentationFormat === undefined) {
+      return set(persistUserPreference$, update, signal);
+    }
+    const enqueue = get(formatWrites$);
+    return enqueue(() => {
+      signal.throwIfAborted();
+      if (get(formatWrites$) !== enqueue) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+      return set(persistUserPreference$, update, signal);
     });
   },
 );

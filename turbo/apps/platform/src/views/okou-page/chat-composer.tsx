@@ -1186,7 +1186,7 @@ function TemplatePreviewPage({
   signals,
 }: {
   item: PresentationTemplateItem;
-  onSelect: (item: PresentationTemplateItem, colorSystemId?: string) => void;
+  onSelect: (item: PresentationTemplateItem, themeId?: string) => void;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1200,7 +1200,6 @@ function TemplatePreviewPage({
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
   const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
-  const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
     detailPreview,
@@ -1403,15 +1402,7 @@ function TemplatePreviewPage({
             },
           )}
           onClick={() => {
-            if (selectedTheme) {
-              setTheme(item.slug, selectedTheme.id);
-              onSelect(
-                item,
-                presentationTemplateColorSystemId(selectedTheme.id),
-              );
-            } else {
-              onSelect(item);
-            }
+            onSelect(item, selectedTheme?.id);
           }}
         >
           {t(($) => {
@@ -2191,7 +2182,10 @@ function BuiltInTemplatePreviewDialog({
   onChange,
 }: {
   readonly signals: ComposerSignals;
-  readonly onChange: (value: GenerationTemplateRequest) => void;
+  readonly onChange: (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => void;
 }) {
   const { t } = useTranslation();
   const open = useGet(signals.template.templatePreviewOpen$);
@@ -2299,8 +2293,16 @@ function BuiltInTemplatePreviewDialog({
         ) : previewItem ? (
           <TemplatePreviewPage
             item={previewItem}
-            onSelect={(item, colorSystemId) => {
-              onChange(toPresentationGenerationTemplate(item, colorSystemId));
+            onSelect={(item, themeId) => {
+              onChange(
+                toPresentationGenerationTemplate(
+                  item,
+                  themeId
+                    ? presentationTemplateColorSystemId(themeId)
+                    : undefined,
+                ),
+                themeId ? { slug: item.slug, id: themeId } : undefined,
+              );
             }}
             signals={signals}
           />
@@ -2384,12 +2386,16 @@ function MountedComposerTemplatePreviewSlot({
   );
   const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
-  const select = (value: GenerationTemplateRequest) => {
+  const select = (
+    value: GenerationTemplateRequest,
+    theme?: { slug: string; id: string },
+  ) => {
     // The dialog restores focus after its exit animation, later than insertion.
     detach(
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
+        theme,
         viewSignal,
       ),
       Reason.DomCallback,
@@ -3850,6 +3856,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
 function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
   const quotedMedia = useGet(signals.draft.quotedMedia$);
   const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const rootSignal = useGet(rootSignal$);
   const { t } = useTranslation();
 
   if (quotedMedia.length === 0) {
@@ -3890,7 +3897,10 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
             <IconTooltipButton
               type="button"
               onClick={() => {
-                removeQuotedMedia(item.url);
+                detach(
+                  removeQuotedMedia(item.url, rootSignal),
+                  Reason.DomCallback,
+                );
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(

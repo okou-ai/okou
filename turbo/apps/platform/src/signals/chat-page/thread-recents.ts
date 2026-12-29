@@ -61,8 +61,8 @@ export const recordThreadVisit$ = command(
     const previous = visits(set(storage.readFresh$)).filter((visit) => {
       return visit.id !== id;
     });
-    set(lastOpened$, id);
     set(storage.set$, JSON.stringify([{ id }, ...previous.slice(0, MAX_ROWS)]));
+    set(lastOpened$, id);
   },
 );
 

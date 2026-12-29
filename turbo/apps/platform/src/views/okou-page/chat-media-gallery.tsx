@@ -331,9 +331,11 @@ function useGalleryPreview() {
         threadId: item.threadId,
         label: item.label,
         image: item.kind === "image",
-        preview: () => {
-          return preview(item, "sidebar");
-        },
+        preview:
+          item.card ??
+          (() => {
+            return preview(item, "sidebar");
+          }),
         shareAvailable: !!item.card,
       });
     },

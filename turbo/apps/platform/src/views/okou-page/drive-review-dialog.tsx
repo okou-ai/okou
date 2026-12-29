@@ -11,6 +11,7 @@ import {
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
+  type Review,
   answerDriveReview$,
   authorizeDriveReview$,
   driveReview$,
@@ -21,13 +22,14 @@ import { ProviderMessage } from "./provider-approval-summary.tsx";
 
 export function DriveReviewDialog() {
   const review = useGet(driveReview$);
+  return review ? <DriveReview key={review.id} review={review} /> : null;
+}
+
+function DriveReview({ review }: { readonly review: Review }) {
   const answer = useSet(answerDriveReview$);
   const [operation, authorize] = useLoadableSet(authorizeDriveReview$);
   const { t } = useTranslation();
   const signal = useViewSignal();
-  if (!review) {
-    return null;
-  }
   const connecting = operation.state === "loading";
   const email = review.kind === "google" ? review.approval.email : review.email;
   const title =

@@ -1,3 +1,4 @@
+import { permissionGrantsRevision$ } from "../../permission-allow/permission-allow-signals.ts";
 import { computed } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { readFirewallPermissionMetadata } from "../../firewall-permission-metadata.ts";
@@ -13,6 +14,7 @@ export const connectorPermissions$ = computed(
     if (!connectorSlug || !get(authenticatedSessionKey$)) {
       return null;
     }
+    get(permissionGrantsRevision$);
     const target = { kind: "builtin", connectorSlug } as const;
     const client = get(apiClient$);
     const [rules, metadata] = await Promise.all([

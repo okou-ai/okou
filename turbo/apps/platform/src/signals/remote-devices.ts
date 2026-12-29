@@ -1,3 +1,4 @@
+import { forgetComputerPrivacy$ } from "./remote-desktop.ts";
 import { refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
@@ -297,7 +298,9 @@ export const renameRemoteDeviceInline$ = command(
 const pendingDeviceAccess$ = state<ReadonlySet<string>>(new Set());
 
 export const deleteRemoteDevice$ = command(
-  async ({ get, set }, deviceId: string, signal: AbortSignal) => {
+  async ({ get, set }, device: RemoteDirectoryDevice, signal: AbortSignal) => {
+    const deviceId = device.id;
+    signal.throwIfAborted();
     await accept(
       get(apiClient$)(remoteDevicesContract).delete({
         params: { deviceId },
@@ -308,6 +311,12 @@ export const deleteRemoteDevice$ = command(
       signal,
     );
     signal.throwIfAborted();
+    set(forgetComputerPrivacy$, [
+      deviceId,
+      ...device.connections.map((item) => {
+        return item.id;
+      }),
+    ]);
     set(invalidateRemoteDeviceDirectory$);
     const params = new URLSearchParams(get(searchParams$));
     if (

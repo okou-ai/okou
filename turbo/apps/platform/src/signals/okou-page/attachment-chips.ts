@@ -64,7 +64,7 @@ type AttachmentFileLightboxInput = AttachmentNamedLightboxBase & {
   readonly kind: "file";
 };
 
-type AttachmentOpenInput =
+export type AttachmentOpenInput =
   | AttachmentImageLightboxInput
   | AttachmentTextDocumentLightboxInput
   | AttachmentFramedDocumentLightboxInput

@@ -1,3 +1,6 @@
+import { onRef } from "./utils.ts";
+import { onExpiry } from "./wait-until-expiry.ts";
+import { now } from "../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
@@ -108,3 +111,45 @@ export const computerCatalog$ = computed(async (get) => {
     );
   });
 });
+
+// Time passing changes the interpretation of grants, not the inventory.
+// Wake visible consumers only at a deadline, without issuing another list GET.
+const expiredAt$ = state(0);
+export const accessExpiry$ = computed((get) => {
+  return get(expiredAt$);
+});
+export const nextAccessExpiry$ = computed(async (get) => {
+  get(accessExpiry$);
+  const devices = await get(remoteDeviceDirectory$);
+  const time = now();
+  let next = Infinity;
+  for (const device of devices) {
+    const deadlines = [
+      device.accessExpiresAt,
+      ...(device.services ?? []).map((service) => {
+        return service.expiresAt;
+      }),
+    ];
+    for (const deadline of deadlines) {
+      const at = deadline ? Date.parse(deadline) : Number.NaN;
+      if (at > time && at < next) {
+        next = at;
+      }
+    }
+  }
+  return Number.isFinite(next) ? next : null;
+});
+
+export const accessExpiryRef$ = onRef(
+  command(
+    ({ set }, _element: HTMLElement, deadline: number, signal: AbortSignal) => {
+      onExpiry(
+        deadline,
+        () => {
+          set(expiredAt$, deadline);
+        },
+        signal,
+      );
+    },
+  ),
+);

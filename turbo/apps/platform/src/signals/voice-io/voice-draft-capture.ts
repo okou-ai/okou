@@ -168,15 +168,21 @@ export function createVoiceDraftCaptureSignals() {
     // Taking the resource makes repeated Stop events harmless, without another
     // boolean or Promise atom mirroring the command's execution.
     set(acquisition$, { ...acquisition, capture: null, finishing: true });
+    // Stop takes ownership of the live microphone. A pending or rejected
+    // storage write must not strand it in the finishing state.
+    using _microphone = {
+      [Symbol.dispose]() {
+        if (get(acquisition$)?.signal === acquisition.signal) {
+          set(resetAcquisition$);
+        }
+      },
+    };
     if (capture.monitor) {
       await stopAudioActivityMonitorAndWait(capture.monitor);
       signal.throwIfAborted();
     }
     await capture.pcm.finish(signal);
     signal.throwIfAborted();
-    if (get(acquisition$)?.signal === acquisition.signal) {
-      set(resetAcquisition$);
-    }
     return true;
   });
 

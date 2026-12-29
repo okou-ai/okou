@@ -2175,6 +2175,11 @@ function createEnsureThreadDraftCommand() {
         ) {
           continue;
         }
+        for (const attachment of get(owner.draft.attachments$)) {
+          if (attachment.cancel$) {
+            set(attachment.cancel$);
+          }
+        }
         next.delete(id);
       }
     }
@@ -2716,7 +2721,7 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const result = await set(
         prepareUserMessageFromDraft$,
-        draft,
+        submission.snapshot,
         submission.prompt,
         signal,
       );
@@ -2740,9 +2745,12 @@ function createThreadSubmitMessageSignal({
       if (!userMessage) {
         throw new Error("Failed to serialize user message");
       }
-      const suggestionDirection = get(draft.suggestionDirection$);
-      set(cancelDraftSync$);
-      set(draft.clear$);
+      const suggestionDirection = submission.snapshot.direction;
+      const clear = set(draft.matchesSnapshot$, submission.snapshot);
+      if (clear) {
+        set(cancelDraftSync$);
+        set(draft.clear$);
+      }
       const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
@@ -2770,7 +2778,10 @@ function createThreadSubmitMessageSignal({
         },
         signal,
       );
-      await Promise.all([sent, set(flushDraftClear$, sent, signal)]);
+      await Promise.all([
+        sent,
+        clear ? set(flushDraftClear$, sent, signal) : undefined,
+      ]);
       signal.throwIfAborted();
       if (action === "send") {
         L.debug("sendMessage$ POST accepted", { threadId });

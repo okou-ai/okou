@@ -592,6 +592,17 @@ export function FileAttachmentChip({
             },
             { filename },
           );
+  const input = {
+    threadId,
+    url,
+    filename,
+    preview,
+    shareAvailable,
+    splitViewAvailable,
+  };
+  const previewInput: Parameters<typeof open>[0] = isDocument
+    ? { ...input, kind, text$ }
+    : { ...input, kind, contentType };
   function activate() {
     if (!canPreview) {
       captureArtifactAction({
@@ -606,17 +617,7 @@ export function FileAttachmentChip({
       );
       return;
     }
-    const input = {
-      threadId,
-      url,
-      filename,
-      preview,
-      shareAvailable,
-      splitViewAvailable,
-    };
-    open(
-      isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
-    );
+    open(previewInput);
   }
   const link = useAttachmentLink(
     canPreview ? null : { filename, url, contentType },
@@ -629,7 +630,9 @@ export function FileAttachmentChip({
         filename,
         threadId,
         shareAvailable: canPreview && shareAvailable !== false,
-        preview: canPreview ? activate : undefined,
+        preview: canPreview
+          ? { kind: "attachment", input: previewInput }
+          : undefined,
       });
     },
     "aria-label": label,

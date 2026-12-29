@@ -8,7 +8,7 @@ import {
   runWorkflowAutomationNow$,
   setSelectedWorkflowFilePath$,
   setWorkflowActionDialog$,
-  setWorkflowFileDraft$,
+  clearWorkflowFileDraft$,
   updateWorkflow$,
 } from "./workflows-signals.ts";
 
@@ -25,6 +25,7 @@ export const uploadWorkflowFiles$ = command(
     { set },
     input: {
       readonly workflowId: string;
+      readonly filesVersion?: string;
       readonly fileContents: readonly WorkflowFileEntry[];
       readonly files: readonly File[];
     },
@@ -51,9 +52,19 @@ export const uploadWorkflowFiles$ = command(
     }
     await set(
       updateWorkflow$,
-      { workflowId: input.workflowId, body: { files: [...byPath.values()] } },
+      {
+        workflowId: input.workflowId,
+        body: {
+          ifFilesVersion: input.filesVersion,
+          files: [...byPath.values()],
+        },
+      },
       signal,
     );
+    signal.throwIfAborted();
+    for (const file of uploaded) {
+      set(clearWorkflowFileDraft$, input.workflowId, file.path);
+    }
     set(setSelectedWorkflowFilePath$, uploaded[0]?.path ?? null);
   },
 );
@@ -63,6 +74,7 @@ export const deleteWorkflowFile$ = command(
     { set },
     input: {
       readonly workflowId: string;
+      readonly filesVersion?: string;
       readonly fileContents: readonly WorkflowFileEntry[];
       readonly filePath: string;
     },
@@ -73,6 +85,7 @@ export const deleteWorkflowFile$ = command(
       {
         workflowId: input.workflowId,
         body: {
+          ifFilesVersion: input.filesVersion,
           files: input.fileContents.filter((file) => {
             return file.path !== input.filePath;
           }),
@@ -80,6 +93,8 @@ export const deleteWorkflowFile$ = command(
       },
       signal,
     );
+    signal.throwIfAborted();
+    set(clearWorkflowFileDraft$, input.workflowId, input.filePath);
     set(setSelectedWorkflowFilePath$, null);
   },
 );
@@ -89,6 +104,7 @@ export const saveWorkflowFileDraft$ = command(
     { set },
     input: {
       readonly workflowId: string;
+      readonly filesVersion?: string;
       readonly fileContents: readonly WorkflowFileEntry[];
       readonly filePath: string | null;
       readonly content: string;
@@ -97,6 +113,7 @@ export const saveWorkflowFileDraft$ = command(
   ) => {
     const body = input.filePath
       ? {
+          ifFilesVersion: input.filesVersion,
           files: input.fileContents.map((file) => {
             return file.path === input.filePath
               ? { path: file.path, content: input.content }
@@ -105,7 +122,8 @@ export const saveWorkflowFileDraft$ = command(
         }
       : { instruction: input.content || null };
     await set(updateWorkflow$, { workflowId: input.workflowId, body }, signal);
-    set(setWorkflowFileDraft$, null);
+    signal.throwIfAborted();
+    set(clearWorkflowFileDraft$, input.workflowId, input.filePath);
   },
 );
 

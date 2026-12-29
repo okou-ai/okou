@@ -1,3 +1,4 @@
+import { accessExpiry$ } from "../remote-device-directory.ts";
 import { uuid } from "zod";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
@@ -13,7 +14,7 @@ import {
   computerAccessHours,
   type ComputerAccessDuration,
 } from "@okouai/api-contracts/validators/computer-access";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -84,6 +85,7 @@ export type RemoteBatch = Extract<
 
 function rowStatus(item: RemoteBatchItem) {
   return computed(async (get) => {
+    get(accessExpiry$);
     const device = (await get(remoteDeviceDirectory$)).find((d) => {
       return d.id === item.deviceId;
     });
@@ -173,6 +175,56 @@ function batchDuration() {
   return { duration$, selectDuration$, preview$ };
 }
 
+function createStandaloneDecision(
+  actionId: string,
+  decision$: State<StandaloneBatch["request"]["status"] | null>,
+) {
+  return command(
+    async (
+      { get, set },
+      decision:
+        | { action: "deny" }
+        | { action: "approve"; expiresIn: ComputerAccessDuration },
+      signal: AbortSignal,
+    ) => {
+      const client = get(apiClient$)(remoteDevicesContract);
+      const result = await accept(
+        client.decideAccess({
+          params: { actionId },
+          body: decision,
+          fetchOptions: { signal },
+        }),
+        [204, 404, 409],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (result.status === 204) {
+        set(decision$, decision.action === "approve" ? "approved" : "denied");
+      } else {
+        // Another surface may have completed this decision. Read the receipt
+        // once. Never resubmit an approval in response to a conflict.
+        const response = await accept(
+          client.accessRequest({
+            params: { actionId },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+        signal.throwIfAborted();
+        if (
+          response.body.actionId !== actionId ||
+          response.body.status === "pending"
+        ) {
+          throw new Error(result.body.error.message);
+        }
+        set(decision$, response.body.status);
+      }
+      set(invalidateRemoteDeviceDirectory$);
+    },
+  );
+}
+
 export function createRemoteBatchSignals(
   batch: RemoteBatch | StandaloneBatch,
   receipts$?: CardInputReceipts,
@@ -190,6 +242,7 @@ export function createRemoteBatchSignals(
   const saved$ = state(false);
   const continued$ = state(false);
   const status$ = batchStatus(batch.rows);
+  const decide$ = createStandaloneDecision(request.actionId, decision$);
   const confirm$ = command(
     async ({ get, set }, decision: "approve" | "deny", signal: AbortSignal) => {
       const client = get(apiClient$)(remoteDevicesContract);
@@ -200,18 +253,7 @@ export function createRemoteBatchSignals(
         if ("threadId" in request) {
           return;
         }
-        await accept(
-          client.decideAccess({
-            params: { actionId: request.actionId },
-            body: { action: decision },
-            fetchOptions: { signal },
-          }),
-          [204],
-          signal,
-        );
-        signal.throwIfAborted();
-        set(decision$, "denied");
-        return;
+        return set(decide$, { action: decision }, signal);
       }
       const status = await get(status$);
       signal.throwIfAborted();
@@ -232,17 +274,14 @@ export function createRemoteBatchSignals(
           return;
         }
         signal.throwIfAborted();
+        if ("status" in request) {
+          return set(decide$, { action: decision, expiresIn }, signal);
+        }
         const result = await accept(
-          "threadId" in request
-            ? client.approveBatch({
-                body: { ...request, expiresIn },
-                fetchOptions: { signal },
-              })
-            : client.decideAccess({
-                params: { actionId: request.actionId },
-                body: { action: decision, expiresIn },
-                fetchOptions: { signal },
-              }),
+          client.approveBatch({
+            body: { ...request, expiresIn },
+            fetchOptions: { signal },
+          }),
           [204, 409],
           signal,
         );
@@ -250,10 +289,6 @@ export function createRemoteBatchSignals(
         set(invalidateRemoteDeviceDirectory$);
         if (result.status === 409) {
           throw new Error(result.body.error.message);
-        }
-        if ("status" in request) {
-          set(decision$, "approved");
-          return;
         }
         set(saved$, true);
       } else if (status.pending) {

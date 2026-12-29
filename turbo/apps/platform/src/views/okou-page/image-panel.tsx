@@ -167,9 +167,7 @@ function ImageThumbnails({
                     image: true,
                     preview: selected
                       ? undefined
-                      : () => {
-                          move(image.id);
-                        },
+                      : { kind: "gallery", imageId: image.id },
                   });
                 }}
                 ref={selected ? revealThumbnail : undefined}

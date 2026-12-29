@@ -67,7 +67,6 @@ import {
 
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
 import {
-  leaveSlash$,
   startCreationFromSlash$,
   manageWorkflowsFromSlash$,
 } from "../../signals/okou-page/composer-business-actions.ts";
@@ -483,7 +482,6 @@ interface ComposerSuggestionMenuState {
 
 /** The slash menu's workflow actions and focus handoff. */
 function useSlashTemplatePanelActions(composer: ComposerSignals) {
-  const leave = useSet(leaveSlash$);
   const insertSlashText = useSet(composer.suggestion.insertSlashText$);
   const manage = useSet(manageWorkflowsFromSlash$);
   return {
@@ -500,10 +498,6 @@ function useSlashTemplatePanelActions(composer: ComposerSignals) {
      */
     manageWorkflows(): void {
       manage(composer);
-    },
-    /** Consumes the token and closes the menu before an action takes over. */
-    leave(restoreEditorFocus?: boolean): void {
-      leave(composer, restoreEditorFocus);
     },
   };
 }

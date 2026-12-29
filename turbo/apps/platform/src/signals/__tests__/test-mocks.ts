@@ -729,6 +729,17 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           restoreWindowProperty(Uint8Array, "fromBase64", descriptor);
         });
       },
+      failNextIndexedDbAdd: (onFailure: () => void): void => {
+        const add = vi
+          .spyOn(IDBObjectStore.prototype, "add")
+          .mockImplementationOnce(() => {
+            onFailure();
+            throw new DOMException("Storage is full", "QuotaExceededError");
+          });
+        restoreOnAbort(getSignal(), () => {
+          add.mockRestore();
+        });
+      },
       indexedDbUnavailable: (): void => {
         const open = vi
           .spyOn(globalThis.indexedDB, "open")
@@ -1407,6 +1418,8 @@ interface VoiceInputMockOptions {
   readonly getUserMediaReady?: Promise<void>;
   readonly onAudioContextClose?: () => void;
   readonly onTrackStop?: () => void;
+  readonly onEncoderClose?: () => void;
+  readonly microphoneDenied?: boolean;
   readonly rms?: number | readonly number[] | (() => number);
 }
 
@@ -1433,7 +1446,9 @@ function mockVoiceInput(
       ) {}
       private samples = 0;
       configure() {}
-      close() {}
+      close() {
+        options.onEncoderClose?.();
+      }
       encode(data: TestAudioData) {
         this.samples += data.init.numberOfFrames;
         while (this.samples >= 320) {
@@ -1642,6 +1657,11 @@ function mockVoiceInput(
         return Promise.resolve([] as MediaDeviceInfo[]);
       },
       getUserMedia: () => {
+        if (options.microphoneDenied) {
+          return Promise.reject(
+            new DOMException("Microphone unavailable", "NotAllowedError"),
+          );
+        }
         return (options.getUserMediaReady ?? Promise.resolve()).then(() => {
           return stream;
         });

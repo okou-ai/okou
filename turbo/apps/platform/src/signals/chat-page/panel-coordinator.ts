@@ -13,7 +13,7 @@ import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import { thisMac$ } from "../desktop-computer.ts";
-import { nodePanel, type NodeTab } from "../remote-node.ts";
+import { nodePanel, remotePanel$, type NodeTab } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
@@ -303,6 +303,26 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   }
   set(updatePanelParams$, new URLSearchParams());
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
+});
+
+export const popOutMacAgent$ = command(({ get, set }, signal: AbortSignal) => {
+  const target = get(remotePanel$);
+  const mac = get(thisMac$);
+  const computer = window.okouDesktop?.computer;
+  const { name } = get(nodePanel.agent.view$);
+  if (
+    signal.aborted ||
+    !target ||
+    !get(nodePanel.agentOpen$) ||
+    !name ||
+    !mac?.computersAvailable ||
+    !mac.supportsAgentViewer ||
+    !computer
+  ) {
+    return;
+  }
+  computer.open("agent", target.connectionId, name);
+  set(closeWorkspacePanel$, signal);
 });
 
 export const openThreadRemote$ = command(

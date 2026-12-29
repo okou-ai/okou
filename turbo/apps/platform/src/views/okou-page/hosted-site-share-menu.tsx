@@ -1043,8 +1043,9 @@ function HostedSiteShareSessionMenu({
     session.domains.remove$,
   );
   const [saving, save] = useLoadableSet(session.save$);
-  const [sharing, share] = useLoadableSet(session.people.share$);
-  const [removing, remove] = useLoadableSet(session.people.remove$);
+  const [sharing, mutateRecipient] = useLoadableSet(
+    session.people.mutateRecipient$,
+  );
   const domainEditor = domainOpen || editing;
   const permissions = useLastResolved(session.visibility$);
   // Frame-only preload/open updates keep these body children and their save owner.
@@ -1054,7 +1055,6 @@ function HostedSiteShareSessionMenu({
       saving={
         saving.state === "loading" ||
         sharing.state === "loading" ||
-        removing.state === "loading" ||
         domainCreating.state === "loading" ||
         domainVerifying.state === "loading" ||
         domainRemoving.state === "loading"
@@ -1082,17 +1082,19 @@ function HostedSiteShareSessionMenu({
                   permissions?.audienceRole === "editor"
                 }
                 session={session}
-                busy={
-                  sharing.state === "loading" || removing.state === "loading"
-                }
-                failed={
-                  sharing.state === "hasError" || removing.state === "hasError"
-                }
+                busy={sharing.state === "loading"}
+                failed={sharing.state === "hasError"}
                 onShare={(email) => {
-                  detach(share(email, signal), Reason.DomCallback);
+                  detach(
+                    mutateRecipient({ share: email }, signal),
+                    Reason.DomCallback,
+                  );
                 }}
                 onRemove={(id) => {
-                  detach(remove(id, signal), Reason.DomCallback);
+                  detach(
+                    mutateRecipient({ remove: id }, signal),
+                    Reason.DomCallback,
+                  );
                 }}
               />
             </HostedSitePermissions>

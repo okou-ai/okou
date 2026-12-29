@@ -3,7 +3,8 @@ import { PanelBody, PanelTitle, Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
-import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { confirmMacViewer$ } from "../../signals/remote-desktop.ts";
+import { thisMac$ } from "../../signals/desktop-computer.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-device-directory.ts";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 
@@ -22,7 +23,7 @@ export function MacViewerPrompt({
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const open = useSet(openMacViewer$);
+  const open = useSet(confirmMacViewer$);
   const sessionId = useGet(standaloneTerminal.sessionId$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
@@ -54,7 +55,6 @@ export function MacViewerPrompt({
                 connectionId,
                 action === "terminal" ? sessionId : undefined,
               );
-              onClose();
             }
           }}
         >

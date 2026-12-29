@@ -318,8 +318,8 @@ export const saveConnectorAccountNamePrompt$ = command(
     if (!prompt) {
       return;
     }
-    const displayName =
-      get(internalConnectorAccountNamePromptValue$).trim() || null;
+    const value = get(internalConnectorAccountNamePromptValue$);
+    const displayName = value.trim() || null;
     await set(
       renameConnectorAccount$,
       {
@@ -329,7 +329,10 @@ export const saveConnectorAccountNamePrompt$ = command(
       },
       signal,
     );
-    if (get(internalConnectorAccountNamePrompt$) === prompt) {
+    if (
+      get(internalConnectorAccountNamePrompt$) === prompt &&
+      get(internalConnectorAccountNamePromptValue$) === value
+    ) {
       set(closeConnectorAccountNamePrompt$);
     }
   },
@@ -514,7 +517,9 @@ const saveConnectorAccountRenameCommand$ = command(
         accounts.connections.some((account) => {
           return account.id === draft.account.id;
         }));
-    set(finishConnectorAccountRename$, Boolean(restoreAccount));
+    if (get(internalConnectorAccountRenameDraft$) === draft) {
+      set(finishConnectorAccountRename$, Boolean(restoreAccount));
+    }
   },
 );
 

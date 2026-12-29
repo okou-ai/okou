@@ -1,3 +1,4 @@
+import { resetSignal } from "../utils.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import {
   INTEGRATION_CHANNELS,
@@ -161,6 +162,22 @@ function createPhoneSetup(active$: Computed<boolean>) {
   };
 }
 
+function integrationTurn(
+  descriptor: IntegrationActionDescriptor,
+  receipts$: CardInputReceipts,
+  latest$: Computed<ChatEvent | undefined>,
+) {
+  return computed((get) => {
+    const event = get(latest$);
+    return (
+      event?.eventType === "output.message" &&
+      event.seqId !== undefined &&
+      event.id === descriptor.eventId &&
+      !get(receipts$).has(descriptor.callbackIds.clientEventId)
+    );
+  });
+}
+
 function createIntegrationSignals(
   descriptor: IntegrationActionDescriptor,
   receipts$: CardInputReceipts,
@@ -170,15 +187,7 @@ function createIntegrationSignals(
   const callback = withCardReceipt(descriptor, receipts$);
   const request$ = state<Promise<IntegrationActionStatus> | null>(null);
   const waiting$ = state(false);
-  const currentTurn$ = computed((get) => {
-    const event = get(latest$);
-    return (
-      event?.eventType === "output.message" &&
-      event.seqId !== undefined &&
-      event.id === descriptor.eventId &&
-      !get(receipts$).has(descriptor.callbackIds.clientEventId)
-    );
-  });
+  const currentTurn$ = integrationTurn(descriptor, receipts$, latest$);
   const { finishConnection$, continued$ } = createConnectorContinuation(
     callback,
     currentTurn$,
@@ -186,6 +195,7 @@ function createIntegrationSignals(
   const active$ = computed((get) => {
     return get(currentTurn$) && !get(continued$);
   });
+  const resetListeners$ = resetSignal();
   const phone = createPhoneSetup(active$);
   const enabled$ = computed(async (get) => {
     const key = INTEGRATION_SWITCHES[channel];
@@ -228,6 +238,9 @@ function createIntegrationSignals(
         // focus events and reopening an already connected card cannot replay it.
         set(waiting$, false);
         await set(finishConnection$, signal);
+        if (get(continued$)) {
+          set(resetListeners$);
+        }
         return get(continued$) ? "complete" : "unavailable";
       }
       if (channel !== "agentphone") {
@@ -246,11 +259,9 @@ function createIntegrationSignals(
     }
     return !get(active$);
   });
-  const subscribe$ = command(({ get, set }, signal: AbortSignal) => {
-    if (!get(active$)) {
-      return;
-    }
-    set(request$, set(check$, "initial", signal));
+  const subscribe$ = command(({ set }, panel: AbortSignal) => {
+    const signal = set(resetListeners$, panel);
+    set(request$, set(check$, "initial", panel));
     for (const subscription of integrationTopics(channel)) {
       set(setAblyLoop$, { ...subscription, loopCommand$: refresh$ }, signal);
     }
@@ -266,6 +277,8 @@ function createIntegrationSignals(
 
   return {
     descriptor: callback,
+    active$,
+    resetListeners$,
     status$: computed(async (get) => {
       if (
         get(continued$) ||
@@ -319,15 +332,44 @@ export function createIntegrationCardRegistry(
     }
     return undefined;
   });
-  return createCardSignalsRegistry(
+  const cards = createCardSignalsRegistry(
     (descriptor: IntegrationActionDescriptor) => {
       return descriptor.callbackIds.clientEventId;
     },
     (descriptor) => {
       return createIntegrationSignals(descriptor, receipts$, latest$);
     },
-    (signals) => {
-      return signals.subscribe$;
-    },
   );
+  // A transcript retains earlier cards. Only the current turn needs
+  // the provider and focus listeners, even when the panel stays mounted.
+  const listening$ = state<readonly IntegrationActionSignals[] | null>(null);
+  const subscribe$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const subscribed = get(listening$);
+    const previous = subscribed ?? [];
+    const current = get(cards.values$).filter((card) => {
+      return get(card.active$);
+    });
+    for (const card of previous) {
+      if (!current.includes(card)) {
+        set(card.resetListeners$);
+      }
+    }
+    for (const card of current) {
+      if (!previous.includes(card)) {
+        set(card.subscribe$, signal);
+      }
+    }
+    if (!subscribed) {
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(listening$, null);
+        },
+        { once: true },
+      );
+    }
+    set(listening$, current);
+  });
+  return { ...cards, subscribe$ };
 }

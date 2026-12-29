@@ -1,3 +1,4 @@
+import { activateComposerCapability$ } from "../../signals/okou-page/slash-actions.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Route, Shapes, Telescope, UserRoundSearch } from "lucide-react";
@@ -41,9 +42,12 @@ export function isExploreTask(
 }
 
 /** The same capabilities, labels and activation used by the home tray. */
-export function useComposerCapabilities(signals: ComposerSignals) {
+export function useComposerCapabilities(
+  signals: ComposerSignals,
+  origin: "tray" | "slash" = "tray",
+) {
   const { t } = useTranslation();
-  const activateCapability = useSet(signals.taskChips.home.activateCapability$);
+  const activateCapability = useSet(activateComposerCapability$);
   const viewSignal = useViewSignal();
   const labels = {
     search: t(($) => {
@@ -61,7 +65,10 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   });
   const run = (capability: HomeCapability) => {
     return () => {
-      detach(activateCapability(capability, viewSignal), Reason.DomCallback);
+      detach(
+        activateCapability(signals, origin, capability, viewSignal),
+        Reason.DomCallback,
+      );
     };
   };
   return [

@@ -1,3 +1,4 @@
+import { authenticatedSessionKey$ } from "../auth.ts";
 import { command, computed, state } from "ccstate";
 import type { OnboardingDraftPayload } from "@okouai/api-contracts/validators/onboarding";
 import type { OnboardingSubscriptionProvider } from "@okouai/api-contracts/contracts/onboarding";
@@ -115,7 +116,9 @@ function restoredDraft(
   };
 }
 
-const internalDraftIdentity$ = state<SourcesFirstDraftIdentity | null>(null);
+const internalDraftIdentity$ = state<
+  (SourcesFirstDraftIdentity & { sessionKey: string | null }) | null
+>(null);
 const internalDraft$ = state<SourcesFirstDraft>(emptyDraft());
 
 const draftServerLifetime$ = resetSignal();
@@ -136,7 +139,12 @@ export const restoreSourcesFirstDraft$ = command(
     rootSignal: AbortSignal,
   ): Promise<SourcesFirstStep | null> => {
     const active = get(internalDraftIdentity$);
-    if (active?.orgId === identity.orgId && active.userId === identity.userId) {
+    const sessionKey = get(authenticatedSessionKey$);
+    if (
+      active?.orgId === identity.orgId &&
+      active.userId === identity.userId &&
+      active.sessionKey === sessionKey
+    ) {
       return null;
     }
     const remote = await set(loadServerOnboardingDraft$, identity, signal);
@@ -161,7 +169,7 @@ export const restoreSourcesFirstDraft$ = command(
     // their last possible draft has expired (seven days). See #61003.
     const savedStep = remote?.snapshot?.step ?? null;
     const step = savedStep === "capabilities" ? "ready" : savedStep;
-    set(internalDraftIdentity$, identity);
+    set(internalDraftIdentity$, { ...identity, sessionKey });
     set(internalDraft$, restoredDraft(remote?.snapshot?.answers ?? null));
     set(internalStep$, step);
     return step;

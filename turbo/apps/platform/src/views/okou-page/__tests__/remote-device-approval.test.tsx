@@ -462,7 +462,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
 });
 
-test("reopening the chat device panel checks a temporary grant against the current time", async () => {
+test("the open chat device panel updates a temporary grant when it expires", async () => {
   const start = Date.parse("2026-11-27T02:00:00Z");
   const expiresAt = start + 100;
   mockNow(start, context.signal);
@@ -488,9 +488,7 @@ test("reopening the chat device panel checks a temporary grant against the curre
   click(await findFastControl("button", "Build Mac"));
   await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
 
-  click(await findFastControl("button", "Build Mac"));
   mockNow(expiresAt, context.signal);
-  click(await findFastControl("button", "Build Mac"));
   await expect(
     screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
   ).resolves.toBeVisible();
@@ -1140,6 +1138,37 @@ test.each([
     expect(queryFastControl("button", "Allow all 2 permissions")).toBeNull();
   },
 );
+
+test("an already decided standalone request shows the other tab's receipt without replaying", async () => {
+  const { url, request } = installRemoteBatch();
+  let decided = false;
+  context.mocks.api(
+    remoteDevicesContract.accessRequest,
+    ({ params, respond }) => {
+      return respond(200, {
+        actionId: params.actionId,
+        items: request.items,
+        status: decided ? "denied" : "pending",
+      });
+    },
+  );
+  context.mocks.api(remoteDevicesContract.decideAccess, ({ respond }) => {
+    decided = true;
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Already decided" },
+    });
+  });
+  await setupPage({
+    context,
+    path: url.pathname + "?actionId=" + request.actionId,
+    featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: false },
+  });
+  click(await findFastControl("button", "Allow all 2 permissions"));
+  await expect(screen.findByRole("status")).resolves.toHaveTextContent(
+    "Denied",
+  );
+  expect(queryFastControl("button", "Deny")).toBeNull();
+});
 
 test("the standalone remote review groups services under one computer", async () => {
   const { url } = installRemoteBatch();

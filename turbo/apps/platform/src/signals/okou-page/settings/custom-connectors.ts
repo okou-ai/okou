@@ -126,18 +126,28 @@ const finishCustomConnectorMutation$ = command(
     args: {
       readonly dialog: DialogState;
       readonly toastMessage: string;
-      readonly createdId?: string;
+      readonly saved?: CustomConnectorResponse;
+      readonly form?: CustomConnectorCreateForm;
     },
   ) => {
     set(bumpReload$);
     toast.success(args.toastMessage);
-    if (get(internalDialog$) === args.dialog) {
-      set(closeCustomConnectorDialog$);
-      if (args.createdId) {
-        // The create dialog lives in the connector directory, which reveals
-        // the new connector in its custom scope.
-        set(showCreatedDirectoryConnector$, args.createdId);
+    if (get(internalDialog$) !== args.dialog) {
+      return;
+    }
+    const current = get(internalCreateForm$);
+    if (args.form && current !== args.form) {
+      // A subsequent save must update the connector just created, while
+      // keeping edits made during the request in the form.
+      if (args.saved && args.saved.kind === current.kind) {
+        set(internalEditConfirmation$, null);
+        set(internalDialog$, { kind: "edit", connector: args.saved });
       }
+      return;
+    }
+    set(closeCustomConnectorDialog$);
+    if (args.dialog.kind === "create" && args.saved) {
+      set(showCreatedDirectoryConnector$, args.saved.id);
     }
   },
 );
@@ -180,7 +190,8 @@ export const createCustomConnector$ = command(
     signal: AbortSignal,
   ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
-    const prefixes = get(internalCreateForm$).prefixesRaw;
+    const form = get(internalCreateForm$);
+    const prefixes = form.prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorsContract).create({
         body,
@@ -196,13 +207,14 @@ export const createCustomConnector$ = command(
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
+      form,
       toastMessage: i18n.t(
         ($) => {
           return $.connectors.custom.toasts.created;
         },
         { connector: connector.displayName },
       ),
-      createdId: connector.id,
+      saved: connector,
     });
     return connector;
   },
@@ -218,7 +230,8 @@ export const updateCustomConnector$ = command(
     signal: AbortSignal,
   ): Promise<CustomConnectorResponse | null> => {
     const dialog = get(internalDialog$);
-    const prefixes = get(internalCreateForm$).prefixesRaw;
+    const form = get(internalCreateForm$);
+    const prefixes = form.prefixesRaw;
     const result = await accept(
       get(apiClient$)(customConnectorByIdContract).update({
         params: { id: args.id },
@@ -235,6 +248,8 @@ export const updateCustomConnector$ = command(
     const connector = customConnectorResponseSchema.parse(result.body);
     set(finishCustomConnectorMutation$, {
       dialog,
+      form,
+      saved: connector,
       toastMessage: i18n.t(
         ($) => {
           return $.connectors.custom.toasts.updated;
@@ -768,6 +783,7 @@ export const openCustomConnectorDeleteDialog$ = command(
 export const closeCustomConnectorDialog$ = command(({ get, set }) => {
   set(resetIconSelection$);
   set(internalEditConfirmation$, null);
+  set(internalCreateForm$, CREATE_FORM_DEFAULTS);
   set(internalDialog$, { kind: "none" });
   const params = get(searchParams$);
   if (params.has("editCustomConnector")) {

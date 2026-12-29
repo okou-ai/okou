@@ -17,8 +17,8 @@ import { EllipsisVertical, Loader2, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { settingsActionSignal$ } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
 import {
-  connectWallet$,
-  disconnectWallet$,
+  changeWalletConnection$,
+  walletChange$,
   walletConnection$,
 } from "../../../../../signals/okou-page/settings/wallet.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
@@ -169,21 +169,19 @@ function WalletActions({
 export function WalletSection() {
   const { t } = useTranslation();
   const connection = useLastLoadable(walletConnection$);
-  const [connecting, connect] = useLoadableSet(connectWallet$);
-  const [disconnecting, disconnect] = useLoadableSet(disconnectWallet$);
+  const [operation, change] = useLoadableSet(changeWalletConnection$);
+  const requested = useGet(walletChange$);
   const signal = useGet(settingsActionSignal$);
-  const busy =
-    connecting.state === "loading" || disconnecting.state === "loading";
+  const busy = operation.state === "loading";
+  const failed = operation.state === "hasError";
   const status = connection.state === "hasData" ? connection.data : null;
   const disconnectOnly = Boolean(
-    status?.revocationPending || disconnecting.state === "hasError",
+    status?.revocationPending || (failed && requested === "disconnect"),
   );
   const disabled = busy || !signal || signal.aborted;
-  const failed =
-    connecting.state === "hasError" || disconnecting.state === "hasError";
   const handleReconnect = () => {
     if (signal) {
-      detach(connect(signal), Reason.DomCallback);
+      detach(change("connect", signal), Reason.DomCallback);
     }
   };
   return (
@@ -242,7 +240,7 @@ export function WalletSection() {
               onReconnect={handleReconnect}
               onDisconnect={() => {
                 if (signal) {
-                  detach(disconnect(signal), Reason.DomCallback);
+                  detach(change("disconnect", signal), Reason.DomCallback);
                 }
               }}
             />

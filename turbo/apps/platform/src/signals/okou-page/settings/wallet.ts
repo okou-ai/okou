@@ -97,7 +97,7 @@ export const observeWalletConnection$ = command(
   },
 );
 
-export const connectWallet$ = command(async ({ get }, signal: AbortSignal) => {
+const connectWallet$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const standalone = window.matchMedia("(display-mode: standalone)").matches;
   const redirectingPath = generateRouterPath(ROUTES.connectorRedirecting, {
@@ -150,16 +150,30 @@ export const connectWallet$ = command(async ({ get }, signal: AbortSignal) => {
   );
 });
 
-export const disconnectWallet$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    await accept(
-      get(apiClient$)(walletUserContract).disconnect({
-        body: {},
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
+const disconnectWallet$ = command(async ({ get, set }, signal: AbortSignal) => {
+  await accept(
+    get(apiClient$)(walletUserContract).disconnect({
+      body: {},
+      fetchOptions: { signal },
+    }),
+    [200],
+  );
+  signal.throwIfAborted();
+  set(refreshWalletConnection$);
+});
+
+type WalletChange = "connect" | "disconnect";
+const requestedChange$ = state<WalletChange | null>(null);
+export const walletChange$ = computed((get) => {
+  return get(requestedChange$);
+});
+export const changeWalletConnection$ = command(
+  ({ set }, change: WalletChange, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(refreshWalletConnection$);
+    set(requestedChange$, change);
+    return set(
+      change === "connect" ? connectWallet$ : disconnectWallet$,
+      signal,
+    );
   },
 );

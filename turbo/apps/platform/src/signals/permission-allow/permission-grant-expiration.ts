@@ -1,3 +1,4 @@
+import { authenticatedSessionKey$ } from "../auth.ts";
 import { command, computed, state } from "ccstate";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 
@@ -77,20 +78,33 @@ export function permissionGrantExpiryText(
   );
 }
 
-const internalPermissionGrantExpiresInByScope$ = state<
-  Record<string, UserPermissionGrantExpiresIn>
->({});
+// Keep recently revisited cards without retaining every chat event in a session.
+const MAX_DURATION_CHOICES = 64;
+const choices$ = state<{
+  session: string | null;
+  entries: ReadonlyMap<string, UserPermissionGrantExpiresIn>;
+} | null>(null);
 
 export const permissionGrantExpiresInByScope$ = computed((get) => {
-  return get(internalPermissionGrantExpiresInByScope$);
+  const choices = get(choices$);
+  return choices?.session === get(authenticatedSessionKey$)
+    ? Object.fromEntries(choices.entries)
+    : {};
 });
 
 export const setPermissionGrantExpiresIn$ = command(
   ({ get, set }, scope: string, expiresIn: UserPermissionGrantExpiresIn) => {
-    const current = get(internalPermissionGrantExpiresInByScope$);
-    set(internalPermissionGrantExpiresInByScope$, {
-      ...current,
-      [scope]: expiresIn,
-    });
+    const session = get(authenticatedSessionKey$);
+    const current = get(choices$);
+    const entries = new Map(
+      current?.session === session ? current.entries : [],
+    );
+    entries.delete(scope);
+    entries.set(scope, expiresIn);
+    const oldest = entries.keys().next();
+    if (entries.size > MAX_DURATION_CHOICES && !oldest.done) {
+      entries.delete(oldest.value);
+    }
+    set(choices$, { session, entries });
   },
 );

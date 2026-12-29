@@ -1,3 +1,4 @@
+import type { DesktopFilePreview } from "../../signals/okou-page/desktop-file.ts";
 import { IntegrationActionCard } from "./integration-action-card.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
@@ -96,7 +97,7 @@ import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 type ChatImagePreviewLinkProps = {
   threadId: string;
   attachment: boolean;
-  preview: () => unknown;
+  preview: DesktopFilePreview | (() => unknown);
   alt: string;
   ariaLabel: string;
   load: ImageLoadSignals;
@@ -439,7 +440,7 @@ export function MessageMediaPreview({
   signals: ArtifactSignals;
   filename: string;
   threadId: string;
-  preview?: () => unknown;
+  preview?: DesktopFilePreview | (() => unknown);
   attachment?: boolean;
   onPreview: () => void;
 }) {
@@ -500,17 +501,11 @@ function ArtifactCardView({
     );
   };
   const menu = useDesktopFileMenu();
-  const preview = () => {
-    return openArtifact(
-      {
-        kind: "artifact",
-        eventId,
-        threadId,
-        signals,
-        imagePreviewMode: "sidebar",
-      },
-      viewSignal,
-    );
+  const preview: DesktopFilePreview = {
+    kind: "artifact",
+    eventId,
+    threadId,
+    signals,
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
   const previewSupported =

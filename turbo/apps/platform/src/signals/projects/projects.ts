@@ -7,6 +7,7 @@ import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import {
   expandProject$,
+  forgetProjectExpansion$,
   restoreProjectExpansion$,
 } from "./project-expansion.ts";
 import {
@@ -585,6 +586,8 @@ export const deleteProjectWithEventId$ = command(
       [204],
       signal,
     );
+    signal.throwIfAborted();
+    set(forgetProjectExpansion$, id);
   },
 );
 export const deleteProject$ = command(

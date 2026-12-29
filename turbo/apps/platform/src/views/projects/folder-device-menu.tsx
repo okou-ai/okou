@@ -1,4 +1,7 @@
-import { now } from "../../lib/time.ts";
+import {
+  DeviceAccessExpiry,
+  useDeviceAccessTime,
+} from "../okou-page/device-access-expiry.tsx";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -100,7 +103,7 @@ function DeviceMenuContent({
   const target = { connectionId, projectId };
   const pane = useGet(signals.pane$);
 
-  const time = now();
+  const time = useDeviceAccessTime();
 
   const paired = device.connections.find((c) => {
     return c.id === connectionId;
@@ -117,6 +120,7 @@ function DeviceMenuContent({
   );
   return (
     <div ref={mount}>
+      <DeviceAccessExpiry />
       <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">

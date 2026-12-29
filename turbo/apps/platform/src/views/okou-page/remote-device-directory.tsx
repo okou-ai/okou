@@ -1,3 +1,7 @@
+import {
+  DeviceAccessExpiry,
+  useDeviceAccessTime,
+} from "./device-access-expiry.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -766,7 +770,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
             variant="destructive"
             pending={pending}
             onClick={() => {
-              detach(remove(device.id, signal), Reason.DomCallback);
+              detach(remove(device, signal), Reason.DomCallback);
             }}
           >
             {label}
@@ -923,7 +927,7 @@ function DeleteDeviceButton({
             variant="destructive"
             pending={pending}
             onClick={() => {
-              detach(remove(device.id, signal), Reason.DomCallback);
+              detach(remove(device, signal), Reason.DomCallback);
             }}
           >
             {label}
@@ -1027,6 +1031,7 @@ function RemoteDeviceDetails({
         }
       }}
     >
+      <DeviceAccessExpiry />
       <DialogHeader className="pr-8">
         <DialogTitle className="min-w-0 break-words mac-window:select-text">
           {device.displayName}
@@ -1642,6 +1647,7 @@ export function ComputerGroups({
           : "@container grid min-w-0 grid-cols-1 gap-3"
       }
     >
+      <DeviceAccessExpiry />
       <TabsList
         variant="plain"
         indicator
@@ -1719,7 +1725,7 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const time = now();
+  const time = useDeviceAccessTime();
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -1830,6 +1836,7 @@ export function SelectedRemoteDevice({
   readonly connection?: PairedConnection;
 }) {
   const { t } = useTranslation();
+  const time = useDeviceAccessTime();
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);
@@ -1841,7 +1848,7 @@ export function SelectedRemoteDevice({
   if (device && load.state !== "hasError") {
     if (!connection) {
       return (
-        <RemoteDeviceDetails key={device.id} device={device} time={now()} />
+        <RemoteDeviceDetails key={device.id} device={device} time={time} />
       );
     }
     return (

@@ -75,6 +75,28 @@ test("thread-recents-001 The regular chat list has no Recents panel when the bet
   expect(screen.queryByRole("region", { name: "Recents" })).toBeNull();
 });
 
+test("a full Recents store does not prevent opening a chat or recording later visits", async () => {
+  const storage = new Storage();
+  vi.spyOn(window, "localStorage", "get").mockReturnValue(storage);
+  const write = storage.setItem.bind(storage);
+  const rejected = context.mocks.deferred<void>();
+  vi.spyOn(storage, "setItem").mockImplementation((key, value) => {
+    if (key.startsWith("okou_thread-recents:") && !rejected.settled()) {
+      rejected.resolve();
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    }
+    write(key, value);
+  });
+  await visitWorkspace(true);
+  expect(rejected.settled()).toBeTruthy();
+  const panel = screen.getByRole("region", { name: "Recents" });
+  await openFromList(launch);
+  await openFromList(support);
+  await expect(
+    findFastControl("link", /Launch notes/u, panel),
+  ).resolves.toBeInTheDocument();
+});
+
 test("thread-recents-002 Returning to a recent chat excludes the current chat and leaves the main list in place", async () => {
   await visitWorkspace(true);
   const panel = screen.getByRole("region", { name: "Recents" });

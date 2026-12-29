@@ -1,3 +1,4 @@
+import { onRef } from "../utils.ts";
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 
@@ -51,6 +52,7 @@ export const openComputerCapacityDialog$ = command(({ set }) => {
 });
 export const closeComputerCapacityDialog$ = command(({ set }) => {
   set(capacityDialogOpen$, false);
+  set(resetQueueQuantity$);
 });
 
 export const closeQueuePanel$ = command(({ get, set }) => {
@@ -59,3 +61,17 @@ export const closeQueuePanel$ = command(({ get, set }) => {
     set(updatePanelParams$, new URLSearchParams());
   }
 });
+
+export const capacityTriggerRef$ = onRef(
+  command(({ get, set }, _button: HTMLButtonElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(capacityDialogOpen$)) {
+          set(closeComputerCapacityDialog$);
+        }
+      },
+      { once: true },
+    );
+  }),
+);

@@ -1,3 +1,7 @@
+import {
+  DeviceAccessExpiry,
+  useDeviceAccessTime,
+} from "./device-access-expiry.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@okouai/ui";
 import { Clock, ChevronDown } from "lucide-react";
@@ -14,7 +18,6 @@ import {
   dialogAccess,
 } from "../../signals/okou-page/device-chat.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { now } from "../../lib/time.ts";
 import { formatLocalDateTime } from "../../i18n/format.ts";
 import { ChatComposer } from "./composer.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
@@ -55,7 +58,7 @@ function AccessRow({
   readonly named: boolean;
 }) {
   const { t } = useTranslation();
-  const time = now();
+  const time = useDeviceAccessTime();
   const connection = device.connections[0];
   if (!connection) {
     return null;
@@ -82,6 +85,7 @@ function AccessRow({
           });
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+      <DeviceAccessExpiry />
       <Clock size={15} aria-hidden />
       {named && <span className="max-w-40 truncate">{device.displayName}</span>}
       {t(($) => {

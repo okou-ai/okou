@@ -144,7 +144,7 @@ interface MediaImageProps {
   insideLink?: boolean;
   /** Present when the surface can present this image without leaving it. */
   onActivate?: () => void;
-  desktopPreview?: () => unknown;
+  desktopPreview?: Extract<MarkdownCardRef, { kind: "artifact" }>;
   filename?: string;
   resolutionFailed?: boolean;
 }
@@ -429,14 +429,7 @@ function ArtifactTextLink({
           filename: display.filename,
           image: display.kind === "image",
           threadId: card.threadId,
-          preview: download
-            ? undefined
-            : () => {
-                return openArtifact(
-                  { ...card, imagePreviewMode: "sidebar" },
-                  viewSignal,
-                );
-              },
+          preview: download ? undefined : card,
           shareAvailable: !download,
         });
       }}
@@ -619,12 +612,7 @@ function ArtifactImage({
       src={src}
       url={card.signals.url}
       filename={card.signals.filename}
-      desktopPreview={() => {
-        return openArtifact(
-          { ...card, imagePreviewMode: "sidebar" },
-          viewSignal,
-        );
-      }}
+      desktopPreview={card}
       alt={alt}
       threadId={card.threadId}
       load={card.signals.previewImageLoad}

@@ -1,9 +1,7 @@
+import { popOutMacAgent$ } from "../../signals/chat-page/panel-coordinator.ts";
+import { useClosePanel } from "./use-panel-actions.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
-import {
-  thisMac$,
-  openMacAgent$,
-  openMacViewer$,
-} from "../../signals/desktop-computer.ts";
+import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -268,13 +266,13 @@ function useNode(connectionId: string) {
     native: mac !== undefined,
   };
 }
-function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
+function usePopout(tab: NodeTab, connectionId: string) {
   const requested = useGet(nodePanel.terminal.sessionId$);
   const session = useGet(nodePanel.terminal.terminalView$).id;
   const agent = useGet(nodePanel.agent.view$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
-  const openAgent = useSet(openMacAgent$);
+  const openAgent = useClosePanel(popOutMacAgent$);
   // While the host confirms a switch, a generic pop-out could pick another shell.
   if (tab === "terminal" && requested && requested !== session) {
     return undefined;
@@ -293,11 +291,7 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
       if (!mac.computersAvailable || !name) {
         return undefined;
       }
-      return () => {
-        openAgent(connectionId, name);
-        // The native Agent takes over the named session from the panel.
-        onClose();
-      };
+      return openAgent;
     }
     const params = new URLSearchParams({
       scope: "remote-control",
@@ -395,7 +389,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
-  const popout = usePopout(tab, connectionId, onClose);
+  const popout = usePopout(tab, connectionId);
   if (
     native &&
     ((requested === "terminal" && (!terminalOpen || !terminal)) ||

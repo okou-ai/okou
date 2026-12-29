@@ -1,4 +1,8 @@
-import { showDesktopSharing$ } from "../../signals/artifact-preview-sessions.ts";
+import { useLoadableSet } from "ccstate-react/experimental";
+import {
+  openDesktopFile$,
+  type DesktopFilePreview,
+} from "../../signals/okou-page/desktop-file.ts";
 import { useSet } from "ccstate-react";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { MouseEvent } from "react";
@@ -62,14 +66,14 @@ interface FileTarget {
   label?: string;
   image?: boolean;
   threadId?: string;
-  preview?: () => unknown;
+  preview?: DesktopFilePreview | (() => unknown);
   shareAvailable?: boolean;
 }
 
 export function useDesktopFileMenu() {
   const signal = useViewSignal();
   const download = useSet(downloadAttachment$);
-  const share = useSet(showDesktopSharing$);
+  const [opening, open] = useLoadableSet(openDesktopFile$);
   const quote = useSet(quoteMedia$);
   const canQuote = useChatMediaQuoteEnabled();
   return (event: MouseEvent, target: FileTarget) => {
@@ -88,18 +92,27 @@ export function useDesktopFileMenu() {
             );
           }
         : undefined;
+    const openPreview =
+      typeof preview === "function"
+        ? preview
+        : preview
+          ? () => {
+              return open(preview, undefined, signal);
+            }
+          : undefined;
     const shareFile =
-      target.shareAvailable !== false && isShareableArtifactReference(url)
-        ? async () => {
-            await preview?.();
-            signal.throwIfAborted();
-            share(url, signal);
+      typeof preview !== "function" &&
+      opening.state !== "loading" &&
+      target.shareAvailable !== false &&
+      isShareableArtifactReference(url)
+        ? () => {
+            return open(preview, url, signal);
           }
         : undefined;
     desktopMenu(
       event,
       [
-        { preview },
+        { preview: openPreview },
         image
           ? {
               copyImage: transfer,

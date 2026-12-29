@@ -20,7 +20,6 @@ import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
-import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   hash$,
@@ -34,7 +33,11 @@ import {
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../remote-devices.ts";
-import { directoryRevision$ } from "../remote-device-directory.ts";
+import { now } from "../../lib/time.ts";
+import {
+  accessExpiry$,
+  directoryRevision$,
+} from "../remote-device-directory.ts";
 import { computers$ } from "../computer-signals.ts";
 import {
   readCardReceipt,
@@ -103,6 +106,7 @@ export function parseRemoteDeviceApprovalUrl(
 
 function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
   return computed(async (get) => {
+    get(accessExpiry$);
     const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });

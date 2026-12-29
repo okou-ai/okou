@@ -95,6 +95,7 @@ function createSubmitMessage(
           ...(options.title ? { title: options.title } : {}),
           draft,
           prompt: submission.prompt,
+          snapshot: submission.snapshot,
           editorDocument: submission.editorDocument,
           ...(options.dialog ? { preserveWorkspaceDraft: true } : {}),
           ...(options.forward ? { forward: options.forward } : {}),

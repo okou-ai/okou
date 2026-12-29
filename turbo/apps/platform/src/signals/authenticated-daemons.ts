@@ -1,3 +1,4 @@
+import { retireDriveReview$ } from "./chat-page/drive-review.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
@@ -80,6 +81,7 @@ const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
+    set(retireDriveReview$);
     set(releaseSessionTunnels$);
     set(routeSessionChanged$, change === "renewed");
   }

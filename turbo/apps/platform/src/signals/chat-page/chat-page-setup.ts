@@ -1,3 +1,4 @@
+import { logger } from "../log.ts";
 import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -15,6 +16,7 @@ import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
 import { recordThreadVisit$ } from "./thread-recents.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 
+const L = logger("ChatPage");
 const resolveLeftThreadMeta$ = createThreadMetaLookup();
 
 function chatEventIdFromHash(hash: string): string | null {
@@ -51,13 +53,20 @@ const setupResolvedLeftThread$ = command(
     });
     const { meta } = resolution;
     if (meta) {
-      await Promise.all([
+      // Recents storage is independent of rendering the requested thread.
+      const [opened, visit] = await Promise.allSettled([
         set(setupLeftThread$, meta, initialEventId, signal),
         get(threadRecentsEnabled$)
           ? set(recordThreadVisit$, threadId, signal)
           : undefined,
       ]);
       signal.throwIfAborted();
+      if (opened.status === "rejected") {
+        throw opened.reason;
+      }
+      if (visit.status === "rejected") {
+        L.warn("Could not save recent thread", visit.reason);
+      }
       return;
     }
     await set(setupLeftThreadNotFound$, threadId, signal);

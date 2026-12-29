@@ -1,3 +1,7 @@
+import {
+  DeviceAccessExpiry,
+  useDeviceAccessTime,
+} from "./device-access-expiry.tsx";
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type {
@@ -22,7 +26,6 @@ import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-import { now } from "../../lib/time.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   controlPolicy,
@@ -109,7 +112,7 @@ export function ServiceChoices({
   const signal = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const save = useSet(updateRemoteDeviceAccess$);
-  const time = now();
+  const time = useDeviceAccessTime();
   const policy = controlPolicy(device.services ?? [], time);
   if (!policy) {
     return null;
@@ -122,6 +125,7 @@ export function ServiceChoices({
   const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>
+      <DeviceAccessExpiry />
       {choices.map((value) => {
         const selected =
           value === "always"
@@ -235,7 +239,7 @@ export function ServiceMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={trigger}
-        disabled={!controlPolicy(device.services ?? [], now())}
+        disabled={!controlPolicy(device.services ?? [], useDeviceAccessTime())}
       />
       <DropdownMenuContent align="end" className="w-64">
         <ServiceChoices device={device} />
@@ -306,7 +310,7 @@ export function ServicePolicyControl({
               : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
           }
         >
-          {serviceSummary(device.services ?? [], now())}
+          {serviceSummary(device.services ?? [], useDeviceAccessTime())}
           <ChevronDown aria-hidden size={14} />
         </Button>
       }

@@ -1,4 +1,5 @@
-import { command, computed, state, type Command } from "ccstate";
+import { onExpiry } from "../wait-until-expiry.ts";
+import { command, computed, state, type Computed, type Command } from "ccstate";
 import { skillImportSessionsContract } from "@okouai/api-contracts/client/skill-import";
 import type { WorkflowImportSource } from "@okouai/api-contracts/contracts/workflows";
 import { buildSkillImportPrompt } from "@okouai/core/skill-import-prompt";
@@ -26,15 +27,7 @@ interface ImportSession {
   readonly prompt: string;
 }
 
-export function createSkillImportSignals(onCopied$?: Command<void, []>) {
-  const credentials$ = state<ImportSession | null>(null);
-  // The opener (route or dialog command) and the mounted prompt share the
-  // same POST receipt. Only successfully issued credentials can be reused.
-  const issuance$ = state<Promise<void> | undefined>(undefined);
-  const session$ = computed((get) => {
-    const session = get(credentials$);
-    return session?.owner === get(skillImportOwner$) ? session : null;
-  });
+function createImportResults(session$: Computed<ImportSession | null>) {
   const resultsVersion$ = state(0);
   const imported$ = computed(async (get) => {
     const session = get(session$);
@@ -56,13 +49,30 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       return version + 1;
     });
   });
+  return { imported$, reloadImported$ };
+}
+
+export function createSkillImportSignals(onCopied$?: Command<void, []>) {
+  const credentials$ = state<ImportSession | null>(null);
+  // The opener (route or dialog command) and the mounted prompt share the
+  // same POST receipt. Only successfully issued credentials can be reused.
+  const issuance$ = state<Promise<void> | undefined>(undefined);
+  const expired$ = state<ImportSession["owner"] | null>(null);
+  const session$ = computed((get) => {
+    const session = get(credentials$);
+    return session?.owner === get(skillImportOwner$) ? session : null;
+  });
+  const { imported$, reloadImported$ } = createImportResults(session$);
   const copyPrompt$ = command(async ({ get, set }, signal: AbortSignal) => {
     const session = get(session$);
-    if (!session) {
+    if (!session || session.expiresAt <= now()) {
       return false;
     }
     const copied = await writeToClipboard(session.prompt);
     signal.throwIfAborted();
+    if (get(session$) !== session || session.expiresAt <= now()) {
+      return false;
+    }
     if (copied && onCopied$) {
       set(onCopied$);
     }
@@ -90,6 +100,7 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       if (owner !== get(skillImportOwner$)) {
         return;
       }
+      set(expired$, null);
       set(credentials$, {
         owner,
         provider,
@@ -129,6 +140,19 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
           return;
         }
       }
+      const active = get(session$);
+      if (active) {
+        onExpiry(
+          active.expiresAt,
+          () => {
+            if (get(session$) === active) {
+              set(expired$, active.owner);
+              set(credentials$, null);
+            }
+          },
+          signal,
+        );
+      }
       set(
         setAblyInvalidationLoop$,
         {
@@ -142,6 +166,9 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
   );
   return {
     session$,
+    expired$: computed((get) => {
+      return get(expired$) === get(skillImportOwner$);
+    }),
     issuance$: computed((get) => {
       return get(issuance$);
     }),

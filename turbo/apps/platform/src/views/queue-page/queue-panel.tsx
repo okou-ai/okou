@@ -25,6 +25,7 @@ import {
   concurrencyQuantity$,
   setConcurrencyQuantity$,
   closeComputerCapacityDialog$,
+  capacityTriggerRef$,
   closeQueuePanel$,
   computerCapacityDialogOpen$,
   openComputerCapacityDialog$,
@@ -616,6 +617,7 @@ export function ComputerCapacityDialog({
   const { t } = useTranslation();
   const open = useGet(computerCapacityDialogOpen$);
   const show = useSet(openComputerCapacityDialog$);
+  const trigger = useSet(capacityTriggerRef$);
   const close = useSet(closeComputerCapacityDialog$);
   const title = t(($) => {
     return $.queue.purchase.title;
@@ -634,6 +636,7 @@ export function ComputerCapacityDialog({
       <DialogTrigger
         render={
           <Button
+            ref={trigger}
             variant="neutral"
             disabled={!usage}
             className={!usage ? "invisible" : undefined}

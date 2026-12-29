@@ -763,12 +763,12 @@ type MarkdownArtifactExportFormat = "pdf" | "docx";
 function MarkdownArtifactExportItem({
   format,
   onExport,
-  pending,
+  disabled,
   paywallLocked,
 }: {
   readonly format: MarkdownArtifactExportFormat;
   readonly onExport: () => void;
-  readonly pending: boolean;
+  readonly disabled: boolean;
   readonly paywallLocked: boolean;
 }): ReactElement {
   const { t } = useTranslation();
@@ -779,17 +779,8 @@ function MarkdownArtifactExportItem({
     { format: format.toUpperCase() },
   );
   return (
-    <DropdownMenuItem
-      aria-label={label}
-      aria-busy={pending || undefined}
-      disabled={pending}
-      onClick={onExport}
-    >
-      {pending ? (
-        <Loader2 size={20} className="animate-spin" />
-      ) : (
-        <Download size={14} />
-      )}
+    <DropdownMenuItem aria-label={label} disabled={disabled} onClick={onExport}>
+      <Download size={14} />
       {label}
       {paywallLocked && (
         <span className="ml-auto">
@@ -801,21 +792,19 @@ function MarkdownArtifactExportItem({
 }
 
 function MarkdownArtifactExportItems({
-  docxPending,
   onExport,
-  pdfPending,
+  disabled,
   paywallLocked,
 }: {
-  readonly docxPending: boolean;
   readonly onExport: (format: MarkdownArtifactExportFormat) => void;
-  readonly pdfPending: boolean;
+  readonly disabled: boolean;
   readonly paywallLocked: boolean;
 }): ReactElement {
   return (
     <>
       <MarkdownArtifactExportItem
         format="pdf"
-        pending={pdfPending}
+        disabled={disabled}
         paywallLocked={paywallLocked}
         onExport={() => {
           onExport("pdf");
@@ -823,7 +812,7 @@ function MarkdownArtifactExportItems({
       />
       <MarkdownArtifactExportItem
         format="docx"
-        pending={docxPending}
+        disabled={disabled}
         paywallLocked={paywallLocked}
         onExport={() => {
           onExport("docx");
@@ -868,16 +857,9 @@ function useMarkdownArtifactExport(
   url: string,
   signal: AbortSignal,
 ) {
-  const [pdfExportLoadable, exportMarkdownPdf] = useLoadableSet(
-    downloadMarkdownArtifact$,
-  );
-  const [docxExportLoadable, exportMarkdownDocx] = useLoadableSet(
-    downloadMarkdownArtifact$,
-  );
+  const [operation, exportArtifact] = useLoadableSet(downloadMarkdownArtifact$);
   const startMarkdownExport = (format: MarkdownArtifactExportFormat) => {
     captureArtifactAction({ action: "markdown_export", surface, format });
-    const exportArtifact =
-      format === "pdf" ? exportMarkdownPdf : exportMarkdownDocx;
     detach(
       exportArtifact({ filename, url, format }, signal),
       Reason.DomCallback,
@@ -886,13 +868,11 @@ function useMarkdownArtifactExport(
   };
   return {
     start: startMarkdownExport,
-    pdfPending: pdfExportLoadable.state === "loading",
-    docxPending: docxExportLoadable.state === "loading",
+    pending: operation.state === "loading",
     failed:
       !signal.aborted &&
-      [pdfExportLoadable, docxExportLoadable].some((operation) => {
-        return operation.state === "hasError" && !isAbortError(operation.error);
-      }),
+      operation.state === "hasError" &&
+      !isAbortError(operation.error),
   };
 }
 
@@ -933,8 +913,7 @@ export function ArtifactDownloadMenu({
     useLastResolved(artifactPaywallLocked$) === true &&
     !authenticatedWebFile(url);
   const downloadPending = downloadLoadable.state === "loading";
-  const menuBusy =
-    downloadPending || markdown.pdfPending || markdown.docxPending;
+  const menuBusy = downloadPending || markdown.pending;
   const downloadName = artifactDownloadFilename(artifactKind, filename, url);
   const drive = useArtifactDriveMenu({
     filename,
@@ -1005,9 +984,8 @@ export function ArtifactDownloadMenu({
         />
         {previewKind === "markdown" && (
           <MarkdownArtifactExportItems
-            docxPending={markdown.docxPending}
             onExport={markdown.start}
-            pdfPending={markdown.pdfPending}
+            disabled={markdown.pending}
             paywallLocked={paywallLocked}
           />
         )}
