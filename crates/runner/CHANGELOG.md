@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.288.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.3...runner-rs-v0.288.4) (2026-12-29)
+
+
+### Refactoring
+
+* **runner:** retire the ably group control subscription ([#60758](https://github.com/okou-ai/okou/issues/60758)) ([c2ed21c](https://github.com/okou-ai/okou/commit/c2ed21cc4fcab3875706513ccea7ac8d51b03e3e))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.2...runner-rs-v0.288.3) (2026-12-28)
 
 ## [0.288.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.1...runner-rs-v0.288.2) (2026-12-28)

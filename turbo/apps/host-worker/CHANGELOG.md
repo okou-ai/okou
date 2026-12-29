@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.13.10](https://github.com/okou-ai/okou/compare/host-worker-v1.13.9...host-worker-v1.13.10) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** separate in-window fullscreen from opening a new window ([#60759](https://github.com/okou-ai/okou/issues/60759)) ([894405d](https://github.com/okou-ai/okou/commit/894405d995e5e22fb07b74a1720a491bb954c122))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/ui bumped to 1.38.21
+
 ## [1.13.9](https://github.com/okou-ai/okou/compare/host-worker-v1.13.8...host-worker-v1.13.9) (2026-12-28)
 
 

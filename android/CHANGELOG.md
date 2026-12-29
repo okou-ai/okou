@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.227.2](https://github.com/okou-ai/okou/compare/android-v0.227.1...android-v0.227.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** bind chat sharing to the reviewed messages and audience ([#60787](https://github.com/okou-ai/okou/issues/60787)) ([1be4e38](https://github.com/okou-ai/okou/commit/1be4e387ee997c74cecaf32ea3570f75d07c29bf))
+* **android:** preserve catalog retry deadlines after local permission resets ([#60792](https://github.com/okou-ai/okou/issues/60792)) ([f16e91d](https://github.com/okou-ai/okou/commit/f16e91d9912843f188e4fc9eb252285458d77b7e))
+* **android:** preserve chat rule retry timing when a workflow run changes its target ([#60788](https://github.com/okou-ai/okou/issues/60788)) ([0e956e6](https://github.com/okou-ai/okou/commit/0e956e634f6ceed221f85512385225fb2ff48e35))
+* **android:** preserve computer read deadlines and retry budgets across resume and resync ([#60745](https://github.com/okou-ai/okou/issues/60745)) ([61af209](https://github.com/okou-ai/okou/commit/61af2091eb3d28c50489c8b9547740dabb4f942c))
+* **android:** preserve permission and model account retry deadlines after writes ([#60749](https://github.com/okou-ai/okou/issues/60749)) ([c7f003f](https://github.com/okou-ai/okou/commit/c7f003fec4805ebdfcea48c3679933349d7a8fea))
+* **android:** preserve realtime retry deadlines across foreground returns ([#60744](https://github.com/okou-ai/okou/issues/60744)) ([60981c2](https://github.com/okou-ai/okou/commit/60981c20f895b55d64436bccf070dab1193f731e))
+* **android:** recheck computer actions after reverification and before retries ([#60747](https://github.com/okou-ai/okou/issues/60747)) ([4aca551](https://github.com/okou-ai/okou/commit/4aca5517f465b6ff53d2daec4c54099e7a383e17))
+* **android:** reject stale rename actions after edits or editor replacement ([#60746](https://github.com/okou-ai/okou/issues/60746)) ([64b8fba](https://github.com/okou-ai/okou/commit/64b8fba75ac530383e31e0bd0da0fd52cc65d4c9)) [#60737](https://github.com/okou-ai/okou/issues/60737)
+* **android:** retry connector account renames only after proven non-execution ([#60748](https://github.com/okou-ai/okou/issues/60748)) ([a708f6a](https://github.com/okou-ai/okou/commit/a708f6a260cc5ac47246fe4351c917a792a5d388))
+
+
+### Refactoring
+
+* **android:** centralize settings page hierarchy and back navigation ([#60782](https://github.com/okou-ai/okou/issues/60782)) ([4afac52](https://github.com/okou-ai/okou/commit/4afac5227614f02f88bf13e69130e4fcb368640e))
+* **android:** move codex reset card state and tests into settings ([#60783](https://github.com/okou-ai/okou/issues/60783)) ([d54be8f](https://github.com/okou-ai/okou/commit/d54be8fc42acb35e668c82d7773c0af77653d01b))
+* **android:** select workspace models by startup stage ([#60784](https://github.com/okou-ai/okou/issues/60784)) ([d3cab28](https://github.com/okou-ai/okou/commit/d3cab28642678f65af5f836292c61ae8d4e0bb56))
+
 ## [0.227.1](https://github.com/okou-ai/okou/compare/android-v0.227.0...android-v0.227.1) (2026-12-28)
 
 
