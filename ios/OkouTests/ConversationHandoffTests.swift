@@ -1,3 +1,4 @@
+import CCState
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
@@ -103,6 +104,36 @@ final class ConversationHandoffTests: XCTestCase {
     XCTAssertEqual(writes.count, 1)
     XCTAssertEqual(sheet.visibility?.audience, .organization)
     XCTAssertEqual(try XCTUnwrap(sheet.link).lastPathComponent, writes.first?["id"]?.string)
+  }
+
+  func testActivityStatusUsesTheChatLanguageBeforeAndAfterHandoff() async throws {
+    let english = Locale(identifier: "en")
+    let chinese = Locale(identifier: "zh-Hans")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.queued, summary: nil, locale: english),
+      "Waiting in queue…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: nil, locale: english), "Thinking…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: nil, locale: chinese), "正在思考…")
+
+    let chat = History(count: 0).conversation()
+    defer { chat.close() }
+    let activity = chat.activitySummary
+    activity.demand(History.id(1))
+    let batch = try await activity.store.get(activity.value).value
+    let phrase = activity.text(in: batch)
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: phrase, locale: chinese), "正在思考…")
+  }
+
+  func testOnlyRunningActivityShowsTheOriginalSummary() {
+    let chinese = Locale(identifier: "zh-Hans")
+    let phrase = "Thinking…"
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.queued, summary: phrase, locale: chinese), "排队中…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: phrase, locale: chinese), phrase)
   }
 
   func testReplyAvatarSwitchKeepsTheDatedAnswerInHistoryAndShareSelection() async throws {

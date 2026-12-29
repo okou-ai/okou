@@ -150,18 +150,6 @@ public enum ChatExecutionState: String, Equatable, Sendable {
     case .idle, .completed, .failed, .cancelled: false
     }
   }
-
-  public var label: String {
-    switch self {
-    case .idle: "Ready"
-    case .queued: "Waiting in queue..."
-    case .running: "Thinking..."
-    case .stopping: "Stopping"
-    case .completed: "Completed"
-    case .failed: "Failed"
-    case .cancelled: "Stopped"
-    }
-  }
 }
 
 /// Delivery of an original chat input, independent of the outcome of a run that consumed it.
