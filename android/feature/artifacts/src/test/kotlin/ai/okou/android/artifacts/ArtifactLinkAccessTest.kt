@@ -132,7 +132,7 @@ class ArtifactLinkAccessTest {
         ) { editor, secondReadGate ->
             editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
-            editor.save()
+            editor.save(editor.state.value)
             val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveUnconfirmed }
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
@@ -164,7 +164,7 @@ class ArtifactLinkAccessTest {
             assertTrue(editor.state.value.refreshing)
 
             editor.select(ArtifactAudience.PUBLIC)
-            editor.save()
+            editor.save(editor.state.value)
             val saved = editor.state.first { it.confirmed?.audience == ArtifactAudience.PUBLIC }
             assertEquals(ArtifactLinkPhase.Ready, saved.phase)
             assertFalse(saved.refreshing)
@@ -177,7 +177,7 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun backgroundRefreshPreservesActiveDraftAndNormalizesIncompatibleRole() = runTest {
+    fun refreshKeepsAnAvailableRoleButRequiresReselectionAfterAccessIsRestricted() = runTest {
         val id = artifactId(107)
         val refreshGate = LatchGate()
         val reads = AtomicInteger()
@@ -206,12 +206,17 @@ class ArtifactLinkAccessTest {
             refreshGate.release.countDown()
             assertEquals(editorDraft, editor.state.first { !it.refreshing }.draft)
 
-            // Server switching to private normalizes PUBLIC/EDITOR to PUBLIC/VIEWER.
+            // A public role edit must not become a request to reopen the link.
             editor.refresh()
             val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
             assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
+            assertEquals(ArtifactAudience.PRIVATE, changedServer.draft?.audience)
+            assertFalse(changedServer.canSave)
+
+            editor.select(ArtifactAudience.PUBLIC)
             val expected = ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER)
-            assertEquals(expected, changedServer.draft)
+            assertEquals(expected, editor.state.value.draft)
+            assertTrue(editor.state.value.canSave)
         }
     }
 
@@ -302,7 +307,7 @@ class ArtifactLinkAccessTest {
                 testScheduler.runCurrent()
                 assertEquals(ArtifactAudience.PRIVATE, chat.refreshReady().usable?.audience)
                 chat.select(ArtifactAudience.PUBLIC)
-                chat.save()
+                chat.save(chat.state.value)
                 val saved = chat.state.first { !it.busy }
                 assertEquals(ArtifactAudience.PUBLIC, saved.usable?.audience)
 
@@ -358,7 +363,7 @@ class ArtifactLinkAccessTest {
                 startRefresh(alias, gate)
                 val independent = unrelated.refreshReady()
                 catalog.selectRole(ArtifactAudienceRole.EDITOR)
-                catalog.save()
+                catalog.save(catalog.state.value)
                 assertEquals(
                     ArtifactAudienceRole.EDITOR,
                     catalog.state.first { !it.busy }.usable?.audienceRole,
@@ -410,8 +415,8 @@ class ArtifactLinkAccessTest {
             favorite.select(ArtifactAudience.ORGANIZATION)
             favorite.selectRole(ArtifactAudienceRole.EDITOR)
             val draft = favorite.state.value.draft
-            catalog.save()
-            favorite.save()
+            catalog.save(catalog.state.value)
+            favorite.save(favorite.state.value)
             assertTrue(favorite.state.value.busy)
             val result = favorite.state.first { !it.busy }
             assertEquals(1, patches.get())
@@ -421,7 +426,7 @@ class ArtifactLinkAccessTest {
             assertEquals(draft, result.draft)
             assertTrue(result.canSave)
 
-            favorite.save()
+            favorite.save(favorite.state.value)
             val saved = favorite.state.first { !it.busy }
             assertEquals(ArtifactAudience.ORGANIZATION, saved.usable?.audience)
             assertEquals(ArtifactAudienceRole.EDITOR, catalog.state.value.usable?.audienceRole)
@@ -450,14 +455,14 @@ class ArtifactLinkAccessTest {
             catalog.refreshReady()
             favorite.refreshReady()
             favorite.select(ArtifactAudience.PUBLIC)
-            favorite.save()
+            favorite.save(favorite.state.value)
             val failed = favorite.state.first { !it.busy }
             assertEquals(ArtifactLinkPhase.SaveUnconfirmed, failed.phase)
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
 
             catalog.select(ArtifactAudience.PUBLIC)
-            catalog.save()
+            catalog.save(catalog.state.value)
             val saved = catalog.state.first { !it.busy }
             assertEquals(ArtifactAudience.PUBLIC, saved.usable?.audience)
             val recovered = favorite.state.value
@@ -502,7 +507,7 @@ class ArtifactLinkAccessTest {
                 startRefresh(pending, gate)
                 assertEquals(ArtifactAudience.PRIVATE, catalog.refreshReady().usable?.audience)
                 catalog.select(ArtifactAudience.PUBLIC)
-                catalog.save()
+                catalog.save(catalog.state.value)
                 assertTrue(catalog.state.first { !it.busy }.accessUnconfirmed)
                 assertNull(favorite.state.value.usable)
                 assertEquals(draft, favorite.state.value.draft)
@@ -578,7 +583,7 @@ class ArtifactLinkAccessTest {
             assertEquals(ArtifactAudience.PRIVATE, editor.state.value.draft?.audience)
 
             editor.select(ArtifactAudience.PUBLIC)
-            editor.save()
+            editor.save(editor.state.value)
             assertTrue(
                 editor.state
                     .first { it.phase == ArtifactLinkPhase.SaveUnconfirmed }
@@ -643,7 +648,7 @@ class ArtifactLinkAccessTest {
                 val firstEditor = cache.editor(first)
                 firstEditor.refreshReady()
                 firstEditor.select(ArtifactAudience.PUBLIC)
-                firstEditor.save()
+                firstEditor.save(firstEditor.state.value)
                 testScheduler.runCurrent()
                 assertTrue(saveGate.started.await(5, TimeUnit.SECONDS))
                 assertTrue(firstEditor.state.value.busy)
@@ -673,7 +678,7 @@ class ArtifactLinkAccessTest {
         ) { editor ->
             val initial = editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
-            editor.save()
+            editor.save(editor.state.value)
             val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveRejected }
             assertEquals(3, patches.get())
             assertFalse(failed.accessUnconfirmed)

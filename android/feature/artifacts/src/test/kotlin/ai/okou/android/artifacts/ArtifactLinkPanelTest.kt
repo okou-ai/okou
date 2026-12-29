@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.*
@@ -63,6 +64,39 @@ class ArtifactLinkPanelTest {
             save.assertIsDisplayed().assertIsEnabled()
         }
     }
+
+    @Test
+    fun saveForInvitedPeopleCannotSubmitANewerPublicEditorDraft(): Unit =
+        ArtifactsTestApi().use { api ->
+            val id = "10000000-1000-4000-8000-000000000010"
+            val source = ArtifactLinkSource.File(id)
+            val model = model(api)
+            val patches = AtomicInteger()
+            api.onVisibility(id) { request ->
+                if (request.method == "PATCH") patches.incrementAndGet()
+                val role = if (patches.get() == 0) "viewer" else "editor"
+                filePolicy(id, "public", role, organizationId = api.workspaceId)
+            }
+            setLinkControls(id, source, "Release checklist", model)
+            openOverflow("Manage access")
+            compose.text("Manage access").performClick()
+            compose.text("Invited people").performClick()
+            val save = compose.text("Save").assertIsEnabled()
+            save.performSemanticsAction(SemanticsActions.OnClick) { oldSave ->
+                // Change the selection before Compose can replace the original Save callback.
+                val editor = model.linkEditor(source)
+                editor.select(ArtifactAudience.PUBLIC)
+                editor.selectRole(ArtifactAudienceRole.EDITOR)
+                assertTrue(oldSave())
+                assertTrue(editor.state.value.canSave)
+            }
+            compose.text("Editor").assertIsSelected()
+            assertEquals(0, patches.get())
+            save.performClick()
+            compose.awaitText("Current access · Anyone with the link · Link role · Editor")
+            save.assertIsNotEnabled()
+            assertEquals(1, patches.get())
+        }
 
     @Test
     @Config(sdk = [32, 35])
@@ -209,7 +243,7 @@ class ArtifactLinkPanelTest {
             }
             compose.runOnIdle {
                 writer.select(ArtifactAudience.PUBLIC)
-                writer.save()
+                writer.save(writer.state.value)
             }
             awaitMainIdle { favorite.state.value.accessUnconfirmed }
             openOverflow()

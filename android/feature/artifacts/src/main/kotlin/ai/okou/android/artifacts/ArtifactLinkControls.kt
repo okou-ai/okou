@@ -134,7 +134,7 @@ internal fun ArtifactLinkControls(
                 state,
                 select = editor::select,
                 selectRole = editor::selectRole,
-                save = editor::save,
+                save = { editor.save(state) },
                 onLinkCopyFeedback = { reportCopyFeedback(it) },
                 dismiss = {
                     if (activePanel == LinkPanel.Manage) editor.resetDraft()
