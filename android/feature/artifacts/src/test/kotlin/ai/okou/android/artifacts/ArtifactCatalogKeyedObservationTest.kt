@@ -727,16 +727,8 @@ class ArtifactCatalogKeyedObservationTest {
                 assertTrue(previewReqs.isEmpty())
                 assertEditorEvicted(directEd, directSrc)
 
-                fun borrow() =
-                    ArtifactCatalogModel(
-                        api.artifacts,
-                        sharedInlineImages = model.inlineImages,
-                        sharedLinkEditors = model.linkEditors,
-                    ) {
-                        throw AssertionError("Unexpected session failure", it)
-                    }
-                val child = borrow()
-                val sibling = borrow()
+                val child = model.directory()
+                val sibling = model.directory()
                 owners.put("child", child, childOwners)
                 owners.put("sibling", sibling, siblingOwners)
 

@@ -8,10 +8,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Shared by the workspace and conversation catalogs for one authorized session. */
-class ArtifactActions
-internal constructor(
+internal class ArtifactActions(
     private val owner: ArtifactCatalogModel,
-    private val onUnavailable: (Set<String>) -> Unit,
+    private val catalogs: Set<ArtifactCatalogModel>,
 ) {
     private data class Status(val favorite: Boolean, val revision: Long)
 
@@ -21,20 +20,10 @@ internal constructor(
         Delete,
     }
 
-    private val catalogs = mutableSetOf<ArtifactCatalogModel>()
     private val statuses = mutableStateMapOf<String, Status>()
     private val pending = mutableStateMapOf<String, Write>()
     private var revision = 0L
     private var generation = 0L
-
-    internal fun attach(catalog: ArtifactCatalogModel) {
-        catalogs.add(catalog)
-    }
-
-    internal fun detach(catalog: ArtifactCatalogModel) {
-        catalogs.remove(catalog)
-        if (catalog === owner) clear()
-    }
 
     internal fun clear() {
         generation++
@@ -108,7 +97,6 @@ internal constructor(
     ) {
         owner.linkEditors.evictArtifacts(ids)
         catalogs.forEach { it.invalidateArtifacts(ids, restart = it !== refreshed) }
-        onUnavailable(ids)
     }
 
     // Capture the records before the request. A later visit can reuse the same URL.
