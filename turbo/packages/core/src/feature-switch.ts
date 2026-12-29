@@ -55,6 +55,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
+  [FeatureSwitchKey.UnifiedBuildHome]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Show Build, Research and Create on every Home visit. Find people is in Research, and Workflow is in the Add menu.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -81,12 +87,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ThreadRecents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Show recently opened chats below the chat list.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SmoothMailDraftExpansion]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Wait for each email draft to load before expanding its row in a batch.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ComposerVoiceOnly]: {
     maintainer: "ethan@okou.ai",
@@ -103,14 +114,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show a short description of what each image model is suited for in the picker.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ImageGenerationNativeCopy]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Clarify native subscription fallback and off-state copy for built-in image generation in Settings and the composer picker.",
+      "Show what each image model is best for and explain when subscriptions can still generate images if Okou’s tool is off.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -121,7 +125,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: true,
   },
   [FeatureSwitchKey.ChallengeTemplates]: {
-    maintainer: "bingjie@okou.ai",
+    maintainer: "scarlettx@okou.ai",
     description:
       "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
     enabled: false,
@@ -263,7 +267,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",
-    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    description:
+      "Hide Okou’s avatar in chat replies on Web, iOS and Android. On Web, show the selected model’s icon beside the new chat greeting.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {

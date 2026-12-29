@@ -82,38 +82,44 @@ function classifyFcmError(status: number, bodyText: string): FcmSendResult {
   };
 }
 
-/**
- * Send one high-priority data-only FCM HTTP v1 message.
- */
-export const sendFcmNotification$ = command(
-  async (
-    { set },
-    args: {
-      readonly fcmToken: string;
-      readonly payload: string;
-      readonly tokens: DeliveryTokens;
-    },
-    signal: AbortSignal,
-  ): Promise<FcmSendResult> => {
+export const authorizeFcm$ = command(
+  async ({ set }, tokens: DeliveryTokens, signal: AbortSignal) => {
     const configuration = gcpFcmConfiguration();
     if (!configuration) {
       throw new Error("Missing FCM configuration");
     }
-    const accessToken = await deliveryToken(args.tokens, "fcm", () => {
+    const accessToken = await deliveryToken(tokens, "fcm", () => {
       return set(gcpAccessToken$, configuration, FCM_SCOPE, signal);
     });
     signal.throwIfAborted();
+    return { project: configuration.project, accessToken };
+  },
+);
 
+export interface FcmNotification {
+  readonly project: string;
+  readonly accessToken: string;
+  readonly fcmToken: string;
+  readonly payload: string;
+}
+
+/** Send one high-priority data-only FCM HTTP v1 message. */
+export const sendFcmNotification$ = command(
+  async (
+    _,
+    args: FcmNotification,
+    signal: AbortSignal,
+  ): Promise<FcmSendResult> => {
     const deadline = AbortSignal.any([
       signal,
       AbortSignal.timeout(FCM_TIMEOUT_MS),
     ]);
     const response = await fetch(
-      `https://fcm.googleapis.com/v1/projects/${configuration.project}/messages:send`,
+      `https://fcm.googleapis.com/v1/projects/${args.project}/messages:send`,
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${args.accessToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({

@@ -179,8 +179,9 @@ the header overflow. Back returns to the same desktop.
 #### iOS Control Center
 
 The translucent drawer opens below the picture in portrait and at the trailing
-edge in landscape. Use
-[registered highlights](../shared/foundations.md#color-exceptions).
+edge in landscape. Use `PrimaryAction` amber on the Mini Map viewport frame,
+`Live usage` meters, Control Center selected controls, active pointer toggle,
+and armed or locked modifier labels.
 
 - Mac hosts offer `All windows` (`panels-top-left`) and `Show desktop`
   (`monitor`).

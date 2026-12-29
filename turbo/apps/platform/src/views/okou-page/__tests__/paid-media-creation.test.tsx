@@ -202,13 +202,13 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   expect(submissions.size).toBe(1);
 });
 
-test("Native fallback copy adapts to the active subscription model and updates Settings Tools", async () => {
+test("Image model guidance shows model uses and explains native fallback in the composer and Settings", async () => {
   preferences();
   accountModels(context, ["gpt-5.6-sol", "claude-sonnet-5-5"], "gpt-5.6-sol");
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ImageGenerationNativeCopy]: true },
+    featureSwitches: { [FeatureSwitchKey.ImageModelGuidance]: true },
   });
 
   click(await findFastControl("button", "Image"));
@@ -220,7 +220,11 @@ test("Native fallback copy adapts to the active subscription model and updates S
     }),
   ).resolves.toBeInTheDocument();
   // Select a managed model, then switch chat model to Claude (no native image tool).
-  click(await screen.findByRole("option", { name: "Nano Banana 3 $$" }));
+  click(
+    await screen.findByRole("option", {
+      name: "Nano Banana 3 Reference photos and targeted edits $$",
+    }),
+  );
   await findImagePicker("Nano Banana 3");
 
   const modelDialog = await openModelPanel("GPT 5.6 Sol");
@@ -275,7 +279,7 @@ test("Native fallback copy shows Model native for Google AI subscriptions", asyn
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ImageGenerationNativeCopy]: true },
+    featureSwitches: { [FeatureSwitchKey.ImageModelGuidance]: true },
   });
 
   click(await findFastControl("button", "Image"));

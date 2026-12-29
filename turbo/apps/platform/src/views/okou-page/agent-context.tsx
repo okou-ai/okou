@@ -264,13 +264,13 @@ function LiveUsage({
   const { t } = useTranslation();
   const usage = useGet(activity.usage$);
   const harness = useGet(activity.harness$);
-  const timedOut = useGet(activity.timedOut$);
-  if (usage === null && !timedOut) {
+  const unavailable = useGet(activity.unavailable$);
+  if (usage === null && !unavailable) {
     return <LiveUpdatesPaused />;
   }
   return (
     <div className="space-y-1.5">
-      {timedOut ? (
+      {unavailable ? (
         <p role="status" className="text-muted-foreground">
           {t(($) => {
             return $.agentContext.liveStatsUnavailable;
@@ -278,7 +278,7 @@ function LiveUsage({
         </p>
       ) : null}
       {usage ? <UsageRows {...usage} /> : null}
-      {!usage && !timedOut ? <UsageSkeleton /> : null}
+      {!usage && !unavailable ? <UsageSkeleton /> : null}
       {harness ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">

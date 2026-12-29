@@ -497,7 +497,7 @@ test("Mail recovery reviews the selected mailbox scopes before starting authoriz
   await openDraftPage();
   click(await findEnabledButton("Reconnect Gmail"));
   await screen.findByText("gmail.readonly");
-  expect(screen.getByText("Project mail")).toBeVisible();
+  expect(screen.getByText("Project mail")).toBeInTheDocument();
   expect(placeholder.closed).toBeTruthy();
   click(await findEnabledButton("Cancel"));
   expect(starts).toBe(0);

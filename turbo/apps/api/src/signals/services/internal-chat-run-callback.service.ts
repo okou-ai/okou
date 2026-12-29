@@ -1,4 +1,4 @@
-import { openRouterKey$ } from "./openrouter-key";
+import { dispatchCompletionPush$ } from "./completion-push.service";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
@@ -53,16 +53,13 @@ import {
   publicChatFailureReason,
   COMPLETION_FALLBACK_CONTEXT_TYPES,
 } from "./run-terminal-chat";
-import { serializeError } from "@okouai/core/log-utils";
 import {
   chatEvents,
   type ChatEventUserMessage,
 } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { DatabaseError } from "pg";
 
 import { logger } from "../../lib/log";
-import { safeSqlStateCode } from "../../lib/pg-errors";
 import { requestIO } from "../context/request-io";
 import {
   publishChatDatabaseSignal$,
@@ -99,10 +96,7 @@ import {
 import type { ChatLaunchTail } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { publishChatLaunch } from "../external/chat-launch";
 import { estimateLaunchedRun$ } from "./run-estimate.service";
-import {
-  generateAndPersistChatThreadTitle$,
-  generateChatNotificationSummary,
-} from "./chat-title.service";
+import { generateAndPersistChatThreadTitle$ } from "./chat-title.service";
 
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
 import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
@@ -130,6 +124,8 @@ type TerminalChatCallbackWork =
         | {
             readonly status: "completed";
             readonly run: ChatRunInfo;
+            readonly terminalEventId: string;
+            readonly outputEventId: string | null;
             readonly lastResultText: string | null;
           }
         | {
@@ -260,127 +256,6 @@ const completionDeliveryEvent$ = command(
       throw new Error("Missing integration completion fallback");
     }
     return existing.id;
-  },
-);
-
-/** Child errors can contain private provider responses, SQL and parameters. */
-function completedChatCallbackFailure(error: unknown) {
-  const sqlState =
-    error instanceof Error && error.cause instanceof DatabaseError
-      ? safeSqlStateCode(error)
-      : undefined;
-  return {
-    operation: "push",
-    reason: sqlState
-      ? "database_error"
-      : error instanceof TypeError
-        ? "type_error"
-        : error instanceof SyntaxError
-          ? "syntax_error"
-          : error instanceof Error
-            ? "error"
-            : "non_error",
-    ...(sqlState === undefined ? {} : { sqlState }),
-  };
-}
-
-const runTerminalChatCallbackSideEffects$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly runId: string;
-      readonly chatThreadId: string;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly prompt: string;
-      readonly result:
-        | { status: "completed"; lastResultText?: string | null }
-        | { status: "failed"; displayErrorMessage: string };
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const deferredSideEffects = args.result;
-    const basePush = {
-      runId: args.runId,
-      status: deferredSideEffects.status,
-      userId: args.userId,
-      orgId: args.orgId,
-      threadId: args.chatThreadId,
-    };
-    const title = args.prompt.slice(0, 60);
-    const url = `/chats/${args.chatThreadId}`;
-    if (deferredSideEffects.status === "completed") {
-      const pushed = await settle(
-        (async () => {
-          const summaryStarted = performance.now();
-          const summary = deferredSideEffects.lastResultText
-            ? await generateChatNotificationSummary(
-                await get(openRouterKey$),
-                {
-                  prompt: args.prompt,
-                  resultText: deferredSideEffects.lastResultText,
-                  runId: args.runId,
-                },
-                signal,
-              )
-            : null;
-          log.debug("Push summary generated", {
-            runId: args.runId,
-            durationMs: performance.now() - summaryStarted,
-          });
-          signal.throwIfAborted();
-          await set(
-            sendUserPushNotifications$,
-            {
-              ...basePush,
-              notification: {
-                title,
-                body: summary ?? "Your task is complete",
-                url,
-              },
-            },
-            signal,
-          );
-        })(),
-        signal,
-      );
-      if (!pushed.ok) {
-        const failures = [completedChatCallbackFailure(pushed.error)];
-        // `cause` preserves the finite projection through Error serialization.
-        const error = new AggregateError(
-          failures,
-          "Completed chat callback side effects failed",
-          { cause: { failures } },
-        );
-        log.warn("Failed to process terminal chat callback side effects", {
-          runId: args.runId,
-          status: "completed",
-          error: serializeError(error),
-        });
-      }
-      return;
-    }
-    await tapError(
-      set(
-        sendUserPushNotifications$,
-        {
-          ...basePush,
-          notification: {
-            title,
-            body: `Task failed: ${deferredSideEffects.displayErrorMessage.slice(0, 80)}`,
-            url,
-          },
-        },
-        signal,
-      ),
-      (error) => {
-        log.warn("Failed to process terminal chat callback side effects", {
-          runId: args.runId,
-          status: "failed",
-          error,
-        });
-      },
-    );
   },
 );
 
@@ -670,7 +545,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
       return { outcome: "duplicate" };
     }
     // The reply is the newest output message the Runner reported delivering.
-    const lastResultText = await set(loadCompletedRunOutput$, {
+    const output = await set(loadCompletedRunOutput$, {
       runId: args.runId,
       lastEventSequence: args.run.lastEventSequence,
     });
@@ -686,6 +561,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
         },
       ),
     );
+    const lastResultText = output?.content ?? null;
     const deliveryEventId = await set(completionDeliveryEvent$, args, signal);
     await set(
       finalizeTerminalChatEvent$,
@@ -707,6 +583,8 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
       deferredSideEffects: {
         status: "completed",
         run: args.run,
+        terminalEventId: marker.id,
+        outputEventId: output?.id ?? null,
         lastResultText,
       },
     });
@@ -1049,19 +927,47 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       return;
     }
 
-    // Terminal chat events commit at most once per run, so push runs at most once.
+    const owner = {
+      runId: args.runId,
+      threadId: args.chatThread.chatThreadId,
+      userId: args.chatThread.userId,
+      orgId: args.chatThread.orgId,
+    };
+    if (result.status === "completed") {
+      requestIO().join(
+        set(
+          dispatchCompletionPush$,
+          {
+            ...owner,
+            terminalEventId: result.terminalEventId,
+            outputEventId: result.outputEventId,
+            prompt: result.run.prompt,
+            lastResultText: result.lastResultText,
+          },
+          signal,
+        ),
+      );
+      return;
+    }
     requestIO().join(
-      set(
-        runTerminalChatCallbackSideEffects$,
-        {
-          runId: args.runId,
-          chatThreadId: args.chatThread.chatThreadId,
-          userId: args.chatThread.userId,
-          orgId: args.chatThread.orgId,
-          prompt: work.deferredSideEffects.run.prompt,
-          result: work.deferredSideEffects,
+      tapError(
+        set(
+          sendUserPushNotifications$,
+          {
+            ...owner,
+            status: "failed",
+            prompt: result.run.prompt,
+            displayErrorMessage: result.displayErrorMessage,
+          },
+          signal,
+        ),
+        (error) => {
+          log.warn("Failed to process terminal chat callback side effects", {
+            runId: args.runId,
+            status: "failed",
+            error,
+          });
         },
-        signal,
       ),
     );
   },

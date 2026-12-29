@@ -115,6 +115,7 @@ struct DesktopView: View {
         Button("Try again") { model.showChat?() }.buttonStyle(.borderedProminent)
         Button("Settings…") { model.setWindowMode(.settings) }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .permissions:
       VStack(alignment: .leading, spacing: 16) {
         permissionCard

@@ -165,6 +165,7 @@ export const iosClientContracts: readonly {
     id: "ios.artifactReferencesContract.resolve",
     route: artifactReferencesContract.resolve,
   },
+  { id: "ios.feedContract.reflection", route: feedContract.reflection },
   { id: "ios.feedContract.summary", route: feedContract.summary },
   { id: "ios.feedContract.list", route: feedContract.list },
   { id: "ios.feedContract.markRead", route: feedContract.markRead },

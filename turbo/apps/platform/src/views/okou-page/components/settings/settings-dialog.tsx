@@ -22,6 +22,9 @@ import {
   History,
   Laptop,
   MessageCircle,
+  MousePointer2,
+  Puzzle,
+  Settings,
   ReceiptText,
   ShieldCheck,
   SlidersHorizontal,
@@ -35,6 +38,12 @@ import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
 import { thisMac$ } from "../../../../signals/desktop-computer.ts";
+import type { DesktopComputer } from "../../../../lib/desktop-chat.ts";
+import {
+  MacGeneral,
+  ComputerUse,
+  ChromeExtension,
+} from "./sections/mac-settings.tsx";
 import { ThisMacSection } from "./sections/this-mac-section.tsx";
 import { ComputersSection } from "./sections/computers-section.tsx";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
@@ -85,6 +94,9 @@ const SECTION_CONFIG = {
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
   "this-mac": { Component: ThisMacSection, icon: Laptop },
+  "app-general": { Component: MacGeneral, icon: Settings },
+  "computer-use": { Component: ComputerUse, icon: MousePointer2 },
+  "chrome-extension": { Component: ChromeExtension, icon: Puzzle },
   tools: { Component: ToolsSection, icon: Wrench },
   model: { Component: PersonalProvidersTab, icon: Cpu },
   debug: { Component: DebugSection, icon: Bug },
@@ -133,6 +145,36 @@ const STATIC_SECTION_META = {
       }),
       description: i18n.t(($) => {
         return $.settings.preferences.chat.description;
+      }),
+    };
+  },
+  "app-general": () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.general.title;
+      }),
+      description: i18n.t(($) => {
+        return $.thisMac.generalDescription;
+      }),
+    };
+  },
+  "computer-use": () => {
+    return {
+      title: i18n.t(($) => {
+        return $.remoteControlSetup.computerUse;
+      }),
+      description: i18n.t(($) => {
+        return $.thisMac.description;
+      }),
+    };
+  },
+  "chrome-extension": () => {
+    return {
+      title: i18n.t(($) => {
+        return $.thisMac.chrome;
+      }),
+      description: i18n.t(($) => {
+        return $.thisMac.chromeHint;
       }),
     };
   },
@@ -294,11 +336,19 @@ function sectionMetaFor(
 // Unavailable sections stay out of navigation and their links open Preference.
 function switchedOffSections(
   showDebug: boolean,
-  showThisMac: boolean,
+  mac: DesktopComputer | null | undefined,
 ): ReadonlySet<SettingsSection> {
   const hidden = new Set<SettingsSection>();
-  if (!showThisMac) {
+  // Older Desktop builds expose only the original native panel shortcuts.
+  if (!mac || mac.settings) {
     hidden.add("this-mac");
+  }
+  if (!mac?.settings) {
+    hidden.add("app-general");
+    hidden.add("computer-use");
+  }
+  if (!mac?.settings || !mac.chromeAvailable) {
+    hidden.add("chrome-extension");
   }
   if (!showDebug) {
     hidden.add("debug");
@@ -332,6 +382,16 @@ function buildSidebarGroups(
       sections: personalSections,
     },
   ];
+  if (!hiddenSections.has("app-general")) {
+    groups.push({
+      label: i18n.t(($) => {
+        return $.settings.dialog.groups.app;
+      }),
+      sections: hiddenSections.has("chrome-extension")
+        ? ["app-general", "computer-use"]
+        : ["app-general", "computer-use", "chrome-extension"],
+    });
+  }
   if (isAdmin) {
     groups.push({
       label: i18n.t(($) => {
@@ -415,11 +475,18 @@ function SettingsDialogNavigation({
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
   const { t } = useTranslation();
+  const hasApp = groups.some((group) => {
+    return group.sections.includes("app-general");
+  });
   const sectionItems = groups.flatMap((group) => {
     return group.sections.map((section) => {
+      const title = sectionMetaFor(section, showUsageDashboard).title;
       return {
         value: section,
-        label: sectionMetaFor(section, showUsageDashboard).title,
+        label:
+          hasApp && (section === "app-general" || section === "general")
+            ? group.label + " · " + title
+            : title,
       };
     });
   });
@@ -466,7 +533,12 @@ function SettingsDialogNavigation({
       <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
         {groups.map((group) => {
           return (
-            <div key={group.label} className="shrink-0">
+            <div
+              key={group.label}
+              role="group"
+              aria-label={group.label}
+              className="shrink-0"
+            >
               <div className="h-7 flex items-center pl-2">
                 <span className="text-[13px] leading-4 text-sidebar-foreground/50 font-medium">
                   {group.label}
@@ -476,15 +548,18 @@ function SettingsDialogNavigation({
                 {group.sections.map((section) => {
                   const Icon = SECTION_CONFIG[section].icon;
                   const isActive = resolvedSection === section;
+                  const wrapTitle = section === "computer-use";
                   return (
                     <button
                       key={section}
                       type="button"
+                      aria-current={isActive ? "page" : undefined}
                       onClick={() => {
                         onSectionChange(section);
                       }}
                       className={cn(
                         "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
+                        wrapTitle && "h-auto min-h-8 py-1",
                         isActive
                           ? "bg-state-selected text-foreground font-medium"
                           : "text-sidebar-foreground hover:bg-state-hover",
@@ -497,7 +572,11 @@ function SettingsDialogNavigation({
                           isActive ? "opacity-100" : "opacity-50",
                         )}
                       />
-                      <span className="truncate">
+                      <span
+                        className={
+                          wrapTitle ? "min-w-0 wrap-anywhere" : "truncate"
+                        }
+                      >
                         {sectionMetaFor(section, showUsageDashboard).title}
                       </span>
                     </button>
@@ -527,12 +606,17 @@ function SettingsDialog({
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const showImageNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
-  const hiddenSections = switchedOffSections(showDebug, !!useGet(thisMac$));
+    features?.[FeatureSwitchKey.ImageModelGuidance] ?? false;
+  const mac = useGet(thisMac$);
+  const hiddenSections = switchedOffSections(showDebug, mac);
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
-    activeSection,
+    mac?.settings &&
+      (activeSection === "this-mac" ||
+        (activeSection === "chrome-extension" && !mac.chromeAvailable))
+      ? "app-general"
+      : activeSection,
     isAdmin,
   );
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)

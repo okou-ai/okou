@@ -859,7 +859,7 @@ private fun MessageBody(
                                 mutedForeground = mutedForeground,
                                 modifier = proseModifier,
                             )
-                        HistoryBlockKind.Voice -> ConversationVoiceMessagePlayer(block.voiceClipIds)
+                        HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.WorkflowRecap ->
                             WorkflowRecapCard(checkNotNull(block.workflowRecap), message.id, links)
                         HistoryBlockKind.Attachment -> Unit
@@ -956,25 +956,6 @@ private fun MessageBody(
 }
 
 @Composable
-private fun ConversationVoiceMessagePlayer(clipIds: List<String>) {
-    val playback = LocalConversationVoicePlayback.current
-    if (playback != null) {
-        playback.MessagePlayer(clipIds)
-    } else {
-        val description =
-            if (clipIds.size > 1) stringResource(UiR.string.voice_clip, 1, clipIds.size) else null
-        VoiceClip(
-            style = VoiceClipStyle.Full,
-            state = VoiceClipState.Ready,
-            seconds = null,
-            onClick = {},
-            enabled = false,
-            description = description,
-        )
-    }
-}
-
-@Composable
 fun UserMessageBlocks(
     blocks: List<HistoryBlock>,
     style: TextStyle,
@@ -998,7 +979,7 @@ fun UserMessageBlocks(
                         stringResource(UiR.string.voice_message),
                         color = mutedForeground,
                     )
-                else ConversationVoiceMessagePlayer(block.voiceClipIds)
+                else VoiceMessagePlayer(block.voiceClipIds)
                 index += 1
             }
             block.kind == HistoryBlockKind.Feedback -> {

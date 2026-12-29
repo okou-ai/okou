@@ -62,6 +62,11 @@ export const dataRouterToolSchema = object({
   title: string().optional(),
   description: string().optional(),
   inputSchema: object({ type: literal("object") }).catchall(zUnknown()),
+  annotations: object({
+    readOnlyHint: boolean().optional(),
+  })
+    .catchall(zUnknown())
+    .optional(),
   _meta: object({
     "ai.okou/data": object({
       family: string().min(1),

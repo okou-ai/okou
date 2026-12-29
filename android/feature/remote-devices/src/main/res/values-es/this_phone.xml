@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">Este teléfono</string>
     <string name="phone_local_name">%1$s · Este teléfono</string>
-    <string name="phone_quota_included">%1$d / %2$d · incluye este teléfono</string>
     <string name="phone_entry">Conectar este teléfono</string>
     <string name="phone_start">Conectar</string>
     <string name="phone_stop">Desconectar</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">Se desconectará a las %1$s</string>
     <string name="phone_count">Conexiones activas</string>
     <string name="phone_start_title">Conectar este teléfono</string>
-    <string name="phone_first">La primera conexión ocupa 1 plaza de dispositivo. Los agentes siguen necesitando autorización aparte para acceder a este teléfono.</string>
+    <string name="phone_first">Los agentes siguen necesitando autorización aparte para acceder a este teléfono.</string>
     <string name="phone_background">Okou seguirá funcionando en segundo plano al cambiar de app o bloquear la pantalla.</string>
     <string name="phone_handlers">Solo se puede acceder a las carpetas añadidas. La red local aún no está disponible.</string>
     <string name="phone_files">Acceso a archivos</string>
@@ -57,10 +56,10 @@
     <string name="phone_files_different">Elige la carpeta original para recuperar el acceso.</string>
     <string name="phone_files_error">No se pudo acceder a la carpeta. Inténtalo de nuevo.</string>
     <string name="phone_files_read_failed">No se pudieron cargar las carpetas</string>
-    <string name="phone_slot">El dispositivo sigue ocupando 1 plaza. Pulsa «%1$s» para liberarla.</string>
+    <string name="phone_linked">Este teléfono sigue vinculado. %1$s</string>
     <string name="phone_unlink">Desvincular</string>
     <string name="phone_unlink_title">¿Desvincular %1$s?</string>
-    <string name="phone_unlink_body">Se detendrá el acceso remoto y el teléfono se quitará de la lista de ordenadores. La plaza se liberará al confirmar la eliminación.</string>
+    <string name="phone_unlink_body">Se detendrá el acceso remoto y el teléfono se quitará de la lista de ordenadores.</string>
     <string name="phone_unlink_failed">No se pudo confirmar la eliminación. Comprueba la conexión e inténtalo de nuevo.</string>
     <string name="phone_cleanup_failed">No se pudo borrar el vínculo guardado en este teléfono. Inténtalo de nuevo.</string>
     <string name="phone_no_background">Para seguir en segundo plano debe mostrarse una notificación. Permite las notificaciones en Ajustes o permanece en la app.</string>
@@ -70,8 +69,7 @@
     <string name="phone_pause_note">El acceso está en pausa. Al reanudar se mantiene la hora de fin original.</string>
     <string name="phone_expired">La sesión finalizó automáticamente.</string>
     <string name="phone_storage">No se pudo leer el vínculo. Inténtalo de nuevo.</string>
-    <string name="phone_corrupt">El vínculo está dañado. Al desvincular solo se borra el registro local. Para liberar la plaza, quita el dispositivo anterior de la lista de ordenadores.</string>
-    <string name="phone_limit">No quedan plazas. Quita otro dispositivo primero.</string>
+    <string name="phone_corrupt">El vínculo está dañado. Al desvincular solo se borra el registro local.</string>
     <string name="phone_upgrade">Actualiza Okou para conectarte.</string>
     <string name="phone_sign_in">Inicia sesión de nuevo para conectarte.</string>
     <string name="phone_denied">No tienes permiso para conectar este teléfono.</string>

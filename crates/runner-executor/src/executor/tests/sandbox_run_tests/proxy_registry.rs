@@ -549,14 +549,26 @@ async fn execute_reused_sandbox_proxy_register_failure_returns_sandbox_before_ag
 
 #[tokio::test]
 async fn execute_inner_proxy_unregister_failure_marks_successful_run_failed() {
+    struct IdleGuestRpc;
+    #[async_trait::async_trait]
+    impl sandbox::GuestRpcAcceptor for IdleGuestRpc {
+        async fn accept(&self) -> std::io::Result<sandbox::AcceptedGuestRpc> {
+            std::future::pending().await
+        }
+    }
+
     let dir = tempfile::tempdir().unwrap();
-    let config = test_executor_config(dir.path()).await;
+    let mut config = test_executor_config(dir.path()).await;
+    config.guest_rpc = Some(crate::guest_rpc::Runtime::new(None));
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.push_copy_file_result(Ok(b"guest system log\n".to_vec()));
     let copy_gate = MockLifecycleGate::new();
     overrides.set_copy_file_lifecycle_gate(copy_gate.clone());
-    let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
     let ctx = minimal_context();
+    let mut sandbox =
+        MockSandbox::with_overrides(SandboxId::new_v4().to_string(), Arc::clone(&overrides))
+            .with_guest_rpc(Arc::new(IdleGuestRpc));
+    sandbox.bind_run_control(&ctx.run_id.to_string()).unwrap();
     let source_ip = sandbox.source_ip().to_string();
     let mut telemetry = test_telemetry(&config, &ctx);
     let network_log_session = register_proxy(&config, &ctx, &source_ip, &mut telemetry)
@@ -565,7 +577,7 @@ async fn execute_inner_proxy_unregister_failure_marks_successful_run_failed() {
 
     let run = execute_prepared_sandbox_run(
         PreparedSandboxRun {
-            sandbox,
+            sandbox: Box::new(sandbox),
             source_ip,
             network_log_session,
             prepared_guest_runtime: None,
@@ -585,7 +597,7 @@ async fn execute_inner_proxy_unregister_failure_marks_successful_run_failed() {
             prepare_run_payload_for_run(&ctx).unwrap(),
         ),
     );
-    tokio::pin!(run);
+    let mut run = Box::pin(run);
 
     tokio::select! {
         outcome = &mut run => {
@@ -602,9 +614,24 @@ async fn execute_inner_proxy_unregister_failure_marks_successful_run_failed() {
     overrides.clear_copy_file_lifecycle_gate();
     copy_gate.release_many(overrides.copy_file_calls().len());
 
-    let outcome = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, &mut run)
+    let outcome = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, run)
         .await
         .expect("post-gate proxy cleanup and finalization should complete");
+    assert_telemetry_action(
+        &telemetry,
+        "runner_host_cleanup_guest_rpc_shutdown",
+        true,
+        None,
+    );
+    for action in [
+        "runner_proxy_unregister_read",
+        "runner_proxy_unregister",
+        "runner_host_cleanup",
+    ] {
+        assert_telemetry_action(&telemetry, action, false, None);
+    }
+    assert_no_telemetry_action(&telemetry, "runner_proxy_unregister_publish");
+    assert_no_telemetry_action(&telemetry, "runner_host_cleanup_addon_observation");
 
     assert_eq!(outcome.exit_code(), 1);
     let error = outcome.error().unwrap();

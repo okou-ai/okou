@@ -27,7 +27,7 @@ it.each([false, true])(
   "classifies a first read rejected by WASM with owner closed = %s",
   async (closed) => {
     const owner = new AbortController();
-    const cause = "iroh-wasm stream read error: connection lost";
+    const cause = "iroh-wasm stream read error: timeout";
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (closed) {
@@ -44,9 +44,30 @@ it.each([false, true])(
         service: "svc:resources",
         phase: "first_chunk",
         owner_closed: closed,
+        read_cause: "timeout",
       },
-      cause,
     });
     expect(body.locked).toBe(false);
   },
 );
+
+it("does not attach a peer's error chain to a failed subscription", async () => {
+  const { signal } = new AbortController();
+  const subscription = createNodeSubscription("svc:agent:context", signal);
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Uint8Array.of(1));
+    },
+    pull(controller) {
+      controller.error(new Error("private peer reason"));
+    },
+  });
+  const chunks = subscription.read(body);
+  await chunks.next();
+  const failure = chunks.next();
+  await expect(failure).rejects.toMatchObject({
+    name: "NodeSubscriptionError",
+    diagnostics: { phase: "streaming", read_cause: "unknown" },
+  });
+  await expect(failure).rejects.not.toHaveProperty("cause");
+});

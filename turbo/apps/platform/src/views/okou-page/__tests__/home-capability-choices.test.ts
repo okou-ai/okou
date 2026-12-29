@@ -1,12 +1,15 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { sendComposerMessage } from "./chat-composer-template-gallery-test-helpers.ts";
-import { screen, within, waitFor } from "@testing-library/react";
+import { cleanup, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   queryFastControl,
@@ -42,6 +45,42 @@ async function append(editor: HTMLElement, text: string) {
   selection?.collapseToEnd();
   await userEvent.setup({ delay: null }).paste(text);
 }
+test("unified Home keeps Build across refreshes without developer onboarding", async () => {
+  const featureSwitches = {
+    [FeatureSwitchKey.UnifiedBuildHome]: true,
+    [FeatureSwitchKey.DeveloperOnboarding]: false,
+  };
+  await setupPage({ context, path: "/", featureSwitches });
+  const cards = await screen.findByRole("group", {
+    name: "Explore Okou capabilities",
+  });
+  expect(
+    within(cards)
+      .getAllByRole("heading")
+      .map((heading) => {
+        return heading.textContent;
+      }),
+  ).toStrictEqual(["Build", "Research", "Create"]);
+  const research = within(cards).getByRole("region", { name: "Research" });
+  click(await findFastControl("button", "Find people", research));
+  await screen.findByText("Potential customers");
+  click(await findFastControl("button", "All capabilities"));
+  await clickComposerAddMenuItem("Workflow");
+  await screen.findByRole("region", { name: "Schedule a task" });
+  click(await findFastControl("button", "All capabilities"));
+  await screen.findByRole("region", { name: "Build" });
+
+  cleanup();
+  await setupPage({
+    context: createTestRuntime(context),
+    path: "/",
+    featureSwitches,
+  });
+  const build = await screen.findByRole("region", { name: "Build" });
+  click(await findFastControl("button", "Connect device", build));
+  await screen.findByRole("dialog", { name: "Connect device" });
+});
+
 test("capability-home-page-002 The home card grid precedes all five compliance statuses and the composer follows them", async () => {
   const editor = await home();
   const badge = screen.getByText("SOC 2 Type II");

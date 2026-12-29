@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -24,6 +25,85 @@ const envelopeSchema = object({
 const argumentsSchema = record(string(), json());
 
 const DATA_ROUTER_TIMEOUT_MS = 300_000;
+const MAX_TRANSIENT_RETRIES = 2;
+const TRANSIENT_RETRY_DELAYS_MS = [250, 750] as const;
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+const TRANSIENT_ERROR_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+function httpStatusFromError(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const candidate = error as {
+    status?: unknown;
+    code?: unknown;
+    data?: unknown;
+  };
+  if (typeof candidate.status === "number") return candidate.status;
+  if (
+    typeof candidate.code === "number" &&
+    candidate.code >= 100 &&
+    candidate.code <= 599
+  ) {
+    return candidate.code;
+  }
+  if (typeof candidate.data === "object" && candidate.data !== null) {
+    const dataStatus = (candidate.data as { status?: unknown }).status;
+    if (typeof dataStatus === "number") return dataStatus;
+  }
+  return undefined;
+}
+
+function isTransientDataRouterError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current !== undefined; depth++) {
+    const status = httpStatusFromError(current);
+    if (status !== undefined) {
+      return TRANSIENT_HTTP_STATUSES.has(status);
+    }
+    if (typeof current === "object" && current !== null) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === "string" && TRANSIENT_ERROR_CODES.has(code)) {
+        return true;
+      }
+    }
+    if (current instanceof TypeError) return true;
+    if (
+      current instanceof Error &&
+      /\bfetch failed\b|socket hang up|network error|ECONNRESET|ETIMEDOUT/i.test(
+        current.message,
+      )
+    ) {
+      return true;
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
+}
+
+async function waitForTransientRetry(
+  attempt: number,
+  deadline: number,
+): Promise<boolean> {
+  const backoff = TRANSIENT_RETRY_DELAYS_MS[attempt];
+  if (backoff === undefined) return false;
+  const remaining = Math.ceil(deadline - performance.now());
+  if (remaining <= backoff) return false;
+  await delay(backoff);
+  return true;
+}
 
 // The SDK owns each wire timer. Charge discovery and history reads to the same
 // budget and never dispatch a paid call after that budget has been spent.
@@ -47,11 +127,10 @@ export function getDataRouterUrl(): URL {
   );
 }
 
-async function withDataRouter<T>(
-  operation: (client: Client, deadline: number) => Promise<T>,
-): Promise<T> {
-  await getClientConfig();
-  const deadline = performance.now() + DATA_ROUTER_TIMEOUT_MS;
+function createClient(): {
+  client: Client;
+  transport: StreamableHTTPClientTransport;
+} {
   const transport = new StreamableHTTPClientTransport(getDataRouterUrl(), {
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
@@ -73,13 +152,32 @@ async function withDataRouter<T>(
       inputRequired: { autoFulfill: false },
     },
   );
-  try {
-    await client.connect(transport, requestOptions(deadline));
-    return await operation(client, deadline);
-  } finally {
-    const [closed] = await Promise.allSettled([client.close()]);
-    if (closed.status === "rejected")
-      process.stderr.write("Warning: Data Router connection cleanup failed.\n");
+  return { client, transport };
+}
+
+async function closeClient(client: Client): Promise<void> {
+  const [closed] = await Promise.allSettled([client.close()]);
+  if (closed.status === "rejected")
+    process.stderr.write("Warning: Data Router connection cleanup failed.\n");
+}
+
+async function connectWithRetry(deadline: number): Promise<Client> {
+  for (let attempt = 0; ; attempt++) {
+    const { client, transport } = createClient();
+    try {
+      await client.connect(transport, requestOptions(deadline));
+      return client;
+    } catch (error) {
+      await closeClient(client);
+      if (
+        attempt < MAX_TRANSIENT_RETRIES &&
+        isTransientDataRouterError(error) &&
+        (await waitForTransientRetry(attempt, deadline))
+      ) {
+        continue;
+      }
+      throw error;
+    }
   }
 }
 
@@ -88,7 +186,7 @@ interface DataRouterCatalog {
   readonly families: DataRouterFamily[];
 }
 
-async function discoverCatalog(
+async function discoverCatalogOnce(
   client: Client,
   deadline: number,
 ): Promise<DataRouterCatalog> {
@@ -115,9 +213,38 @@ async function discoverCatalog(
   return { tools, families: [...families.values()] };
 }
 
+async function connectAndDiscover(
+  deadline: number,
+): Promise<{ client: Client; catalog: DataRouterCatalog }> {
+  for (let attempt = 0; ; attempt++) {
+    const client = await connectWithRetry(deadline);
+    try {
+      const catalog = await discoverCatalogOnce(client, deadline);
+      return { client, catalog };
+    } catch (error) {
+      await closeClient(client);
+      if (
+        attempt < MAX_TRANSIENT_RETRIES &&
+        isTransientDataRouterError(error) &&
+        (await waitForTransientRetry(attempt, deadline))
+      ) {
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 /** Router owns family IDs and their text; the CLI never enumerates them. */
 export async function listDataRouterCatalog(): Promise<DataRouterCatalog> {
-  return withDataRouter(discoverCatalog);
+  await getClientConfig();
+  const deadline = performance.now() + DATA_ROUTER_TIMEOUT_MS;
+  const { client, catalog } = await connectAndDiscover(deadline);
+  try {
+    return catalog;
+  } finally {
+    await closeClient(client);
+  }
 }
 
 interface DataRouterCallResult {
@@ -129,45 +256,110 @@ interface DataRouterCallResult {
   readonly requestHistory: boolean;
 }
 
+async function executeToolOnce(
+  client: Client,
+  name: string,
+  parsedArgs: Record<string, unknown>,
+  requestHistory: boolean,
+  readOnly: boolean,
+  deadline: number,
+): Promise<DataRouterCallResult> {
+  const result = await client
+    .request(
+      {
+        method: "tools/call",
+        params: { name, arguments: parsedArgs },
+      },
+      requestOptions(deadline),
+    )
+    .catch((cause: unknown) => {
+      if (readOnly) throw cause;
+      throw new Error(
+        "Data Router did not return a complete response; the request may have executed and incurred a charge. Do not repeat it automatically.",
+        { cause },
+      );
+    });
+  const parsed = envelopeSchema.safeParse(result.structuredContent);
+  if (!parsed.success && result.isError)
+    return { status: 400, body: result, requestHistory };
+  if (!parsed.success)
+    throw new ApiRequestError(
+      readOnly
+        ? "Data Router returned an invalid tool response."
+        : "Data Router returned an invalid tool response; the request may have executed and incurred a charge. Do not repeat it automatically.",
+      "INVALID_DATA_RESPONSE",
+      502,
+    );
+  const { requestId, data } = parsed.data;
+  return { ...data, ...(requestId ? { requestId } : {}), requestHistory };
+}
+
 /** MITM injects authentication and records the billing identity returned by Router. */
 export async function callDataRouterTool(
   name: string,
   input: Record<string, unknown>,
 ): Promise<DataRouterCallResult> {
-  return withDataRouter(async (client, deadline) => {
-    const { tools } = await discoverCatalog(client, deadline);
-    const tool = tools.find((entry) => {
+  await getClientConfig();
+  const deadline = performance.now() + DATA_ROUTER_TIMEOUT_MS;
+  const initial = await connectAndDiscover(deadline);
+  let client = initial.client;
+  const { catalog } = initial;
+  try {
+    const tool = catalog.tools.find((entry) => {
       return entry.name === name;
     });
     const requestHistory =
       tool?._meta?.["ai.okou/data"]?.requestHistory === true;
+    const readOnly = tool?.annotations?.readOnlyHint === true;
     const args = requestHistory
       ? { ...input, requestIds: await ownedRequestIds() }
       : input;
-    const result = await client
-      .request(
-        {
-          method: "tools/call",
-          params: { name, arguments: argumentsSchema.parse(args) },
-        },
-        requestOptions(deadline),
-      )
-      .catch((cause: unknown) => {
-        throw new Error(
-          "Data Router did not return a complete response; the request may have executed and incurred a charge. Do not repeat it automatically.",
-          { cause },
-        );
-      });
-    const parsed = envelopeSchema.safeParse(result.structuredContent);
-    if (!parsed.success && result.isError)
-      return { status: 400, body: result, requestHistory };
-    if (!parsed.success)
-      throw new ApiRequestError(
-        "Data Router returned an invalid tool response; the request may have executed and incurred a charge. Do not repeat it automatically.",
-        "INVALID_DATA_RESPONSE",
-        502,
+    const parsedArgs = argumentsSchema.parse(args);
+    if (!readOnly) {
+      return await executeToolOnce(
+        client,
+        name,
+        parsedArgs,
+        requestHistory,
+        false,
+        deadline,
       );
-    const { requestId, data } = parsed.data;
-    return { ...data, ...(requestId ? { requestId } : {}), requestHistory };
-  });
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await executeToolOnce(
+          client,
+          name,
+          parsedArgs,
+          requestHistory,
+          true,
+          deadline,
+        );
+        if (
+          TRANSIENT_HTTP_STATUSES.has(result.status) &&
+          attempt < MAX_TRANSIENT_RETRIES &&
+          (await waitForTransientRetry(attempt, deadline))
+        ) {
+          continue;
+        }
+        return result;
+      } catch (error) {
+        if (
+          attempt < MAX_TRANSIENT_RETRIES &&
+          isTransientDataRouterError(error) &&
+          (await waitForTransientRetry(attempt, deadline))
+        ) {
+          await closeClient(client);
+          client = await connectWithRetry(deadline);
+          continue;
+        }
+        throw new Error(
+          "Data Router did not return a complete response for a read-only request.",
+          { cause: error },
+        );
+      }
+    }
+  } finally {
+    await closeClient(client);
+  }
 }

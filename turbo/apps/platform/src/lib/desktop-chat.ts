@@ -1,6 +1,29 @@
 import type { BrowserClerk } from "@clerk/shared/types";
 
+export interface MacSettings {
+  readonly keepAwake: boolean;
+  readonly accessibility: boolean;
+  readonly screenRecording: boolean;
+  readonly accessUpdating: boolean;
+  readonly accessError?: string;
+  readonly profiles: readonly {
+    readonly profileId: string;
+    readonly name: string;
+    readonly version: string;
+    readonly active: number;
+    readonly compatible: boolean;
+  }[];
+  readonly chromeNotice?: string;
+  readonly email: string;
+  readonly workspace: string;
+  readonly antigravity: boolean;
+  readonly syncing: boolean;
+  readonly syncMessage?: string;
+  readonly syncError?: string;
+}
+
 export interface DesktopComputer {
+  readonly settings?: MacSettings;
   readonly name: string;
   readonly version: string;
   readonly connectionId?: string;
@@ -24,16 +47,30 @@ export type MacPanel =
   | "settings"
   | "updates"
   | "online"
-  | "offline";
+  | "offline"
+  | "keepAwake"
+  | "allowSleep"
+  | "accessMenu"
+  | "enableAccessibility"
+  | "enableScreenRecording"
+  | "accessibilitySettings"
+  | "recordingSettings"
+  | "installChrome"
+  | "stopAllProfiles"
+  | "confirmWorkspace"
+  | "confirmSignOut"
+  | "confirmSync";
 
 export interface DesktopComputerBridge {
   readonly subscribe: (
     onChange: (mac: DesktopComputer) => void,
     onThread: (threadId: string) => void,
+    onSettings: () => void,
   ) => () => void;
   readonly open: (
     ...request:
       | [action: MacPanel]
+      | [action: "renameProfile" | "stopProfile", profileId: string]
       | [action: "agent", connectionId: string, name: string]
       | [action: "terminal" | "desktop", connectionId: string]
       | [action: "terminal", connectionId: string, sessionId: string]

@@ -17,16 +17,11 @@ import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ConversationVisualizationFormatter
 import ai.okou.android.chat.LocalComposerVoiceOnly
-import ai.okou.android.chat.LocalComposerVoicePlayback
 import ai.okou.android.chat.LocalConversationFinancialAdvice
 import ai.okou.android.chat.LocalConversationVisualizationSummary
-import ai.okou.android.chat.LocalConversationVoicePlayback
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.UnboundComposerVoicePlayback
-import ai.okou.android.chat.UnboundConversationVoicePlayback
-import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.financialActions
@@ -34,6 +29,7 @@ import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.summary
+import ai.okou.android.chat.workspaceVoicePlayback
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.targetsNewChat
@@ -96,7 +92,10 @@ internal data class OkouAppModels(
     val memberPreferences: MemberPreferencesModel? = null,
     val forYou: ForYouModel? = null,
     val namePresentation: WorkspaceNamePresentation? = null,
-)
+) {
+    val listOwner: ChatListModel?
+        get() = chats ?: cachedStartupChats
+}
 
 @Stable
 internal data class OkouAppConfig(
@@ -113,7 +112,6 @@ internal data class OkouAppConfig(
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
-    val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
     val updateAvailable: Boolean = false,
     val incomingShare: IncomingShare? = null,
@@ -147,9 +145,8 @@ internal fun OkouApp(
 ) {
     val startupPhase =
         if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
-    val listOwner = models.chats ?: models.cachedStartupChats
     val listState =
-        listOwner?.uiState?.collectAsStateWithLifecycle()
+        models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
                 remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
             )
@@ -198,10 +195,9 @@ internal fun OkouApp(
     val workflowTimezone =
         config.workflowTimezone
             ?: remember(timeFormatRevision.intValue) { TimeZone.getDefault().id }
-    val workspaceModels =
-        WorkspaceModels(
-            dependencies = models,
-            listOwner = listOwner,
+    val inputs =
+        WorkspaceInputs(
+            models = models,
             listState = listState,
             threadsState = threadsState,
             projectsState = projectsState,
@@ -217,14 +213,13 @@ internal fun OkouApp(
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
-            computerLimit = config.computerLimit,
             isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
         )
     val state =
         rememberWorkspaceState(
-            models = workspaceModels,
+            inputs = inputs,
             attachmentPicker = attachmentPicker,
             updateAvailable = config.updateAvailable,
             initialTarget =
@@ -247,7 +242,7 @@ internal fun OkouApp(
         remember(models.composer, workspaceReady) {
             if (workspaceReady)
                 models.composer?.voiceService?.let {
-                    VoicePlayback(
+                    workspaceVoicePlayback(
                         it,
                         models.composer.workspaceStorageKey,
                         authorized = models.composer::isVoiceAuthorized,
@@ -260,8 +255,6 @@ internal fun OkouApp(
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
         LocalComposerVoiceOnly provides config.composerVoiceOnly,
-        LocalComposerVoicePlayback provides (voicePlayback ?: UnboundComposerVoicePlayback),
-        LocalConversationVoicePlayback provides (voicePlayback ?: UnboundConversationVoicePlayback),
         LocalConversationVisualizationSummary provides AppConversationVisualizationFormatter,
         LocalConversationFinancialAdvice provides (financialActions != null),
         LocalSystemTimeFormatRevision provides timeFormatRevision,
@@ -321,13 +314,13 @@ private fun WorkspaceContentHost(
     val backNavigation = rememberWorkspaceBackNavigation(state, session)
     LocalWorkspaceFeedbackRequest.current?.Present(
         conversation = session.conversationSnackbar,
-        workspace = state.models.snackbar,
+        workspace = state.inputs.snackbar,
     ) { snackbar ->
         // Both shared hosts can outlive their originating page.
         when (snackbar) {
             session.conversationSnackbar ->
                 session.firstSendFeedbackTarget ?: session.visibleConversationId
-            state.models.snackbar ->
+            state.inputs.snackbar ->
                 if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
             else -> snackbar
         }

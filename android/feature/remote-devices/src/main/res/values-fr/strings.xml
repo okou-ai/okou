@@ -26,7 +26,6 @@
     <string name="computers_scope_mine">Mes ordinateurs</string>
     <string name="computers_connect">Connecter</string>
     <string name="computers_setup_title">Connecter un ordinateur</string>
-    <string name="computers_setup_limit">Vous avez atteint la limite d’ordinateurs de cet espace de travail. Supprimez un ordinateur avant d’en connecter un autre.</string>
     <string name="computers_setup_install_mac">Sur un Mac avec puce Apple et macOS 14 ou ultérieur, ouvrez %1$s et téléchargez Okou Desktop dans Ordinateurs.</string>
     <string name="computers_setup_copy_link">Copier le lien de téléchargement pour Mac</string>
     <string name="computers_setup_sign_in_mac">Ouvrez Okou Desktop et utilisez le même compte et le même espace de travail que sur votre téléphone. Gardez le Mac connecté et empêchez sa mise en veille.</string>

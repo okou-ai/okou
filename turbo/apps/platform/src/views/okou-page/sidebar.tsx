@@ -48,6 +48,8 @@ import {
 import { threeColumnSidebarChatThreadScrollSignals } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 
 import { ThreeColumnSearchDialog } from "./sidebar-dialogs.tsx";
+import { ThreadRecents } from "./thread-recents.tsx";
+import { threadRecentsEnabled$ } from "../../signals/external/feature-switch.ts";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { openThreadFromSearch$ } from "../../signals/chat-page/chat-list-navigation.ts";
@@ -184,6 +186,10 @@ function AccountDropdownContainer() {
 }
 
 // --- Three-column (Slack-style) layout ---
+
+// Suppress native link and image drags, keeping intentional thread moves.
+const NAV_DRAG_BEHAVIOR =
+  "mac-window:[&_:is(a,img):not([draggable=true])]:[-webkit-user-drag:none]";
 
 /* A 36px square in the 72px rail leaves 18px on either side. The Mac window
    also reserves the native controls' width and height above the switcher. */
@@ -375,7 +381,7 @@ function LabeledNavRailFrame({
       data-testid="labeled-nav-rail"
       // The rail is part of the page ground the sheet floats on, so it takes
       // no fill or edge of its own.
-      className={RAIL_FRAME}
+      className={cn(RAIL_FRAME, NAV_DRAG_BEHAVIOR)}
     >
       <div className="mb-3 shrink-0">{workspaceSwitcher}</div>
       {showChatListToggle && (
@@ -483,13 +489,13 @@ function ChatListHeader() {
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center gap-1 pb-2 pt-3",
+        "flex shrink-0 items-center gap-1 pb-2 pt-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
         CHAT_LIST_INSET,
       )}
     >
       <>
         <ShortcutTooltipGroup items={[toggleItem]} />
-        <span className="min-w-0 flex-1 truncate pl-1 text-[15px] font-semibold text-nav-copy mac-drag:empty:self-stretch mac-drag:empty:[app-region:drag]">
+        <span className="min-w-0 flex-1 truncate pl-1 text-[15px] font-semibold text-nav-copy">
           {filterLabel}
         </span>
         <ShortcutTooltipGroup items={[searchItem]} />
@@ -502,11 +508,13 @@ function ChatListHeader() {
 
 export function ChatListColumn() {
   const width = useGet(chatListWidth$);
+  const showRecents = useGet(threadRecentsEnabled$);
   return (
     <aside
       data-testid="chat-list-column"
       className={cn(
         "hidden md:flex shrink-0 flex-col",
+        NAV_DRAG_BEHAVIOR,
         // The list is the leading part of the workspace sheet, which owns the
         // frame. It sits half a step toward the ground, so it reads below the
         // content without leaving the sheet.
@@ -521,6 +529,7 @@ export function ChatListColumn() {
           contentClassName={CHAT_LIST_INSET}
         />
       </div>
+      {showRecents && <ThreadRecents />}
       {/* Collapses to nothing when SidebarUpgradeCard renders null, so the
           thread list reaches the column bottom instead of clipping its last
           row above a reserved strip. */}

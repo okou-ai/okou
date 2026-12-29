@@ -128,7 +128,8 @@ impl Tools {
                     agent: s["agent"].clone(),
                     cwd: s["cwd"].clone(),
                     state: state.to_owned(),
-                    resumable: s["native_id"].is_string(),
+                    // Interactive Codex can open its history picker without an ID.
+                    resumable: s["native_id"].is_string() || s["agent"] == "codex",
                 }
             })
             .collect())
@@ -440,12 +441,16 @@ async fn change_session(
                 .resolve_path(&cwd)
                 .ok_or(io::ErrorKind::InvalidInput)?;
             let mut cmd = tools.command("start");
-            cmd.arg(agent.program()).arg("--cwd").arg(dir).arg("--name");
+            cmd.arg(agent.program())
+                .arg("--interactive")
+                .arg("--cwd")
+                .arg(dir)
+                .arg("--name");
             (name, Some(cmd))
         }
         Request::Resume { name } => {
             let mut cmd = tools.command("resume");
-            cmd.arg("--");
+            cmd.args(["--interactive", "--"]);
             (name, Some(cmd))
         }
         Request::Attach { name } => (name, None),
@@ -634,7 +639,10 @@ mod tests {
             })
         });
         let live = json!({"name":"live", "agent":"codex", "cwd":"/project", "state":"live", "status":{"state":"idle"}});
-        let rows: Vec<_> = history.chain([live]).collect();
+        let picker = json!({"name":"pick", "agent":"codex", "cwd":"/project", "state":"finished"});
+        let agy =
+            json!({"name":"agy", "agent":"antigravity", "cwd":"/project", "state":"finished"});
+        let rows: Vec<_> = history.chain([picker, agy, live]).collect();
         fs::write(dir.join("sessions"), serde_json::to_vec(&rows).unwrap()).unwrap();
         executable(
             &dir.join("kantutani"),
@@ -684,7 +692,9 @@ esac"#,
                 assert_eq!(session["cwd"], row["cwd"]);
             }
             assert_eq!(sessions[0]["resumable"], true);
-            assert_eq!(sessions[500]["state"], "idle");
+            assert_eq!(sessions[500]["resumable"], true);
+            assert_eq!(sessions[501]["resumable"], false);
+            assert_eq!(sessions[502]["state"], "idle");
         };
         tokio::select! {
             result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
@@ -903,14 +913,25 @@ done
     #[cfg(bundled_agent_tools)]
     #[tokio::test]
     async fn packaged_agents_survive_a_stream_disconnect() {
+        exercise_packaged_agent("claude").await;
+        exercise_packaged_agent("codex").await;
+    }
+
+    #[cfg(bundled_agent_tools)]
+    async fn exercise_packaged_agent(agent: &str) {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
         executable(
-            &home.join("claude"),
+            &home.join(agent),
             r#"#!/bin/sh
 stty -echo
-echo "agent-started"
+case "${0##*/} $*" in
+    "codex --no-daemon"|"claude --session-id "*) echo "agent-started" ;;
+    "codex --no-daemon resume") echo "history-picker" ;;
+    "claude --resume "*) echo "conversation-resumed" ;;
+    *) exit 1 ;;
+esac
 while read -r line; do printf 'reply-%s\n' "$line"; done
 "#,
         );
@@ -943,7 +964,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                     let list = receive(&mut client, "agents").await;
                     let request = if first {
                         assert!(list["sessions"].as_array().unwrap().is_empty());
-                        json!({"type":"start","agent":"claude","name":"demo","cwd":"~"})
+                        json!({"type":"start","agent":agent,"name":"demo","cwd":"~"})
                     } else {
                         assert_eq!(list["sessions"][0]["name"], "demo");
                         json!({"type":"attach","name":"demo"})
@@ -978,11 +999,17 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                         receive(&mut client, "stopped").await;
                         let list = receive(&mut client, "agents").await;
                         assert_eq!(list["sessions"][0]["state"], "ended");
+                        assert_eq!(list["sessions"][0]["resumable"], true);
                         write_json(&mut client, &json!({"type":"resume","name":"demo"}))
                             .await
                             .unwrap();
                         receive(&mut client, "snapshot").await;
-                        displayed(&mut client, "agent-started").await;
+                        let expected = if agent == "codex" {
+                            "history-picker"
+                        } else {
+                            "conversation-resumed"
+                        };
+                        displayed(&mut client, expected).await;
                     }
                 };
                 tokio::select! {

@@ -35,3 +35,16 @@ export function accountModels(
   });
   return { rows, codex, claude };
 }
+
+export function accountWithAllModelProviders(context: TestContext) {
+  const gpt = "gpt-5.6-luna";
+  const { rows } = accountModels(context, ["claude-sonnet-5", gpt], gpt);
+  context.mocks.data.availableRunModels([
+    ...rows,
+    buildRunModel({
+      model: "gemini-4-neon",
+      modelLabel: "Gemini 4 Neon",
+      providerType: "antigravity",
+    }),
+  ]);
+}

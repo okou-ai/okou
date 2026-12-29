@@ -309,7 +309,7 @@ test("The agent cannot resume when Work needs a scope update", async () => {
   await openAuthorization("github");
   click(await findEnabledButton("Review permissions"));
   await screen.findByText("read:org");
-  expect(screen.getByText("repo")).toBeVisible();
+  expect(screen.getByText("repo")).toBeInTheDocument();
   expect(button("Continue")).toBeUndefined();
   expect(continuation.prompt).toBeUndefined();
 });

@@ -392,8 +392,13 @@ For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
 `kantutani-LICENSE`. Both macOS apps sign the helpers inside the app.
 Linux embeds the files in okou-node and installs them under the service
 user's `~/.local/share/okou/agent-tools`. Install and authenticate the
-desired coding CLI separately. The Agent tab uses its native terminal
-and leaves its approval prompts in place.
+desired coding CLI separately. The Agent tab passes `--interactive` to
+`kantutani start` and `kantutani resume`. This keeps the CLI's own hooks and
+approval prompts in place without adding any hooks. Reconnecting attaches
+to the running terminal. After a session ends, Resume opens the saved
+conversation by ID when available.
+For Codex sessions without an ID, choose a conversation in the native
+`codex resume` picker for the session's working directory.
 
 ## Updates
 

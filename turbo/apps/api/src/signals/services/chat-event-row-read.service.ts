@@ -31,7 +31,7 @@ import { db$ } from "../external/db";
 import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
-/** Text of the newest non-blank output message the Runner reported delivering
+/** The newest non-blank output message the Runner reported delivering
  * (sequence <= `lastEventSequence`). A Run with none has no reply. */
 export const loadCompletedRunOutput$ = command(
   async (
@@ -40,13 +40,13 @@ export const loadCompletedRunOutput$ = command(
       readonly runId: string;
       readonly lastEventSequence: number | null;
     },
-  ): Promise<string | null> => {
+  ) => {
     if (args.lastEventSequence === null) {
       return null;
     }
 
     const [event] = await get(db$)
-      .select({ content: canonicalChatEventContent() })
+      .select({ id: chatEvents.id, content: canonicalChatEventContent() })
       .from(chatEvents)
       .where(
         and(
@@ -60,7 +60,7 @@ export const loadCompletedRunOutput$ = command(
       )
       .orderBy(desc(chatEvents.runEventSequenceNumber))
       .limit(1);
-    return event?.content ?? null;
+    return event ?? null;
   },
 );
 

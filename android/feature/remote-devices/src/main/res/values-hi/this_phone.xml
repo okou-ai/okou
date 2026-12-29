@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">यह फ़ोन</string>
     <string name="phone_local_name">%1$s · यह फ़ोन</string>
-    <string name="phone_quota_included">%1$d / %2$d · यह फ़ोन शामिल</string>
     <string name="phone_entry">इस फ़ोन को ऑनलाइन करें</string>
     <string name="phone_start">ऑनलाइन करें</string>
     <string name="phone_stop">ऑफ़लाइन करें</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">%1$s पर ऑफ़लाइन होगा</string>
     <string name="phone_count">सक्रिय कनेक्शन</string>
     <string name="phone_start_title">इस फ़ोन को ऑनलाइन करें</string>
-    <string name="phone_first">पहली बार ऑनलाइन होने पर डिवाइस का 1 स्लॉट इस्तेमाल होगा। इस फ़ोन को ऐक्सेस करने के लिए एजेंट को अलग से अनुमति चाहिए।</string>
+    <string name="phone_first">इस फ़ोन को ऐक्सेस करने के लिए एजेंट को अलग से अनुमति चाहिए।</string>
     <string name="phone_background">ऐप बदलने या स्क्रीन लॉक करने पर Okou बैकग्राउंड में चलता रहेगा।</string>
     <string name="phone_handlers">सिर्फ़ जोड़े गए फ़ोल्डर खोले जा सकते हैं। स्थानीय नेटवर्क अभी उपलब्ध नहीं है।</string>
     <string name="phone_files">फ़ाइल का ऐक्सेस</string>
@@ -56,10 +55,10 @@
     <string name="phone_files_different">ऐक्सेस वापस पाने के लिए मूल फ़ोल्डर चुनें।</string>
     <string name="phone_files_error">फ़ोल्डर नहीं खुल सका। फिर कोशिश करें।</string>
     <string name="phone_files_read_failed">फ़ोल्डर लोड नहीं हो सके</string>
-    <string name="phone_slot">यह डिवाइस अब भी 1 स्लॉट इस्तेमाल कर रहा है। इसे खाली करने के लिए “%1$s” पर टैप करें।</string>
+    <string name="phone_linked">यह फ़ोन अब भी लिंक है। %1$s</string>
     <string name="phone_unlink">लिंक हटाएँ</string>
     <string name="phone_unlink_title">%1$s का लिंक हटाएँ?</string>
-    <string name="phone_unlink_body">रिमोट ऐक्सेस बंद हो जाएगा और फ़ोन कंप्यूटर की सूची से हट जाएगा। हटाने की पुष्टि होने पर स्लॉट खाली हो जाएगा।</string>
+    <string name="phone_unlink_body">रिमोट ऐक्सेस बंद हो जाएगा और फ़ोन कंप्यूटर की सूची से हट जाएगा।</string>
     <string name="phone_unlink_failed">हटाने की पुष्टि नहीं हो सकी। कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="phone_cleanup_failed">इस फ़ोन पर सेव किया गया लिंक मिटाया नहीं जा सका। फिर से कोशिश करें।</string>
     <string name="phone_no_background">बैकग्राउंड में चलने के लिए सूचना दिखाना ज़रूरी है। सेटिंग में सूचनाओं की अनुमति दें या ऐप में रहें।</string>
@@ -69,8 +68,7 @@
     <string name="phone_pause_note">ऐक्सेस रुका हुआ है। फिर शुरू करने पर खत्म होने का समय नहीं बदलेगा।</string>
     <string name="phone_expired">सेशन अपने आप खत्म हो गया।</string>
     <string name="phone_storage">लिंक पढ़ा नहीं जा सका। फिर कोशिश करें।</string>
-    <string name="phone_corrupt">लिंक खराब है। लिंक हटाने पर सिर्फ़ लोकल रिकॉर्ड मिटेगा। स्लॉट खाली करने के लिए कंप्यूटर की सूची से पुराना डिवाइस हटाएँ।</string>
-    <string name="phone_limit">कोई स्लॉट खाली नहीं है। पहले कोई दूसरा डिवाइस हटाएँ।</string>
+    <string name="phone_corrupt">लिंक खराब है। लिंक हटाने पर सिर्फ़ लोकल रिकॉर्ड मिटेगा।</string>
     <string name="phone_upgrade">ऑनलाइन होने के लिए Okou अपडेट करें।</string>
     <string name="phone_sign_in">ऑनलाइन होने के लिए फिर से साइन इन करें।</string>
     <string name="phone_denied">आपको इस फ़ोन को ऑनलाइन करने की अनुमति नहीं है।</string>

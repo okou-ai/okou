@@ -189,14 +189,20 @@ private struct ConnectorDisconnectConfirmation: View {
 }
 
 extension ChatConnectorAccount {
-  fileprivate var repairAction: LocalizedStringKey {
-    scopeMismatch == true ? "Review permissions" : "Reconnect"
+  fileprivate var repairAction: String {
+    scopeMismatch == true
+      ? String(localized: "Review permissions", table: "Connectors")
+      : String(localized: "Reconnect")
   }
-  fileprivate var attentionLabel: LocalizedStringKey {
+  fileprivate var attentionLabel: String {
     switch reconnectReason {
-    case "configuration_invalid": "Account status unavailable"
-    case "configuration_incomplete": "Setup incomplete"
-    default: scopeMismatch == true ? "Update permissions" : "Reconnect required"
+    case "configuration_invalid":
+      String(localized: "Account status unavailable", table: "Connectors")
+    case "configuration_incomplete": String(localized: "Setup incomplete", table: "Connectors")
+    default:
+      scopeMismatch == true
+        ? String(localized: "Update permissions", table: "Connectors")
+        : String(localized: "Reconnect required")
     }
   }
 }

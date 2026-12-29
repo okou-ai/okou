@@ -665,7 +665,7 @@ export function WorkflowDirectoryPage() {
         {/* The header and the filter bar stand above the scroll region, so the
           search and filters stay in reach of a long list without pinning a
           painted strip over the workspace canvas. */}
-        <div className="shrink-0 px-4 pt-3 sm:px-6 md:pt-10">
+        <div className="shrink-0 px-4 pt-3 sm:px-6 md:pt-10 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
           <div className="mx-auto flex max-w-[900px] flex-col gap-5">
             <header className="flex flex-wrap items-start justify-between gap-3">
               {/* Title and description share a column so the description wraps

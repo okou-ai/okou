@@ -64,6 +64,9 @@ export const mailReviewRecovery$ = computed((get) => {
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
+export const threadRecentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
+});
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
@@ -75,6 +78,9 @@ export const imagePreviewModeEnabled$ = computed((get) => {
 });
 export const presentationColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
+});
+export const unifiedBuildHome$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
 export const presentationTemplatePage$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];

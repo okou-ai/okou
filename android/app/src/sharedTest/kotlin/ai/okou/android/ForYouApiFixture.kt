@@ -42,6 +42,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var hiddenSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
+    @Volatile var reflection: String? = null
     @Volatile var creditReminderDays: Int? = null
 
     init {
@@ -55,6 +56,15 @@ internal class ForYouApiFixture : Closeable {
                     beforeSummary()
                     val unread = available().count { it !in acknowledged }
                     """{"unreadCount":$unread,"hasUnread":${unread > 0}}""".toJsonResponse()
+                }
+                path == "/api/feed/reflection" -> {
+                    val response = reflection?.let { text ->
+                        buildJsonObject {
+                            put("content", text)
+                            put("lastUpdatedAt", "2026-12-01T10:00:00Z")
+                        }
+                    }
+                    response.toString().toJsonResponse()
                 }
                 path == "/api/feed/items" -> {
                     listVisits++

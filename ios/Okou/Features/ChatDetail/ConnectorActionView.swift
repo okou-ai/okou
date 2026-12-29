@@ -166,12 +166,15 @@ private struct ConnectorActionCardContent: View {
   }
   private func button(_ status: ChatConnectorStatus) -> String {
     if complete(status) { return String(localized: "Connected") }
-    if status.account?.scopeMismatch == true { return String(localized: "Review permissions") }
+    if status.account?.scopeMismatch == true {
+      return String(localized: "Review permissions", table: "Connectors")
+    }
     if let account = status.account, !account.ready { return String(localized: "Reconnect") }
     switch action.kind {
     case .memberApproval:
       return status.memberAccessAllowed
-        ? String(localized: "Continue") : String(localized: "Review permissions")
+        ? String(localized: "Continue")
+        : String(localized: "Review permissions", table: "Connectors")
     case .reconnect: return String(localized: "Reconnect")
     case .connect where status.connected: return String(localized: "Continue")
     default:
@@ -225,12 +228,12 @@ struct ConnectorAuthorizationSheet: View {
         }
         if let changes = flow.scopeChanges {
           if !changes.addedScopes.isEmpty {
-            Section("New permissions") {
+            Section(String(localized: "New permissions", table: "Connectors")) {
               ForEach(changes.addedScopes, id: \.self) { Text($0).textSelection(.enabled) }
             }
           }
           if !changes.removedScopes.isEmpty {
-            Section("Removed permissions") {
+            Section(String(localized: "Removed permissions", table: "Connectors")) {
               ForEach(changes.removedScopes, id: \.self) { Text($0).textSelection(.enabled) }
             }
           }

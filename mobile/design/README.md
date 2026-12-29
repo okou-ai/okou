@@ -2,7 +2,7 @@
 
 Use this specification when designing, implementing, and reviewing Okou Android
 and iOS product UI and user-facing behavior. The specification is organized
-into four areas:
+into three layers:
 
 1. **[Design principles](principles.md)** — Shared brand visual identity and
    five core mobile design principles governing trade-offs across Android and
@@ -10,13 +10,11 @@ into four areas:
 2. **Shared design specifications (`shared/`)** — Cross-surface foundations,
    layout, components, motion, and state/feedback rules defined once and reused
    everywhere.
-3. **Feature specifications (`features/`)** — Surface-specific user flows,
-   states, shipped English copy, feature-specific icons, and deliberate
-   exceptions linked back to `shared/`, with brief platform callouts only where
-   Android and iOS intentionally differ.
-4. **Platform-only specifications (`platform/android/`, `platform/ios/`)** —
-   Capabilities that exist natively on only one platform (such as Android in-app
-   self-updates, or future single-platform capabilities).
+3. **Feature specifications (`features/`, `platform/`)** — Surface-specific
+   user flows, states, shipped English copy, feature-specific icons, and
+   feature-scoped exceptions linked back to `shared/`, with brief platform
+   callouts only where Android and iOS intentionally differ, plus native
+   single-platform capabilities under `platform/android/` and `platform/ios/`.
 
 For engineering architecture, design-system code mapping, token/icon sync
 pipelines, local storage, state ownership, security boundaries, and testing
@@ -39,52 +37,74 @@ conventions, see:
 
 | Chapter                                                  | Scope                                                                                      |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry, required updates, links, Back and stability    |
-| [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles, shared overrides, core icons |
+| [Layout and navigation](shared/layout-and-navigation.md) | Panes, width caps, insets, app bars, full-screen entry, links, Back, and layout stability   |
+| [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels       |
+| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion   |
+| [State and feedback](shared/state-and-feedback.md)       | Data patterns, cached reads, retries, loading/empty/error states, saving, feedback, copy    |
 
 ### 3. Feature specifications
 
-| Chapter                                                   | Scope                                                                                     |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [Workspace](features/workspace.md)                        | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](features/inbox.md)                                | Home controls, filters, chat and Project rows, gestures, chat management, and Undo        |
-| [Projects](features/projects.md)                          | Project forms, computer folders, moving chats, ordering, archiving, and deletion          |
-| [Workspace search](features/workspace-search.md)          | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
-| [For You](features/for-you.md)                            | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
-| [Conversation](features/conversation.md)                  | Transcript, app bar, messages, reading, run activity, recovery and reply actions          |
-| [Conversation tools](features/conversation-tools.md)      | Find messages, Chat resources and the automation queue                                    |
-| [Conversation content](features/conversation-content.md)  | Markdown, math, tables, galleries, code, diagrams, HTML preview, selection and copy       |
-| [Conversation cards](features/conversation-cards.md)      | Links, Result cards, Deliverables, workflow recaps, action cards and approval sheets      |
-| [Conversation approvals](features/conversation-approvals.md) | Browser, devices, connectors, banking, forms, Options, Gmail, usage resets and billing    |
-| [Mail review](features/mail-review.md)                    | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
-| [Composer](features/composer.md)                          | Input, short windows, keyboard, voice, quotes, reply forks and Project targets            |
-| [Composer tools](features/composer-tools.md)              | Add to chat, templates, visualization, model settings, workflows, skills and mentions     |
-| [Drafts and delivery](features/drafts-and-delivery.md)    | Drafts, cross-device references, system share, attachments, send, queue and Stop          |
-| [Workflows](features/workflows.md)                        | Workflow catalog, detail, editor, chat automations and schedule editor                    |
-| [Connectors](features/connectors.md)                      | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
-| [Custom connectors](features/custom-connectors.md)        | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
-| [Computers](features/computers.md)                        | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
-| [Remote sessions](features/remote-sessions.md)            | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
-| [Artifacts](features/artifacts.md)                        | Catalog, preview access, Details, continuous browsing, Find and Quote                     |
-| [Document viewers](features/document-viewers.md)          | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
-| [Media viewers](features/media-viewers.md)                | Images, video and audio, PDFs, hosted websites and presentations                          |
-| [Sharing](features/sharing.md)                            | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](features/settings.md)                          | Navigation, preferences, Proactive services, usage filters, tools and licenses            |
-| [Models](features/models.md)                              | Model picker, subscriptions & limits, and subscription token usage                        |
-| [Credits](features/credits.md)                            | Read-only credit balance, member balances, and credit usage                               |
-| [Notifications](features/notifications.md)                | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Home screen](features/home-screen.md)                    | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets      |
+#### Workspace and home
 
-### 4. Platform-only specifications
+| Chapter                                          | Scope                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| [Workspace](features/workspace.md)               | Sign-in, cold start, workspace selection/switching, required updates, sensitive actions, sign-out |
+| [Inbox](features/inbox.md)                       | Home controls, filters, chat and Project rows, gestures, chat management, and Undo  |
+| [Projects](features/projects.md)                 | Project forms, computer folders, moving chats, ordering, archiving, and deletion    |
+| [Workspace search](features/workspace-search.md) | Unified omnibox hub, Home-to-Search transition, blank search, and results           |
+| [For You](features/for-you.md)                   | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders |
 
-| Platform | Chapter                                                    | Scope                                                                  |
-| -------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Android  | [App updates](platform/android/app-updates.md)             | Settings indicator, Play and APK downloads, installation and recovery  |
-| Android  | [This phone](platform/android/this-phone.md)               | Linking, availability, background sessions and folder access           |
-| Android  | [Developer options](platform/android/developer-options.md) | Build commit, feature switches, run debug logs and push diagnostics    |
+#### Chat and mail
+
+| Chapter                                                    | Scope                                                                                    |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [Conversation](features/conversation.md)                   | Transcript, app bar, messages, reading, run activity, recovery and reply actions         |
+| [Conversation tools](features/conversation-tools.md)       | Find messages, Chat resources and the automation queue                                   |
+| [Conversation content](features/conversation-content.md)   | Markdown, math, tables, galleries, code, diagrams, HTML preview, selection and copy      |
+| [Conversation cards](features/conversation-cards.md)       | Links, Result cards, Deliverables, workflow recaps, action cards and approval sheets     |
+| [Conversation approvals](features/conversation-approvals.md) | Browser, devices, connectors, banking, forms, Options, Gmail, usage resets and billing |
+| [Mail review](features/mail-review.md)                     | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions        |
+| [Composer](features/composer.md)                           | Input, short windows, keyboard, voice, quotes, reply forks and Project targets           |
+| [Composer tools](features/composer-tools.md)               | Add to chat, templates, visualization, model settings, workflows, skills and mentions    |
+| [Drafts and delivery](features/drafts-and-delivery.md)     | Drafts, cross-device references, system share, attachments, send, queue and Stop         |
+
+#### Tools and computers
+
+| Chapter                                            | Scope                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Workflows](features/workflows.md)                 | Workflow catalog, detail, editor, chat automations and schedule editor                |
+| [Connectors](features/connectors.md)               | Connector catalog, service detail, accounts, access policy, firewall, authorization   |
+| [Custom connectors](features/custom-connectors.md) | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation  |
+| [Computers](features/computers.md)                 | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing |
+| [Remote sessions](features/remote-sessions.md)     | Full-window remote desktop, desktop tools, remote terminal, and session recovery      |
+
+#### Artifacts and sharing
+
+| Chapter                                          | Scope                                                                                 |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [Artifacts](features/artifacts.md)               | Catalog, preview access, Details, continuous browsing, Find and Quote                 |
+| [Document viewers](features/document-viewers.md) | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives |
+| [Media viewers](features/media-viewers.md)       | Images, video and audio, PDFs, hosted websites and presentations                      |
+| [Sharing](features/sharing.md)                   | Shared link-visibility contract, conversation snapshots, artifact export & access     |
+
+#### Settings and system
+
+| Chapter                                    | Scope                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| [Settings](features/settings.md)           | Navigation, preferences, Proactive services, usage filters, tools and licenses  |
+| [Models](features/models.md)               | Model picker, subscriptions & limits, and subscription token usage              |
+| [Credits](features/credits.md)             | Read-only credit balance, member balances, and credit usage                     |
+| [Notifications](features/notifications.md) | Notification setting, permission timing, tray appearance, tap routing, and sync |
+| [Home screen](features/home-screen.md)     | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets |
+
+#### Platform-only native capabilities
+
+| Platform | Chapter                                                    | Scope                                                                 |
+| -------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Android  | [App updates](platform/android/app-updates.md)             | Settings indicator, Play and APK downloads, installation and recovery |
+| Android  | [This phone](platform/android/this-phone.md)               | Linking, availability, background sessions and folder access          |
+| Android  | [Developer options](platform/android/developer-options.md) | Build commit, feature switches, run debug logs and push diagnostics   |
 
 ## What belongs in `mobile/design/`
 
@@ -95,8 +115,8 @@ across Android and iOS.
 | Belongs in `mobile/design/`                                                    | Belongs elsewhere                                                                                                   | Authoritative home                                                                                                                           |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Durable brand and mobile UX principles                                         | Engineering architecture, state-graph ownership, module layering, and concurrency rules                             | [`docs/android/`](../../docs/docs.md#android) and [`docs/ios/`](../../docs/docs.md#ios)                                                      |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Token/Lucide generation scripts, Compose/SwiftUI package layout, code mapping, and Debug Catalogs                   | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) and [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Verbatim recitations of unmodified Material 3 or Apple HIG default dimensions, alphas, or internal tokens           | Platform UI libraries and source                                                                                                             |
+| Visual foundations and platform component choices                              | Token/Lucide generation scripts, Compose/SwiftUI package layout, code mapping, and Debug Catalogs                   | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) and [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) |
+| Deliberate Okou geometry, color, and typography overrides                      | Verbatim recitations of unmodified Material 3 or Apple HIG default dimensions, alphas, or internal tokens           | Platform UI libraries and source                                                                                                             |
 | User-facing flows, layout rules, copy, states, recovery, and accessibility     | HTTP methods/endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes       | API contracts, server schemas, and source code                                                                                               |
 | User-visible outcomes of errors, retries, and stale access                     | Concurrency, race-condition, retry-coalescing, stale-response, cache-invalidation, and state-machine bug-fix specs  | Automated tests, source code, and [`docs/android/`](../../docs/docs.md#android) / [`docs/ios/`](../../docs/docs.md#ios)                      |
 | Semantic component roles and product-level motion/timing intent                | App-private Kotlin/Compose or Swift/UIKit class, view, style, composable, modifier, drawable, or SDK names          | Self-explanatory source and the Android / iOS design-system guides                                                                           |
@@ -126,15 +146,15 @@ those invariants in automated tests or the platform engineering guides under
   labels, buttons, empty states, and error messages across Android and iOS.
 - **Place every rule in one layer only:**
   - Put cross-app brand identity and UX trade-offs in [principles.md](principles.md).
-  - Put reusable geometry, typography, color exceptions, motion, retries,
-    feedback, and copy patterns once in `shared/`. Register every deliberate
-    color, typography, or touch-target override in
-    [Foundations](shared/foundations.md). Do not duplicate exhaustive feature
-    lists inside `shared/`.
+  - Put reusable cross-surface geometry, typography, semantic color roles,
+    shared color/typography/touch-target overrides, motion, retries, feedback,
+    and copy patterns once in `shared/`. Do not duplicate exhaustive feature
+    lists or register single-feature visual overrides in `shared/`.
   - Put surface-specific flows, state transitions, copy, feature-specific
-    icons, and feature-scoped exceptions in `features/`, linking to `shared/`
-    instead of repeating shared spacing, touch targets, 200% font scaling /
-    Dynamic Type, reduced motion, or retry rules.
+    icons, and feature-scoped visual, layout, or touch-target exceptions in
+    `features/` (or `platform/` for single-platform native capabilities),
+    linking to `shared/` instead of repeating shared spacing, touch targets,
+    200% font scaling / Dynamic Type, reduced motion, or retry rules.
   - Keep Android-only or iOS-only native OS capabilities in `platform/android/`
     or `platform/ios/`. Keep cross-platform product features in `features/` even
     when only one client has shipped them yet.

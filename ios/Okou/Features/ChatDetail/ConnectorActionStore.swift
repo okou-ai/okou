@@ -572,6 +572,32 @@ final class ConnectorActionStore {
     activeRead = nil
     await didContinue()
   }
+
+  func cancel() {
+    task?.cancel()
+    task = nil
+    let flow = active
+    if let flow {
+      flow.values = [:]
+      flow.code = ""
+      flow.session = nil
+      flow.browserURL = nil
+    }
+    update {
+      if let flow {
+        $0.notices[flow.action.id] = Notice(
+          message: String(localized: "Authorization canceled."), confirmed: false)
+      }
+      $0.active = nil
+    }
+    activeRead = nil
+  }
+  func close() {
+    closed = true
+    cancel()
+    resources.close()
+    callbackIDs = [:]
+  }
 }
 
 // Browser callbacks and app lifecycle events belong to the active authorization attempt.
@@ -648,32 +674,6 @@ extension ConnectorActionStore {
     flow.browserURL = nil
     flow.error = String(localized: "Could not open connector")
     flow.presentsForm = true
-  }
-
-  func cancel() {
-    task?.cancel()
-    task = nil
-    let flow = active
-    if let flow {
-      flow.values = [:]
-      flow.code = ""
-      flow.session = nil
-      flow.browserURL = nil
-    }
-    update {
-      if let flow {
-        $0.notices[flow.action.id] = Notice(
-          message: String(localized: "Authorization canceled."), confirmed: false)
-      }
-      $0.active = nil
-    }
-    activeRead = nil
-  }
-  func close() {
-    closed = true
-    cancel()
-    resources.close()
-    callbackIDs = [:]
   }
 }
 

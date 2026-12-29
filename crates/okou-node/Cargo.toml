@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.53.1"
+version = "1.54.2"
 edition.workspace = true
 
 [[bin]]
@@ -62,6 +62,7 @@ netlink-proto = { workspace = true, features = ["tokio_socket"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["event"] }
 plist = { workspace = true }
+unicode-normalization = { workspace = true, features = ["std"] }
 
 [features]
 default = []
@@ -70,6 +71,7 @@ default = []
 dev-relay = ["dep:iroh-relay"]
 
 [dev-dependencies]
+nix = { workspace = true, features = ["resource"] }
 okou-node-test-support = { workspace = true, features = ["test-support"] }
 raw-http-test-support = { workspace = true, features = ["test-support"] }
 httpmock = { workspace = true }

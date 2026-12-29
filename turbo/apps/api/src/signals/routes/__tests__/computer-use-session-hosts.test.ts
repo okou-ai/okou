@@ -1122,7 +1122,7 @@ describe("Native Computer Use session authentication", () => {
     }
   });
 
-  it("preserves phone identity and quota across reconnects until unlink", async () => {
+  it("preserves phone identity across reconnects until unlink", async () => {
     setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
     signInAndroid(owner);
@@ -1147,11 +1147,11 @@ describe("Native Computer Use session authentication", () => {
     ]) {
       expect(result.body.error.code).toBe("INVALID_HOST_PROFILE");
     }
-    const full = await accept(
+    const other = await accept(
       v3.register({ headers, body: runtimeBody() }),
-      [403],
+      [200],
     );
-    expect(full.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
+    expect(other.body.hostId).not.toBe(hostId);
     const second = await accept(v3.register({ headers, body }), [200]);
     expect(second.body).toMatchObject({
       hostId,
@@ -1229,11 +1229,6 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     await accept(host.v3Access({ headers, params, body: generation }), [409]);
-    const stopped = await accept(
-      v3.register({ headers, body: runtimeBody() }),
-      [403],
-    );
-    expect(stopped.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
     await accept(
       devices.delete({ headers, params: { deviceId: hostId } }),
       [204],
@@ -1552,7 +1547,7 @@ describe("Native Computer Use session authentication", () => {
     });
   });
 
-  it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {
+  it("lets a Free member connect Desktop and Node together and re-enroll a revoked Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const api = createComputerUseBddApi(context);
     const body = runtimeBody({ appVersion: supportedNodeVersion });
@@ -1560,7 +1555,8 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
     );
-    await api.requestStartComputerUseHost(owner, [403]);
+    const desktop = await api.startComputerUseHost(owner);
+    expect(desktop.hostId).not.toBe(node.body.hostId);
     await accept(
       sessionHosts().revoke({
         headers: { authorization: "Bearer " + node.body.hostCredential },
@@ -1569,12 +1565,14 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await api.startComputerUseHost(owner);
-    const rejected = await accept(
+    const replacement = await accept(
       sessionHosts().enroll({ headers: oauthHeaders, body }),
-      [403],
+      [200],
     );
-    expect(rejected.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
+    expect(replacement.body.hostId).not.toBe(node.body.hostId);
+    expect((await readListedHost(api, owner, desktop.hostId)).id).toBe(
+      desktop.hostId,
+    );
   });
 
   async function registerShareableConnection(oauthHeaders: {
@@ -1951,7 +1949,7 @@ describe("Native Computer Use session authentication", () => {
     });
   });
 
-  it("counts a shared computer only against its owner and frees the slot on removal", async () => {
+  it("keeps personal computers available when the owner removes a shared Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const deviceId = await registerShareableNode(oauthHeaders);
     const recipient = createBddApi(context).user({
@@ -1972,11 +1970,8 @@ describe("Native Computer Use session authentication", () => {
       }),
       [204],
     );
-    await api.startComputerUseHost(recipient);
-    const denied = await api.requestStartComputerUseHost(owner, [403]);
-    expect(denied.body).toMatchObject({
-      error: { code: "COMPUTER_LIMIT_REACHED" },
-    });
+    const personal = await api.startComputerUseHost(recipient);
+    const desktop = await api.startComputerUseHost(owner);
     signInDesktop(owner);
     await accept(
       devices.delete({
@@ -1986,7 +1981,12 @@ describe("Native Computer Use session authentication", () => {
       }),
       [204],
     );
-    await api.startComputerUseHost(owner);
+    expect((await readListedHost(api, owner, desktop.hostId)).id).toBe(
+      desktop.hostId,
+    );
+    expect((await readListedHost(api, recipient, personal.hostId)).id).toBe(
+      personal.hostId,
+    );
   });
 
   it("records the kind of each host in a member's audit history", async () => {
@@ -2394,7 +2394,7 @@ describe("Native Computer Use session authentication", () => {
       chatCallbacks.disableVapid();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();
-      // The paid invoice supplies both the device quota and Run credits.
+      // The paid invoice supplies Run credits.
       const [runnerGroup] = await Promise.all([
         runs.configureRunnerGroup(),
         postSubscriptionInvoicePaid(context.signal, {

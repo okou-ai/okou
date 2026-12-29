@@ -13,6 +13,7 @@
     <string name="for_you_automation_recovery">An automatic recovery attempt was scheduled.</string>
     <string name="for_you_enable">Enable</string>
     <string name="for_you_loading">Loading suggestions</string>
+    <string name="for_you_reflection">How Okou sees you</string>
     <string name="for_you_empty">All caught up</string>
     <string name="for_you_read_failed">Couldn’t load For you</string>
     <string name="for_you_refresh_failed">Couldn’t refresh For you. Showing the last loaded cards.</string>

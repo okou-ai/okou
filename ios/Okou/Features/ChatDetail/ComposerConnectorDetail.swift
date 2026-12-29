@@ -84,7 +84,9 @@ struct ComposerConnectorDetail: View {
         accountDestination = store.openAccounts(current, managesAccounts: true)
       } label: {
         HStack {
-          OkouRowLabel("Manage accounts", okouSymbol: "users")
+          OkouRowLabel(Text("Manage accounts", tableName: "Connectors")) {
+            OkouIcon("users", size: OkouIconSize.standard)
+          }
           Spacer(minLength: 0)
           Text("\(current.access.accounts.count)").foregroundStyle(OkouColor.mutedForeground)
           OkouIcon("chevron-right", size: OkouIconSize.inline)

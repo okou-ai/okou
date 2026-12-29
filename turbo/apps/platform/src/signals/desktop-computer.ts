@@ -1,5 +1,6 @@
 import { command, computed, state, type Command } from "ccstate";
 import type { DesktopComputer, MacPanel } from "../lib/desktop-chat.ts";
+import { detach, Reason } from "./utils.ts";
 import { navigateToChat$ } from "./okou-page/nav.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-device-directory.ts";
 
@@ -11,7 +12,12 @@ export const thisMac$ = computed((get) => {
 });
 
 export const setupDesktopComputer$ = command(
-  ({ get, set }, syncViewers$: Command<void, []>, signal: AbortSignal) => {
+  (
+    { get, set },
+    syncViewers$: Command<void, []>,
+    openSettings$: Command<Promise<void>, [AbortSignal]>,
+    signal: AbortSignal,
+  ) => {
     const bridge = window.okouDesktop?.computer;
     if (!bridge) {
       return;
@@ -32,6 +38,11 @@ export const setupDesktopComputer$ = command(
       (threadId) => {
         if (!signal.aborted) {
           set(navigateToChat$, threadId);
+        }
+      },
+      () => {
+        if (!signal.aborted) {
+          detach(set(openSettings$, signal), Reason.DomCallback);
         }
       },
     );
@@ -62,6 +73,15 @@ export const openMacPanel$ = command(({ get }, action: MacPanel) => {
     window.okouDesktop?.computer?.open(action);
   }
 });
+
+export const manageChromeProfile$ = command(
+  ({ get }, action: "renameProfile" | "stopProfile", profileId: string) => {
+    const mac = get(native$);
+    if (mac?.chromeAvailable && mac.status === "online") {
+      window.okouDesktop?.computer?.open(action, profileId);
+    }
+  },
+);
 
 export const openMacAgent$ = command(
   ({ get }, connectionId: string, name: string) => {

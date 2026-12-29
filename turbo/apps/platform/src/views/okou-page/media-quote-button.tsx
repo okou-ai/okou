@@ -1,7 +1,7 @@
 import { useLastResolved, useSet } from "ccstate-react";
 import { MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, cn } from "@okouai/ui";
+import { Button, cn, TooltipHint } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -42,30 +42,37 @@ export function MediaQuoteButton({
     return $.chat.feedback.quote;
   });
   return (
-    <Button
-      type="button"
-      variant="quiet"
-      size="xs"
-      aria-label={`${action} ${title}`}
-      className={cn(
-        "size-8 p-0",
-        grouped ? "pointer-events-auto" : "absolute rounded-full",
-        "[@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:pointer-events-auto group-hover/quote:opacity-100 group-focus-within/quote:pointer-events-auto group-focus-within/quote:opacity-100",
-        kind === "image"
-          ? cn(
-              "bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled",
-              !grouped && "right-2 top-2",
-            )
-          : "right-1.5 top-1 bg-background/95 text-muted-foreground hover:bg-muted hover:text-foreground",
-      )}
-      onClick={() => {
-        detach(
-          quote(threadId, { kind, url, label: title }, thumbnail, signal),
-          Reason.DomCallback,
-        );
-      }}
+    <TooltipHint
+      delay={200}
+      render={
+        <Button
+          type="button"
+          variant="quiet"
+          size="xs"
+          aria-label={`${action} ${title}`}
+          className={cn(
+            "size-8 p-0",
+            grouped ? "pointer-events-auto" : "absolute rounded-full",
+            "[@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:pointer-events-auto group-hover/quote:opacity-100 group-focus-within/quote:pointer-events-auto group-focus-within/quote:opacity-100",
+            kind === "image"
+              ? cn(
+                  "bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled",
+                  !grouped && "right-2 top-2",
+                )
+              : "right-1.5 top-1 bg-background/95 text-muted-foreground hover:bg-muted hover:text-foreground",
+          )}
+          onClick={() => {
+            detach(
+              quote(threadId, { kind, url, label: title }, thumbnail, signal),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          <MessageCircle className="size-4" />
+        </Button>
+      }
     >
-      <MessageCircle className="size-4" />
-    </Button>
+      <p className="text-xs">{action}</p>
+    </TooltipHint>
   );
 }

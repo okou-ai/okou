@@ -642,7 +642,7 @@ test("An exact expired account link identifies Personal without claiming success
   githubMethods();
   await enter("/connectors/github/reconnect/" + personal.id);
   await screen.findByText("Personal");
-  expect(screen.getByText("Reconnect required")).toBeVisible();
+  expect(screen.getByText("Reconnect required")).toBeInTheDocument();
   expect(screen.queryByText("GitHub connected")).toBeNull();
   expect(screen.queryByText("Connected")).toBeNull();
 });

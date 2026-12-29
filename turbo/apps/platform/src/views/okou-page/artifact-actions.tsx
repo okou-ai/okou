@@ -25,6 +25,7 @@ import {
   Share2,
 } from "lucide-react";
 import {
+  PanelAction,
   Button,
   cn,
   DropdownMenu,
@@ -156,16 +157,6 @@ async function shareArtifactUrl(url: string): Promise<void> {
   await copyAttachmentLinkToClipboard(url);
 }
 
-export function ArtifactActionSeparator() {
-  return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      className="mx-0.5 h-5 w-px shrink-0 bg-divider/70"
-    />
-  );
-}
-
 export function ArtifactActionTooltip({
   children,
   label,
@@ -238,13 +229,8 @@ export function ArtifactShareButton({
     );
   }
   return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      variant="quiet"
-      size="icon-sm"
+    <PanelAction
       iconSize={iconSize === 18 ? "md" : iconSize === 20 ? "lg" : "sm"}
-      type="button"
       onClick={() => {
         detach(
           shareArtifactUrl(shareUrl),
@@ -256,7 +242,7 @@ export function ArtifactShareButton({
       className={cn("shrink-0", className)}
     >
       <Share2 size={iconSize} />
-    </Button>
+    </PanelAction>
   );
 }
 

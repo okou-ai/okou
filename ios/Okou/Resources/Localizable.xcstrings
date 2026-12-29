@@ -1497,346 +1497,217 @@
     },
     "Use this suggestion": {
       "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diesen Vorschlag verwenden" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Usar esta sugerencia" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Utiliser cette suggestion" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "इस सुझाव का उपयोग करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Gunakan saran ini" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Usa questo suggerimento" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "この提案を使う" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 제안 사용" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Usar esta sugestão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "使用这条建议" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "使用這項建議" }
-        }
+        "de": { "stringUnit": { "state": "translated", "value": "Diesen Vorschlag verwenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usar esta sugerencia" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser cette suggestion" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "इस सुझाव का उपयोग करें" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gunakan saran ini" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Usa questo suggerimento" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "この提案を使う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 제안 사용" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar esta sugestão" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "使用这条建议" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "使用這項建議" } }
       }
     },
     "Voice message": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "语音消息" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "语音消息" } }
       }
     },
     "Uploading recording…": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在上传录音…" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在上传录音…" } }
       }
     },
     "Sends now · new chat": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "立即发送 · 新聊天" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "立即发送 · 新聊天" } }
       }
     },
     "Opens a draft in “%@”": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "去「%@」编辑草稿" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "去「%@」编辑草稿" } }
       }
     },
     "Tell Okou why. It shapes what comes next.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "告诉 Okou 原因，之后的推荐会更准。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "告诉 Okou 原因，之后的推荐会更准。" } }
       }
     },
     "Just dismiss": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "直接忽略" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "直接忽略" } }
       }
     },
     "Back to chats": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "回到聊天" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "回到聊天" } }
       }
     },
     "System update": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "系统更新" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "系统更新" } }
       }
     },
     "Enable": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "启用" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "启用" } }
       }
     },
     "We paused this automation after %lld consecutive run attempts didn’t complete successfully. This gives you time to review what happened before it runs again.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "这项自动化连续 %lld 次运行尝试未能成功完成，所以我们先暂停了它，方便你在恢复前查看发生了什么。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这项自动化连续 %lld 次运行尝试未能成功完成，所以我们先暂停了它，方便你在恢复前查看发生了什么。" } }
       }
     },
     "An automatic recovery attempt was scheduled.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "系统已安排一次自动恢复尝试。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "系统已安排一次自动恢复尝试。" } }
       }
     },
     "Paused on %@": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "%@ 暂停" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 暂停" } }
       }
     },
     "What do you have in mind?": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "你有什么想法？" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "你有什么想法？" } }
       }
     },
     "Ask a question or describe what you’d like to do.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "提个问题，或说说你想做什么。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "提个问题，或说说你想做什么。" } }
       }
     },
     "View source": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "查看来源" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "查看来源" } }
       }
     },
     "Prepare a draft in the existing chat": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "在原对话中准备草稿" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在原对话中准备草稿" } }
       }
     },
     "Send to a new chat": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "发送到新对话" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发送到新对话" } }
       }
     },
     "How is this suggestion?": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "这条建议怎么样？" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这条建议怎么样？" } }
+      }
+    },
+    "How Okou sees you": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "So sieht dich Okou" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cómo te ve Okou" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Comment Okou vous voit" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "Okou की नज़र में आप" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Dirimu di mata Okou" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Come ti vede Okou" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Okou から見たあなた" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Okou가 바라본 내 모습" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Como o Okou vê você" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Okou 眼中的你" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "Okou 眼中的你" } }
       }
     },
     "All caught up": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "全部处理完了" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "全部处理完了" } }
       }
     },
     "Okou will bring the next thing here when there is something worth your time.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "有值得你花时间的事时，Okou 会把下一件带到这里。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "有值得你花时间的事时，Okou 会把下一件带到这里。" } }
       }
     },
     "Okou’s picks to handle": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "Okou 为你挑出的待处理事项" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Okou 为你挑出的待处理事项" } }
       }
     },
     "For you": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "为你推荐" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "为你推荐" } }
       }
     },
     "Won't do": {
       "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Mache ich nicht" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No lo haré" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Je ne le ferai pas" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "नहीं करना है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak akan saya lakukan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Non lo farò" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "やらない" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "하지 않을래요" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Não vou fazer" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "不做了" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "不做了" }
-        }
+        "de": { "stringUnit": { "state": "translated", "value": "Mache ich nicht" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No lo haré" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Je ne le ferai pas" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "नहीं करना है" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak akan saya lakukan" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Non lo farò" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "やらない" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "하지 않을래요" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não vou fazer" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "不做了" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "不做了" } }
       }
     },
     "Later": {
       "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Später" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Más tarde" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Plus tard" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "बाद में" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Nanti" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Più tardi" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "あとで" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "나중에" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Mais tarde" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "晚点再看" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "晚點再看" }
-        }
+        "de": { "stringUnit": { "state": "translated", "value": "Später" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Más tarde" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Plus tard" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "बाद में" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Nanti" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Più tardi" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "あとで" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "나중에" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mais tarde" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "晚点再看" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "晚點再看" } }
       }
     },
     "Less like this": {
       "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Weniger davon" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Menos como esta" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Moins de ce type" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ऐसे सुझाव कम दिखाएँ" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Kurangi saran seperti ini" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Meno suggerimenti simili" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "このような提案を減らす" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "비슷한 제안 줄이기" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Menos sugestões assim" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "少推荐这类内容" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "少推薦這類內容" }
-        }
+        "de": { "stringUnit": { "state": "translated", "value": "Weniger davon" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Menos como esta" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Moins de ce type" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "ऐसे सुझाव कम दिखाएँ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kurangi saran seperti ini" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Meno suggerimenti simili" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このような提案を減らす" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "비슷한 제안 줄이기" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Menos sugestões assim" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "少推荐这类内容" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "少推薦這類內容" } }
       }
     },
     "Feedback": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "反馈" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "反馈" } }
       }
     },
     "Couldn’t open this chat.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "暂时无法打开这个聊天。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂时无法打开这个聊天。" } }
       }
     },
     "Retry the previous action to confirm its result.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请重试上一个操作，确认处理结果。" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请重试上一个操作，确认处理结果。" } }
       }
     },
     "Dismiss": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "忽略" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "忽略" } }
       }
     },
     "Automation paused": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "自动化已暂停" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动化已暂停" } }
       }
     },
     "Automation enabled": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已启用自动化" }
-        }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已启用自动化" } }
       }
     },
     "Chat archived": {
@@ -18512,293 +18383,6 @@
         }
       }
     },
-    "Manage accounts": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Konten verwalten" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Manage accounts" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Gestionar cuentas" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Gérer les comptes" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "खाते प्रबंधित करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Kelola akun" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Gestisci account" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "アカウントを管理" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "계정 관리" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Gerenciar contas" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "管理账号" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "管理帳號" }
-        }
-      }
-    },
-    "Review permissions": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Überprüfen Sie die Berechtigungen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Review permissions" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Revisar permisos" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vérifier les autorisations" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमतियों की समीक्षा करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tinjau izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Esaminare le autorizzazioni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限の確認" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 검토" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Revisar permissões" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "查看权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "檢視權限" }
-        }
-      }
-    },
-    "Update permissions": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigungen aktualisieren" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Update permissions" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Actualizar permisos" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Mettre à jour les autorisations" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमतियाँ अद्यतन करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Perbarui izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Aggiorna autorizzazioni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限の更新" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 업데이트" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Atualizar permissões" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "更新权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "更新權限" }
-        }
-      }
-    },
-    "Account status unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Kontostatus nicht verfügbar" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Account status unavailable" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Estado de la cuenta no disponible" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Statut du compte indisponible" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "खाते की स्थिति उपलब्ध नहीं है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Status akun tidak tersedia" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Stato dell'account non disponibile" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "アカウントの状態を取得できません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "계정 상태를 확인할 수 없습니다" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Status da conta indisponível" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "账号状态暂不可用" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "帳號狀態暫時無法取得" }
-        }
-      }
-    },
-    "Setup incomplete": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Einrichtung unvollständig" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Setup incomplete" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Configuración incompleta" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Configuration incomplète" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "सेटअप अधूरा है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Penyiapan belum lengkap" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Configurazione incompleta" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "設定が未完了" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "설정 미완료" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Configuração incompleta" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "配置未完成" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "設定尚未完成" }
-        }
-      }
-    },
-    "New permissions": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Neue Berechtigungen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "New permissions" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Nuevos permisos" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Nouvelles autorisations" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "नई अनुमतियाँ" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin baru" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Nuove autorizzazioni" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "新しい権限" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "새 권한" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Novas permissões" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "新增权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "新增權限" }
-        }
-      }
-    },
-    "Removed permissions": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigungen entfernt" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Removed permissions" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permisos eliminados" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisations supprimées" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमतियाँ हटा दी गईं" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin yang dihapus" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Autorizzazioni rimosse" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "削除された権限" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "제거된 권한" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permissões removidas" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已移除的权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已移除的權限" }
-        }
-      }
-    },
     "Reconnect required": {
       "extractionState": "manual",
       "localizations": {
@@ -23755,6 +23339,21 @@
         }
       }
     },
+    "Thinking…": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Denkt nach…" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Pensando…" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réflexion en cours…" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "सोच रहा है…" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Sedang berpikir…" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Sto pensando…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "考え中…" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "생각 중…" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pensando…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在思考…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在思考…" } }
+      }
+    },
     "This account choice applies to this chat. The default account stays unchanged.": {
       "localizations": {
         "de": {
@@ -26595,6 +26194,21 @@
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "等你決定" }
         }
+      }
+    },
+    "Waiting in queue…": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "In der Warteschlange…" } },
+        "es": { "stringUnit": { "state": "translated", "value": "En cola…" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En file d’attente…" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "कतार में है…" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menunggu dalam antrean…" } },
+        "it": { "stringUnit": { "state": "translated", "value": "In coda…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "順番待ち…" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "대기열에서 대기 중…" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aguardando na fila…" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "排队中…" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "排隊中…" } }
       }
     },
     "Waiting to upload…": {

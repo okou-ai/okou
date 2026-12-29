@@ -47,7 +47,11 @@ import {
   ChatActionCardBody,
   ChatActionCardFacts,
 } from "./components/chat-action-card.tsx";
-import { PermissionResult } from "./components/permission-card.tsx";
+import {
+  PermissionButtonGroup,
+  PermissionCancelled,
+  PermissionResult,
+} from "./components/permission-card.tsx";
 
 function useApprovalError(
   unavailable: boolean,
@@ -102,14 +106,9 @@ function RemoteDeviceApprovalActions({
       </Button>
     );
   }
-  return (
+  const buttons = (
     <>
-      <Button
-        variant={presentation === "inline" ? "quiet" : "neutral"}
-        className={presentation === "inline" ? "px-2" : undefined}
-        disabled={pending}
-        onClick={onCancel}
-      >
+      <Button variant="neutral" disabled={pending} onClick={onCancel}>
         {t(($) => {
           return $.remoteDevices.cancel;
         })}
@@ -122,6 +121,11 @@ function RemoteDeviceApprovalActions({
         allow={onConfirm}
       />
     </>
+  );
+  return presentation === "inline" ? (
+    <PermissionButtonGroup>{buttons}</PermissionButtonGroup>
+  ) : (
+    buttons
   );
 }
 
@@ -319,9 +323,6 @@ export function RemoteDeviceApprovalCard({
     !allowed && !device && !loading,
     operation.state === "hasError" && target === errorTarget ? target : null,
   );
-  if (cancelled) {
-    return null;
-  }
   const actions = next && (next === "save" || !pending) && (
     <RemoteDeviceApprovalActions
       signals={signals}
@@ -340,14 +341,14 @@ export function RemoteDeviceApprovalCard({
       kind={approvalDeviceKind(device)}
       title={title}
       summaryTitle={summaryTitle}
-      granted={allowed}
       reason={signals.action.reason}
       scope={description}
       refreshing={refreshing}
       showSkeleton={loading && !device}
       busy={refreshing || pending}
-      error={error}
-      actions={actions}
+      {...(cancelled
+        ? { granted: false, error: null, actions: <PermissionCancelled /> }
+        : { granted: allowed, error, actions })}
     />
   );
 }

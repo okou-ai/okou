@@ -2,7 +2,7 @@
 
 Use the installed distribution for Android update checks, download and
 installation.
-[Required updates](../../shared/layout-and-navigation.md#required-updates)
+[Required updates](../../features/workspace.md#required-updates)
 override ordinary offers, including a download already in progress.
 
 ## Entry and presentation
@@ -34,8 +34,8 @@ override ordinary offers, including a download already in progress.
 
 Use the primary treatment for download and install, and the secondary tonal
 treatment for checks. Replace the action in place while it works. Use tabular
-progress and the
-[registered progress treatment](../../shared/foundations.md#color-exceptions).
+progress on a `FloatingControl` fill with an `OnSurface` label plus a `2dp`
+bottom `Running` progress bar on `SecondaryContainer`.
 Show transferred size, total and a fraction only with a known positive total.
 Keep an indeterminate state while waiting. Never start another download from a
 progress indicator.

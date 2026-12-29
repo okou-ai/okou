@@ -82,6 +82,11 @@ identify permissions already allowed.
   Keep `Allowing access…` through confirmation, then `Access allowed` or the
   requested follow-up. Add `Couldn’t check this request.` below an existing
   outcome on failed refresh. Return focus to the card on close.
+  `Allow` confirms the displayed computer, permissions and selected duration.
+  For a batch, the duration must work for every permission still awaiting
+  approval. If the choice becomes invalid during identity verification,
+  show the current options and require a new confirmation. If someone
+  already granted access, offer `Continue` when applicable.
 - **iOS** explains `Allow across your chats.` Offer `Retry` for read failure
   and show `This device is unavailable.` for a missing device. Use `Device
   access granted` and `Continue task` when appropriate.
@@ -257,15 +262,16 @@ invalid request links as [unavailable actions](conversation-cards.md#unavailable
 - Show the active Markdown preview on `FieldFill` with `8` corners and `12`
   padding. Scroll within `320` height, returning to the top on a switch. Keep
   HTML literal and nested actions, artifacts and previews inactive. Highlight
-  nonblank `{{template variable}}` spans outside code with the
-  [registered colors](../shared/foundations.md#color-exceptions). Follow with
+  nonblank `{{template variable}}` spans outside code in `TertiaryContainer` /
+  `OnTertiaryContainer` Medium on `FieldFill`. Follow with
   the optional muted `bodySmall` note.
 - Keep the preview visible during [status checks](conversation-cards.md#loading-and-status)
   with a delayed footer skeleton. Place filled confirmation first and optional
   tonal prefill second, wrapping with `8` gaps. Prefill inserts the active
   label in the template and focuses the draft without sending.
 - Confirm sends the selection. Lock answered controls and politely announce
-  the submitted label or `Selection submitted` beside a decorative check.
+  the submitted label or `Selection submitted` in `OnSurfaceVariant` beside a
+  decorative `16` `OnSurfaceVariant` check.
   Announce write errors in `Error` and retain the choice for retry. Restore
   recorded selections on reopening, including text-only answers. Never restore
   a rejected or revoked choice or hide unrelated text.
@@ -402,7 +408,8 @@ explicit continuation after wallet consent.
 - Check session preview through refresh, a changed page and a rejected file.
   Verify filling leaves the site form unsubmitted and secrets out of chat.
 - Review a batch with offline or unavailable devices and expiring permissions.
-  Check that a retry preserves granted access.
+  Check that a retry preserves granted access and that withdrawing the
+  selected duration requires a fresh confirmation.
 - Change accounts during reconnect. Grant access to one bank account.
   Check that only this account is shared and the chat waits for `Continue`.
   Change or revoke the grant and check the available actions.

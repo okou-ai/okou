@@ -821,7 +821,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
     // pinned inside it, so they paint no fill over the workspace canvas. Both
     // follow the connectors page's 900px column and title block.
     <>
-      <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10">
+      <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <div className="mx-auto w-full max-w-[900px]">
           {/* On a phone the top bar carries the page name. */}
           <div className="hidden min-w-0 md:block">

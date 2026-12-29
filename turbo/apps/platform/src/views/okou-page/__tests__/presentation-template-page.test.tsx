@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { SOCIAL_IMAGE_BASE } from "@okouai/core/social-image-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -462,7 +463,9 @@ test("an image opens at full size and can be used before the catalog arrives", a
   const image = await within(modal).findByRole("img", { name: "Solar Veil" });
   expect(image).toHaveAttribute(
     "src",
-    `${SOCIAL_IMAGE_BASE}/solar-veil/feed.webp`,
+    r2ImageTransformUrl(`${SOCIAL_IMAGE_BASE}/solar-veil/feed.webp`, {
+      width: 1600,
+    }),
   );
   expect(editor).not.toHaveTextContent("Solar Veil");
   click(await findAction("button", "Use this template", modal));

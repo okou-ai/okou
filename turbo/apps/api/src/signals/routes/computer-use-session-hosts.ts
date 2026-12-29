@@ -69,14 +69,6 @@ import {
 // Clerk registers this scope for the installed device-flow client.
 const NODE_HOST_OAUTH_SCOPE = "okou:gateway:host";
 
-function computerLimitReached(limit: number) {
-  return httpError(
-    403,
-    "COMPUTER_LIMIT_REACHED",
-    `You can connect up to ${limit} ${limit === 1 ? "computer" : "computers"} in this workspace. Remove a computer before connecting another.`,
-  );
-}
-
 const invalidSession = Object.freeze({
   status: 401 as const,
   body: {
@@ -381,9 +373,6 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.status === "invalid_host_profile") {
     return invalidHostProfile;
   }
-  if (result.status === "computer_limit_reached") {
-    return computerLimitReached(result.limit);
-  }
   if (result.status === "upgrade_required") {
     return desktopUpgradeRequired(result.minimumSupportedVersion);
   }
@@ -467,9 +456,6 @@ const register$ = command(
             },
             signal,
           );
-    if (result.status === "computer_limit_reached") {
-      return computerLimitReached(result.limit);
-    }
     if (result.status === "invalid_host_profile") {
       return invalidHostProfile;
     }

@@ -1,5 +1,5 @@
-import { Button } from "@okouai/ui";
-import { Maximize, Minimize } from "lucide-react";
+import { PanelFullscreen } from "@okouai/ui";
+
 import { useTranslation } from "react-i18next";
 
 export function SidebarFullscreenAction({
@@ -22,20 +22,14 @@ export function SidebarFullscreenAction({
         return $.artifacts.actions.enterFullscreen;
       });
   return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      type="button"
+    <PanelFullscreen
+      fullscreen={fullscreen}
       onClick={onToggleFullscreen}
       aria-label={label}
       data-testid={testId}
-      variant="quiet"
-      size="icon-sm"
       className={
         alwaysVisible || fullscreen ? undefined : "hidden xl:inline-flex"
       }
-    >
-      {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-    </Button>
+    />
   );
 }

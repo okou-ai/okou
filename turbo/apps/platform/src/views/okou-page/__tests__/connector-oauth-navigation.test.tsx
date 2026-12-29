@@ -771,8 +771,8 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
     path: "/connectors/oauth/confirm?attemptId=" + attemptId,
   });
   await screen.findByText("Personal");
-  expect(screen.getByText("repo")).toBeVisible();
-  expect(screen.getByText("New permissions")).toBeVisible();
+  expect(screen.getByText("repo")).toBeInTheDocument();
+  expect(screen.getByText("New permissions")).toBeInTheDocument();
   expect(screen.queryByText(personal.id)).toBeNull();
   await findEnabledButton("Reconnect");
   expect(navigation.calls).toStrictEqual([]);

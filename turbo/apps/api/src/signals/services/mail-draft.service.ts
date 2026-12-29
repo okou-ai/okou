@@ -6,6 +6,7 @@ import { connectorPermissionGrants } from "@okouai/db/schema/connector-permissio
 import {
   gmailLinkConflict,
   gmailAttachmentMetadata,
+  isBodyOnlyGmailDraft,
   type GmailMcpMessage,
   readReviewedGmail$,
   trashReviewedGmail$,
@@ -2774,36 +2775,57 @@ const accessForRead$ = command(
   },
 );
 
+interface McpPreviewInput extends MailReadInput {
+  readonly access: MailAccess;
+  readonly review?: ReviewedSend;
+}
+
 const gmailPreviewAttachments$ = command(
   async (
     { set },
-    args: MailReadInput,
-    message: GmailMcpMessage,
+    args: McpPreviewInput,
+    message: GmailMcpMessage & { messageId?: string },
     signal: AbortSignal,
   ) => {
     if (args.headersOnly) {
       return undefined;
     }
     const { row } = args;
-    const metadata = gmailAttachmentMetadata(message);
     // Only MCP-bound drafts can reach this reader with remediation off.
     // Sent messages already expose their metadata in both modes.
     if (
-      metadata &&
       row.status !== "sent" &&
       row.boundConnectorSlug === "google-gmail-mcp" &&
       !(await set(gmailReviewPolicy$, args, signal)).reviewed
     ) {
       return undefined;
     }
-    return metadata;
+    const metadata = gmailAttachmentMetadata(message);
+    // A one-time grant for FULL_CONTENT cannot authorize another read.
+    if (
+      metadata !== undefined ||
+      row.status !== "draft" ||
+      args.review?.answer ||
+      !message.messageId
+    ) {
+      return metadata;
+    }
+    const bodyOnly = await isBodyOnlyGmailDraft(
+      {
+        accessToken: args.access.accessToken,
+        draftId: row.draftId,
+        threadId: row.threadId,
+        messageId: message.messageId,
+      },
+      signal,
+    );
+    return bodyOnly ? [] : undefined;
   },
 );
 
 function gmailPreview(
   m: GmailMcpMessage,
   connection: MailConnection,
-  metadata: MailDetails["gmailAttachmentMetadata"],
 ): MailDetails {
   const sender = parseFromHeader(m.sender, fallbackSenderFor(connection));
   return {
@@ -2820,7 +2842,6 @@ function gmailPreview(
     references: [],
     attachments: [],
     gmailReview: "ready",
-    gmailAttachmentMetadata: metadata,
   };
 }
 
@@ -2842,14 +2863,7 @@ function unavailableForReview(status: MailDraftRow["status"]) {
 }
 
 const loadMcpDetails$ = command(
-  async (
-    { get, set },
-    args: MailReadInput & {
-      access: MailAccess;
-      review?: ReviewedSend;
-    },
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, args: McpPreviewInput, signal: AbortSignal) => {
     const { row, access } = args;
     const sent = row.status === "sent";
     const target = sent ? row.sentMessageId : row.messageId;
@@ -2900,9 +2914,8 @@ const loadMcpDetails$ = command(
       return result;
     }
     const m = result.message;
-    const metadata = await set(gmailPreviewAttachments$, args, m, signal);
     const preview = safeSync(() => {
-      return gmailPreview(m, access.connection, metadata);
+      return gmailPreview(m, access.connection);
     });
     if ("error" in preview) {
       return {
@@ -2910,7 +2923,15 @@ const loadMcpDetails$ = command(
         message: "Gmail returned an invalid preview.",
       };
     }
-    const details = preview.ok;
+    const details = {
+      ...preview.ok,
+      gmailAttachmentMetadata: await set(
+        gmailPreviewAttachments$,
+        args,
+        m,
+        signal,
+      ),
+    };
     let current = row;
     if (!sent && m.messageId && metadataChanged(row, m.messageId, details)) {
       const updatedAt = nowDate();
@@ -2969,10 +2990,16 @@ const loadMcpPreview$ = command(
         case "missing": {
           return await set(missingGmailPreview$, args.row, signal);
         }
-        case "timeout": {
-          return args.row.status === "sent"
-            ? storedDraftResult(args.row)
-            : { kind: "gmail_read_timeout" };
+        case "timeout":
+        case "transient": {
+          // The send receipt is authoritative even when Gmail can't return the message.
+          if (args.row.status === "sent") {
+            return storedDraftResult(args.row);
+          }
+          if (result.reason === "timeout") {
+            return { kind: "gmail_read_timeout" };
+          }
+          break;
         }
         case "reconnect": {
           const { connection } = args.access;

@@ -675,9 +675,10 @@
     {"method":"PATCH","path":"/api/connector-accounts/:connectionId","pathParams":1,"body":13},
     {"method":"POST","path":"/api/connector-accounts/:connectionId/default","pathParams":1,"body":9},
     {"method":"GET","path":"/api/connector-accounts/:connectionId/deletion-impact","pathParams":1,"query":8},
-    {"method":"GET","path":"/api/connector-accounts/connections","query":19},
-    {"method":"POST","path":"/api/connector-accounts/inspect","query":20,"body":23},
-    {"method":"GET","path":"/api/connector-accounts/oauth-completions/:attemptId","pathParams":24,"query":8}
+    {"method":"GET","path":"/api/connector-accounts/:connectionId/scope-diff","pathParams":1,"query":14},
+    {"method":"GET","path":"/api/connector-accounts/connections","query":20},
+    {"method":"POST","path":"/api/connector-accounts/inspect","query":21,"body":24},
+    {"method":"GET","path":"/api/connector-accounts/oauth-completions/:attemptId","pathParams":25,"query":8}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
@@ -694,16 +695,17 @@
     {"types":["null"]},
     {"anyOf":[10,11]},
     {"additionalProperties":2,"properties":{"target":8,"displayName":12},"required":["target","displayName"],"types":["object"]},
+    {"additionalProperties":2,"properties":{"connectorSlug":4},"required":["connectorSlug"],"types":["object"]},
     {"literals":["true"],"types":["string"]},
     {"minLength":1,"types":["string"]},
     {"maximum":100,"minimum":1,"types":["integer"]},
-    {"additionalProperties":2,"properties":{"kind":3,"connectorSlug":4,"includeScopeMismatch":14,"cursor":15,"limit":16,"search":10},"required":["kind","connectorSlug"],"types":["object"]},
-    {"additionalProperties":2,"properties":{"kind":6,"customConnectorId":0,"cursor":15,"limit":16,"search":10},"required":["kind","customConnectorId"],"types":["object"]},
-    {"oneOf":[17,18]},
-    {"properties":{"includeReconnectAction":14},"types":["object"]},
+    {"additionalProperties":2,"properties":{"kind":3,"connectorSlug":4,"includeScopeMismatch":15,"cursor":16,"limit":17,"search":10},"required":["kind","connectorSlug"],"types":["object"]},
+    {"additionalProperties":2,"properties":{"kind":6,"customConnectorId":0,"cursor":16,"limit":17,"search":10},"required":["kind","customConnectorId"],"types":["object"]},
+    {"oneOf":[18,19]},
+    {"properties":{"includeReconnectAction":15},"types":["object"]},
     {"additionalProperties":2,"properties":{"connectionId":0,"target":8},"required":["connectionId","target"],"types":["object"]},
-    {"items":21,"maxItems":256,"types":["array"]},
-    {"additionalProperties":2,"properties":{"oauthAttemptId":0,"selections":22},"required":["selections"],"types":["object"]},
+    {"items":22,"maxItems":256,"types":["array"]},
+    {"additionalProperties":2,"properties":{"oauthAttemptId":0,"selections":23},"required":["selections"],"types":["object"]},
     {"properties":{"attemptId":0},"required":["attemptId"],"types":["object"]}
   ]
 },
@@ -864,6 +866,7 @@
     {"method":"POST","path":"/api/feed/items/:id/read","pathParams":4},
     {"method":"POST","path":"/api/feed/items/:id/suggestion/consume","pathParams":4,"body":134},
     {"method":"POST","path":"/api/feed/items/:id/suggestion/feedback","pathParams":4,"body":137},
+    {"method":"GET","path":"/api/feed/reflection"},
     {"method":"GET","path":"/api/feed/summary","query":138}
   ],
   "rules": [

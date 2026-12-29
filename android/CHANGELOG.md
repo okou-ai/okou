@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.228.0](https://github.com/okou-ai/okou/compare/android-v0.227.7...android-v0.228.0) (2026-12-29)
+
+
+### Features
+
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
+
+### Refactoring
+
+* **android:** consume selected workspace models directly in compose ([#60972](https://github.com/okou-ai/okou/issues/60972)) ([7897d1f](https://github.com/okou-ai/okou/commit/7897d1f443585531588ad4dd551074718d6ad5e6))
+* **android:** extract workspace preparation and metadata retry ([#60974](https://github.com/okou-ai/okou/issues/60974)) ([f7dc565](https://github.com/okou-ai/okou/commit/f7dc5652f93a3170571ebb6b942c08366f0dc81d))
+* **android:** move page availability and return focus decisions into settings ([#60973](https://github.com/okou-ai/okou/issues/60973)) ([bd58ad8](https://github.com/okou-ai/okou/commit/bd58ad852d1ada6ce76c8eca609a2c653e3e1a68))
+
+## [0.227.7](https://github.com/okou-ai/okou/compare/android-v0.227.6...android-v0.227.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** recheck computer card permissions and duration before approval ([#60790](https://github.com/okou-ai/okou/issues/60790)) ([55e82fa](https://github.com/okou-ai/okou/commit/55e82faec36d3db2b5795a6fbe59f618b33a35a4))
+
+
+### Refactoring
+
+* **android:** share draft and message voice playback in core media ([#60785](https://github.com/okou-ai/okou/issues/60785)) ([aa57c4c](https://github.com/okou-ai/okou/commit/aa57c4c55576e855732b9c5091bd3390709dccd4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.6](https://github.com/okou-ai/okou/compare/android-v0.227.5...android-v0.227.6) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.5](https://github.com/okou-ai/okou/compare/android-v0.227.4...android-v0.227.5) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.4](https://github.com/okou-ai/okou/compare/android-v0.227.3...android-v0.227.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** place the reply overflow menu after credit usage ([#60795](https://github.com/okou-ai/okou/issues/60795)) ([dc82498](https://github.com/okou-ai/okou/commit/dc82498287ffc2fcf0c25f146bb10c44f42ab302))
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
 ## [0.227.3](https://github.com/okou-ai/okou/compare/android-v0.227.2...android-v0.227.3) (2026-12-29)
 
 

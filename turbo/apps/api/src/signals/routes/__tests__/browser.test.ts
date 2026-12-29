@@ -702,7 +702,10 @@ async function setupSavedCloudBrowserPreference(defaultEnabled: boolean) {
     clearMockNow();
   });
 
-  const owned = await publicChatActor(context, { clockTime: START });
+  const owned = await publicChatActor(context, {
+    clockTime: START,
+    stripeTransport: "http",
+  });
   await accept(
     userPreferencesClient().update({
       headers: signIn(owned.actor),
@@ -719,7 +722,10 @@ async function setupBrowserAuthorizationScenario() {
     clearMockNow();
   });
 
-  const owned = await publicChatActor(context, { clockTime: START });
+  const owned = await publicChatActor(context, {
+    clockTime: START,
+    stripeTransport: "http",
+  });
   const launched = await owned.run(async () => {
     const sent = await chatApi.sendAndLaunch(owned.actor, {
       model: owned.model,
@@ -1466,7 +1472,10 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         clearMockNow();
       });
 
-      const owned = await publicChatActor(context, { clockTime: START });
+      const owned = await publicChatActor(context, {
+        clockTime: START,
+        stripeTransport: "http",
+      });
       const launched = await owned.run(async () => {
         const sent = await chatApi.sendAndLaunch(owned.actor, {
           model: owned.model,

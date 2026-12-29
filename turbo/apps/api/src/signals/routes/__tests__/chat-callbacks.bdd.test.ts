@@ -8,6 +8,7 @@ import {
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { describe, expect, it } from "vitest";
+import { WebPushError } from "web-push";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -415,6 +416,45 @@ async function completedRunWithDevice(
 }
 
 describe("CHAT-02: push notification gating", () => {
+  it("keeps Web Push subscriptions on 503 and removes them on 404 or 410", async () => {
+    const owner = await publicChatActor(context);
+    fixture.chatCallbacks.enableVapid();
+    const { registerPushSubscription } = fixture.chatCallbacks;
+    const missing = await registerPushSubscription(owner.actor);
+    const gone = await registerPushSubscription(owner.actor);
+    const unavailable = await registerPushSubscription(owner.actor);
+    const send = context.mocks.webpush.sendNotification;
+    send.mockImplementation(({ endpoint }) => {
+      const status = endpoint === missing ? 404 : endpoint === gone ? 410 : 503;
+      return Promise.reject(
+        new WebPushError(
+          "Push rejected",
+          status,
+          { "x-request-id": "provider-request-id" },
+          "Provider response",
+          endpoint,
+        ),
+      );
+    });
+
+    const first = await launch(owner, "Check the build");
+    await fixture.failChatRun(first.runId, first.headers, "Build failed");
+    const targets = () => {
+      return send.mock.calls
+        .map(([target]) => {
+          return target.endpoint;
+        })
+        .sort();
+    };
+    expect(targets()).toStrictEqual([missing, gone, unavailable].sort());
+
+    send.mockClear();
+    send.mockResolvedValue(undefined);
+    const next = await launch(owner, "Check the next build");
+    await fixture.failChatRun(next.runId, next.headers, "Build failed");
+    expect(targets()).toStrictEqual([unavailable]);
+  });
+
   it(
     "chat-callbacks.bdd-079 sends only a cleared badge for a muted thread",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

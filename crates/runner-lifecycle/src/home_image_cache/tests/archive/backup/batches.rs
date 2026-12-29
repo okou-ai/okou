@@ -84,6 +84,71 @@ async fn routine_collection_reaches_later_homes_after_repeated_staging_failures(
 }
 
 #[tokio::test]
+async fn invalid_files_preserve_the_count_budget_and_allow_necessary_reserve_eviction() {
+    let fixture = Fixture::new().await;
+    let server = MockServer::start();
+    let grants = server.mock(|when, then| {
+        when.path(ROUTE).body_includes(&THREAD[7..]);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let cache = collector(&fixture.cache, server.base_url());
+    let mut retained = Vec::new();
+    for second in 0..4 {
+        let reuse = format!("thread:{}", Uuid::new_v4());
+        promote_session_image(
+            &fixture,
+            &reuse,
+            second,
+            EXT4_SIZE,
+            claude_source(),
+            |path| {
+                if second % 2 == 0 {
+                    File::create(path).unwrap();
+                } else {
+                    fs::create_dir(path).unwrap();
+                }
+            },
+        )
+        .await;
+        let key = cache.scoped_cache_key(PROFILE, &reuse, EXT4_SIZE);
+        retained.push(cache.entry_paths(&key).metadata());
+    }
+    space(&cache, 65);
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    let reasons: Vec<_> = events
+        .iter()
+        .filter_map(|event| event.fields.get("open_reason").map(String::as_str))
+        .collect();
+    assert_eq!(reasons, ["Empty", "NotRegular", "Empty", "NotRegular"]);
+
+    // Spending the four attempts on these same entries would strand the valid fifth Home.
+    space(&cache, 150);
+    promote_real_ext4_at(&fixture, THREAD, "current", 4).await;
+    seed_recent_homes(&fixture, MAX_HELD_HOME_STATES - 4).await;
+    advance_timer_phase(Duration::from_secs(61)).await;
+    cache.try_routine_gc(Duration::ZERO).await.unwrap();
+    assert!(!entry(&cache).metadata().exists());
+    assert!(retained.iter().all(|path| path.exists()));
+    cache.drain_pressure_reclamation().await;
+    grants.assert_calls(1);
+
+    let cache = recovering_space(&cache, 49, high_water_gib() - 49);
+    let (result, events) = capture_current_thread_events(cache.probe_home_cache_pressure()).await;
+    result.unwrap();
+    assert!(find_captured_event(&events, STAGING_WARNING).is_none());
+    let alert = find_captured_event(
+        &events,
+        "home cache pressure eviction without a confirmed session backup",
+    )
+    .unwrap();
+    assert_eq!(alert.level, tracing::Level::ERROR);
+    assert!(!retained[0].exists());
+    assert!(retained[1..].iter().all(|path| path.exists()));
+    grants.assert_calls(1);
+}
+
+#[tokio::test]
 async fn pressure_keeps_the_high_watermark_across_evictions_and_stops_before_count_gc() {
     for routine in [false, true] {
         let fixture = Fixture::new().await;
@@ -336,7 +401,7 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
     const LARGE_IMAGE: u64 = 256 * 1024 * 1024;
     // After 63 small snapshots one slot is free. The next file needs two
     // slots, but the smaller Home following it must still fit.
-    promote_session_image(&fixture, &large, 63, LARGE_IMAGE, |path| {
+    promote_session_image(&fixture, &large, 63, LARGE_IMAGE, claude_source(), |path| {
         File::create(path)
             .unwrap()
             .set_len(128 * 1024 * 1024 + 1)

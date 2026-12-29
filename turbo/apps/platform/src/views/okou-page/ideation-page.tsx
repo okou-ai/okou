@@ -95,7 +95,7 @@ export function IdeationPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <nav className="flex shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground">
+      <nav className="flex shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <Link
           pathname="/"
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-state-hover hover:text-foreground transition-colors"

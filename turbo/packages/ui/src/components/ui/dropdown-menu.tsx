@@ -13,6 +13,30 @@ function DropdownMenu(props: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
 }
 
+// Keep the original trigger (and its payload and focus return) when a
+// context click positions the popup away from the button.
+function useDropdownMenuAtPointer() {
+  const [handle] = React.useState(MenuPrimitive.createHandle);
+  const [anchor, setAnchor] =
+    React.useState<MenuPrimitive.Positioner.Props["anchor"]>();
+  return {
+    handle,
+    anchor,
+    openAt(trigger: HTMLElement, { clientX, clientY }: React.MouseEvent) {
+      const point = new DOMRect(clientX, clientY, 0, 0);
+      setAnchor({
+        getBoundingClientRect() {
+          return point;
+        },
+      });
+      handle.open(trigger.id);
+    },
+    resetAnchor() {
+      setAnchor(undefined);
+    },
+  };
+}
+
 function DropdownMenuPortal(props: MenuPrimitive.Portal.Props) {
   return <MenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />;
 }
@@ -331,6 +355,7 @@ DropdownMenuSubContent.displayName = "DropdownMenuSubContent";
 
 export {
   DropdownMenu,
+  useDropdownMenuAtPointer,
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,

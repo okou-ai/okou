@@ -42,6 +42,7 @@ import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import { openThreadTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
+import { runFileTransfer } from "../lib/remote/fs-client";
 import { runDesktopRemoteExec } from "../lib/remote/exec-client";
 import {
   runDesktopRemoteRsync,
@@ -588,7 +589,7 @@ function describeConnection(device: ResolvedConnection) {
 
 function assertDeviceAccess(
   resolved: ResolvedConnection,
-  service: "exec" | "transfer" | "forward" | "resources",
+  service: "exec" | "transfer" | "fs" | "forward" | "resources",
 ): void {
   if (resolved.services) {
     const required = service === "forward" ? "network" : "control";
@@ -1083,83 +1084,83 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       ),
     );
 
-  remote
-    .command("upload")
-    .description(
-      "Upload a file or directory to a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
-    )
-    .requiredOption("--connection-id <id>", connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      parseReason,
-    )
-    .argument("<local-path>", "Local source file or directory")
-    .argument("<remote-path>", "Destination path on the remote computer")
-    .action(
-      withErrorHandler(
-        async (
-          localPath: string,
-          remotePath: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
-          },
-        ) => {
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "transfer");
-          assertCapability("computer-use:shell:write", "Remote upload");
-          await runDesktopRemoteRsync({
-            connectionId: resolved.id,
-            ...daemonService(resolved),
-            direction: "upload",
-            sourcePath: localPath,
-            destinationPath: remotePath,
-            reason: options.reason,
-          });
-          console.log(`Uploaded ${localPath} -> ${remotePath}`);
-        },
-      ),
-    );
+  const files = remote
+    .command("__fs", { hidden: true })
+    .description("Internal native file transfer comparison");
 
-  remote
-    .command("download")
-    .description(
-      "Download a file or directory from a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
-    )
-    .requiredOption("--connection-id <id>", connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      parseReason,
-    )
-    .argument("<remote-path>", "Source path on the remote computer")
-    .argument("<local-path>", "Local destination path in the sandbox")
-    .action(
-      withErrorHandler(
-        async (
-          remotePath: string,
-          localPath: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
+  for (const direction of ["upload", "download"] as const) {
+    const upload = direction === "upload";
+    const action = upload ? "Upload" : "Download";
+    for (const parent of [remote, files]) {
+      const native = parent === files;
+      const command = parent
+        .command(direction)
+        .description(
+          native
+            ? `${action} a file or directory via svc:fs to an exact path`
+            : `${action} a file or directory ${upload ? "to" : "from"} a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)`,
+        )
+        .requiredOption("--connection-id <id>", connectionIdHelp)
+        .requiredOption(
+          "--reason <reason>",
+          "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+          parseReason,
+        )
+        .argument(
+          upload ? "<local-path>" : "<remote-path>",
+          upload
+            ? "Local source file or directory"
+            : "Source path on the remote computer",
+        )
+        .argument(
+          upload ? "<remote-path>" : "<local-path>",
+          upload
+            ? "Destination path on the remote computer"
+            : "Local destination path in the sandbox",
+        );
+      if (native)
+        command.option("--stats", "Print native transfer statistics as JSON");
+      command.action(
+        withErrorHandler(
+          async (
+            sourcePath: string,
+            destinationPath: string,
+            options: {
+              readonly connectionId: string;
+              readonly reason: string;
+              readonly stats?: boolean;
+            },
+          ) => {
+            const resolved = await resolveConnection(options.connectionId);
+            assertDeviceAccess(resolved, native ? "fs" : "transfer");
+            assertCapability("computer-use:shell:write", `Remote ${direction}`);
+            const common = {
+              connectionId: resolved.id,
+              direction,
+              reason: options.reason,
+            };
+            if (native) {
+              await runFileTransfer({
+                ...common,
+                local: upload ? sourcePath : destinationPath,
+                remote: upload ? destinationPath : sourcePath,
+                stats: options.stats,
+              });
+              if (options.stats) return;
+            } else {
+              await runDesktopRemoteRsync({
+                ...common,
+                ...daemonService(resolved),
+                sourcePath,
+                destinationPath,
+              });
+            }
+            console.log(`${action}ed ${sourcePath} -> ${destinationPath}`);
           },
-        ) => {
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "transfer");
-          assertCapability("computer-use:shell:write", "Remote download");
-          await runDesktopRemoteRsync({
-            connectionId: resolved.id,
-            ...daemonService(resolved),
-            direction: "download",
-            sourcePath: remotePath,
-            destinationPath: localPath,
-            reason: options.reason,
-          });
-          console.log(`Downloaded ${remotePath} -> ${localPath}`);
-        },
-      ),
-    );
+        ),
+      );
+    }
+  }
 
   remote
     .command("pipe")

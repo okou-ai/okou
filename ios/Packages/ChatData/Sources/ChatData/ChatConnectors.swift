@@ -57,7 +57,7 @@ public struct ChatBuiltinConnector: Decodable, Sendable {
   public let description: String
   public let authMethods: [ChatConnectorMethod]
   public let connectNotice: String?
-  public var icon: ChatConnectorIcon? = nil
+  public var icon: ChatConnectorIcon?
 }
 public struct ChatCustomConnector: Decodable, Sendable {
   public let id: String

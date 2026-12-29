@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.14...runner-lifecycle-v0.24.15) (2026-12-29)
+
+
+### Bug Fixes
+
+* **okou-node:** launch interactive agents without injecting hooks ([#60881](https://github.com/okou-ai/okou/issues/60881)) ([e977a81](https://github.com/okou-ai/okou/commit/e977a81cac6d8a77536395105bdb3a2c229aba61))
+
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.13...runner-lifecycle-v0.24.14) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** skip repeated staging of unchanged invalid session files ([#60879](https://github.com/okou-ai/okou/issues/60879)) ([1f1b229](https://github.com/okou-ai/okou/commit/1f1b22997ee630d124970bc43e62d93592fb2880))
+
 ## [0.24.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.12...runner-lifecycle-v0.24.13) (2026-12-29)
 
 ## [0.24.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.11...runner-lifecycle-v0.24.12) (2026-12-28)

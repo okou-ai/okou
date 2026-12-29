@@ -37,8 +37,9 @@ content, links and code untouched.
 ### Inline HTML, colors and math
 
 - Render a plain `<br>` as a line break including in tables. Support paired
-  `<b>` / `<strong>`, `<i>` / `<em>`, `<s>` / `<del>`,
-  [superscript and subscript](../shared/foundations.md#registered-typography-exceptions)
+  `<b>` / `<strong>`, `<i>` / `<em>`, `<s>` / `<del>`, superscript `<sup>`,
+  subscript `<sub>`, and footnote references (`75%` of surrounding text size
+  with raised or lowered baseline),
   and Medium monospace `<kbd>`. Keep unknown, unsafe, escaped or malformed
   markup and code literal.
 - Follow a standalone `#RRGGBB` in prose or a single-token inline code span

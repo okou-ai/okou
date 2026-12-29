@@ -128,7 +128,7 @@ private struct ComposerConnectorDirectoryContent: View {
               .lineLimit(1)
             if let saved {
               if snapshot.reconnectAccountIDs(for: saved).isEmpty {
-                Text("Manage accounts")
+                Text("Manage accounts", tableName: "Connectors")
                   .font(.okou(.footnote))
                   .foregroundStyle(OkouColor.mutedForeground)
               } else {

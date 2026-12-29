@@ -121,7 +121,7 @@ function mockPendingGrant() {
   });
 }
 
-test("picking a longer tool grant answers every copy of that request and no other", async () => {
+test("selecting a duration waits for Allow before answering copies of the same tool request", async () => {
   const requestId = crypto.randomUUID();
   const target = grantTarget();
   const url = memberConfirmationUrl(requestId, RUN_THREAD_ID, target);
@@ -154,14 +154,18 @@ test("picking a longer tool grant answers every copy of that request and no othe
   const copy = within(cards[2]!);
   await findEnabledButton("Allow for 1 hour", cards[0]!);
   await findEnabledButton("Allow for 1 hour", cards[1]!);
-  click(await findEnabledButton("More options", cards[0]!));
+  const group = within(cards[0]!).getByRole("group", {
+    name: "Review permissions",
+  });
+  expect(queryButton("Deny", group)).toBeEnabled();
+  click(await findEnabledButton("More options", group));
   const week = await screen.findByText("7 days");
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 
   click(week);
   expect(answers).toStrictEqual([]);
-  click(await findEnabledButton("Allow for 7 days", cards[0]!));
+  click(await findEnabledButton("Allow for 7 days", group));
   await copy.findByText("Allowed");
   expect(answers).toMatchObject([
     {
@@ -846,6 +850,9 @@ test("allowing one Gmail request once leaves the other request unanswered", asyn
   const first = within(cards[0]!);
   const second = within(cards[1]!);
   await findEnabledButton("Allow once", cards[0]!);
+  const group = first.getByRole("group", { name: "Review permissions" });
+  expect(queryButton("Deny", group)).toBeEnabled();
+  expect(queryButton("Allow once", group)).toBeEnabled();
   expect(queryButton("Allow once", cards[1]!)).toBeNull();
 
   secondForm.resolve();

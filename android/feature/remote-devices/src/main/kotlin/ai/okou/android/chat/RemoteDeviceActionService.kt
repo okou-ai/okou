@@ -101,7 +101,14 @@ interface RemoteDeviceActionService {
 
     suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState
 
-    suspend fun approveRemoteConnection(threadId: String, deviceId: String): ApprovedRemoteDevice
+    /**
+     * Both grant methods must call [requireCurrent] immediately before the authenticated request.
+     */
+    suspend fun approveRemoteConnection(
+        threadId: String,
+        deviceId: String,
+        requireCurrent: () -> Unit,
+    ): ApprovedRemoteDevice
 
     suspend fun approveRemoteDeviceService(
         deviceId: String,
@@ -109,6 +116,7 @@ interface RemoteDeviceActionService {
         threadId: String,
         duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
         batch: RemoteDeviceRequest? = null,
+        requireCurrent: () -> Unit,
     )
 }
 
@@ -131,10 +139,12 @@ class CanonicalRemoteDeviceActionService(
     override suspend fun approveRemoteConnection(
         threadId: String,
         deviceId: String,
+        requireCurrent: () -> Unit,
     ): ApprovedRemoteDevice {
         reverify()
         return transport
             .write(service) {
+                requireCurrent()
                 approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
             }
             .toDomain()
@@ -146,10 +156,12 @@ class CanonicalRemoteDeviceActionService(
         threadId: String,
         duration: RemoteDeviceDuration,
         batch: RemoteDeviceRequest?,
+        requireCurrent: () -> Unit,
     ) {
         reverify()
         if (batch != null) {
             transport.writeNoContent(service) {
+                requireCurrent()
                 approveRemoteBatch(
                     it,
                     ApproveRemoteBatchRequest(
@@ -164,6 +176,7 @@ class CanonicalRemoteDeviceActionService(
             return
         }
         transport.writeNoContent(service) {
+            requireCurrent()
             setRemoteDeviceServiceAccess(
                 it,
                 deviceId,

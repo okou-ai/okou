@@ -30,6 +30,16 @@ import { androidPushRegistrationsContract } from "../../contracts/android-push-r
 import { remoteDevicesContract } from "../../contracts/remote-devices";
 
 describe("selected Kotlin wire generation", () => {
+  it("keeps a nullable reflection inside a non-null Retrofit response", () => {
+    const files = renderKotlinFiles();
+    expect(files.get("CanonicalApi.kt")).toContain(
+      "Response<ForYouReflection>",
+    );
+    expect(files.get("ApiModels.kt")).toContain(
+      "value class ForYouReflection(val value: ForYouReflectionValue?)",
+    );
+  });
+
   it("binds native banking status and mutations to the current workspace contract", () => {
     const files = renderKotlinFiles();
     const api = files.get("CanonicalApi.kt");

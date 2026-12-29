@@ -39,8 +39,8 @@ function skill(slug: string, version: number) {
   };
 }
 
-function tokenAuth(name: string, scheme = "Bearer") {
-  return { headers: { Authorization: `${scheme} \${{ secrets.${name} }}` } };
+function tokenAuth(name: string) {
+  return { headers: { Authorization: `Bearer \${{ secrets.${name} }}` } };
 }
 
 function gmailForwardEntry() {
@@ -225,60 +225,7 @@ function catalogs(gmailForward: boolean) {
           ],
         },
       },
-      {
-        ...notion,
-        firewall: {
-          billable: false,
-          categories: null,
-          defaultAllowed: ["read_content"],
-          defaultUnknownPolicy: "deny",
-          apis: [
-            {
-              base: "https://files.notion.com",
-              auth: tokenAuth("NOTION_TOKEN"),
-              permissions: [
-                { name: "read_content", rules: ["GET /files/{id}"] },
-              ],
-            },
-            {
-              base: "https://api.notion.com",
-              auth: tokenAuth("NOTION_TOKEN"),
-              permissions: [
-                { name: "read_page", rules: ["GET /v1/pages/{id}"] },
-                { name: "read_content", rules: ["GET /v1/blocks/{id}"] },
-              ],
-            },
-          ],
-          servers: [
-            ...["tasks", "notes"].map((id) => {
-              return {
-                id,
-                transport: "streamable-http",
-                endpoint: "https://mcp.notion.com/" + id,
-                auth: tokenAuth("NOTION_TOKEN"),
-                ...(id === "tasks" ? { permissions: [] } : {}),
-              };
-            }),
-            {
-              id: "comments",
-              transport: "streamable-http",
-              endpoint: "https://mcp.notion.com/comments",
-              auth: tokenAuth("NOTION_TOKEN", "Token"),
-              permissions: [
-                { name: "read_comment", defaultPolicy: "allow" },
-                { name: "read_page", defaultPolicy: "deny" },
-              ],
-            },
-            {
-              id: "pages",
-              transport: "streamable-http",
-              endpoint: "https://mcp.notion.com/mcp",
-              auth: tokenAuth("NOTION_TOKEN"),
-              permissions: [{ name: "read_page", defaultPolicy: "deny" }],
-            },
-          ],
-        },
-      },
+      notion,
     ],
   };
   return { baseline, candidate };
