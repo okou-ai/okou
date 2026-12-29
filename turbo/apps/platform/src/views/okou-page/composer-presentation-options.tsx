@@ -1,5 +1,4 @@
-import { FileChartColumn, GalleryHorizontalEnd, Monitor } from "lucide-react";
-import { cn } from "@okouai/ui/lib/utils";
+import { FileChartColumn, GalleryHorizontalEnd } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -23,14 +22,21 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
-const TRIGGER_CLASS =
-  "h-8 w-auto min-w-6 justify-center gap-1 rounded-none border-transparent border-l-control-border bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent @max-[12.5rem]/task:px-1 @max-[22rem]/task:[&>[data-slot=select-icon]]:hidden task-wide:rounded-lg task-wide:border-l-transparent task-wide:px-2 [&>[data-slot=select-icon]>svg]:size-3";
+interface PresentationOptionsProps {
+  readonly signals: ComposerSignals;
+  readonly inMenu: boolean;
+}
+
+function triggerClass(inMenu: boolean) {
+  return inMenu
+    ? "h-auto min-h-11 min-w-0 gap-3 border-transparent bg-transparent px-2 hover:bg-state-hover disabled:hover:bg-transparent"
+    : "h-8 w-auto min-w-8 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent [&>[data-slot=select-icon]>svg]:size-3";
+}
 
 export function ComposerPresentationOptions({
   signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
+  inMenu,
+}: PresentationOptionsProps) {
   const mode = useGet(signals.create.mode$);
   if (mode !== "presentation") {
     return null;
@@ -38,17 +44,16 @@ export function ComposerPresentationOptions({
 
   return (
     <>
-      <PresentationFormatSelect signals={signals} />
-      <PresentationSlideCountSelect signals={signals} />
+      <PresentationFormatSelect signals={signals} inMenu={inMenu} />
+      <PresentationSlideCountSelect signals={signals} inMenu={inMenu} />
     </>
   );
 }
 
 function PresentationFormatSelect({
   signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
+  inMenu,
+}: PresentationOptionsProps) {
   const { t } = useTranslation();
   const preference = useLoadable(presentationFormatPreference$);
   const lockedToHtmlLoadable = useLastLoadable(
@@ -82,27 +87,28 @@ function PresentationFormatSelect({
     : (selected ??
       (preference.state === "hasData" ? preference.data : null) ??
       "html");
-  const FormatIcon = format === "html" ? Monitor : FileChartColumn;
+  const label = t(($) => {
+    return $.chat.taskChips.visualization.outputFormat;
+  });
   const selectTrigger = (
     <SelectTrigger
       disabled={lockedToHtml}
-      aria-label={t(($) => {
-        return $.chat.taskChips.visualization.outputFormat;
-      })}
+      aria-label={label}
       aria-description={lockedToHtml ? htmlOnlyHint : undefined}
-      className={TRIGGER_CLASS}
+      className={triggerClass(inMenu)}
     >
-      <SelectValue className="@max-[9.5rem]/task:sr-only" />
-      <FormatIcon
-        aria-hidden
-        className="size-4 shrink-0 @min-[7rem]/task:hidden"
+      {inMenu && (
+        <>
+          <FileChartColumn
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="shrink-0">{label}</span>
+        </>
+      )}
+      <SelectValue
+        className={inMenu ? "text-right text-muted-foreground" : undefined}
       />
-      <span
-        aria-hidden
-        className="hidden truncate @min-[7rem]/task:@max-[9.5rem]/task:block"
-      >
-        {format.toUpperCase()}
-      </span>
     </SelectTrigger>
   );
   return (
@@ -120,7 +126,11 @@ function PresentationFormatSelect({
         disabled={!lockedToHtml}
         delay={200}
         side="top"
-        render={<span className="inline-flex min-w-0">{selectTrigger}</span>}
+        render={
+          <span className={inMenu ? "flex" : "inline-flex"}>
+            {selectTrigger}
+          </span>
+        }
       >
         <p className="text-xs">{htmlOnlyHint}</p>
       </TooltipHint>
@@ -160,9 +170,8 @@ function PresentationFormatSelect({
 
 function PresentationSlideCountSelect({
   signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
+  inMenu,
+}: PresentationOptionsProps) {
   const { t } = useTranslation();
   const slideCount = useGet(signals.create.presentationSlideCount$);
   const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
@@ -190,7 +199,9 @@ function PresentationSlideCountSelect({
     };
   });
 
-  const compactCount = slideCount === null ? "8" : slideCount.replace("-", "–");
+  const label = t(($) => {
+    return $.chat.composer.create.slideCount;
+  });
   return (
     <Select
       items={items}
@@ -199,20 +210,18 @@ function PresentationSlideCountSelect({
         detach(selectSlideCount(value, viewSignal), Reason.DomCallback);
       }}
     >
-      <SelectTrigger
-        aria-label={t(($) => {
-          return $.chat.composer.create.slideCount;
-        })}
-        className={cn(TRIGGER_CLASS, "rounded-r-lg")}
-      >
+      <SelectTrigger aria-label={label} className={triggerClass(inMenu)}>
+        {inMenu && (
+          <>
+            <GalleryHorizontalEnd
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <span className="shrink-0">{label}</span>
+          </>
+        )}
         <SelectValue
-          className={
-            slideCount === "auto"
-              ? "@max-[7rem]/task:sr-only"
-              : slideCount
-                ? "@max-[12rem]/task:sr-only"
-                : "@max-[10rem]/task:sr-only"
-          }
+          className={inMenu ? "text-right text-muted-foreground" : undefined}
           placeholder={t(
             ($) => {
               return $.chat.composer.create.slideCountRange;
@@ -220,25 +229,6 @@ function PresentationSlideCountSelect({
             { range: "8" },
           )}
         />
-        {slideCount && (
-          <GalleryHorizontalEnd
-            aria-hidden
-            className="size-4 shrink-0 @min-[7rem]/task:hidden"
-          />
-        )}
-        {slideCount !== "auto" && (
-          <span
-            aria-hidden
-            className={cn(
-              "hidden truncate",
-              slideCount
-                ? "@min-[7rem]/task:@max-[12rem]/task:block"
-                : "@max-[10rem]/task:block",
-            )}
-          >
-            {compactCount}
-          </span>
-        )}
       </SelectTrigger>
       <SelectContent side="top" align="start">
         {items.map((item) => {

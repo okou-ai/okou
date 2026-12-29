@@ -17,7 +17,10 @@ import {
   type SocialFormat,
 } from "@okouai/core/social-image-templates";
 import type { ComposerCreateSignals } from "../../signals/okou-page/composer-create.ts";
-import { ComposerImageDrawer } from "./composer-image-drawer.tsx";
+import {
+  ComposerOptionsDrawer,
+  type ComposerOptionLayout,
+} from "./composer-options-drawer.tsx";
 
 const platforms = Object.freeze([
   ...new Set(
@@ -47,19 +50,6 @@ function PlatformIcon({
       src={`${SOCIAL_IMAGE_BASE}/platforms/${platform.toLowerCase()}.png`}
     />
   );
-}
-
-// Use small whole numbers where possible. Some platform covers are specified
-// in rounded pixels, for which a decimal ratio is more legible on a phone.
-function compactRatio({ width, height }: SocialFormat) {
-  let a: number = width;
-  let b: number = height;
-  while (b) {
-    [a, b] = [b, a % b];
-  }
-  return Math.max(width, height) / a <= 16
-    ? `${width / a}:${height / a}`
-    : `${Number((width / height).toFixed(2))}:1`;
 }
 
 function FormatGlyph({ format }: { readonly format: SocialFormat }) {
@@ -167,11 +157,12 @@ function FormatOptions({
 
 export function ComposerImageSize({
   create,
-  mobile,
+  layout,
 }: {
   readonly create: ComposerCreateSignals;
-  readonly mobile: boolean;
+  readonly layout: ComposerOptionLayout;
 }) {
+  const mobile = layout === "drawer";
   const { t } = useTranslation();
   const selected = useGet(create.imageSize$);
   const selectPlatform = useSet(create.selectImagePlatform$);
@@ -188,29 +179,23 @@ export function ComposerImageSize({
     <button
       type="button"
       aria-label={`${label} · ${value}`}
-      className="flex h-8 min-w-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-r-lg border-l border-control-border px-1 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover @min-[11rem]/task:px-2 task-wide:gap-1.5 task-wide:rounded-lg task-wide:border-transparent"
+      className={cn(
+        "flex min-w-0 items-center rounded-lg px-2 text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover",
+        layout === "inline"
+          ? "h-8 shrink-0 gap-1 text-xs"
+          : "min-h-11 w-full gap-3 text-sm",
+      )}
     >
-      <span className="hidden @max-[6.5rem]/task:block @min-[12.5rem]/task:block">
-        {selected ? (
-          <PlatformIcon platform={selected.platform} />
-        ) : (
-          <Scaling aria-hidden className="size-4" />
-        )}
-      </span>
-      <span className="hidden @min-[15rem]/task:inline">
-        {selected ? dimensions(selected) : auto}
-      </span>
-      <span className="hidden @min-[6.5rem]/task:@max-[15rem]/task:inline">
-        {selected
-          ? compactRatio(selected)
-          : t(($) => {
-              return $.chat.composer.create.slideCountAuto;
-            })}
-      </span>
-      <ChevronDown
-        className="hidden size-3 shrink-0 opacity-70 task-wide:block"
-        aria-hidden
-      />
+      {selected ? (
+        <PlatformIcon platform={selected.platform} />
+      ) : (
+        <Scaling aria-hidden className="size-4 shrink-0" />
+      )}
+      {layout !== "inline" && (
+        <span className="mr-auto shrink-0 text-foreground">{label}</span>
+      )}
+      <span className="truncate">{selected ? dimensions(selected) : auto}</span>
+      <ChevronDown aria-hidden className="size-3.5 shrink-0 opacity-70" />
     </button>
   );
   const options = <FormatOptions create={create} mobile={mobile} auto={auto} />;
@@ -220,13 +205,13 @@ export function ComposerImageSize({
     }
   }
   return mobile ? (
-    <ComposerImageDrawer
+    <ComposerOptionsDrawer
       label={label}
       trigger={trigger}
       onOpenChange={onOpenChange}
     >
       {options}
-    </ComposerImageDrawer>
+    </ComposerOptionsDrawer>
   ) : (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger render={trigger} />

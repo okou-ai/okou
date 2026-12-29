@@ -2585,6 +2585,9 @@
       "inMotion": "光の動き",
       "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
+      "taskSettings": "{{task}}の設定",
+      "imageModel": "画像モデル",
+      "switchTask": "タスクを切り替え",
       "removeTask": "{{task}}を削除",
       "shelf": {
         "document": "ドキュメントのテンプレート",

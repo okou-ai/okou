@@ -2585,6 +2585,9 @@
       "inMotion": "Dalam Gerak",
       "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
+      "taskSettings": "Pengaturan {{task}}",
+      "imageModel": "Model gambar",
+      "switchTask": "Ganti tugas",
       "removeTask": "Hapus {{task}}",
       "shelf": {
         "document": "Templat dokumen",

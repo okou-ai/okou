@@ -2605,6 +2605,9 @@
       "inMotion": "In Motion",
       "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
+      "taskSettings": "{{task}} settings",
+      "imageModel": "Image model",
+      "switchTask": "Switch task",
       "removeTask": "Remove {{task}}",
       "shelf": {
         "document": "Document templates",

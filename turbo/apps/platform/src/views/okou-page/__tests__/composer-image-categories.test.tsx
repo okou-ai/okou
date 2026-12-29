@@ -454,20 +454,25 @@ test("Escape cancels browsing and Auto clears the chosen size", async () => {
   });
 });
 
-test("on mobile the model and size open independently and show the selected ratio", async () => {
+test("mobile Image settings group the model and size and reset size on removal", async () => {
   mockSmallTemplateCatalog(context);
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });
   await setupImagePage(true, "/?compose=1");
   await openCreateTab("Image");
-  const model = await findAction("button", "Image generation");
+  expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
+  click(await findAction("button", "Image settings"));
+  const settings = await screen.findByRole("dialog", {
+    name: "Image settings",
+  });
+  const model = await findAction("button", "Image model", settings);
   await waitFor(() => {
     expect(model).toBeEnabled();
   });
   click(model);
   const drawer = within(
-    await screen.findByRole("dialog", { name: "Image generation" }),
+    await screen.findByRole("dialog", { name: "Image model" }),
   );
   click(drawer.getByText("Qwen Image 3"));
   await waitFor(() => {
@@ -482,10 +487,11 @@ test("on mobile the model and size open independently and show the selected rati
     "button",
     "Image size · Instagram · 1080 × 1350",
   );
-  expect(selected).toHaveTextContent("4:5");
+  expect(selected).toHaveTextContent("1080 × 1350");
   expect(model).toHaveTextContent("Qwen Image 3");
   click(await findAction("button", "Remove Image"));
   await openCreateTab("Image");
+  click(await findAction("button", "Image settings"));
   await findAction("button", "Image size · Auto size");
 });
 

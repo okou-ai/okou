@@ -493,11 +493,12 @@ box that cannot hold it, and controls that belong to the same row stop
 expanding at different widths. Controls size against one rule,
 `composer-wide` — `@container composer (width >= 600px)`.
 
-Keep the task and its parameters on the action row with Send. The space
-remaining between the project and the trailing actions is a nested query
-container (`@container/task`). Shorten labels or switch to icons inside that
-space, preserving accessible names and the full choices in the menus. The
-trigger follows its container even when its portalled menu follows the viewport.
+Keep the active task on the same row as Send. The space between the project
+and trailing actions is a nested query container (`@container/task`). Image and
+Presentation show inline options when both `composer-wide` and `task-wide`
+apply. In tighter spaces, one task button opens the options, task switcher
+and removal action. The menu uses a drawer on phones and a popover in narrow
+desktop panels.
 
 `@container/composer` sits on the group around the card, not on the card, so
 the surfaces rendered beside it at the same width — the model-scope notice, the

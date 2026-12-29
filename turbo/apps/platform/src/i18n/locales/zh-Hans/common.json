@@ -2585,6 +2585,9 @@
       "inMotion": "流动光影",
       "motionBadge": "动态",
       "presentationTemplates": "演示稿模板",
+      "taskSettings": "{{task}}设置",
+      "imageModel": "图片模型",
+      "switchTask": "切换任务",
       "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文档模板",

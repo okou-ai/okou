@@ -2605,6 +2605,9 @@
       "inMotion": "गतिमान दृश्य",
       "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
+      "taskSettings": "{{task}} की सेटिंग",
+      "imageModel": "इमेज मॉडल",
+      "switchTask": "टास्क बदलें",
       "removeTask": "{{task}} हटाएँ",
       "shelf": {
         "document": "दस्तावेज़ टेम्पलेट",

@@ -2644,6 +2644,9 @@
       "inMotion": "En mouvement",
       "motionBadge": "Animé",
       "presentationTemplates": "Modèles de présentation",
+      "taskSettings": "Paramètres de {{task}}",
+      "imageModel": "Modèle d’image",
+      "switchTask": "Changer de tâche",
       "removeTask": "Retirer {{task}}",
       "shelf": {
         "document": "Modèles de documents",
