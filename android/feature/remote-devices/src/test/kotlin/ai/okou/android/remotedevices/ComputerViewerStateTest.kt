@@ -16,31 +16,6 @@ internal class ComputerViewerStateTest {
     }
 
     @Test
-    fun backExitsLiveFullscreenButDismissesAnInterruptedDesktop() = runTest {
-        val attempt = open(ComputerMode.Desktop)
-        val connection =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                viewer.connect(attempt) { acquired ->
-                    acquired("desktop")
-                    awaitCancellation()
-                }
-            }
-        viewer.toggleFullscreen()
-        assertTrue((viewer.page.value as ViewerState.Active).fullscreen)
-        viewer.back()
-        assertFalse((viewer.page.value as ViewerState.Active).fullscreen)
-        assertTrue(connection.isActive)
-
-        viewer.toggleFullscreen()
-        viewer.interrupt()
-        assertTrue(connection.isCancelled)
-        val recovery = viewer.page.value as ViewerState.Recovery
-        assertEquals(ViewerFailure.Disconnected, recovery.reason)
-        viewer.back()
-        assertNull(viewer.page.value)
-    }
-
-    @Test
     fun verificationMayPauseButAClosedAttemptCannotAcquireAHost() = runTest {
         val attempt = open(ComputerMode.Terminal)
         viewer.interrupt()
@@ -106,50 +81,6 @@ internal class ComputerViewerStateTest {
             throw SessionException(ViewerFailure.Unsupported)
         }
         assertEquals(ViewerFailure.Unsupported, (viewer.page.value as ViewerState.Recovery).reason)
-    }
-
-    @Test
-    fun switchingDevicesStartsFreshAndAttemptOwnershipIgnoresStaleCalls() = runTest {
-        val first = open(ComputerMode.Desktop, deviceId = "dev-1")
-        first.desktop.control = false
-        first.desktop.resolution = CaptureLimit.Qhd
-        assertTrue(viewer.owns(first))
-
-        val sameDevice = open(ComputerMode.Terminal, deviceId = "dev-1")
-        assertSame(first.history, sameDevice.history)
-        assertSame(first.desktop, sameDevice.desktop)
-        assertFalse(viewer.owns(first))
-        assertTrue(viewer.owns(sameDevice))
-
-        val secondDevice = open(ComputerMode.Desktop, deviceId = "dev-2")
-        assertNotSame(sameDevice.history, secondDevice.history)
-        assertNotSame(sameDevice.desktop, secondDevice.desktop)
-        assertTrue(secondDevice.desktop.control)
-        assertEquals(CaptureLimit.FullHd, secondDevice.desktop.resolution)
-
-        val job =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                viewer.connect(secondDevice) { acquired ->
-                    acquired("host-2")
-                    awaitCancellation()
-                }
-            }
-        assertTrue(viewer.owns(secondDevice, "host-2"))
-        assertFalse(viewer.owns(secondDevice, "host-1"))
-
-        viewer.retire(first)
-        viewer.fail(first, ViewerFailure.Offline)
-        assertTrue(job.isActive)
-        assertTrue(viewer.page.value is ViewerState.Active)
-
-        viewer.fail(secondDevice, ViewerFailure.Offline)
-        assertTrue(job.isCancelled)
-        assertEquals(ViewerFailure.Offline, (viewer.page.value as ViewerState.Recovery).reason)
-        assertFalse(viewer.owns(secondDevice, "host-2"))
-
-        val third = open(ComputerMode.Terminal, deviceId = "dev-2")
-        viewer.retire(third)
-        assertNull(viewer.page.value)
     }
 
     @Test

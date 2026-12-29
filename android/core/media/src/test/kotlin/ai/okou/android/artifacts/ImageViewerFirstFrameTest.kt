@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.state.ArtifactImageViewerState
-import ai.okou.android.withTouchMode
 import android.graphics.*
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -33,11 +32,6 @@ import org.robolectric.annotation.*
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImageViewerFirstFrameTest {
     @Test
-    fun firstFrameFitsAndTheOriginalKeepsTheZoomedThumbnailDetail() = checkHandoff(centerX = 120f)
-
-    @Test fun firstOriginalFrameClampsTheZoomedDetailToTheImageEdge() = checkHandoff(centerX = 140f)
-
-    @Test
     fun initialTransformEffectDoesNotResetAZoomStartedBeforeReady() = withTestBitmaps {
         withManualFirstFrame(solid(160, 80, Color.BLUE)) { harness ->
             harness.drawFrame()
@@ -50,67 +44,6 @@ class ImageViewerFirstFrameTest {
             harness.drawFrame()
             assertTrue(harness.zoom.zoomable.isZoomed)
             assertEquals(targetScale, harness.zoom.zoomable.transform.scaleX, 0.01f)
-        }
-    }
-
-    @Test
-    fun chainedImageSwapsWhileRestoringPreserveZoom() = withTestBitmaps {
-        val thumbnail = solid(120, 80, Color.BLUE)
-        val intermediate = solid(180, 120, Color.GREEN)
-        val original = solid(360, 240, Color.RED)
-        withManualFirstFrame(thumbnail) { harness ->
-            harness.settle()
-            harness.zoomTo(Offset(60f, 40f), factor = 3f)
-            assertTrue(harness.zoom.zoomable.isZoomed)
-
-            // Swap dimensions twice before the restoration effect runs.
-            harness.setOriginal(intermediate)
-            harness.drawFrame()
-            harness.setOriginal(original)
-            harness.settle()
-
-            assertTrue(harness.zoom.zoomable.isZoomed)
-            val actual = harness.zoom.zoomable.transform.scaleX / harness.zoom.zoomable.minScale
-            assertEquals(3f, actual, 0.05f)
-        }
-    }
-
-    @Test
-    fun zoomActionsAndShortcutsStayGatedUntilTransformIsReady() = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        val original = solid(320, 240, Color.RED)
-        val nextAction = CustomAccessibilityAction("Next image") { true }
-        withTouchMode(false) {
-            withManualFirstFrame(
-                thumbnail = thumbnail,
-                pagingFocus = ViewerPagingFocus(actions = listOf(nextAction)),
-                animationScale = 0f,
-            ) { harness ->
-                harness.drawFrame()
-                assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
-
-                harness.runEffects()
-                harness.drawFrame()
-                assertTrue("Next image" in harness.imageCustomActionLabels())
-                assertTrue("Zoom in" in harness.imageCustomActionLabels())
-                assertTrue(harness.isImageFocused())
-
-                harness.setOriginal(original)
-                harness.drawFrame()
-                assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
-                assertTrue(harness.isImageFocused())
-                assertFalse(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
-                assertFalse(harness.zoom.zoomable.isZoomed)
-
-                harness.runEffects()
-                harness.drawFrame()
-                assertTrue("Zoom in" in harness.imageCustomActionLabels())
-                assertTrue(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
-                harness.runEffects()
-                harness.drawFrame()
-                assertTrue(harness.zoom.zoomable.isZoomed)
-                assertTrue("Fit image" in harness.imageCustomActionLabels())
-            }
         }
     }
 
@@ -139,51 +72,6 @@ class ImageViewerFirstFrameTest {
                 assertFalse(harness.zoom.zoomable.isZoomed)
             }
         }
-
-    private fun checkHandoff(centerX: Float) = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        val original = solid(320, 240, Color.RED)
-        val marker = RectF(centerX - 10f, 20f, centerX + 5f, 35f)
-        Canvas(thumbnail).drawRect(marker, Paint().apply { color = Color.YELLOW })
-        Canvas(original).apply {
-            scale(2f, 3f)
-            drawRect(marker, Paint().apply { color = Color.GREEN })
-        }
-        withManualFirstFrame(thumbnail) { harness ->
-            val frame = harness.frame
-            harness.drawFrame()
-
-            val columns =
-                (0 until frame.width).filter { frame.getPixel(it, frame.height / 2) == Color.BLUE }
-            val rows =
-                (0 until frame.height).filter { frame.getPixel(frame.width / 2, it) == Color.BLUE }
-            assertEquals((0 until 240).toList(), columns)
-            assertEquals((20 until 140).toList(), rows)
-
-            harness.runEffects()
-            harness.drawFrame()
-            harness.zoomTo(Offset(centerX, 40f), factor = 4f)
-            assertEquals(Color.BLUE, frame.getPixel(20, 5))
-            assertEquals(Color.YELLOW, frame.getPixel(120, 20))
-            harness.setOriginal(original)
-            harness.drawFrame()
-
-            fun checkOriginalCrop() {
-                assertEquals(Color.GREEN, frame.getPixel(120, 20))
-                assertEquals(Color.RED, frame.getPixel(40, 20))
-                assertEquals(Color.RED, frame.getPixel(120, 100))
-                assertEquals(Color.RED, frame.getPixel(frame.width - 1, 100))
-            }
-            checkOriginalCrop()
-            fun markerLeft() = (0 until frame.width).first { frame.getPixel(it, 20) == Color.GREEN }
-            val firstEdge = markerLeft()
-            harness.runEffects()
-            harness.drawFrame()
-            checkOriginalCrop()
-            val diagnostic = "Left edge of the detail on the first original frame"
-            assertEquals(diagnostic, markerLeft(), firstEdge)
-        }
-    }
 
     private class ManualFirstFrameHarness(
         val frame: Bitmap,

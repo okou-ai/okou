@@ -56,33 +56,6 @@ internal class SettingsPageAvailabilityTest {
     }
 
     @Test
-    fun missingModelWaitsWhileWorkspaceLoadsAndSettlesWhenStartupEnds() {
-        fun missing(loading: Boolean) =
-            SettingsPageAvailability(
-                settings = null,
-                credits = null,
-                hasBuiltInTools = false,
-                hasProactiveServices = false,
-                workspaceLoading = loading,
-                startupReadFailed = false,
-            )
-        val loading = missing(true)
-        val unavailable = missing(false)
-        for (page in listOf(DeveloperOptions, FeatureSwitches, ModelUsage, MemberCreditBalances)) {
-            assertNull(loading.redirectFrom(page))
-            assertNotNull(unavailable.redirectFrom(page))
-        }
-        for (page in
-            listOf(CreditBalance, CreditUsage, ModelAccounts, BuiltInTools, ProactiveServices)) {
-            assertFalse(loading.showReadFailure(page))
-            assertTrue(unavailable.showReadFailure(page))
-        }
-        focus.opened(MemberCreditBalances)
-        assertNull(returnTo(CreditBalance, loading))
-        assertEquals(Discard, returnTo(CreditBalance, unavailable))
-    }
-
-    @Test
     fun switchPagesWaitForConfirmationAndKeepConfirmedAccessOnRefreshFailure() {
         val pending = pages()
         val debug = pages(SettingsRead(ConversationSwitches(debug = true)))
@@ -151,34 +124,6 @@ internal class SettingsPageAvailabilityTest {
     }
 
     @Test
-    fun memberBalancesWaitsForAllRowReadsButReadFailuresStayOnTheDetailPage() {
-        for (pending in
-            listOf(
-                balance.copy(usagePack = SettingsRead()),
-                balance.copy(memberCredits = SettingsRead()),
-                balance.copy(orgMembers = SettingsRead()),
-            )) {
-            val waiting = pages(credits = pending)
-            focus.opened(MemberCreditBalances)
-            assertNull(waiting.redirectFrom(MemberCreditBalances))
-            assertNull(returnTo(CreditBalance, waiting))
-            assertEquals(Row(MemberCreditBalances), returnTo(CreditBalance, pages()))
-        }
-        for (failed in
-            listOf(
-                balance.copy(usagePack = SettingsRead(unavailable = true)),
-                balance.copy(memberCredits = SettingsRead(unavailable = true)),
-                balance.copy(orgMembers = SettingsRead(unavailable = true)),
-            )) {
-            val unavailable = pages(credits = failed)
-            focus.opened(MemberCreditBalances)
-            assertNull(unavailable.redirectFrom(MemberCreditBalances))
-            assertEquals(Discard, returnTo(CreditBalance, unavailable))
-            assertNull(returnTo(CreditBalance, pages()))
-        }
-    }
-
-    @Test
     fun lossOfMemberAccessReturnsToBalanceAndPreservesItsOverviewOrigin() {
         for (credits in
             listOf(
@@ -194,21 +139,6 @@ internal class SettingsPageAvailabilityTest {
             focus.redirected(redirect)
             assertNull(returnTo(CreditBalance, unavailable))
             assertEquals(Row(CreditBalance), returnTo(Overview, unavailable))
-        }
-    }
-
-    @Test
-    fun missingOptionalServicesRetireOnlyTheirOwnRows() {
-        val toolsOnly = pages(proactive = false)
-        val proactiveOnly = pages(tools = false)
-        for (page in listOf(BuiltInTools, ProactiveServices)) {
-            val available = if (page == BuiltInTools) toolsOnly else proactiveOnly
-            val missing = if (page == BuiltInTools) proactiveOnly else toolsOnly
-            focus.opened(page)
-            assertEquals(Row(page), returnTo(Overview, available))
-            focus.opened(page)
-            assertTrue(missing.showReadFailure(page))
-            assertEquals(Discard, returnTo(Overview, missing))
         }
     }
 

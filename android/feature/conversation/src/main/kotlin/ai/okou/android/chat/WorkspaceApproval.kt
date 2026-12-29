@@ -96,6 +96,8 @@ private val readOperations =
         "read_slide_page",
         "read_slide_page_thumbnail",
         "get_document",
+        "read_doc",
+        "get_values",
         "get_spreadsheet",
         "get_presentation",
     )
@@ -121,6 +123,10 @@ fun McpElicitationPayload.workspaceApproval(
             "google-workspace-drive-mcp" -> "_googleDriveOAuthRemediation"
             "google-slides",
             "google-workspace-slides-mcp" -> "_googleSlidesOAuthRemediation"
+            "google-docs",
+            "google-workspace-docs-mcp" -> "_googleDocsOAuthRemediation"
+            "google-sheets",
+            "google-workspace-sheets-mcp" -> "_googleSheetsOAuthRemediation"
             else -> "_googleOAuthRemediation"
         }
     if (switches[rollout] != true) return null

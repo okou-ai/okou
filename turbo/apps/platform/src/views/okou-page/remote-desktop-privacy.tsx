@@ -10,7 +10,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { ShieldCheck } from "lucide-react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   privacyStyles,
@@ -171,6 +171,7 @@ export function PrivacyChoices({
         <DropdownMenuSubTrigger>
           <ShieldCheck />
           {label}
+          <ChevronRight aria-hidden className="ml-auto text-muted-foreground" />
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
       </DropdownMenuSub>

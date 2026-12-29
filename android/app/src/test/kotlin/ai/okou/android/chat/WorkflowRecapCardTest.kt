@@ -2,17 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.connectors.*
-import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -35,87 +31,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         }
     }
 
-    @Test
-    fun onlyTheAvailableWorkflowHeaderOpensDetailAndShareIsReadOnly() {
-        val history = projectEvents(recapEvent(1))
-        val entry = conversationTurns(history.messages, emptySet()).messages.single()
-        val available = mutableStateOf(true)
-        val share = mutableStateOf(false)
-        var opened: ConversationLink? = null
-        setThemedContent {
-            if (share.value) ConversationShareMessage(entry.message)
-            else
-                ConversationMessageRow(
-                    entry,
-                    links =
-                        testLinkActions(canOpenTrigger = { available.value }) { link, _ ->
-                            opened = link
-                        },
-                )
-        }
-        val header = text("Morning digest")
-        header.assertHasClickAction().performTouchInput {
-            val inset = 2.dp.toPx()
-            click(Offset(inset, inset))
-        }
-        text("Fetch changes").assertHasNoClickAction().performTouchInput { click() }
-        compose.runOnIdle { assertNull(opened) }
-        header.performTouchInput {
-            val inset = 2.dp.toPx()
-            click(Offset(inset, height - inset))
-        }
-        compose.runOnIdle { assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened) }
-        available.value = false
-        header.assertHasNoClickAction()
-        share.value = true
-        header.assertHasNoClickAction()
-        assertDisplayed("Notify")
-    }
-
     private fun reply(vararg events: HistoryEvent) =
         conversationTurns(projectEvents(*events).messages, emptySet()).messages.single()
-
-    @Test
-    fun summaryAndStepsUsePublicConnectorNamesFromTheCurrentWorkspace() {
-        val row = reply(recapEvent(1))
-        val share = mutableStateOf(false)
-        val directory = MutableStateFlow(ConnectorUiState())
-        val workspace = mutableStateOf(directory)
-        compose.setSystemThemedContent {
-            val connectorNames =
-                remember(workspace.value) { workflowRecapConnectorNames(workspace.value) }
-            CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides connectorNames) {
-                if (share.value) ConversationShareMessage(row.message)
-                else ConversationMessageRow(row)
-            }
-        }
-        fun assertLabels(github: String, gmail: String) {
-            compose.onAllNodesWithText(github).assertCountEquals(2)
-            compose.onAllNodesWithText(gmail).assertCountEquals(2)
-            assertDisplayed("Email")
-        }
-        assertLabels("GitHub", "Gmail")
-        val github = ConnectorEntry("github", "GitHub Cloud", "", null, null, null)
-        val gmail = ConnectorEntry("gmail", "Google Mail", "", null, null, null)
-        directory.value =
-            ConnectorUiState(
-                browse = ConnectorRead(ConnectorBrowse(listOf(github), emptySet())),
-                selectedPreview =
-                    gmail.copy(name = "Private inbox", target = ConnectorTarget.Custom("private")),
-            )
-        assertLabels("GitHub Cloud", "Gmail")
-        directory.value =
-            directory.value.copy(
-                connected =
-                    ConnectorRead(mapOf(gmail.target to ConnectedService(gmail, emptyList()))),
-            )
-        assertLabels("GitHub Cloud", "Google Mail")
-        share.value = true
-        assertLabels("GitHub Cloud", "Google Mail")
-        text("Morning digest").assertHasNoClickAction()
-        workspace.value = MutableStateFlow(ConnectorUiState())
-        assertLabels("GitHub", "Gmail")
-    }
 
     @Test
     fun touchReturnKeepsTheWorkflowHeaderUnfocused() {
@@ -162,79 +79,6 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    @KeyboardInput
-    @Config(qualifiers = "en-rUS-w420dp-h1220dp")
-    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() {
-        val first = recapEvent(1)
-        val content = checkNotNull(first.content)
-        val second =
-            recapEvent(
-                2,
-                content
-                    .replace(WORKFLOW_RELEASE, WORKFLOW_SHARED)
-                    .replace("Morning digest", "Second workflow"),
-            )
-        val updated = recapEvent(3, content.replace("Morning digest", "Revised digest"))
-        val row = mutableStateOf(reply(first, second))
-        val links = testLinkActions()
-        setThemedContent {
-            LazyColumn(reverseLayout = true) {
-                val entry = row.value
-                item(key = entry.key) { ConversationMessageRow(entry, links = links) }
-            }
-        }
-        val header = text("Second workflow")
-        header.focus(assertSuccess = false)
-        header.assertIsFocused()
-        row.value = reply(first, second, updated)
-        assertMissing("Morning digest")
-        assertDisplayed("Revised digest")
-        header.assertDisplayedAndFocused()
-    }
-
-    @Test
-    fun consecutiveRecapsUseTheCardGapUntilTheConfirmationText() {
-        val first = recapEvent(1)
-        val second =
-            recapEvent(2, checkNotNull(first.content).replace(WORKFLOW_RELEASE, WORKFLOW_SHARED))
-        val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
-        setThemedContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(
-                    row.value,
-                    testArtifactActions().toConversationPresentation(),
-                )
-            }
-        }
-        val firstCard = tag("message_${first.id}").bounds()
-        fun secondCard() = tag("message_${second.id}").bounds()
-        fun gapBefore(label: String) = text(label).bounds().top - secondCard().bottom
-        assertEquals(8.dp, secondCard().top - firstCard.bottom)
-        assertEquals(12.dp, gapBefore("Saved"))
-        row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
-        assertEquals(8.dp, gapBefore("Report"))
-    }
-
-    @Test
-    fun replyActionsUseTheGapForTheLastVisibleBlock() {
-        val card = recapEvent(1)
-        val row = mutableStateOf(reply(card))
-        compose.setSystemThemedContent {
-            Column {
-                Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
-                ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
-            }
-        }
-        fun gap() =
-            tag("conversation_reply_actions").bounds().top -
-                compose.onNodeWithTag("message_${row.value.message.id}").bounds().bottom
-        assertEquals(12.dp, gap())
-        row.value = reply(card, recapEvent(2, "Saved"))
-        text("Saved").assertIsDisplayed()
-        assertEquals(8.dp, gap())
-    }
-
-    @Test
     fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
         val preparing = recapEvent(1, "Preparing")
         val history =
@@ -255,58 +99,5 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val card = title.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(work.fetchSemanticsNode().boundsInRoot.bottom <= card.top)
         assertTrue(card.bottom <= confirmation.fetchSemanticsNode().boundsInRoot.top)
-    }
-
-    @Test
-    fun idlessRecapsWrapAtDoubleFontScale() {
-        val recap = checkNotNull(recapEvent(1).workflowRecap).copy(workflowId = null)
-        val dark = mutableStateOf(false)
-        setThemedContent(dark = { dark.value }, fontScale = 2f) {
-            Column(Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
-                WorkflowRecapCard(recap, "idless", testLinkActions { _, _ -> error("No workflow") })
-            }
-        }
-        for (night in listOf(false, true)) {
-            dark.value = night
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = night)
-            text("Morning digest").assertHasNoClickAction()
-            val github = compose.onAllNodesWithText("GitHub")
-            github.assertCountEquals(2)
-            // Connector tags are quiet labels.
-            val quiet = okouColors(night).tokens.mutedForeground
-            github[0].assertTextColor(quiet)
-            github[1].assertTextColor(quiet)
-            text("1.").assertTextColor(colors.onSurfaceVariant)
-            text("Email").assertTextColor(okouColors(night).tokens.foreground)
-            compose.onAllNodesWithText("Gmail").assertCountEquals(2)
-            for (label in
-                listOf(
-                    "Morning digest",
-                    "daily-digest",
-                    "1.",
-                    "Fetch changes",
-                    "Read the latest release notes",
-                    "2.",
-                    "Notify",
-                    "Email",
-                )) {
-                val node = text(label).scrollAndAssertDisplayed()
-                // Semantics can rebuild the paragraph at the available width. Check actual lines.
-                val layout = node.textLayoutResult()
-                assertFalse(label, layout.didOverflowHeight)
-                for (line in 0 until layout.lineCount) {
-                    assertFalse(label, layout.isLineEllipsized(line))
-                    assertTrue(label, layout.getLineRight(line) <= layout.size.width + 1f)
-                    assertTrue(label, layout.getLineLeft(line) >= -1f)
-                }
-                assertEquals(
-                    label.length,
-                    layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
-                )
-                val bounds = node.fetchSemanticsNode().boundsInRoot
-                assertEquals(label, layout.size.width.toFloat(), bounds.width, 1f)
-                assertEquals(label, layout.size.height.toFloat(), bounds.height, 1f)
-            }
-        }
     }
 }

@@ -9,32 +9,18 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
+import {
+  isWorkspaceService,
+  workspaceServices,
+  workspaceReplacements,
+} from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 
-export const DRIVE_MCP_ENDPOINT = "https://drivemcp.googleapis.com/mcp/v1";
 export const DRIVE_MCP = "google-workspace-drive-mcp";
+export const DRIVE_MCP_ENDPOINT = workspaceServices[DRIVE_MCP].endpoint;
 export const SLIDES_MCP = "google-workspace-slides-mcp";
 
 export function workspaceMcpService(slug: string) {
-  switch (slug) {
-    case "google-gmail-mcp": {
-      return { label: "Gmail", endpoint: GMAIL_MCP_ENDPOINT };
-    }
-    case DRIVE_MCP: {
-      return {
-        label: "Google Drive",
-        endpoint: DRIVE_MCP_ENDPOINT,
-      };
-    }
-    case SLIDES_MCP: {
-      return {
-        label: "Google Slides",
-        endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
-      };
-    }
-    default: {
-      return undefined;
-    }
-  }
+  return isWorkspaceService(slug) ? workspaceServices[slug] : undefined;
 }
 
 export function workspaceMcpOnly(
@@ -49,11 +35,13 @@ export function googleAgentAccess(context: FeatureSwitchContext) {
     workspaceMcpOnly: workspaceMcpOnly(context),
     driveMcpOnly: workspaceMcpOnly(context, DRIVE_MCP),
     slidesMcpOnly: workspaceMcpOnly(context, SLIDES_MCP),
+    docsMcpOnly: workspaceMcpOnly(context, "google-docs"),
+    sheetsMcpOnly: workspaceMcpOnly(context, "google-sheets"),
   };
 }
 
 export function hasLegacyWorkspaceSkill(slug: string) {
-  return slug === "gmail" || slug === "google-drive";
+  return workspaceReplacements.has(slug);
 }
 
 // The old Drive skill serves both Drive and Slides. Preserve it while either
@@ -65,13 +53,31 @@ export function hidesLegacyWorkspaceSkill(
   if (slug === "gmail") {
     return access.workspaceMcpOnly;
   }
+  if (slug === "google-docs") {
+    return access.docsMcpOnly;
+  }
+  if (slug === "google-sheets") {
+    return access.sheetsMcpOnly;
+  }
   return slug === "google-drive" && access.driveMcpOnly && access.slidesMcpOnly;
+}
+
+export function isLegacyFileConnector(slug: string) {
+  return (
+    slug === "google-drive" ||
+    slug === "google-docs" ||
+    slug === "google-sheets"
+  );
 }
 
 export function blocksLegacyFileRoute(
   context: FeatureSwitchContext,
+  slug: string,
   matched?: { readonly connectorSlug?: string; readonly base?: string },
 ) {
+  if (slug !== "google-drive") {
+    return workspaceMcpOnly(context, slug);
+  }
   // Only a matching, known catalog base can select the remaining HTTP service.
   const base =
     matched?.connectorSlug === "google-drive" ? matched.base : undefined;
@@ -103,8 +109,9 @@ export function blocksWorkspaceOnboarding(
     return workspaceMcpOnly(context);
   }
   return (
-    ["google-drive", "google-docs", "google-sheets"].includes(slug) &&
-    workspaceMcpOnly(context, DRIVE_MCP)
+    isLegacyFileConnector(slug) &&
+    (workspaceMcpOnly(context, DRIVE_MCP) ||
+      (slug !== "google-drive" && workspaceMcpOnly(context, slug)))
   );
 }
 

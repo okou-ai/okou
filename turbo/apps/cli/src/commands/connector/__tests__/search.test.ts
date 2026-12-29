@@ -868,6 +868,8 @@ describe("okou connector search command", () => {
   it.each([
     ["drive", "google-workspace-drive-mcp", "Google Drive"],
     ["slides", "google-workspace-slides-mcp", "Google Slides"],
+    ["docs", "google-workspace-docs-mcp", "Google Docs"],
+    ["sheets", "google-workspace-sheets-mcp", "Google Sheets"],
   ])(
     "directs an opted-in member to the %s account without suggesting a legacy skill",
     async (keyword, slug, label) => {
@@ -875,20 +877,24 @@ describe("okou connector search command", () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
       vi.stubEnv("OKOU_TOKEN", "member");
       vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      const legacy =
+        keyword === "slides" ? "google-drive" : "google-" + keyword;
+      const sharedDrive = legacy === "google-drive";
       server.use(
-        stubConnectedConnectors(["google-drive"]),
+        stubConnectedConnectors([legacy]),
         http.get(searchUrl, () => {
           return HttpResponse.json({
             connectors: [
               builtin(slug, label),
               {
-                ...builtin("google-drive", "Google Drive"),
+                ...builtin(legacy, sharedDrive ? "Google Drive" : label),
                 skillAvailable: true,
               },
             ],
             total: 2,
-            driveMcpOnly: true,
-            slidesMcpOnly: true,
+            ...(sharedDrive
+              ? { driveMcpOnly: true, slidesMcpOnly: true }
+              : { [keyword + "McpOnly"]: true }),
           });
         }),
       );
@@ -901,8 +907,10 @@ describe("okou connector search command", () => {
         connectors: [
           { slug, guidance: expect.stringContaining("account list " + slug) },
           {
-            slug: "google-drive",
-            guidance: expect.stringContaining("workflow triggers"),
+            slug: legacy,
+            guidance: expect.stringContaining(
+              sharedDrive ? "workflow triggers" : slug,
+            ),
           },
         ],
         actions: [

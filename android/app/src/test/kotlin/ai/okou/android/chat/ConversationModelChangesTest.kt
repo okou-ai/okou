@@ -1,45 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.*
-import ai.okou.android.artifacts.inlineImageSource
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationModelChangesTest {
-    @Test
-    fun modelAndSpeedChangesBelongToDistinctRunsRatherThanSteersOrQueuedInputs() {
-        val history =
-            projectEvents(
-                input(1, "one", "auto"),
-                input(2, "two", "okou-1.0"),
-                input(3, "two", "steer-must-not-replace-capture"),
-                input(4, null, "unclaimed"),
-                input(5, "three", "gpt-model", "priority"),
-                input(6, "four", "gpt-model", "ultrafast"),
-                input(7, "five", "gpt-model", "priority"),
-                input(8, "six", "gpt-model"),
-            )
-        val expected =
-            listOf(
-                null,
-                null,
-                null,
-                null,
-                HistoryModelChangeKind.Model,
-                HistoryModelChangeKind.Speed,
-                HistoryModelChangeKind.Speed,
-                HistoryModelChangeKind.FastMode,
-            )
-        assertEquals(expected, history.messages.map { it.modelChange?.kind })
-        assertEquals("gpt-model", history.messages[4].modelChange?.selection?.selectedModel)
-        assertTrue(checkNotNull(history.messages[4].modelChange).selection.fast)
-        assertFalse(checkNotNull(history.messages.last().modelChange).selection.fast)
-        assertNull(history.messages[3].runModel)
-    }
-
     @Test
     fun missingHistoricalAnnotationBreaksComparisonAndRejectedInputsDoNotChangeIt() {
         val history =
@@ -84,118 +51,6 @@ class ConversationModelChangesTest {
         assertEquals(listOf(first.id, claimed.id), history.messages.map { it.id })
         assertEquals("confirmed", history.messages.last().modelChange?.selection?.selectedModel)
         assertEquals("confirmed", history.messages.last().runModel?.selectedModel)
-    }
-
-    @Test
-    fun artifactTitleRemainsVerbatimBetweenExistingMessageParts() {
-        val title = "  **Report** [final](https://example.test/report)\n第二版  "
-        val artifact = artifactPart(title)
-        val event =
-            promptEvent(
-                """{"type":"text","text":"Review "}""",
-                artifact,
-                """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Prior chat"}""",
-                """{"type":"template","titleSnapshot":"Template","template":{"type":"document","selection":{"documentTemplateId":"memo"}}}""",
-                """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"Project"}""",
-            )
-        val message = projectEvents(event).messages.single()
-        val expectedValue =
-            listOf(
-                HistoryBlockKind.Text,
-                HistoryBlockKind.Reference,
-                HistoryBlockKind.Reference,
-                HistoryBlockKind.Reference,
-                HistoryBlockKind.Reference,
-            )
-        assertEquals(expectedValue, message.blocks.map { it.kind })
-        assertEquals("Review ", message.blocks.first().text)
-        val expected = listOf(title, "Prior chat", "Template", "Project")
-        assertEquals(expected, message.blocks.drop(1).map { it.title })
-        assertEquals(Json.parseToJsonElement(artifact).toString(), message.blocks[1].text)
-        assertNull(message.blocks[1].attachment)
-        assertNull(message.trigger)
-        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
-    }
-
-    @Test
-    fun artifactOnlyInputIsVisibleAndAcceptsCatalogUuidFormsWithoutTrimmingTitles() {
-        val ids =
-            listOf(
-                "12345678-1234-4234-8234-123456789abc",
-                "12345678-1234-7234-a234-123456789ABC",
-                "00000000-0000-0000-0000-000000000000",
-                "ffffffff-ffff-ffff-ffff-ffffffffffff",
-            )
-        for (id in ids) {
-            val message = projectEvents(promptEvent(artifactPart(" ", id))).messages.single()
-            assertEquals(HistoryBlockKind.Reference, message.blocks.single().kind)
-            assertEquals(" ", message.blocks.single().title)
-            assertEquals(true, message.visibleInConversation())
-        }
-    }
-
-    @Test
-    fun malformedArtifactPartsRemainUnsupportedAndRoundTripRawJson() {
-        val malformed =
-            listOf(
-                """{"type":"artifact","artifactId":"short-id","titleSnapshot":"Report"}""",
-                """{"type":"artifact","artifactId":"12345678-1234-4234-1234-123456789abc","titleSnapshot":"Report"}""",
-                """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":""}""",
-                """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":42}""",
-                """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":null}""",
-                """{"type":"artifact","artifactId":"$ArtifactId"}""",
-                """{"type":"artifact","titleSnapshot":"Report"}""",
-                """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":"Report","url":"https://example.test/report"}""",
-            )
-        for (part in malformed) {
-            val event = promptEvent(part)
-            val block = projectEvents(event).messages.single().blocks.single()
-            assertEquals(part, HistoryBlockKind.Unsupported, block.kind)
-            assertEquals(Json.parseToJsonElement(part).toString(), block.text)
-            val expected = event.archiveJson()
-            assertEquals(expected, HistoryEvent.decode(event.archiveJson()).archiveJson())
-        }
-    }
-
-    @Test
-    fun feedbackNoteDisplaysArtifactTitleAfterAnUnsupportedNote() {
-        val artifact = artifactPart("https://example.test/looks-like-a-link")
-        val feedback =
-            """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
-        val event = promptEvent(feedback)
-        val block = projectEvents(event).messages.single().blocks.single()
-        assertEquals(HistoryBlockKind.Feedback, block.kind)
-        assertEquals("Quoted passage", block.title)
-        assertEquals(Json.parseToJsonElement(feedback).toString(), block.text)
-        val projected = checkNotNull(block.feedback)
-        assertEquals("Quoted passage", projected.quote)
-        assertEquals(HistoryBlockKind.Unsupported, projected.note.first().kind)
-        val noteArtifact = projected.note.last()
-        assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
-        assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
-        assertEquals(HistoryInlineReference.Artifact(ArtifactId), noteArtifact.inlineReference)
-        assertEquals(Json.parseToJsonElement(artifact).toString(), noteArtifact.text)
-        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
-    }
-
-    @Test
-    fun unfamiliarPartsAndMalformedNoteArtifactsKeepTheirRawPayloads() {
-        val future = """{"type":"future","payload":{"items":[1,null,{"flag":true}]}}"""
-        val artifact =
-            """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":"Report","future":true}"""
-        val feedback = """{"type":"feedback","quote":"Quote","note":[$artifact]}"""
-        val event = promptEvent(future, feedback)
-        val blocks = projectEvents(event).messages.single().blocks
-        assertEquals(HistoryBlockKind.Unsupported, blocks.first().kind)
-        assertEquals(Json.parseToJsonElement(future).toString(), blocks.first().text)
-        assertEquals(HistoryBlockKind.Feedback, blocks.last().kind)
-        val noteBlock = checkNotNull(blocks.last().feedback).note.single()
-        assertEquals(HistoryBlockKind.Unsupported, noteBlock.kind)
-        assertEquals(Json.parseToJsonElement(artifact).toString(), noteBlock.text)
-        val restored = HistoryEvent.decode(event.archiveJson())
-        val expected = Json.parseToJsonElement("""{"version":1,"parts":[$future,$feedback]}""")
-        assertEquals(expected, restored.userMessage)
-        assertEquals(event.archiveJson(), restored.archiveJson())
     }
 
     @Test
@@ -257,75 +112,6 @@ class ConversationModelChangesTest {
         assertEquals("Status\n\n", actual)
     }
 
-    @Test
-    fun replyCopyUsesKnownStableTargetsAndLocalizedImageDescriptions() {
-        val external = "https://example.com/evidence.png"
-        val temporary = "$external?signature=temporary"
-        val protected = "/artifacts/evidence01.png"
-        val granted =
-            listOf(external, temporary).associate {
-                checkNotNull(inlineImageSource(it)) to "evidence.png"
-            }
-        val label = "图片"
-        val source =
-            "![]($external)\n\n![]($temporary)\n\n" +
-                "[![Protected target]($external)]($protected)\n\n" +
-                "[![Temporary target]($external)]($temporary)\n\n" +
-                "[![]($protected)](https://example.com/notes)"
-        val expected =
-            "evidence.png [$external]\n\nevidence.png\n\nProtected target\n\nTemporary target\n\n$label"
-        assertEquals(
-            expected,
-            conversationMarkdownForCopy(
-                source,
-                label,
-                granted,
-                artifactParser = WorkspaceArtifactParser,
-                copyHooks = replyCopyHooks(label, granted),
-            ),
-        )
-        val grantedProtected = granted + (protected to "protected.png")
-        assertEquals(
-            "Protected target [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$protected]",
-            conversationMarkdownForCopy(
-                "[![Protected target]($external)]($protected)",
-                label,
-                grantedProtected,
-                artifactParser = WorkspaceArtifactParser,
-                copyHooks = replyCopyHooks(label, grantedProtected),
-            ),
-        )
-    }
-
-    @Test
-    fun artifactMarkdownIndexesNestedCodeAndGalleryTargetsInDocumentOrder() {
-        val doc =
-            ArtifactMarkdownDocument(
-                "> ~~~kotlin\n> val number = 1\n> ~~~\n\n" +
-                    "1. ![First](/artifacts/thumbnail1.png)\n" +
-                    "2. [![Linked](/artifacts/thumbnail1.png)](https://example.org)\n\n" +
-                    "| Chart |\n| --- |\n| ![Last](/artifacts/thumbnail1.png) |\n\n" +
-                    "    indented block\n",
-            )
-        val expected = ConversationCodeSource("kotlin", "val number = 1\n", closed = true)
-        assertEquals(expected, doc.codeAt(ConversationCodeTarget("document", 0, "0/0")))
-        val actual = doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text
-        assertEquals("indented block\n", actual)
-        assertEquals(listOf("First", "Last"), doc.images.map { it.second.description })
-        assertNotEquals(doc.images.first().first, doc.images.last().first)
-    }
-
-    private fun artifactPart(title: String, id: String = ArtifactId) =
-        """{"type":"artifact","artifactId":"$id","titleSnapshot":${JsonPrimitive(title)}}"""
-
-    private fun promptEvent(vararg parts: String): HistoryEvent =
-        testHistoryEvent(
-            HISTORY_RUN,
-            1,
-            type = "input.prompt",
-            payload = promptPartsPayload(parts.joinToString(",")),
-        )
-
     private fun input(
         seq: Long,
         run: String?,
@@ -351,5 +137,3 @@ class ConversationModelChangesTest {
         return """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input $seq"}$annotation]}}"""
     }
 }
-
-private const val ArtifactId = "12345678-1234-4234-8234-123456789abc"

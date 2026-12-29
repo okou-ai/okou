@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.7](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.6...desktop-browser-extension-v0.3.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **browser:** use native focus for background chrome form edits ([#61099](https://github.com/okou-ai/okou/issues/61099)) ([3aec669](https://github.com/okou-ai/okou/commit/3aec669101e5da9a29a113e984557d050def886a))
+
 ## [0.3.6](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.5...desktop-browser-extension-v0.3.6) (2026-12-29)
 
 

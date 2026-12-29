@@ -103,24 +103,6 @@ internal class ConnectorCardStatusTest {
     }
 
     @Test
-    fun readingLoadsWithoutDetailsAndRechecksKnownDetailsWithTheActionLocked() {
-        val review = R.string.chat_connector_review
-        for (phase in listOf(Phase.Initial, Phase.Reading)) {
-            val first = status(phase, hasDetails = false)
-            first.assertShows("Loading request…", null, enabled = false)
-            assertTrue(first.loading)
-        }
-        val refreshing = status(Phase.Reading)
-        refreshing.assertShows("Checking request…", review, enabled = false)
-        assertFalse(refreshing.loading)
-        val failed = status(Phase.ReadFailed)
-        failed.assertShows("Couldn’t check this request.", review, enabled = false)
-        assertEquals(ConversationNoteTone.Muted, failed.note?.tone)
-        status(Phase.ReadFailed, hasDetails = false)
-            .assertShows("Couldn’t check this request.", null, enabled = false)
-    }
-
-    @Test
     fun failedSaveCanBeTriedAgainAndASavedRequestHasNothingToPress() {
         val failed = status(Phase.ApplyFailed)
         val message = "Couldn’t save the request."

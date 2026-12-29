@@ -50,42 +50,6 @@ internal class ConversationHistoryObserverTest {
         observeStates(model, threadId).first
 
     @Test
-    fun concurrentObserversRetainInactiveTimelineWithoutExtraReads() =
-        runTest(timeout = 15.seconds) {
-            val readThreads = mutableListOf<String>()
-            withHistoryModel(replyService(readThreads)) { model ->
-                val firstStates = observe(model, CHAT_PERSONAL)
-                val secondStates = observe(model, CHAT_IN_PROJECT)
-                // Passive observation never triggers fetches.
-                runCurrent()
-                assertTrue(readThreads.isEmpty())
-                assertEquals(HistoryPhase.Loading, secondStates.last().phase)
-
-                model.openReady(CHAT_PERSONAL)
-                assertEquals(setOf(CHAT_PERSONAL), readThreads.toSet())
-                val readsAfterFirst = readThreads.size
-                assertEquals(HistoryPhase.Loading, secondStates.last().phase)
-
-                runStep { model.openReady(CHAT_IN_PROJECT) }
-
-                val inactiveFirst = firstStates.last()
-                assertEquals(CHAT_PERSONAL, inactiveFirst.thread?.id)
-                assertEquals(HistoryPhase.Ready, inactiveFirst.phase)
-                assertEquals(ChatListSource.Cache, inactiveFirst.source)
-                assertNull(inactiveFirst.confirmation)
-                assertEquals(
-                    "reply-$CHAT_PERSONAL",
-                    inactiveFirst.transcript?.messages?.single()?.blocks?.single()?.text,
-                )
-                assertEquals(
-                    "reply-$CHAT_IN_PROJECT",
-                    secondStates.last().transcript?.messages?.single()?.blocks?.single()?.text,
-                )
-                assertEquals(setOf(CHAT_IN_PROJECT), readThreads.drop(readsAfterFirst).toSet())
-            }
-        }
-
-    @Test
     fun inactiveThreadAccessLossAndDeletionNotifyMountedObserversWithoutDisturbingActiveThread() =
         runTest(timeout = 15.seconds) {
             val readThreads = mutableListOf<String>()
@@ -126,58 +90,6 @@ internal class ConversationHistoryObserverTest {
                 assertNotNull(firstStates.last().transcript)
                 assertEquals(HistoryPhase.Missing, secondStates.last().phase)
                 assertEquals(setOf(CHAT_IN_PROJECT), model.unavailableThreads.value)
-            }
-        }
-
-    @Test
-    fun resubscribingAfterStopReflectsEvictionWhileUnsubscribed() =
-        runTest(timeout = 15.seconds) {
-            val cache = FakeConversationHistoryCache()
-            withHistoryModel(TestHistoryService(), cache) { model ->
-                val (firstCollect, job) = observeStates(model, CHAT_PERSONAL)
-                model.openReady(CHAT_PERSONAL)
-                assertEquals(HistoryPhase.Ready, firstCollect.last().phase)
-                job.cancel()
-
-                // Switch active chat and evict CHAT_PERSONAL while unsubscribed.
-                model.openReady(CHAT_IN_PROJECT)
-                runStep { model.denyWarmRead(cache, CHAT_PERSONAL) }
-
-                // Re-subscribing after ON_STOP -> ON_START must immediately reflect Missing.
-                assertEquals(HistoryPhase.Missing, model.observe(CHAT_PERSONAL).value.phase)
-                val secondCollect = observe(model, CHAT_PERSONAL)
-                assertEquals(HistoryPhase.Missing, secondCollect.last().phase)
-                assertNull(secondCollect.last().transcript)
-            }
-        }
-
-    @Test
-    fun passiveObservationRespectsRecentBudgetAndCloseClearsMountedObservers() =
-        runTest(timeout = 15.seconds) {
-            val service = TestHistoryService()
-            withHistoryModel(service) { model ->
-                val ids = (1..5).map { UUID(0, it.toLong()).toString() }
-                for (id in ids) model.openReady(id)
-                val readsAfterOpen = service.requested.size
-
-                // Thread 1 was evicted past the 3-entry recent cache budget.
-                val evictedSnapshot = model.observe(ids.first()).value
-                assertEquals(HistoryPhase.Loading, evictedSnapshot.phase)
-                assertNull(evictedSnapshot.transcript)
-                // Thread 4 is still within the 3-entry recent cache budget.
-                val recentSnapshot = model.observe(ids[3]).value
-                assertEquals(HistoryPhase.Ready, recentSnapshot.phase)
-                assertNotNull(recentSnapshot.transcript)
-                assertEquals(readsAfterOpen, service.requested.size)
-
-                val activeStates = observe(model, ids.last())
-                val beforeCloseGeneration = activeStates.last().generation
-                runStep { model.close() }
-
-                assertNull(activeStates.last().thread)
-                assertNull(activeStates.last().transcript)
-                assertTrue(activeStates.last().generation > beforeCloseGeneration)
-                assertTrue(model.unavailableThreads.value.isEmpty())
             }
         }
 

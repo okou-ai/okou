@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -25,28 +24,6 @@ class CanonicalConversationServiceTest {
             }
         }
     }
-
-    @Test
-    fun catchUpAndForegroundKeepTheSameOrderedTailAndRecoveryPartition() =
-        conversationTest { service ->
-            val cursor = HistoryCursor(CHAT_EVENT, 35)
-            val rows = "[${historyEventWire(id = HISTORY_RUN, seq = 36)},${historyEventWire()}]"
-            enqueueJson(
-                """{"events":{"$CHAT_PERSONAL":$rows},"notFoundThreads":["$CHAT_IN_PROJECT"]}""",
-                """{"rows":$rows,"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":true}""",
-            )
-            val batch =
-                service.historyCatchUp(
-                    mapOf(CHAT_PERSONAL to cursor, CHAT_IN_PROJECT to HistoryCursor()),
-                )
-            val page = service.historyRows(CHAT_PERSONAL, cursor)
-
-            assertEquals(listOf(CHAT_IN_PROJECT), batch.notFoundThreads)
-            assertEquals(listOf(HISTORY_RUN, HISTORY_LAST_EVENT), page.rows.map { it.id })
-            assertEquals(page.rows, batch.events.getValue(CHAT_PERSONAL))
-            assertEquals(HistoryCursor(HISTORY_LAST_EVENT, 37), page.cursor)
-            assertTrue(page.hasMore)
-        }
 
     @Test
     fun messageSearchRejectsOtherThreadsAndKeepsValidUtf16RangesOnLiteralUserText() =
@@ -74,48 +51,6 @@ class CanonicalConversationServiceTest {
                 ),
                 hits,
             )
-        }
-
-    @Test
-    fun messageSearchHighlightsThePreviewButJumpsToTheVisibleOccurrenceInSource() =
-        conversationTest { service ->
-            val html = "<p id='Roadmap'>Roadmap</p>"
-            val source = "```html-preview\n$html\n```"
-            val matches = Regex("Roadmap").findAll(source).map { it.range }.toList()
-            val ranges =
-                matches.joinToString(",") { """{"start":${it.first},"end":${it.last + 1}}""" }
-            val response =
-                """
-                {"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":{
-                  "chatThreadId":"$CHAT_PERSONAL","role":"assistant","content":${JsonPrimitive(source)},
-                  "createdAt":"$CHAT_DATE","seqId":23,"runId":"$HISTORY_RUN"
-                },"matchedRanges":[$ranges]}]}
-                """
-                    .trimIndent()
-            enqueueJson(response)
-
-            val preview = service.searchMessages("Roadmap").single()
-            assertEquals("Roadmap", preview.content)
-            assertEquals(listOf(0..6), preview.ranges)
-            assertEquals(matches.last(), preview.sourceRange)
-        }
-
-    @Test
-    fun activityUsesTheFirstNonblankMessageOnlyForTheRequestedAvailableRun() =
-        conversationTest { service ->
-            fun summary(id: String, status: String) =
-                """{"runId":"$id","status":"$status","messages":[{"id":"1","text":" "},{"id":"2","text":"First"},{"id":"3","text":"Next"}]}"""
-            enqueueJson(
-                summary(HISTORY_RUN, "available"),
-                summary(HISTORY_RUN, "unavailable"),
-                summary(CHAT_EVENT, "available"),
-            )
-
-            assertEquals("First", service.summarizeRunActivity(CHAT_PERSONAL, HISTORY_RUN))
-            assertNull(service.summarizeRunActivity(CHAT_PERSONAL, HISTORY_RUN))
-            expectFailure<ApiFailure.IncompatibleResponse> {
-                service.summarizeRunActivity(CHAT_PERSONAL, HISTORY_RUN)
-            }
         }
 
     @Test

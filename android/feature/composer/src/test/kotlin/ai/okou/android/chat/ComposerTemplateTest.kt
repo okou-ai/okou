@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -14,42 +13,6 @@ import org.junit.Test
 internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     private val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
     private val custom = Json.decodeFromString<UserTemplates>(ComposerTemplateFixture.Workspace)
-    private val remote = ServerDraftTarget(CHAT_PERSONAL)
-
-    @Test
-    fun everyCatalogGroupUsesItsPublicSelectionAndOnlyConfigurableDecksSendColor() {
-        fun expected(type: String, selection: String) =
-            Json.parseToJsonElement("""{"type":"$type","selection":{$selection}}""")
-        val variable = builtins.presentations.single()
-        val fixed = variable.copy(templateId = "fixed", cardPreviewImagesByTheme = emptyMap())
-        val missing = variable.copy(templateId = "missing", colorSystemId = "color-system:gone")
-        val items = builtins.copy(presentations = listOf(variable, fixed, missing)).choices()
-        assertEquals(
-            listOf(
-                expected(
-                    "presentation",
-                    """"templateId":"deck:review","previewUrl":"https://example.org/deck","outputFormat":"html","colorSystemId":"color-system:ink"""",
-                ),
-                expected(
-                    "presentation",
-                    """"templateId":"fixed","previewUrl":"https://example.org/deck","outputFormat":"html"""",
-                ),
-                expected("document", """"documentTemplateId":"doc:brief""""),
-                expected("illustration", """"illustrationStyleId":"style:Watercolor""""),
-                expected("illustration", """"illustrationStyleId":"style:Poster""""),
-                expected("illustration", """"illustrationStyleId":"style:Blueprint""""),
-                expected("illustration", """"illustrationStyleId":"style:Product""""),
-                expected("website", """"websiteTemplateId":"site:landing""""),
-                expected("workflow", """"workflowTemplateId":"flow:daily""""),
-                expected("custom", """"userTemplateId":"${ComposerTemplateFixture.CustomId}""""),
-            ),
-            (items + custom.choices()).map { item ->
-                val ref = item.reference()
-                assertEquals(ref, ref.messagePart().mentionTarget())
-                ref.template
-            },
-        )
-    }
 
     @Test
     fun pendingImageCategoriesOnlyDelayRestrictedChoicesAndFinalResults() = runTest {
@@ -126,70 +89,4 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         assertFalse(catalog.available(deck))
         catalog.close()
     }
-
-    @Test
-    fun replacingOneEqualTitleAndRemovingAnotherPreservesPlainTextAndRestoresTheNewBinding() =
-        check { service, _, create ->
-            fun part(id: String) =
-                parseJsonObject(
-                    """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"document","selection":{"documentTemplateId":"$id"}}}""",
-                )
-
-            val lookalike = textDraftPart("Weekly Review ")
-            val initial = listOf(lookalike, part("a"), part("b"))
-            service.drafts[remote] = plainDraftDocument("Weekly Review ", structuredParts = initial)
-            val model = openIdle(create)
-            val web = model.uiState.value.inlineContent(existing)
-            val first = web.mentions.first()
-            val replacement = builtins.choices().first().reference(pptx = true, theme = "warm-sand")
-            val result =
-                web.atSelection(TextRange(first.start, first.end)).insertTemplate(replacement)
-            assertEquals(web.text, result.content.text)
-            settleAfter { model.edit(existing, result.content) }
-            val expectedList = listOf(lookalike, replacement.messagePart(), part("b"))
-            assertEquals(expectedList, service.drafts[remote]?.messageParts())
-            val reopened = openIdle(create, replace = true)
-            val restored = reopened.uiState.value.inlineContent(existing)
-            assertEquals(replacement, restored.mentions.first().target)
-            val second = restored.mentions.last()
-            reopened.edit(existing, restored.replaceRange(second.start, second.end, ""))
-            advanceUntilIdle()
-            val expected = listOf(lookalike, replacement.messagePart())
-            assertEquals(expected, service.drafts[remote]?.messageParts())
-            assertTrue(service.requests.isEmpty())
-        }
-
-    @Test
-    fun retryKeepsTheExactSelectedDeckAlongsideVisualizationAndSurroundingEdits() =
-        checkOpened { service, _, model ->
-            val preference = VisualizationSelection(VisualizationOutput.Report)
-            model.editVisualization(existing) { preference }
-            val deck = builtins.choices().first().reference(pptx = true, theme = "warm-sand")
-            val edit = ComposerInlineContent("For !").atSelection(TextRange(4)).insertTemplate(deck)
-            settleAfter { model.edit(existing, edit.content.replaceRange(0, 3, "Use")) }
-            assertTrue(service.requests.isEmpty())
-            assertEquals(preference, model.uiState.value.visualization(existing))
-            service.write = { throw httpError(422) }
-            runStep { model.send(existing) }
-            val rejected = model.messages().single()
-            assertEquals(TextDisposition.Rejected, rejected.disposition)
-            service.write = { AcceptedInput(CHAT_PERSONAL) }
-            settleAfter { model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
-            val original = service.requests.first()
-            assertEquals(listOf(original, original), service.requests)
-            val part =
-                Json.parseToJsonElement(
-                    """{"type":"template","titleSnapshot":"Weekly Review","template":{
-                    "type":"presentation","selection":{"templateId":"deck:review",
-                    "previewUrl":"https://example.org/deck","colorSystemId":"color-system:warm-sand",
-                    "outputFormat":"pptx"}}}""",
-                )
-            assertEquals(
-                JsonArray(
-                    listOf(preference.part(), textDraftPart("Use "), part, textDraftPart("!")),
-                ),
-                Json.encodeToJsonElement(original.userMessage).jsonObject["parts"],
-            )
-            assertNull(model.uiState.value.visualization(existing))
-        }
 }

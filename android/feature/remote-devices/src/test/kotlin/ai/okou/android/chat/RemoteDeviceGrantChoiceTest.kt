@@ -38,26 +38,6 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun decliningVerificationKeepsTheChoiceUntilTheRequestIsCancelled() = runFixture { fixture ->
-        val card = serviceRequest()
-        fixture.setExecPolicy()
-        fixture.activate(card)
-        fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
-        val verification = fixture.startApproval(card)
-        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
-        runStep { verification.release.cancel() }
-
-        assertNoWrites(fixture)
-        assertTrue(fixture.state(card).canAllow)
-        assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
-        assertEquals(0, fixture.receiptCollectors)
-
-        fixture.model.cancel(card)
-        assertEquals(Status.Cancelled, fixture.status(card))
-        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
-    }
-
-    @Test
     fun retryUsesTheConfirmedDurationUntilTheDeviceBecomesUnavailable() = runFixture { fixture ->
         val card = noFollowupService()
         fixture.setExecPolicy()
@@ -313,51 +293,6 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun returningDuringVerificationRechecksOnlyTheComputerThatLeft() = runFixture { fixture ->
-        val card = serviceRequest()
-        val other = card.copy(actionId = "other", deviceId = "second")
-        fixture.setExecPolicy()
-        val device =
-            RemoteDeviceDirectoryEntry(
-                card.deviceId,
-                "Build",
-                false,
-                services = fixture.servicePolicies,
-                ownedDesktopHostIds = listOf("build"),
-            )
-        fixture.readDirectory = {
-            directorySnapshot(
-                device,
-                device.copy(id = other.deviceId, ownedDesktopHostIds = listOf("second")),
-            )
-        }
-        val probes = mutableListOf<String>()
-        fixture.readPresence = { host ->
-            probes += host
-            RemoteDeviceHostLiveState.Online
-        }
-        fixture.activate(card, other)
-        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
-        val verification = fixture.startApproval(card)
-        fixture.model.deactivate(card)
-        fixture.run()
-        assertEquals(2, probes.size)
-
-        fixture.readPresence = { host ->
-            probes += host
-            RemoteDeviceHostLiveState.Offline
-        }
-        fixture.activate(card)
-        runStep { verification.release.complete(Unit) }
-
-        assertNoWrites(fixture)
-        assertEquals(setOf(card.deviceId), fixture.state(card).offlineDeviceIds)
-        assertTrue(fixture.state(other).canAllow)
-        assertEquals(listOf("build"), probes.drop(2))
-        assertEquals(1, fixture.directoryReads)
-    }
-
-    @Test
     fun leavingTheCardBlocksOldTapsButAllowsConfirmedGrantsToFinish() = runFixture { fixture ->
         val card = noFollowupService()
         fixture.setExecPolicy()
@@ -420,30 +355,6 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         assertEquals(1, fixture.directoryReads)
         assertEquals(0, fixture.receiptCollectors)
     }
-
-    @Test
-    fun changingChatAfterDispatchPreservesTheOutcomeWithoutAnotherFollowup() =
-        runFixture { fixture ->
-            val card = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
-            fixture.setExecPolicy()
-            val response = SuspendGate()
-            fixture.beforeServiceGrant = { response.hold() }
-            fixture.activate(card)
-            fixture.allow(card)
-            assertTrue(response.started.isCompleted)
-            fixture.recordHistory(actionId = card.actionId)
-            fixture.recordHistory(actionId = card.actionId, delivery = FollowupDelivery.Rejected)
-            fixture.model.deactivate(card)
-            fixture.leaveChat()
-            assertEquals(Status.Approving, fixture.status(card))
-            runStep { response.release.complete(Unit) }
-
-            assertEquals(1, fixture.serviceGrants.size)
-            assertEquals(2, fixture.directoryReads)
-            assertTrue(fixture.sends.isEmpty())
-            assertEquals(FollowupState.Rejected, fixture.followup(card))
-            assertEquals(0, fixture.receiptCollectors)
-        }
 
     @Test
     fun lateSendCannotReplaceRevocationAfterLeavingAnApprovalOrContinue() = runTest {

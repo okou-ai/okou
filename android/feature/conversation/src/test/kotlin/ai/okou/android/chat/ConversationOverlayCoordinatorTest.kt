@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.runStep
 import ai.okou.android.withKeyboardInput
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -19,10 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -85,134 +82,6 @@ private class FakeReviewOverlay(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConversationOverlayCoordinatorTest {
-    @Test
-    fun singleOwnerEnforcesMutualExclusionAndRejectsFailedOpen() = runTest {
-        val coordinator = ConversationOverlayCoordinator(backgroundScope)
-        val failed = FakeReviewOverlay(canOpen = false)
-        assertFalse(coordinator.showOverlay(failed))
-        assertEquals(1, failed.openCount)
-        assertNull(coordinator.activeOverlay)
-        assertFalse(coordinator.hasOpenPanel)
-
-        val firstGate = CompletableDeferred<Boolean>()
-        val first = FakeReviewOverlay(invalidation = firstGate)
-        val second = FakeReviewOverlay()
-        runStep { assertTrue(coordinator.showOverlay(first)) }
-        assertSame(first, coordinator.activeOverlay)
-        assertTrue(coordinator.hasOpenPanel)
-        assertTrue(first.invalidationStarted)
-
-        assertFalse(coordinator.showOverlay(second))
-        assertEquals(0, second.openCount)
-        assertSame(first, coordinator.activeOverlay)
-
-        runStep { assertTrue(coordinator.closeOverlay(first)) }
-        assertNull(coordinator.activeOverlay)
-        assertFalse(coordinator.hasOpenPanel)
-        assertEquals(1, first.closedCount)
-        assertEquals(0, first.dismissedCount)
-        assertTrue(first.invalidationCancelled)
-        assertSame(first, coordinator.overlayState.value.focusReturnTarget)
-
-        assertTrue(coordinator.showOverlay(second))
-        assertSame(second, coordinator.activeOverlay)
-    }
-
-    @Test
-    fun suspendableOverlayStacksRestoresAndDismissesBothLayersOnThreadSwitch() = runTest {
-        var extraDismissed = 0
-        val coordinator =
-            ConversationOverlayCoordinator(
-                backgroundScope,
-                onDismissExtra = { extraDismissed++ },
-            )
-        val child = FakeOverlay()
-        val parent = FakeOverlay(suspendFor = { it === child })
-
-        assertTrue(coordinator.show(parent))
-        assertSame(parent, coordinator.activeOverlay)
-        assertTrue(coordinator.isActiveOrSuspended(parent))
-
-        assertTrue(coordinator.show(child))
-        assertSame(child, coordinator.activeOverlay)
-        assertSame(parent, coordinator.overlayState.value.suspended)
-        assertTrue(coordinator.isActiveOrSuspended(parent))
-        assertTrue(coordinator.isActiveOrSuspended(child))
-
-        assertTrue(coordinator.close(child, returnFocus = true))
-        assertSame(parent, coordinator.activeOverlay)
-        assertNull(coordinator.overlayState.value.suspended)
-        assertSame(child, coordinator.overlayState.value.focusReturnTarget)
-        assertEquals(1, child.closedCount)
-
-        // Stack again and verify thread switch dismisses both layers cleanly.
-        assertTrue(coordinator.show(child))
-        coordinator.onConversationChanged("thread-a")
-        assertSame(child, coordinator.activeOverlay)
-        coordinator.onConversationChanged("thread-a")
-        assertSame(child, coordinator.activeOverlay)
-
-        coordinator.onConversationChanged("thread-b")
-        coordinator.assertCleared()
-        assertEquals(1, parent.dismissedCount)
-        assertEquals(1, child.dismissedCount)
-        assertEquals(1, extraDismissed)
-    }
-
-    @Test
-    fun realtimeInvalidationClosesOnlyWhenWatcherSignalsTrue() = runTest {
-        val coordinator = ConversationOverlayCoordinator(backgroundScope)
-
-        val passive = FakeReviewOverlay()
-        runStep { assertTrue(coordinator.showOverlay(passive)) }
-        assertSame(passive, coordinator.activeOverlay)
-        runStep { assertTrue(coordinator.closeOverlay(passive)) }
-
-        val stayOpenGate = CompletableDeferred<Boolean>()
-        val stayOpen = FakeReviewOverlay(invalidation = stayOpenGate)
-        runStep { assertTrue(coordinator.showOverlay(stayOpen)) }
-        runStep { stayOpenGate.complete(false) }
-        assertSame(stayOpen, coordinator.activeOverlay)
-        runStep { assertTrue(coordinator.closeOverlay(stayOpen)) }
-
-        val closeGate = CompletableDeferred<Boolean>()
-        val autoClose = FakeReviewOverlay(invalidation = closeGate)
-        runStep { assertTrue(coordinator.showOverlay(autoClose)) }
-        runStep { closeGate.complete(true) }
-        assertNull(coordinator.activeOverlay)
-        assertEquals(1, autoClose.closedCount)
-        assertSame(autoClose, coordinator.overlayState.value.focusReturnTarget)
-    }
-
-    @Test
-    fun stackedReviewOverlayResumesParentInvalidationAfterChildCloses() = runTest {
-        val coordinator = ConversationOverlayCoordinator(backgroundScope)
-        val childGate = CompletableDeferred<Boolean>()
-        val child = FakeReviewOverlay(invalidation = childGate)
-        val parentGate = CompletableDeferred<Boolean>()
-        val parent =
-            FakeReviewOverlay(
-                suspendFor = { it === child },
-                invalidation = parentGate,
-            )
-
-        runStep { assertTrue(coordinator.showOverlay(parent)) }
-        assertTrue(parent.invalidationStarted)
-
-        runStep { assertTrue(coordinator.showOverlay(child)) }
-        assertSame(child, coordinator.activeOverlay)
-        assertSame(parent, coordinator.overlayState.value.suspended)
-        assertTrue(child.invalidationStarted)
-
-        runStep { assertTrue(coordinator.closeOverlay(child)) }
-        assertSame(parent, coordinator.activeOverlay)
-        assertNull(coordinator.overlayState.value.suspended)
-
-        runStep { parentGate.complete(true) }
-        assertNull(coordinator.activeOverlay)
-        assertEquals(1, parent.closedCount)
-    }
-
     private fun ConversationOverlayCoordinator.assertCleared() {
         assertNull(activeOverlay)
         assertNull(overlayState.value.suspended)

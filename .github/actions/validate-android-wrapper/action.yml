@@ -1,0 +1,9 @@
+name: Validate Android Gradle Wrapper
+description: Check the Android wrapper path and verify wrapper JARs against official Gradle checksums.
+runs:
+  using: composite
+  steps:
+    - name: Require the Android wrapper
+      shell: bash
+      run: test -f android/gradle/wrapper/gradle-wrapper.jar
+    - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0

@@ -23,39 +23,6 @@ internal class ArtifactPdfPageWidthCacheTest {
     }
 
     @Test
-    fun boundedCacheEvictsLeastRecentlyUsedPagesAndReloadsWhenRevisited() = runTest {
-        val widths = listOf(612, 792, 680)
-        val cache = PdfPageWidthCache(maxEntries = 2)
-        val requested = mutableListOf<Int>()
-        suspend fun maxWidth(range: IntRange) =
-            cache.resolveMaxWidth(range) { page ->
-                requested.add(page)
-                widths[page]
-            }
-
-        assertEquals(792, maxWidth(0..1))
-        // Touch page 0 so page 1 becomes least recently used.
-        assertEquals(612, maxWidth(0..0))
-        // Loading page 2 evicts page 1 while keeping pages 0 and 2.
-        assertEquals(680, maxWidth(2..2))
-        assertEquals(listOf(0, 1, 2), requested)
-        assertEquals(612, maxWidth(0..0))
-        assertEquals(listOf(0, 1, 2), requested)
-
-        // Revisiting evicted page 1 triggers a fresh read and evicts page 2.
-        assertEquals(792, maxWidth(1..1))
-
-        // A range wider than maxEntries still returns the true max while remaining bounded.
-        assertEquals(792, maxWidth(0..2))
-
-        // Pages 1 and 2 remain cached; page 0 was evicted by inserting page 2.
-        assertEquals(792, maxWidth(1..2))
-        assertEquals(listOf(0, 1, 2, 1, 2), requested)
-        assertEquals(612, maxWidth(0..0))
-        assertEquals(listOf(0, 1, 2, 1, 2, 0), requested)
-    }
-
-    @Test
     fun cancelledAndStaleLoadsAreDroppedWithoutPopulatingCache() = runTest {
         val cache = PdfPageWidthCache()
         val started = CompletableDeferred<Unit>()

@@ -393,6 +393,16 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       "presentations",
       FeatureSwitchKey.GoogleSlidesOAuthRemediation,
     ],
+    [
+      "google-workspace-docs-mcp",
+      "documents",
+      FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    ],
+    [
+      "google-workspace-sheets-mcp",
+      "spreadsheets",
+      FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    ],
   ] as const)(
     "negotiates the correct OAuth route and scopes for eligible %s members",
     async (slug, scope, key) => {

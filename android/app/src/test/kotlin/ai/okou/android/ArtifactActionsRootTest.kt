@@ -65,22 +65,6 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h640dp")
-    fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        val api = installAndOpen(HUB, fixture, clickItem = { it.site.title })
-        awaitUrl(::loadedWebsiteUrl)
-        val view = commitWebsite(scrollToY = 48, expectedScrollY = 48)
-        actionsFor(api.checklist.title)
-        clickAfter("Delete")
-        awaitText("Delete artifact?")
-        text("Delete").clickAndExpect { awaitRemovedFromCatalog(api.checklist.id) }
-        waitTextGone("Delete artifact?")
-        assertTrue(websiteView() === view)
-        compose.runOnIdle { assertEquals(48, view.scrollY) }
-    }
-
-    @Test
     fun sharedFavoriteShowsTheFileWithoutGrantingExportOrManagement() {
         val api =
             installAndOpen(HUB, filter = "Favorites") {

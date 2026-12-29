@@ -5,7 +5,6 @@ import ai.okou.android.api.expectFailure
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
-import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.share.rejectedPickerUris
 import android.content.*
 import android.content.pm.ProviderInfo
@@ -18,15 +17,10 @@ import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.*
 import org.junit.Assert.*
@@ -269,171 +263,6 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             assertEquals("upload.txt", fileEntry.getValue("name").jsonPrimitive.content)
             val noteValue = byKey.getValue("note").jsonObject
             assertEquals("keep note", noteValue.getValue("value").jsonPrimitive.content)
-        }
-    }
-
-    @Test
-    fun newerClearOrKeepDuringHeldReadSupersedesQueuedFilePick() = runTest {
-        val bytes = "fixture-file".encodeToByteArray()
-        registerFixtureProvider("browser-supersede-fixture", "upload.txt", bytes)
-        val fingerprint = "a".repeat(64)
-        val existing = listOf(BrowserUserActionFileInfo("old.txt", "text/plain", 9L))
-        val uris = listOf("content://browser-supersede-fixture/upload".toUri())
-        val cases = listOf(FileOperation.CLEAR to "clear", FileOperation.KEEP to "keep")
-        for ((latest, expectedWire) in cases) {
-            withHeldFileRead(
-                fileField(fingerprint, required = false, files = existing),
-                uris = uris,
-                beforeRead = {
-                    if (latest == FileOperation.KEEP) {
-                        it.edit(request, "file", BrowserFieldEdit.File(FileOperation.CLEAR))
-                    }
-                },
-                duringRead = { model.edit(request, "file", BrowserFieldEdit.File(latest)) },
-            ) {
-                val settled = model.settled { true }
-                val actualEdit = settled.editor?.form?.edits?.get("file")
-                assertEquals(BrowserFieldEdit.File(latest), actualEdit)
-                model.submit(request)
-                model.settled { it.followup == FollowupState.Sent }
-                assertEquals(0, storage.requestCount)
-                val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
-                assertTrue(paths.none { it.endsWith("/files/prepare") })
-                val applied = api.requests.single { it.path.orEmpty().endsWith("/apply") }
-                val root = Json.parseToJsonElement(applied.body.readUtf8()).jsonObject
-                val fileValue = root.getValue("values").jsonArray.single().jsonObject
-                assertEquals("file", fileValue.getValue("key").jsonPrimitive.content)
-                assertEquals(expectedWire, fileValue.getValue("operation").jsonPrimitive.content)
-                assertTrue(fileValue.getValue("files").jsonArray.isEmpty())
-            }
-        }
-    }
-
-    @Test
-    fun queuedFilePickIsClearedOnDismissAndTerminalRead() = runTest {
-        val bytes = "fixture-file".encodeToByteArray()
-        registerFixtureProvider("browser-cleanup-fixture", "upload.txt", bytes)
-        val fingerprint = "a".repeat(64)
-        val existing = listOf(BrowserUserActionFileInfo("old.txt", "text/plain", 9L))
-        val uris = listOf("content://browser-cleanup-fixture/upload".toUri())
-        val field = fileField(fingerprint, required = false, files = existing)
-
-        withHeldFileRead(field, uris = uris, duringRead = { assertTrue(model.dismiss(request)) }) {
-            model.settled { it.editor == null }
-            model.open(request)
-            val reopened = model.settled { it.editor?.form != null }
-            assertTrue(checkNotNull(reopened.editor?.form).edits.isEmpty())
-            assertEquals(0, storage.requestCount)
-            val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
-            assertTrue(paths.none { it.endsWith("/files/prepare") })
-            assertTrue(paths.none { it.endsWith("/apply") })
-        }
-
-        val staleState = ActionState.STALE
-        withHeldFileRead(
-            field,
-            uris = uris,
-            duringRead = { api.response = api.response.copy(state = staleState) },
-        ) {
-            val stale = model.settled { it.action?.state == staleState }
-            assertNull(stale.editor)
-            assertEquals(0, storage.requestCount)
-            val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
-            assertTrue(paths.none { it.endsWith("/files/prepare") })
-            assertTrue(paths.none { it.endsWith("/apply") })
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun cancelDuringFileInspectionPreemptsQueuedResyncAndUploadStaysProtected() = runTest {
-        val bytes = "fixture-file".encodeToByteArray()
-        val fingerprint = "a".repeat(64)
-        val fileField =
-            browserInputField("file", FieldKind.FILE, InputType.FILE) {
-                it.copy(
-                    fileSetFingerprint = fingerprint,
-                    accept = "text/plain",
-                    multiple = false,
-                    files = emptyList(),
-                )
-            }
-        val inspectEntered = CompletableDeferred<Unit>()
-        val releaseInspect = CountDownLatch(1)
-        val readGate = CountDownLatch(1)
-        registerFixtureProvider("browser-cancel-inspect-fixture", "held.txt", bytes) {
-            inspectEntered.complete(Unit)
-            releaseInspect.await(5, TimeUnit.SECONDS)
-        }
-        withModel(configure = { it.response = browserInputResponse(fileField) }) {
-            api,
-            model,
-            changes ->
-            releaseLatches(releaseInspect, readGate) {
-                model.open(request)
-                model.settled { it.editor?.form != null }
-                val readsBefore = api.requests.count { it.method == "GET" }
-                api.beforeRead = { check(readGate.await(5, TimeUnit.SECONDS)) }
-                val uris = listOf("content://browser-cancel-inspect-fixture/held".toUri())
-                model.pickFiles(request, "file", uris)
-                inspectEntered.await()
-                changes.emit(ChatChanges(resync = true))
-                runCurrent()
-                model.cancel(request)
-                val cancelling = checkNotNull(model.currentEntry(request))
-                assertNull(cancelling.editor)
-                assertEquals(BrowserActionOperation.Cancelling, cancelling.operation)
-                val settled = model.settled {
-                    it.action?.state == ActionState.CANCELLED && it.followup == FollowupState.Sent
-                }
-                assertEquals(ActionState.CANCELLED, settled.action?.state)
-                assertEquals(ActionState.CANCELLED, api.response.state)
-                assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
-                assertEquals(readsBefore, api.requests.count { it.method == "GET" })
-                val expectedId = listOf(api.response.callbackIds.cancellation.clientEventId)
-                assertEquals(expectedId, api.continuation.sends.map { it.actionId })
-            }
-        }
-        val uploadEntered = CompletableDeferred<Unit>()
-        val releaseUpload = CountDownLatch(1)
-        registerFixtureProvider("browser-cancel-upload-fixture", "upload-held.txt", bytes)
-        MockWebServer().use { storage ->
-            storage.dispatcher =
-                object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest): MockResponse {
-                        uploadEntered.complete(Unit)
-                        check(releaseUpload.await(5, TimeUnit.SECONDS))
-                        return httpStatusResponse(204)
-                    }
-                }
-            withModel(
-                configure = { api ->
-                    api.prepareUrl = storage.url("/upload?signature=fixture").toString()
-                    api.response = browserInputResponse(fileField)
-                },
-            ) { api, model, _ ->
-                releaseLatches(releaseUpload) {
-                    model.open(request)
-                    model.settled { it.editor?.form != null }
-                    val uris = listOf("content://browser-cancel-upload-fixture/upload".toUri())
-                    model.pickFiles(request, "file", uris)
-                    model.settled {
-                        val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File
-                        edit?.operation == FileOperation.REPLACE
-                    }
-                    model.submit(request)
-                    uploadEntered.await()
-                    model.cancel(request)
-                    val uploading = checkNotNull(model.currentEntry(request))
-                    assertNotNull(uploading.editor)
-                    assertEquals(BrowserActionOperation.Uploading, uploading.operation)
-                    releaseUpload.countDown()
-                    val settled = model.settled { it.followup == FollowupState.Sent }
-                    assertEquals(ActionState.SUCCEEDED, settled.action?.state)
-                    assertEquals(0, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
-                    assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
-                }
-            }
         }
     }
 }

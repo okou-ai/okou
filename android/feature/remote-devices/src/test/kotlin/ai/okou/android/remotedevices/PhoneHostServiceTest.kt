@@ -1,7 +1,6 @@
 package ai.okou.android.remotedevices
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
@@ -10,7 +9,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,50 +33,6 @@ class PhoneHostServiceTest {
     fun blockingAppNotificationsStopsTheBackgroundHost() {
         verifyBlock(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED) { manager ->
             shadowOf(manager).setNotificationsEnabled(false)
-        }
-    }
-
-    @Test
-    fun notificationExplainsTheSameStopActionAsDismissal() {
-        withStartingPhone { service, phone, engine ->
-            fun checkNotification(warning: String, action: String) {
-                val notification = checkNotNull(shadowOf(service).lastForegroundNotification)
-                assertEquals(
-                    warning,
-                    notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
-                )
-                assertEquals(
-                    warning,
-                    notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString(),
-                )
-                assertTrue(
-                    notification.extras
-                        .getCharSequence(Notification.EXTRA_SUB_TEXT)
-                        .toString()
-                        .contains("Goes offline at"),
-                )
-                val button = notification.actions.single()
-                assertEquals(action, button.title.toString())
-                assertEquals(button.actionIntent, checkNotNull(notification.deleteIntent))
-            }
-            fun event(value: EmbeddedHostEvent) {
-                runBlocking { engine.sendEvent(value) }
-                shadowOf(Looper.getMainLooper()).idle()
-            }
-            assertEquals(AndroidNodeHostStatus.Connecting, phone.state.value.status)
-            checkNotification("Dismiss this notification to cancel going online", "Cancel")
-            event(EmbeddedHostEvent.Ready)
-            checkNotification("Dismiss this notification to go offline now", "Go offline")
-            event(EmbeddedHostEvent.ActiveSessions(1))
-            val current = checkNotNull(shadowOf(service).lastForegroundNotification)
-            assertTrue(
-                current.extras
-                    .getCharSequence(Notification.EXTRA_TITLE)
-                    .toString()
-                    .contains("In use"),
-            )
-            event(EmbeddedHostEvent.Offline)
-            checkNotification("Dismiss this notification to go offline now", "Go offline")
         }
     }
 

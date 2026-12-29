@@ -38,17 +38,20 @@ final class WorkspaceApprovalTextTests: XCTestCase {
     XCTAssertEqual(GmailApprovalReason(tool: "get_message", message: custom), .message(custom))
   }
 
-  func testDriveAndSlidesActionsUseTheVerifiedSourceAndAccount() throws {
-    for (tool, server) in [("share_file", "drive"), ("update_presentation", "slides")] {
+  func testWorkspaceFileActionsUseTheVerifiedSourceAndAccount() throws {
+    for (tool, server, key) in [
+      ("share_file", "drive", "_googleDriveOAuthRemediation"),
+      ("update_presentation", "slides", "_googleSlidesOAuthRemediation"),
+      ("update_doc", "docs", "_googleDocsOAuthRemediation"),
+      ("get_values", "sheets", "_googleSheetsOAuthRemediation")
+    ] {
       let source = "google-workspace-\(server)-mcp"
       let context = "\(source) · \(tool) · \(server) · user@example.com"
       let action = try XCTUnwrap(WorkspaceApprovalAction(source: source, context: context))
       XCTAssertEqual(action.account, "user@example.com")
       XCTAssertEqual(action.name, tool)
       XCTAssertFalse(action.gmail)
-      XCTAssertEqual(
-        WorkspaceApprovalAction.remediationKey(source: source),
-        server == "drive" ? "_googleDriveOAuthRemediation" : "_googleSlidesOAuthRemediation")
+      XCTAssertEqual(WorkspaceApprovalAction.remediationKey(source: source), key)
       XCTAssertNil(WorkspaceApprovalAction(source: "google-drive", context: context))
     }
   }

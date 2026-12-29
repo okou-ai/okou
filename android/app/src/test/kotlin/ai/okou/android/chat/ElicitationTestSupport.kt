@@ -285,17 +285,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     /** A form's card puts its status and its source on one line. */
     protected fun awaitSubmitted() = await(hasText("Response submitted", substring = true))
 
-    protected fun awaitEnabled(label: String) = await(hasText(label) and isEnabled())
-
-    protected fun awaitIn(label: String, scope: SemanticsMatcher) = await(hasText(label) and scope)
-
     protected fun awaitTag(testTag: String) = await(hasTestTag(testTag))
-
-    protected fun withHeldSend(block: () -> Unit) {
-        val release = CompletableDeferred<Unit>()
-        api.send = { release.await() }
-        completeOnExit(release) { block() }
-    }
 
     protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit = onIdle {
         before()

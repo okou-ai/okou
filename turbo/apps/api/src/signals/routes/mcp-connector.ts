@@ -44,7 +44,10 @@ import {
 } from "../services/connector-skill.service";
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { blocksLegacyFileRoute } from "../services/google-workspace-access";
+import {
+  blocksLegacyFileRoute,
+  isLegacyFileConnector,
+} from "../services/google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "../services/member-connector-account-access";
 import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
 import {
@@ -333,8 +336,8 @@ const check$ = command(
         base: api.base,
         routingVariables: {},
       }) ||
-      (connectorSlug === "google-drive" &&
-        blocksLegacyFileRoute(await get(features$), {
+      (isLegacyFileConnector(connectorSlug) &&
+        blocksLegacyFileRoute(await get(features$), connectorSlug, {
           connectorSlug,
           base: api.base,
         }))

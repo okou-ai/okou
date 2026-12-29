@@ -17,6 +17,7 @@ import { customConnectorVisibleTo } from "./custom-connector-access";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import {
   hasLegacyWorkspaceSkill,
+  isLegacyFileConnector,
   googleAgentAccess,
   hidesLegacyWorkspaceSkill,
 } from "./google-workspace-access";
@@ -186,7 +187,7 @@ export function connectedSkillBundle(
     const db = get(db$);
     const { slug } = await get(query$);
     if (
-      slug === "google-drive" &&
+      isLegacyFileConnector(slug) &&
       hidesLegacyWorkspaceSkill(slug, googleAgentAccess(await get(features$)))
     ) {
       return undefined;

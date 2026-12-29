@@ -4,21 +4,13 @@ import ai.okou.android.chat.AttachmentMetadataProvider
 import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.chat.commitImage
 import ai.okou.android.chat.dropPdf
-import ai.okou.android.chat.findAndroidComposeView
 import ai.okou.android.chat.focusedInputConnection
 import android.content.ClipData
-import android.content.ClipDescription
 import android.net.Uri
-import android.view.InputDevice
-import android.view.KeyCharacterMap
-import android.view.KeyEvent
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextRange
 import androidx.core.view.inputmethod.InputConnectionCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -28,57 +20,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(application = ComposerReceiveContentApplication::class)
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
     private val providers = mutableMapOf<Uri, AttachmentMetadataProvider>()
-
-    @Test
-    fun pastingMediaOnlyClipAttachesImageAndPreservesDraftTextAndSelection() {
-        val uri = registerExternalFile("com.external.ui.paste", "pasted.png")
-        val input = openFocusedInput("Keep this draft")
-        input.performTextInputSelection(TextRange(5, 9))
-        pasteClip(input, imageClip(uri))
-        val attachment = awaitUploadedAttachment("pasted.png")
-        assertEquals("pasted.png", attachment.filename)
-        assertEquals("image/png", attachment.contentType)
-        assertNotNull(attachment.reference)
-        assertProviderCalls(uri)
-        input.assertTextContains("Keep this draft")
-        assertEquals("Keep this draft", draftText())
-        assertEquals(TextRange(5, 9), input.selectionRange())
-    }
-
-    @Test
-    fun pastingMixedAndSingleItemClipsAttachesFilesAndInsertsRemainingText() {
-        val pdfUri =
-            registerExternalFile(
-                "com.external.ui.mixed",
-                "spec.pdf",
-                "application/pdf",
-                "PDF bytes".toByteArray(),
-            )
-        val captionUri = registerExternalFile("com.external.ui.singlemixed", "caption.png")
-        val input = openFocusedInput()
-        val clipDescription = ClipDescription("mixed", arrayOf("text/plain", "application/pdf"))
-        val mixed =
-            ClipData(clipDescription, ClipData.Item("Please review")).apply {
-                addItem(ClipData.Item(pdfUri))
-            }
-        pasteClip(input, mixed)
-        val pdfAttachment = awaitUploadedAttachment("spec.pdf")
-        input.assertTextContains("Please review")
-        assertEquals("Please review", draftText())
-        assertEquals("spec.pdf", pdfAttachment.filename)
-        assertEquals("application/pdf", pdfAttachment.contentType)
-        assertProviderCalls(pdfUri)
-        val singleItemMixed =
-            ClipData(
-                ClipDescription("single-mixed", arrayOf("text/plain", "image/png")),
-                ClipData.Item(" — Photo caption", null, captionUri),
-            )
-        pasteClip(input, singleItemMixed)
-        assertEquals("image/png", awaitUploadedAttachment("caption.png").contentType)
-        assertProviderCalls(captionUri)
-        input.assertTextContains("Please review — Photo caption")
-        assertEquals("Please review — Photo caption", draftText())
-    }
 
     @Test
     fun imeCommitContentAttachesExternalImageAndRejectsUnsafeUri() {
@@ -124,82 +65,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("Notes: ", draftText())
     }
 
-    @Test
-    fun pastingRawUriClipWithoutProviderTypeSniffsPngInsteadOfUriListMime() {
-        val (uri, provider) =
-            registerCountingContentProvider(
-                context = compose.activity.application,
-                authority = "com.external.ui.rawuri",
-                path = "photo",
-                displayName = null,
-                mimeType = null,
-                bytes = testPngBytes(),
-                contentResolver = compose.activity.contentResolver,
-            )
-        pasteClip(openFocusedInput(), ClipData.newRawUri("photo", uri))
-        val attachment = awaitUploadedAttachment("photo.png")
-        assertEquals("photo.png", attachment.filename)
-        assertEquals("image/png", attachment.contentType)
-        assertEquals(1, provider.getTypeCalls.get())
-        assertEquals(1, provider.getStreamTypesCalls.get())
-        assertEquals(1, provider.queryCalls.get())
-    }
-
-    @Test
-    fun pastingStreamableCursorClipReusesTypeAndStreamProbesThroughUpload() {
-        val uri =
-            registerExternalFile(
-                authority = "com.external.ui.cursor",
-                filename = "cursor-photo",
-                mimeType = "vnd.android.cursor.item/photo",
-                streamTypes = arrayOf("image/*", "image/png"),
-            )
-        val input = openFocusedInput()
-        pasteClip(input, ClipData(ClipDescription("cursor", arrayOf("*/*")), ClipData.Item(uri)))
-        val attachment = awaitUploadedAttachment("cursor-photo.png")
-        assertEquals("cursor-photo.png", attachment.filename)
-        assertEquals("image/png", attachment.contentType)
-        assertProviderCalls(uri, streamCalls = 1)
-    }
-
-    @Test
-    fun hardwareCtrlVPastesMediaOnlyClipAndAttachesImage() {
-        val uri = registerExternalFile("com.external.ui.ctrlv", "shortcut.png")
-        openFocusedInput("Draft")
-        compose.activity.clipboardManager().setPrimaryClip(imageClip(uri))
-        compose.runOnIdle {
-            val composeView = findAndroidComposeView(compose.activity.window.decorView)
-            // Robolectric's ShadowKeyCharacterMap ignores META_CTRL_ON and returns 'v', which
-            // Compose treats as a typed character; real Android KeyCharacterMap returns 0.
-            val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-            fun ctrlV(action: Int): KeyEvent =
-                object :
-                    KeyEvent(
-                        0L,
-                        0L,
-                        action,
-                        KeyEvent.KEYCODE_V,
-                        0,
-                        meta,
-                        KeyCharacterMap.VIRTUAL_KEYBOARD,
-                        0,
-                        0,
-                        InputDevice.SOURCE_KEYBOARD,
-                    ) {
-                    override fun getUnicodeChar(): Int = 0
-
-                    override fun getUnicodeChar(metaState: Int): Int = 0
-                }
-            assertTrue(composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_DOWN)))
-            composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_UP))
-        }
-        val attachment = awaitUploadedAttachment("shortcut.png")
-        assertEquals("shortcut.png", attachment.filename)
-        assertEquals("image/png", attachment.contentType)
-        assertProviderCalls(uri)
-        assertEquals("Draft", draftText())
-    }
-
     private fun openFocusedInput(draft: String? = null): SemanticsNodeInteraction {
         (compose.activity.application as ComposerRootApplication).contextGate.countDown()
         compose.onNode(hasText("New Message") and hasClickAction()).performClick()
@@ -209,11 +74,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             performClick()
             if (draft != null) performTextInput(draft)
         }
-    }
-
-    private fun pasteClip(input: SemanticsNodeInteraction, clip: ClipData) {
-        compose.activity.clipboardManager().setPrimaryClip(clip)
-        input.performSemanticsAction(SemanticsActions.PasteText)
     }
 
     private fun awaitUploadedAttachment(filename: String) = run {

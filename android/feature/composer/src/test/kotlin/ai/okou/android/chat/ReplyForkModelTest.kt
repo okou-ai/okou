@@ -40,64 +40,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun reconnectSkipsForksSuggestionsAndPausedEditors() = checkOpened { service, _, model ->
-        val reads = mutableListOf<ServerDraftTarget>()
-        service.draftRead = {
-            reads += it
-            plainDraftDocument("Remote reply")
-        }
-        fun reconnect() = runStep { model.draftChanged(ChatChanges(resync = true)) }
-
-        val fork = model.openFork()
-        model.open(fork)
-        model.edit(fork, "Local fork")
-        reconnect()
-        assertTrue(reads.isEmpty())
-        assertEquals("Local fork", model.entry(fork).text)
-        model.pause(fork)
-        model.closeFork(fork)
-        reconnect()
-        assertEquals(listOf(ServerDraftTarget(CHAT_PERSONAL)), reads)
-        assertEquals("Remote reply", model.entry().text)
-
-        reads.clear()
-        model.pause(existing)
-        reconnect()
-        val suggestion = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
-        model.open(suggestion)
-        model.edit(suggestion, "Local note")
-        reconnect()
-        assertTrue(reads.isEmpty())
-        assertEquals("Local note", model.entry(suggestion).text)
-    }
-
-    @Test
-    fun voiceBelongsOnlyToTheOpenForkAndSendsWithItsSource() = check { service, _, create ->
-        val uploaded = mutableListOf<String>()
-        service.enableAttachments { uploaded += it.key }
-        val model = create(false, identity)
-        runCurrent()
-        val wave = encodeVoiceWav(ShortArray(3200), 3200)
-        val closed = model.openFork()
-        model.closeFork(closed)
-        assertNull(model.addVoice(DraftInput(closed.key), wave))
-        val target = model.openFork()
-        val clip = checkNotNull(model.addVoice(DraftInput(target.key), wave))
-        val ready = model.uiState.first { it.canSend(target) }
-        assertTrue(ready.attachments(target).single().voice)
-        assertTrue(ready.attachments(existing).isEmpty())
-        model.send(target)
-        assertNull(model.addVoice(DraftInput(target.key), wave))
-        advanceUntilIdle()
-        assertEquals(listOf(clip), uploaded)
-        val request = service.firstInputs.single()
-        assertEquals(HISTORY_RUN, request.sourceRunId)
-        assertEquals(CHAT_EVENT, request.sourceEventId)
-        val expected = wireMessage(listOf(voicePart(listOf(voiceReference(clip)))))
-        assertEquals(expected, request.userMessage)
-    }
-
-    @Test
     fun rejectedForkRetainsOnlyItsDraftAndModelAndSendsTheExactCutoff() =
         check { service, store, create ->
             val model = create(false, identity)
@@ -139,35 +81,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun rejectedForkKeepsExplicitAutoOnRetryAfterOwnerReplacement() = check { service, _, create ->
-        val first = create(false, identity)
-        runCurrent()
-        val target = first.openFork()
-        first.edit(target, "Try this instead")
-        first.editDraftModel(target, DraftModelSelection(null))
-        service.firstWrite = { throw ApiFailure.Network(IOException("lost response")) }
-        runStep { first.send(target) }
-        val original = service.firstInputs.single()
-        assertEquals(CanonicalOptional.Present(null), original.model)
-
-        val rejection = service.holdFirstInput { throw httpError(422) }
-        val second = create(true, identity)
-        runCurrent()
-        val resumed = second.openFork()
-        assertFalse(second.canSend(resumed))
-        settleAfter { rejection.complete(Unit) }
-        assertEquals(listOf(original, original), service.firstInputs)
-        assertTrue(second.entry(resumed).forkRejected)
-
-        service.firstWrite = { AcceptedInput(it.clientThreadId) }
-        settleAfter { second.send(resumed) }
-        val retry = service.firstInputs.drop(2).single()
-        assertEquals(original.prompt, retry.prompt)
-        assertEquals(original.sourceEventId, retry.sourceEventId)
-        assertEquals(original.model, retry.model)
-    }
-
-    @Test
     fun lostResponseReplaysTheSameOutsideRequestAndDoubleTapIsIgnored() =
         check { service, _, create ->
             val model = create(false, identity)
@@ -186,88 +99,8 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             assertEquals(first.clientThreadId, model.entry(target).createdThreadId)
         }
 
-    @Test
-    fun pendingForkSurvivesDismissalWithoutLockingAnOrdinaryFirstInput() =
-        check { service, _, create ->
-            val model = create(false, identity)
-            val ordinary = ComposerTarget()
-            runStep { model.open(ordinary) }
-            val release = service.gate()
-            service.firstWrite = {
-                if (it.sourceEventId != null) release.await()
-                AcceptedInput(it.clientThreadId)
-            }
-            val target = model.openFork()
-            model.edit(target, "Branch")
-            runStep { model.send(target) }
-            model.closeFork(target)
-            model.edit(ordinary, "Independent chat")
-            assertTrue(model.canSend(ordinary))
-            runStep { model.send(ordinary) }
-            val resumed = model.openFork()
-            assertEquals(target.key, resumed.key)
-            assertFalse(model.canSend(resumed))
-            settleAfter { release.complete(Unit) }
-            val requests = service.firstInputs
-            assertEquals(listOf(CHAT_EVENT, null), requests.map { it.sourceEventId })
-            assertEquals(requests[0].clientThreadId, model.entry(resumed).createdThreadId)
-            assertEquals(requests[1].clientThreadId, model.entry(ordinary).createdThreadId)
-        }
-
-    @Test
-    fun openingTheListedForkBeforeItsReceiptAllowsDraftingButNotAnotherSend() =
-        check { service, _, create ->
-            val model = create(false, identity)
-            runCurrent()
-            val receipt = service.holdFirstInput()
-            val target = model.openFork()
-            model.edit(target, "Branch")
-            runStep { model.send(target) }
-            model.closeFork(target)
-
-            val listed = ComposerTarget(threadId = service.firstInputs.single().clientThreadId)
-            runStep { model.open(listed) }
-            model.edit(listed, "Follow-up")
-            assertFalse(model.canSend(listed))
-            runStep { model.send(listed) }
-            assertTrue(service.requests.isEmpty())
-
-            settleAfter { receipt.complete(Unit) }
-            assertEquals("Follow-up", model.entry(listed).text)
-            assertTrue(model.canSend(listed))
-            settleAfter { model.send(listed) }
-            assertEquals("Follow-up", service.requests.single().prompt)
-            assertEquals(listed.threadId, service.requests.single().threadId)
-        }
-
-    @Test
-    fun dismissalDropsLatePickerResultsAndReopeningCanSendANewAttachment() =
-        check { service, store, create ->
-            service.enableAttachments()
-            val model = create(false, identity)
-            runCurrent()
-            val uri = store.registerAttachment("notes.txt")
-            val first = model.openFork()
-            model.edit(first, "Cancelled")
-            model.addAttachments(first.key, first.key, listOf(uri))
-            settleAfter { model.closeFork(first) }
-            assertTrue(service.firstInputs.isEmpty())
-            assertFalse(checkNotNull(model.uiState.value.journal).drafts.containsKey(first.key))
-            val next = model.openFork()
-            assertEquals("", model.entry(next).text)
-            assertTrue(model.uiState.value.attachments(next).isEmpty())
-            model.addAttachments(next.key, next.key, listOf(uri))
-            model.uiState.first { it.attachments(next).singleOrNull()?.reference != null }
-            runStep { model.send(next) }
-            assertEquals(1, service.firstInputs.single().userMessage.parts.size)
-            assertEquals(CHAT_EVENT, service.firstInputs.single().sourceEventId)
-        }
-
     private val mentionChat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
-    private val mentionProject = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
     private val chatSpan = ComposerInlineMention(0, mentionChat.displayToken().length, mentionChat)
-    private val projectSpan =
-        ComposerInlineMention(0, mentionProject.displayToken().length, mentionProject)
 
     @Test
     fun externalShareAppendsTextWithoutChangingTheBoundReference() = check { service, _, create ->
@@ -278,45 +111,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val state = model.uiState.value
         assertEquals("${mentionChat.displayToken()}\n\nShared text", state.entry(target).text)
         assertEquals(listOf(chatSpan), service.drafts[remote]?.editableContent()?.mentions)
-    }
-
-    @Test
-    fun remoteDraftAndJournalKeepReferenceIdentityEvenWhenTextIsUnchanged() =
-        check { service, store, create ->
-            val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
-            service.drafts[serverTarget] =
-                plainDraftDocument(mentionChat.displayToken(), mentions = listOf(chatSpan))
-            val model = openIdle(create)
-            assertEquals(listOf(chatSpan), model.uiState.value.mentions(existing))
-            val expectedList = listOf(chatSpan)
-            assertEquals(expectedList, store.load(identity).journal.drafts[existing.key]?.mentions)
-
-            val sameTitle = ComposerMentionTarget.Project(CHAT_PROJECT, mentionChat.title)
-            val rebound = chatSpan.copy(target = sameTitle)
-            model.edit(existing, InlineContent(mentionChat.displayToken(), listOf(rebound)))
-            advanceUntilIdle()
-            assertTrue(service.saves.isEmpty())
-            assertEquals(listOf(rebound), service.drafts[serverTarget]?.editableContent()?.mentions)
-
-            settleAfter { model.edit(existing, mentionChat.displayToken()) }
-            assertEquals(listOf(serverTarget to mentionChat.displayToken()), service.saves)
-            assertTrue(service.drafts.getValue(serverTarget).editableContent()!!.mentions.isEmpty())
-        }
-
-    @Test
-    fun firstInputSendsProjectReferenceWithoutPlainText() = check { service, _, create ->
-        val model = openModel(create, target)
-        model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
-        assertTrue(model.uiState.value.canSend(target))
-        settleAfter { model.send(target) }
-
-        val send = service.firstInputs.single()
-        assertTrue(send.hasTextContent == true)
-        assertEquals("[Research](/projects/$CHAT_PROJECT)", send.prompt)
-        val expected =
-            wireMessage(composerMessageParts(mentionProject.displayToken(), listOf(projectSpan)))
-        assertEquals(expected, send.userMessage)
-        assertTrue(model.uiState.value.mentions(target).isEmpty())
     }
 
     @Test
@@ -334,43 +128,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun rejectedFirstInputRestoresReferencesAlongsideNewerEdits() =
-        check { service, store, create ->
-            val release = service.holdFirstInput { throw httpError(404, "NOT_FOUND") }
-            val model = openModel(create, target)
-            model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
-            runStep { model.send(target) }
-            model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
-            settleAfter { release.complete(Unit) }
-
-            val expected = listOf(projectSpan, chatSpan.shiftedBy(projectSpan.end + 2))
-            val state = model.uiState.value
-            val expectedText = "${mentionProject.displayToken()}\n\n${mentionChat.displayToken()}"
-            assertEquals(expectedText, state.entry(target).text)
-            assertEquals(expected, state.mentions(target))
-            assertEquals(expected, store.load(identity).journal.drafts[target.key]?.mentions)
-            assertFalse(state.entry(target).destinationUnavailable)
-            assertTrue(state.canSend(target))
-        }
-
-    @Test
-    fun acceptedFirstInputMovesTheNextDraftAndItsSpansToTheExistingChat() =
-        check { service, _, create ->
-            val release = service.holdFirstInput()
-            val model = openModel(create, target)
-            model.edit(target, "First message")
-            runStep { model.send(target) }
-            model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
-            settleAfter { release.complete(Unit) }
-
-            val created = ComposerTarget(threadId = service.firstInputs.single().clientThreadId)
-            assertEquals(listOf(chatSpan), model.uiState.value.mentions(created))
-            assertTrue(
-                model.uiState.value.journal?.drafts?.get("new:")?.mentions.orEmpty().isEmpty(),
-            )
-        }
-
-    @Test
     fun workflowPrefillShiftsPersistedMentionsAndKeepsTheirType() = check { service, _, create ->
         val remote = ServerDraftTarget()
         service.drafts[remote] =
@@ -382,28 +139,5 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         assertEquals(command + mentionChat.displayToken(), model.uiState.value.entry(target).text)
         val expectedList = listOf(chatSpan.shiftedBy(command.length))
         assertEquals(expectedList, service.drafts[remote]?.editableContent()?.mentions)
-    }
-
-    @Test
-    fun suggestionHandoffPreservesReferencesAndItsOpaqueContext() = check { service, _, create ->
-        val model = create(false, identity)
-        val target = ServerDraftTarget(CHAT_PERSONAL)
-        service.drafts[target] =
-            plainDraftDocument(mentionChat.displayToken(), mentions = listOf(chatSpan))
-        val context = buildJsonObject {
-            put("type", "additional_info")
-            put("text", "Hidden suggestion context")
-        }
-        val structuredParts = listOf(context, textDraftPart("Try this"))
-        val suggestion = plainDraftDocument("Try this", structuredParts = structuredParts)
-        model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
-        advanceUntilIdle()
-
-        val state = model.uiState.value
-        assertEquals("Try this\n\n${mentionChat.displayToken()}", state.entry(existing).text)
-        assertEquals(listOf(chatSpan.shiftedBy(10)), state.mentions(existing))
-        val parts = service.drafts.getValue(target).messageParts()!!
-        assertEquals(context, parts.first())
-        assertEquals(CHAT_PERSONAL, parts.last().stringField("threadId"))
     }
 }

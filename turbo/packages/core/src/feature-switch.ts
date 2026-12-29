@@ -218,13 +218,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.DesktopOnboarding]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Connect a subscription and open a local project during Mac setup.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
     description:
@@ -347,6 +340,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.GooglePostmasterConnector]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
+    enabled: false,
+  },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the PayPal payments connector",
@@ -401,6 +400,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Enable the new Google Slides connection and Slides agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleDocsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description: "Enable the new Google Docs connection and Docs agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Sheets connection and Sheets agent policy.",
     enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {

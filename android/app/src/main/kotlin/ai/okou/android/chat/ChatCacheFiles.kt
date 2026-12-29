@@ -19,7 +19,7 @@ internal fun File.ensureChatCacheDirectory() {
     if (!isDirectory && !mkdirs() && !isDirectory) throw IOException("Cannot create chat cache")
 }
 
-private suspend fun AtomicFile.replace(bytes: ByteArray, checkCurrent: () -> Unit) {
+internal suspend fun AtomicFile.replace(bytes: ByteArray, checkCurrent: () -> Unit) {
     val output = startWrite()
     var committed = false
     try {
