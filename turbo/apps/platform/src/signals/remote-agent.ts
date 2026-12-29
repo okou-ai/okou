@@ -104,8 +104,11 @@ function createSessionDialog(
       }
       if (kind === "new") {
         set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
+        // A later discovery must not switch the user's session to another CLI.
+        set(dialog$, { kind, agent: agent ?? get(catalog$).agents[0] });
+      } else {
+        set(dialog$, { kind });
       }
-      set(dialog$, { kind, agent });
     },
   );
 

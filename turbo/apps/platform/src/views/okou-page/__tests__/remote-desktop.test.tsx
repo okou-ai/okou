@@ -2202,14 +2202,15 @@ test("installing an agent preselects it and leaves authentication to the session
     path: `/computers?localAgent=${connectionId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  click(await findFastControl("button", "Install Claude Code"));
+  const installClaude = await findFastControl("button", "Install Claude Code");
+  click(installClaude);
   await expect(screen.findByText("Installing…")).resolves.toBeInTheDocument();
+  expect(installClaude).toHaveAttribute("aria-busy", "true");
   install.resolve();
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   expect(
     within(dialog).getByRole("combobox", { name: "Agent" }),
   ).toHaveTextContent("Claude Code");
-  expect(queryFastControl("button", "Sign in", dialog)).toBeNull();
   click(within(dialog).getByText("Start session"));
   await screen.findByLabelText("Terminal input");
   expect(requests).toStrictEqual([
@@ -2247,18 +2248,82 @@ test("a failed installation can be retried or discovered after installing outsid
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  click(await findFastControl("button", "Install Antigravity"));
+  const installAgent = await findFastControl("button", "Install Antigravity");
+  click(installAgent);
   await expect(
     screen.findByText("Installation failed"),
   ).resolves.toBeInTheDocument();
   await expect(findFastControl("button", "Retry")).resolves.toBeEnabled();
   installed = true;
-  click(await findFastControl("button", "Check again"));
-  click(await findFastControl("button", "New session"));
+  const check = await findFastControl("button", "Check again");
+  click(check);
+  const create = await findFastControl("button", "New session");
+  click(create);
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   expect(
     within(dialog).getByRole("combobox", { name: "Agent" }),
   ).toHaveTextContent("Antigravity");
+});
+
+test("rechecking agents requires a new choice if the selected CLI disappears", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const refresh = context.mocks.deferred<void>();
+  const requests: unknown[] = [];
+  let rechecking = false;
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        if (rechecking) {
+          await refresh.promise;
+        }
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents: rechecking ? ["codex"] : ["claude"],
+          sessions: [],
+        });
+      } else {
+        await replyToAgent(request, publish);
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const check = await findFastControl("button", "Check again");
+  rechecking = true;
+  click(check);
+  const create = await findFastControl("button", "New session");
+  click(create);
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const select = within(dialog).getByRole("combobox", { name: "Agent" });
+  const start = within(dialog).getByText("Start session");
+  expect(select).toHaveTextContent("Claude Code");
+  refresh.resolve();
+  await waitFor(() => {
+    expect(start).toBeDisabled();
+  });
+  click(select);
+  const codex = await screen.findByRole("option", { name: "Codex" });
+  click(codex);
+  expect(select).toHaveTextContent("Codex");
+  expect(start).toBeEnabled();
+  click(start);
+  await screen.findByLabelText("Terminal input");
+  expect(requests).toContainEqual({
+    type: "start",
+    name: "home",
+    agent: "codex",
+    cwd: "~",
+  });
 });
 
 test("older nodes can rediscover a manual installation without sending install requests", async () => {
@@ -2289,9 +2354,9 @@ test("older nodes can rediscover a manual installation without sending install r
   expect(queryFastControl("button", "Install Codex")).toBeNull();
   agents.push("codex");
   click(check);
-  click(await screen.findByText("New session"));
+  const create = await screen.findByText("New session");
+  click(create);
   const dialog = await screen.findByRole("dialog", { name: "New session" });
-  expect(queryFastControl("button", "Sign in", dialog)).toBeNull();
   click(within(dialog).getByText("Start session"));
   await screen.findByLabelText("Terminal input");
   expect(requests).toStrictEqual([

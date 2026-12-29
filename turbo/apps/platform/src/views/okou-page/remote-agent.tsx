@@ -23,6 +23,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Input,
+  ScrollArea,
+  ScrollBar,
   Select,
   SelectContent,
   SelectItem,
@@ -383,18 +385,17 @@ function useComputerName(connectionId: string) {
 
 function NewSessionFields({
   agents,
+  selected,
   panel,
   connectionId,
   defaultName,
 }: AgentPanelProps & {
   readonly agents: AgentCatalog["agents"];
+  readonly selected: Session["agent"] | null;
   readonly defaultName: string;
 }) {
   const { t } = useTranslation();
-  const dialog = useGet(panel.dialog$);
   const choose = useSet(panel.chooseAgent$);
-  const selected =
-    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : agents[0];
   const options = agents.map((agent) => {
     return {
       value: agent,
@@ -468,6 +469,8 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
   const { agents, name } = useGet(panel.view$);
   const send = useSet(panel.action$);
   const show = useSet(panel.showDialog$);
+  const selected =
+    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : null;
   const ending = dialog?.kind === "end";
   const title = ending
     ? t(($) => {
@@ -509,11 +512,13 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
               }
               return;
             }
+            if (!selected) {
+              return;
+            }
             const fields = new FormData(event.currentTarget);
-            const agent = localAgent.parse(fields.get("agent"));
             send({
               type: "start",
-              agent,
+              agent: selected,
               name: String(fields.get("name")) || defaultName,
               cwd: String(fields.get("cwd")),
             });
@@ -522,6 +527,7 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
           {!ending && (
             <NewSessionFields
               agents={agents}
+              selected={selected}
               panel={panel}
               connectionId={connectionId}
               defaultName={defaultName}
@@ -533,7 +539,11 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
                 return $.remoteDevices.cancel;
               })}
             </DialogClose>
-            <Button type="submit" variant={ending ? "destructive" : "default"}>
+            <Button
+              type="submit"
+              disabled={!ending && !selected}
+              variant={ending ? "destructive" : "default"}
+            >
               {ending
                 ? title
                 : t(($) => {
@@ -583,109 +593,107 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
   const computer = useComputerName(connectionId);
   const busy = installation?.status === "pending";
   return (
-    <div className="flex min-h-0 flex-1 overflow-y-auto p-4 text-sm">
-      <div className="m-auto w-full max-w-sm text-center">
-        <h2 className="text-xl font-semibold tracking-tight">
-          {t(($) => {
-            return $.localAgent.setup;
-          })}
-        </h2>
-        <p className="mt-1.5 wrap-anywhere text-muted-foreground">
-          {t(
-            ($) => {
-              return $.localAgent.choose;
-            },
-            { computer },
-          )}
-        </p>
-        <Card className="mt-6 divide-y divide-divider px-4 text-left">
-          {localAgent.options.map((agent) => {
-            const installed = agents.includes(agent);
-            const install =
-              installation?.agent === agent ? installation.status : undefined;
-            return (
-              <div key={agent} className="flex items-center gap-3 py-4">
-                <AgentIcon agent={agent} size={24} />
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium wrap-anywhere">
-                    {providers[agent]}
-                  </div>
-                  <div
-                    role="status"
-                    className={cn(
-                      "text-xs text-muted-foreground",
-                      install === "failed" && "text-destructive",
-                    )}
-                  >
-                    {installed
-                      ? t(($) => {
-                          return $.localAgent.installed;
-                        })
-                      : install === "pending"
-                        ? t(($) => {
-                            return $.localAgent.installing;
-                          })
-                        : install === "failed"
-                          ? t(($) => {
-                              return $.localAgent.installFailed;
-                            })
-                          : vendors[agent]}
-                  </div>
+    <div className="m-auto w-full max-w-sm text-center">
+      <h2 className="text-xl font-semibold tracking-tight">
+        {t(($) => {
+          return $.localAgent.setup;
+        })}
+      </h2>
+      <p className="mt-1.5 wrap-anywhere text-muted-foreground">
+        {t(
+          ($) => {
+            return $.localAgent.choose;
+          },
+          { computer },
+        )}
+      </p>
+      <Card className="mt-6 divide-y divide-divider px-4 text-left">
+        {localAgent.options.map((agent) => {
+          const installed = agents.includes(agent);
+          const install =
+            installation?.agent === agent ? installation.status : undefined;
+          return (
+            <div key={agent} className="flex items-center gap-3 py-4">
+              <AgentIcon agent={agent} size={24} />
+              <div className="min-w-0 flex-1">
+                <div className="font-medium wrap-anywhere">
+                  {providers[agent]}
                 </div>
-                {installed ? (
-                  <Button
-                    variant="neutral"
-                    size="sm"
-                    onClick={() => {
-                      show("new", agent);
-                    }}
-                  >
-                    <Plus />
-                    {t(($) => {
-                      return $.localAgent.create;
-                    })}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={
-                      install === "failed"
-                        ? undefined
-                        : t(
-                            ($) => {
-                              return $.localAgent.installAgent;
-                            },
-                            { agent: providers[agent] },
-                          )
-                    }
-                    disabled={busy || checking}
-                    pending={install === "pending"}
-                    onClick={() => {
-                      send(agent);
-                    }}
-                  >
-                    {install === "failed" ? <RotateCw /> : <Download />}
-                    {install === "failed"
+                <div
+                  role="status"
+                  className={cn(
+                    "text-xs text-muted-foreground",
+                    install === "failed" && "text-destructive",
+                  )}
+                >
+                  {installed
+                    ? t(($) => {
+                        return $.localAgent.installed;
+                      })
+                    : install === "pending"
                       ? t(($) => {
-                          return $.remoteDevices.retry;
+                          return $.localAgent.installing;
                         })
-                      : t(($) => {
-                          return $.localAgent.installButton;
-                        })}
-                  </Button>
-                )}
+                      : install === "failed"
+                        ? t(($) => {
+                            return $.localAgent.installFailed;
+                          })
+                        : vendors[agent]}
+                </div>
               </div>
-            );
+              {installed ? (
+                <Button
+                  variant="neutral"
+                  size="sm"
+                  onClick={() => {
+                    show("new", agent);
+                  }}
+                >
+                  <Plus />
+                  {t(($) => {
+                    return $.localAgent.create;
+                  })}
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    install === "failed"
+                      ? undefined
+                      : t(
+                          ($) => {
+                            return $.localAgent.installAgent;
+                          },
+                          { agent: providers[agent] },
+                        )
+                  }
+                  disabled={busy || checking}
+                  pending={install === "pending"}
+                  onClick={() => {
+                    send(agent);
+                  }}
+                >
+                  {install === "failed" ? <RotateCw /> : <Download />}
+                  {install === "failed"
+                    ? t(($) => {
+                        return $.remoteDevices.retry;
+                      })
+                    : t(($) => {
+                        return $.localAgent.installButton;
+                      })}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </Card>
+      <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
+        {agents.length === 0 &&
+          t(($) => {
+            return $.localAgent.alreadyInstalled;
           })}
-        </Card>
-        <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
-          {agents.length === 0 &&
-            t(($) => {
-              return $.localAgent.alreadyInstalled;
-            })}
-          <CheckAgents panel={panel} />
-        </div>
+        <CheckAgents panel={panel} />
       </div>
     </div>
   );
@@ -733,7 +741,14 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
         )}
       />
       {empty && canInstall ? (
-        <AgentSetupPanel panel={panel} connectionId={connectionId} />
+        <ScrollArea.Root className="min-h-0 min-w-0 flex-1">
+          <ScrollArea.Viewport focusable={false} className="size-full">
+            <ScrollArea.Content className="flex min-h-full flex-col p-4 text-sm">
+              <AgentSetupPanel panel={panel} connectionId={connectionId} />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar />
+        </ScrollArea.Root>
       ) : (
         phase !== "ready" && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
