@@ -263,20 +263,12 @@ class StatusChatsWidgetPublisher(
             awaitAuthentication(authReadyTimeoutMillis)
             access.withLock {
                 val snapshot = readAuthorizedLocked()
-                // A resize can redraw just one instance in a different time format.
+                // Resizing one widget or reloading a legacy list can change just those labels.
                 if (sharedDisplay != displayFor(snapshot)) sharedDisplay = null
                 render(snapshot)
             }
         }
     }
-
-    suspend fun readCurrent(
-        authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
-    ): StatusChatsWidgetSnapshot? =
-        withContext(ioDispatcher) {
-            awaitAuthentication(authReadyTimeoutMillis)
-            access.withLock { readAuthorizedLocked() }
-        }
 
     private suspend fun awaitAuthentication(timeoutMillis: Long) {
         val auth = authentication ?: return

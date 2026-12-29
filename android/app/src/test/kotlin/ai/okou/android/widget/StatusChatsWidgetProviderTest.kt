@@ -221,7 +221,8 @@ class StatusChatsWidgetProviderTest {
     @Test
     fun listSizeAndRemoteViewsFactoryBindCompactRowsAndFillInIntents() {
         val snapshot = sampleSnapshot()
-        val factory = StatusChatsRemoteViewsFactory(app, { snapshot }, { NOW_MILLIS })
+        val publisher = StatusChatsWidgetPublisher(fakeStore(snapshot), { "New chat" }, {})
+        val factory = StatusChatsRemoteViewsFactory(app, publisher) { NOW_MILLIS }
         factory.onCreate()
         factory.onDataSetChanged()
         assertEquals(3, factory.count)
@@ -314,7 +315,9 @@ class StatusChatsWidgetProviderTest {
         }
 
         fun measureRow(ctx: Context): View =
-            buildStatusChatsRowRemoteViews(ctx, snapshot, snapshot.chats.first(), NOW_MILLIS)
+            buildStatusChatsItems(ctx, snapshot, NOW_MILLIS)
+                .first()
+                .views
                 .apply(ctx, FrameLayout(ctx))
                 .apply {
                     measure(
@@ -579,7 +582,9 @@ class StatusChatsWidgetProviderTest {
                 val saved = checkNotNull(snapshot)
                 assertEquals(firstUpdate, saved.updatedAtMillis)
                 val row =
-                    buildStatusChatsRowRemoteViews(app, saved, saved.chats.single(), now)
+                    buildStatusChatsItems(app, saved, now)
+                        .single()
+                        .views
                         .apply(app, FrameLayout(app))
                 return row.textOf(R.id.widget_sc_item_time)
             }
@@ -627,19 +632,90 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() =
+    @Config(sdk = [28])
+    fun identicalConfirmationsRestoreLegacyRowsAfterAnIndependentListReload() = runBlocking {
+        with24HourClock("Asia/Shanghai") {
+            val now = Instant.parse("2026-12-17T15:59:00Z").toEpochMilli()
+            val confirmed =
+                ChatListUiState(
+                    threads = listOf(homeSurfaceChat("t1", "15:15:00")),
+                    confirmedAt = now,
+                )
+            val auth = TestAuthentication()
+            val store = InMemoryWidgetSnapshotStore()
+            var notified = false
+            val publisher =
+                StatusChatsWidgetPublisher(
+                    store = store,
+                    untitledLabel = { "New chat" },
+                    onChanged = { notified = true },
+                    clock = { now },
+                    authentication = auth,
+                    is24HourFormat = { DateFormat.is24HourFormat(app) },
+                )
+            val factory = StatusChatsRemoteViewsFactory(app, publisher) { now }
+            fun label(): String? {
+                if (notified) {
+                    factory.onDataSetChanged()
+                    notified = false
+                }
+                return factory
+                    .getViewAt(0)
+                    ?.apply(app, FrameLayout(app))
+                    ?.textOf(R.id.widget_sc_item_time)
+            }
+
+            factory.onCreate()
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("23:15", label())
+
+            // A late row request uses the original list. Reconnecting reloads just the list.
+            Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "12")
+            assertEquals("23:15", label())
+            factory.onDataSetChanged()
+            assertTrue(checkNotNull(label()).contains("PM"))
+            Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "24")
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("23:15", label())
+
+            auth.state.value = auth.state.value.copy(failed = true)
+            factory.onDataSetChanged()
+            assertNull(label())
+            auth.state.value = testAuthenticationState()
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("23:15", label())
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertFalse(notified)
+            assertEquals(1, store.writeCount)
+            factory.onDestroy()
+        }
+    }
+
+    @Test
+    fun widgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() =
         with24HourClock("UTC") {
             val now = Instant.parse("2025-12-17T12:00:00Z").toEpochMilli()
             val today = Instant.parse("2025-12-17T09:15:00Z").toEpochMilli()
             val sameYear = Instant.parse("2025-11-05T12:00:00Z").toEpochMilli()
             val priorYear = Instant.parse("2024-12-20T12:00:00Z").toEpochMilli()
 
-            assertEquals("09:15", formatWidgetRowTime(app, today, now))
-            val sameYearLabel = formatWidgetRowTime(app, sameYear, now)
+            val snapshot =
+                sampleSnapshot(
+                    chats =
+                        listOf(today, sameYear, priorYear).map {
+                            row(it.toString(), "Chat", 0).copy(sortAtMillis = it)
+                        },
+                )
+            val labels =
+                buildStatusChatsItems(app, snapshot, now).map {
+                    it.views.apply(app, FrameLayout(app)).textOf(R.id.widget_sc_item_time)
+                }
+            assertEquals("09:15", labels[0])
+            val sameYearLabel = labels[1]
             assertTrue("Expected month/day in $sameYearLabel", sameYearLabel.contains("Nov"))
             val diagnostic = "Did not expect current year in $sameYearLabel"
             assertFalse(diagnostic, sameYearLabel.contains("2025"))
-            val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
+            val priorYearLabel = labels[2]
             val message = "Expected month/day and year in $priorYearLabel"
             assertTrue(message, priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"))
         }

@@ -39,6 +39,14 @@ class StatusChatsWidgetSnapshotTest {
 
     private val identity = homeSurfaceIdentity
 
+    private suspend fun StatusChatsWidgetPublisher.readCurrent(
+        authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
+    ): StatusChatsWidgetSnapshot? {
+        val rendered = mutableListOf<StatusChatsWidgetSnapshot?>()
+        renderCurrent(authReadyTimeoutMillis) { rendered += it }
+        return rendered.single()
+    }
+
     private fun payload(
         userId: String = "user-a",
         workspaceId: String = "org-a",

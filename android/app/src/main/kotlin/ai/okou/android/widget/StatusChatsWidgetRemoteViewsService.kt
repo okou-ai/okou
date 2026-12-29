@@ -19,42 +19,37 @@ class StatusChatsWidgetRemoteViewsService : RemoteViewsService() {
 
 internal class StatusChatsRemoteViewsFactory(
     private val context: Context,
-    private val snapshotProvider: () -> StatusChatsWidgetSnapshot? = {
-        val app = context.applicationContext as? OkouApplication
-        if (app == null) {
-            null
-        } else {
-            runBlocking(Dispatchers.IO) { app.widgetSnapshotPublisher.readCurrent() }
-        }
-    },
+    private val publisher: StatusChatsWidgetPublisher? =
+        (context.applicationContext as? OkouApplication)?.widgetSnapshotPublisher,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : RemoteViewsService.RemoteViewsFactory {
-    @Volatile private var snapshot: StatusChatsWidgetSnapshot? = null
+    @Volatile private var items = emptyList<StatusChatsWidgetItem>()
 
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
-        snapshot = snapshotProvider()
+        val source = publisher ?: return
+        runBlocking(Dispatchers.IO) {
+            source.renderCurrent { snapshot ->
+                // The launcher can request rows much later, after the clock settings change.
+                items = snapshot?.let { buildStatusChatsItems(context, it, clock()) }.orEmpty()
+            }
+        }
     }
 
     override fun onDestroy() {
-        snapshot = null
+        items = emptyList()
     }
 
-    override fun getCount(): Int = snapshot?.chats?.size ?: 0
+    override fun getCount(): Int = items.size
 
-    override fun getViewAt(position: Int): RemoteViews? {
-        val current = snapshot ?: return null
-        val row = current.chats.getOrNull(position) ?: return null
-        return buildStatusChatsRowRemoteViews(context, current, row, clock())
-    }
+    override fun getViewAt(position: Int): RemoteViews? = items.getOrNull(position)?.views
 
     override fun getLoadingView(): RemoteViews? = null
 
     override fun getViewTypeCount(): Int = 1
 
-    override fun getItemId(position: Int): Long =
-        snapshot?.chats?.getOrNull(position)?.threadId?.hashCode()?.toLong() ?: position.toLong()
+    override fun getItemId(position: Int): Long = items.getOrNull(position)?.id ?: position.toLong()
 
     override fun hasStableIds(): Boolean = true
 }
