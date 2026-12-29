@@ -1596,6 +1596,18 @@
       "uncertainDescription": "浏览器可能已收到这些信息。请让代理检查结果。"
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "谁愿意参加内测？",
+          "creators": "我的目标用户都关注哪些创作者？",
+          "customers": "谁会买我的产品？",
+          "launch": "新产品可以发到哪些社区？",
+          "pilots": "哪些团队适合先试用？",
+          "switching": "谁正想换掉手头的工具？"
+        },
+        "prompt": "{{task}}先问问我在做什么产品、给谁用，再列出合适的候选，逐一附上推荐理由和来源链接。",
+        "title": "找客户"
+      },
       "back": "返回全部功能",
       "build": {
         "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
@@ -1610,6 +1622,11 @@
       },
       "explore": "查看示例",
       "research": {
+        "builder": {
+          "description": "看看同类产品的流量都来自哪些渠道。",
+          "traffic": "对比同类产品的流量来源",
+          "trafficLabel": "对比竞品流量"
+        },
         "description": "分析流量和广告，调研产品和话题",
         "items": {
           "ads": "分析广告创意",
@@ -2142,7 +2159,15 @@
           "name": "邀请你的团队",
           "unit": "每位成员"
         },
+        "messaging": {
+          "description": "任选一个即可，奖励只能领一次。选 iMessage，积分归你个人。选 Slack，积分归工作区。",
+          "name": "添加到 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待发放",
+        "presentation": {
+          "action": "制作",
+          "name": "制作 PPT"
+        },
         "rewardsNote": "完成符合奖励条件的任务后，积分通常会在 10 分钟内到账。任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
         "slack": {
           "action": "添加",
@@ -2153,6 +2178,10 @@
         "streak": "连续 {{amount}} 天",
         "title": "获得更多积分",
         "toGo": "还差 {{amount}}",
+        "website": {
+          "action": "创建",
+          "name": "创建网站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重复的任务变成可复用的技能",
@@ -2186,6 +2215,14 @@
         "whatsOnYourMind": "在想些什么，{{userName}}？",
         "whatsTheMove": "下一步怎么走，{{userName}}？"
       }
+    },
+    "integrationConnected": {
+      "bot": "打开与机器人的对话，直接向 {{assistantName}} 提问。",
+      "direct": "直接给 {{assistantName}} 发消息，提问或安排任务。",
+      "email": "可以给 {{assistantName}} 发邮件，也可以转发邮件。",
+      "github": "在 Issue 或 PR 里提及 {{assistantName}} 即可。",
+      "phone": "可以接收 {{assistantName}} 的短信提醒，也能直接回复。",
+      "team": "可以在频道里 @{{assistantName}}，也可以发私信。"
     },
     "mail": {
       "attachmentAccessAction": "授权并继续",
@@ -4105,6 +4142,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "加载失败",
+      "refreshToContinue": "请检查网络连接，然后刷新页面。",
       "requestFailed": "请求失败"
     },
     "sessionChanged": {

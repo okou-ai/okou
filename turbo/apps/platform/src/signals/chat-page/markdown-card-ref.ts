@@ -43,6 +43,10 @@ export type MarkdownCardRef =
       readonly kind: "subscription-reset";
       readonly signals: SubscriptionResetSignals;
     }
+  | {
+      readonly kind: "integration-action";
+      readonly signals: import("./integration-action-block.ts").IntegrationActionSignals;
+    }
   | { readonly kind: "connector-action"; readonly signals: ConnectorSignals }
   | {
       readonly kind: "connector-account-action";

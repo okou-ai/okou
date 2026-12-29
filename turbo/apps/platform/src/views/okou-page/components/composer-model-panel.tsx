@@ -16,6 +16,7 @@ import {
 import {
   Button,
   DropdownChevron,
+  type ButtonProps,
   MENU_ROW_HEIGHT_CLASS,
   Popover,
   PopoverContent,
@@ -74,6 +75,7 @@ interface ComposerModelPanelProps {
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
   triggerClassName: string;
+  triggerShape: ButtonProps["shape"];
   iconOnly: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -535,6 +537,7 @@ export function ComposerModelPanel({
   onChange,
   placeholder,
   triggerClassName,
+  triggerShape,
   iconOnly,
   open,
   onOpenChange,
@@ -566,10 +569,10 @@ export function ComposerModelPanel({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="quiet" />}
+        render={<Button variant="quiet" shape={triggerShape} />}
         aria-label={triggerAriaLabel}
         className={cn(
-          "h-9 w-full justify-start gap-2 rounded-lg text-sm font-normal",
+          "h-9 w-full justify-start gap-2 text-sm font-normal",
           triggerClassName,
         )}
       >

@@ -1615,6 +1615,18 @@
       "uncertainDescription": "Le navigateur a peut-être reçu les informations. Demandez à l’agent de vérifier le résultat."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Qui pourrait tester ma bêta ?",
+          "creators": "Quels créateurs touchent mon public ?",
+          "customers": "Qui achèterait mon produit ?",
+          "launch": "Où annoncer mon lancement ?",
+          "pilots": "Quelles équipes pourraient faire un essai pilote ?",
+          "switching": "Qui veut changer d’outil ?"
+        },
+        "prompt": "{{task}} Demande-moi d’abord ce que je crée et pour qui. Propose ensuite une courte liste avec un lien et une explication pour chaque suggestion.",
+        "title": "Trouver des clients"
+      },
       "back": "Toutes les fonctionnalités",
       "build": {
         "description": "Codez avec Okou dans un dossier de votre ordinateur.",
@@ -1629,6 +1641,11 @@
       },
       "explore": "Voir des exemples",
       "research": {
+        "builder": {
+          "description": "Découvrez d’où vient le trafic de produits comme le vôtre.",
+          "traffic": "Comparer les sources de trafic de produits comme le mien",
+          "trafficLabel": "Comparer le trafic des concurrents"
+        },
         "description": "Trafic web, publicités, produits et sujets",
         "items": {
           "ads": "Explorer des créations publicitaires",
@@ -2164,7 +2181,15 @@
           "name": "Invitez votre équipe",
           "unit": "par membre"
         },
+        "messaging": {
+          "description": "Choisissez une option. La récompense ne peut être obtenue qu’une fois. Avec iMessage, vous recevez les crédits. Avec Slack, ils sont versés à votre espace de travail.",
+          "name": "Ajouter à iMessage ou Slack"
+        },
         "pendingState": "{{amount}} en attente",
+        "presentation": {
+          "action": "Créer",
+          "name": "Créer une présentation"
+        },
         "rewardsNote": "Les crédits sont généralement versés dans les 10 minutes qui suivent la réalisation d’une tâche éligible. Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
         "slack": {
           "action": "Ajouter",
@@ -2175,6 +2200,10 @@
         "streak": "{{amount}} jours d’affilée",
         "title": "Obtenir plus de crédits",
         "toGo": "Encore {{amount}}",
+        "website": {
+          "action": "Créer",
+          "name": "Créer un site web"
+        },
         "workflow": {
           "action": "Créer",
           "description": "Transformez une tâche répétitive en compétence réutilisable",
@@ -2208,6 +2237,14 @@
         "whatsOnYourMind": "À quoi penses-tu, {{userName}} ?",
         "whatsTheMove": "Quel est le plan, {{userName}} ?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Écrivez au bot pour discuter.",
+      "direct": "Écrivez à {{assistantName}} pour discuter.",
+      "email": "Envoyez ou transférez des e-mails à {{assistantName}}.",
+      "github": "Mentionnez {{assistantName}} dans une issue ou une pull request.",
+      "phone": "Vous pouvez recevoir les SMS envoyés par {{assistantName}} et y répondre.",
+      "team": "Mentionnez {{assistantName}} dans un canal ou écrivez-lui en privé."
     },
     "mail": {
       "attachmentAccessAction": "Autoriser et continuer",
@@ -4174,6 +4211,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Échec du chargement",
+      "refreshToContinue": "Vérifiez votre connexion et actualisez la page.",
       "requestFailed": "La requête a échoué"
     },
     "sessionChanged": {

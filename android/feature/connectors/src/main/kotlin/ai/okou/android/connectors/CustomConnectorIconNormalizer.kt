@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okio.Buffer
+import okio.source
 
 internal const val CUSTOM_CONNECTOR_ICON_SIZE = 256
 internal const val CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES = 2 * 1024 * 1024
@@ -210,17 +212,15 @@ private sealed interface BoundedIconRead {
 }
 
 private fun readBoundedIconBytes(stream: InputStream): BoundedIconRead {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(8_192)
-    var total = 0
-    while (true) {
-        val read = stream.read(buffer)
-        if (read < 0) break
-        total += read
-        if (total > CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES) return BoundedIconRead.TooLarge
-        output.write(buffer, 0, read)
+    val source = stream.source()
+    val buffer = Buffer()
+    val probeSize = CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES + 1L
+    while (buffer.size < probeSize) {
+        if (source.read(buffer, probeSize - buffer.size) == -1L) {
+            return BoundedIconRead.Loaded(buffer.readByteArray())
+        }
     }
-    return BoundedIconRead.Loaded(output.toByteArray())
+    return BoundedIconRead.TooLarge
 }
 
 internal fun hasSupportedImageSignature(bytes: ByteArray): Boolean {

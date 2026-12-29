@@ -1615,6 +1615,18 @@
       "uncertainDescription": "Es posible que el navegador haya recibido la información. Pide al agente que compruebe el resultado."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "¿Quién podría probar mi beta?",
+          "creators": "¿Qué creadores llegan a mi público?",
+          "customers": "¿Quién compraría mi producto?",
+          "launch": "¿Dónde puedo anunciar el lanzamiento?",
+          "pilots": "¿Qué equipos probarían un piloto?",
+          "switching": "¿Quién quiere cambiar de herramienta?"
+        },
+        "prompt": "{{task}} Primero pregúntame qué estoy creando y para quién. Luego dame una lista breve con un enlace y un motivo por cada opción.",
+        "title": "Buscar clientes"
+      },
       "back": "Todas las funciones",
       "build": {
         "description": "Programa con Okou en una carpeta de tu ordenador.",
@@ -1629,6 +1641,11 @@
       },
       "explore": "Ver ejemplos",
       "research": {
+        "builder": {
+          "description": "Descubre qué atrae tráfico a productos como el tuyo.",
+          "traffic": "Comparar las fuentes de tráfico de productos como el mío",
+          "trafficLabel": "Comparar tráfico de competidores"
+        },
         "description": "Tráfico web, anuncios, productos y temas",
         "items": {
           "ads": "Explorar creatividades publicitarias",
@@ -2164,7 +2181,15 @@
           "name": "Invita a tu equipo",
           "unit": "por miembro"
         },
+        "messaging": {
+          "description": "Elige una opción. Solo puedes recibir la recompensa una vez. Con iMessage los créditos son para ti y con Slack, para tu espacio de trabajo.",
+          "name": "Añadir a iMessage o Slack"
+        },
         "pendingState": "{{amount}} pendientes",
+        "presentation": {
+          "action": "Crear",
+          "name": "Crear una presentación"
+        },
         "rewardsNote": "Los créditos suelen abonarse en los 10 minutos siguientes a la finalización de una tarea con recompensa. Las recompensas de tareas caducan 7 días después de recibirlas. El registro diario se reinicia a las 00:00 UTC. Las de Slack van a la organización; las demás, a tu saldo personal.",
         "slack": {
           "action": "Añadir",
@@ -2175,6 +2200,10 @@
         "streak": "Racha de {{amount}} días",
         "title": "Consigue más créditos",
         "toGo": "Faltan {{amount}}",
+        "website": {
+          "action": "Crear",
+          "name": "Crear un sitio web"
+        },
         "workflow": {
           "action": "Crear",
           "description": "Convierte una tarea repetida en una habilidad reutilizable",
@@ -2208,6 +2237,14 @@
         "whatsOnYourMind": "¿Qué tienes en mente, {{userName}}?",
         "whatsTheMove": "¿Cuál es el plan, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Escribe al bot para chatear.",
+      "direct": "Escribe a {{assistantName}} para chatear.",
+      "email": "Envía o reenvía correos a {{assistantName}}.",
+      "github": "Menciona a {{assistantName}} en un issue o pull request.",
+      "phone": "Puedes recibir avisos de {{assistantName}} por SMS y responder directamente.",
+      "team": "Menciona a {{assistantName}} en un canal o envíale un mensaje directo."
     },
     "mail": {
       "attachmentAccessAction": "Permitir y continuar",
@@ -4174,6 +4211,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Error al cargar",
+      "refreshToContinue": "Comprueba tu conexión y actualiza la página.",
       "requestFailed": "Solicitud fallida"
     },
     "sessionChanged": {

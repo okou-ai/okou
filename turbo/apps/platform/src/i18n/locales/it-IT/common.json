@@ -1615,6 +1615,18 @@
       "uncertainDescription": "Il browser potrebbe aver ricevuto le informazioni. Chiedi all’agente di verificare il risultato."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Chi potrebbe testare la mia beta?",
+          "creators": "Quali creator raggiungono il mio pubblico?",
+          "customers": "Chi comprerebbe il mio prodotto?",
+          "launch": "Dove posso annunciare il lancio?",
+          "pilots": "Quali team potrebbero avviare un progetto pilota?",
+          "switching": "Chi vuole cambiare strumento?"
+        },
+        "prompt": "{{task}} Prima chiedimi cosa sto creando e per chi. Poi proponimi una breve lista con un link e una motivazione per ogni voce.",
+        "title": "Trova clienti"
+      },
       "back": "Tutte le funzionalità",
       "build": {
         "description": "Scrivi codice con Okou in una cartella del tuo computer.",
@@ -1629,6 +1641,11 @@
       },
       "explore": "Vedi esempi",
       "research": {
+        "builder": {
+          "description": "Scopri cosa porta traffico a prodotti come il tuo.",
+          "traffic": "Confronta le fonti di traffico di prodotti come il mio",
+          "trafficLabel": "Confronta il traffico dei concorrenti"
+        },
         "description": "Traffico web, annunci, prodotti e temi",
         "items": {
           "ads": "Esplorare creatività pubblicitarie",
@@ -2164,7 +2181,15 @@
           "name": "Invita il tuo team",
           "unit": "per membro"
         },
+        "messaging": {
+          "description": "Scegli un’opzione. Puoi ricevere il premio una sola volta. Con iMessage i crediti spettano a te, con Slack al tuo spazio di lavoro.",
+          "name": "Aggiungi a iMessage o Slack"
+        },
         "pendingState": "{{amount}} in sospeso",
+        "presentation": {
+          "action": "Crea",
+          "name": "Crea una presentazione"
+        },
         "rewardsNote": "Di solito i crediti compaiono nel saldo entro 10 minuti dal completamento di un’attività idonea. I premi delle attività scadono 7 giorni dopo l’assegnazione. Il check-in si reimposta alle 00:00 UTC. Quelli di Slack vanno all’organizzazione; gli altri al tuo saldo personale.",
         "slack": {
           "action": "Aggiungi",
@@ -2175,6 +2200,10 @@
         "streak": "{{amount}} giorni di fila",
         "title": "Ottieni più crediti",
         "toGo": "Mancano {{amount}}",
+        "website": {
+          "action": "Crea",
+          "name": "Crea un sito web"
+        },
         "workflow": {
           "action": "Crea",
           "description": "Trasforma un'attività ricorrente in una competenza riutilizzabile",
@@ -2208,6 +2237,14 @@
         "whatsOnYourMind": "Cos'hai in mente, {{userName}}?",
         "whatsTheMove": "Qual è la mossa, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Scrivi al bot per iniziare a chattare.",
+      "direct": "Scrivi a {{assistantName}} per iniziare a chattare.",
+      "email": "Invia o inoltra email a {{assistantName}}.",
+      "github": "Menziona {{assistantName}} in una issue o una pull request.",
+      "phone": "Puoi ricevere avvisi da {{assistantName}} via SMS e rispondere direttamente.",
+      "team": "Menziona {{assistantName}} in un canale o invia un messaggio diretto."
     },
     "mail": {
       "attachmentAccessAction": "Autorizza e continua",
@@ -4174,6 +4211,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Caricamento non riuscito",
+      "refreshToContinue": "Controlla la connessione e aggiorna la pagina.",
       "requestFailed": "Richiesta non riuscita"
     },
     "sessionChanged": {

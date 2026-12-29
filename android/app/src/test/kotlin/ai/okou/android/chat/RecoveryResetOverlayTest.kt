@@ -194,7 +194,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
                 recoverySubscription(originalId, email = "fixture@example.test", credits = 1)
             triggerInPlaceRefresh()
             waitIdle("Unchanged details refresh completed") {
-                harness.recovery.uiState.value.data?.account?.subscriptionResetCredits == 1L
+                harness.recovery.uiState.value.data?.usage?.account?.subscriptionResetCredits == 1L
             }
             text(confirmationCopy).assertIsDisplayed()
             node(dialogConfirmButton).assertIsEnabled()
@@ -219,7 +219,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
                 harness.cards.activeOverlay == null
             }
             waitIdle("Hidden identity removes account row") {
-                harness.recovery.uiState.value.data?.account?.visibleName == null
+                harness.recovery.uiState.value.data?.usage?.account?.visibleName == null
             }
             assertMissing(updatedEmail, "Model account", originalId)
             openResetDialog()
@@ -248,7 +248,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
                 harness.cards.activeOverlay == null
             }
             waitIdle("Replacement account loaded") {
-                harness.recovery.uiState.value.data?.account?.id == replacementId
+                harness.recovery.uiState.value.data?.usage?.account?.id == replacementId
             }
             assertTrue(harness.remote.resets.isEmpty())
 
@@ -260,7 +260,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
             waitIdle("Submit-time race rejected and refreshed") {
                 harness.cards.activeOverlay == null &&
                     harness.composer.uiState.value.busy.isEmpty() &&
-                    harness.recovery.uiState.value.data?.account?.visibleName == racedEmail
+                    harness.recovery.uiState.value.data?.usage?.account?.visibleName == racedEmail
             }
             compose.waitForCardText(racedEmail)
             assertNull(harness.composer.uiState.value.entry(harness.target).recovery)

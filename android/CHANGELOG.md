@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.228.1](https://github.com/okou-ai/okou/compare/android-v0.228.0...android-v0.228.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* align connector authorization and permission reviews across clients ([#60909](https://github.com/okou-ai/okou/issues/60909)) ([b6abcf7](https://github.com/okou-ai/okou/commit/b6abcf7da3239482d52b58840d1fc6b561c26e36)) [#60754](https://github.com/okou-ai/okou/issues/60754)
+
 ## [0.228.0](https://github.com/okou-ai/okou/compare/android-v0.227.7...android-v0.228.0) (2026-12-29)
 
 

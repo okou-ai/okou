@@ -17,6 +17,27 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1057.0](https://github.com/okou-ai/okou/compare/core-v8.1056.0...core-v8.1057.0) (2026-12-29)
+
+
+### Features
+
+* connect messaging integrations from chat and resume the task ([#60833](https://github.com/okou-ai/okou/issues/60833)) ([80a755c](https://github.com/okou-ai/okou/commit/80a755cb1485bf0af1d502fe17f8865caf23d8fe))
+* **core:** enable desktop web chat by default for staff workspaces ([#61044](https://github.com/okou-ai/okou/issues/61044)) ([eea236a](https://github.com/okou-ai/okou/commit/eea236aaea90091e2deb42257aaacd31f4e1d915))
+
+
+### Refactoring
+
+* **app:** retire the hosted site account switching flag ([#61049](https://github.com/okou-ai/okou/issues/61049)) ([b564605](https://github.com/okou-ai/okou/commit/b564605a173428211bbaba4878acc992b5aa9fb1))
+* remove the for you reflection feature switch ([#61004](https://github.com/okou-ai/okou/issues/61004)) ([f15eaaa](https://github.com/okou-ai/okou/commit/f15eaaa1718aa20e40c50f4d8b09c84c1c36ea35))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.0
+
 ## [8.1056.0](https://github.com/okou-ai/okou/compare/core-v8.1055.0...core-v8.1056.0) (2026-12-29)
 
 

@@ -1601,6 +1601,18 @@
       "uncertainDescription": "Der Browser hat die Informationen möglicherweise erhalten. Bitte den Agenten, das Ergebnis zu prüfen."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Wer könnte meine Beta testen?",
+          "creators": "Welche Creator erreichen meine Zielgruppe?",
+          "customers": "Wer würde mein Produkt kaufen?",
+          "launch": "Wo kann ich mein Produkt vorstellen?",
+          "pilots": "Welche Teams kämen für einen Pilotversuch infrage?",
+          "switching": "Wer möchte wechseln?"
+        },
+        "prompt": "{{task}} Frag mich zuerst, was ich entwickle und für wen. Gib mir dann eine kurze Liste mit je einem Link und einer Begründung.",
+        "title": "Kunden finden"
+      },
       "back": "Alle Funktionen",
       "build": {
         "description": "Programmiere mit Okou in einem Ordner auf deinem Computer.",
@@ -1615,6 +1627,11 @@
       },
       "explore": "Beispiele ansehen",
       "research": {
+        "builder": {
+          "description": "Woher kommt der Traffic ähnlicher Produkte?",
+          "traffic": "Traffic-Quellen ähnlicher Produkte vergleichen",
+          "trafficLabel": "Traffic der Konkurrenz vergleichen"
+        },
         "description": "Traffic, Werbung, Produkte und Themen",
         "items": {
           "ads": "Werbemotive erkunden",
@@ -2147,7 +2164,15 @@
           "name": "Team einladen",
           "unit": "pro Mitglied"
         },
+        "messaging": {
+          "description": "Wähle eine Option. Die Belohnung gibt es nur einmal. Bei iMessage erhältst du die Credits, bei Slack dein Workspace.",
+          "name": "Zu iMessage oder Slack hinzufügen"
+        },
         "pendingState": "{{amount}} ausstehend",
+        "presentation": {
+          "action": "Erstellen",
+          "name": "Präsentation erstellen"
+        },
         "rewardsNote": "Nach Abschluss einer prämienberechtigten Aufgabe werden die Credits in der Regel innerhalb von 10 Minuten gutgeschrieben. Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
         "slack": {
           "action": "Hinzufügen",
@@ -2158,6 +2183,10 @@
         "streak": "{{amount}} Tage in Folge",
         "title": "Mehr Guthaben erhalten",
         "toGo": "Noch {{amount}}",
+        "website": {
+          "action": "Erstellen",
+          "name": "Website erstellen"
+        },
         "workflow": {
           "action": "Bauen",
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",
@@ -2191,6 +2220,14 @@
         "whatsOnYourMind": "Was beschäftigt Sie, {{userName}}?",
         "whatsTheMove": "Was ist der nächste Schritt, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Schreibe dem Bot, um zu chatten.",
+      "direct": "Schreibe {{assistantName}}, um zu chatten.",
+      "email": "Sende oder leite E-Mails an {{assistantName}} weiter.",
+      "github": "Erwähne {{assistantName}} in einem Issue oder Pull Request.",
+      "phone": "Du kannst SMS von {{assistantName}} empfangen und direkt antworten.",
+      "team": "Erwähne {{assistantName}} im Kanal oder schicke eine Direktnachricht."
     },
     "mail": {
       "attachmentAccessAction": "Zugriff erlauben und weiter",
@@ -4127,6 +4164,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Laden fehlgeschlagen",
+      "refreshToContinue": "Prüfe deine Internetverbindung und aktualisiere die Seite.",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
     },
     "sessionChanged": {

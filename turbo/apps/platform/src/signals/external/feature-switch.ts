@@ -48,6 +48,9 @@ export const runEstimateEnabled$ = computed((get) => {
 export const composerVoiceOnly$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
+export const composerRoundControls$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
+});
 export const chatExternalLinkCopy$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
 });

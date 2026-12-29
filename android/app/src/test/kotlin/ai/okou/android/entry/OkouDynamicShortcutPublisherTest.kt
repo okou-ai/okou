@@ -35,6 +35,7 @@ class OkouDynamicShortcutPublisherTest {
                 homeSurfaceChat("hidden", "12:01:00", hidden = true),
                 homeSurfaceChat("muted", "12:02:00", muted = true),
                 homeSurfaceChat("in-archive", "12:03:00", projectId = "archive"),
+                homeSurfaceChat("unresolved", "12:04:00", projectId = "missing"),
                 testConfirmedChat(
                     "bad-time",
                     "bad-time",
@@ -63,6 +64,7 @@ class OkouDynamicShortcutPublisherTest {
                 "hidden",
                 "muted",
                 "in-archive",
+                "unresolved",
             )
         val expected =
             listOf(

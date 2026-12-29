@@ -85,6 +85,7 @@ import {
   InstallBanner,
   IosInstallModal,
 } from "../pwa-install/install-banner.tsx";
+import { WorkspaceLoadNotice } from "../startup-feedback.tsx";
 import { ChatShortcutHelpDialog } from "./chat-shortcut-help-dialog.tsx";
 import { ConcurrencyConfirmDialog } from "./components/org-manage/org-billing-tab.tsx";
 import { CreditPurchaseConfirmDialog } from "./components/org-manage/credit-purchase-confirm-dialog.tsx";
@@ -642,6 +643,7 @@ function PageLayout({
 
   const workspaceHeader = (
     <>
+      <WorkspaceLoadNotice />
       <InstallBanner />
       <IosInstallModal />
       {pwaNavigation &&

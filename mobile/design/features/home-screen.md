@@ -82,10 +82,11 @@ placeholder rows and `Open Okou`. Daytime quiet copy is `Nothing running`.
 
 #### Android home screen
 
-Keep this widget off the lock screen and out of cloud backup. Include chats in
-active Projects, excluding muted chats and archived Projects. Apply the same
-selection to chat shortcuts. Refresh on matching completion or failure
-notifications.
+Keep this widget off the lock screen and out of cloud backup. Exclude muted
+chats. Keep chats outside Projects visible even when Project data is
+unavailable. Include a grouped chat only when its Project is available and
+active. Update widget rows, status counts and chat shortcuts together as
+Project data changes. Refresh on matching completion or failure notifications.
 
 - **Small (`2×2`)** shows the Okou avatar, `N unread · M working` (omit absent
   counts), up to three lines of the lead unread or running title and

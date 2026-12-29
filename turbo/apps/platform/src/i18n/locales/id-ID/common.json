@@ -1596,6 +1596,18 @@
       "uncertainDescription": "Browser mungkin telah menerima informasi. Minta agen untuk memeriksa hasilnya."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Siapa yang bisa mencoba versi beta saya?",
+          "creators": "Kreator mana yang menjangkau target audiens saya?",
+          "customers": "Siapa yang mau membeli produk saya?",
+          "launch": "Di mana saya bisa mengumumkan peluncuran produk?",
+          "pilots": "Tim mana yang tertarik ikut uji coba?",
+          "switching": "Siapa yang ingin beralih ke alat lain?"
+        },
+        "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
+        "title": "Cari pelanggan"
+      },
       "back": "Semua kemampuan",
       "build": {
         "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
@@ -1610,6 +1622,11 @@
       },
       "explore": "Lihat contoh",
       "research": {
+        "builder": {
+          "description": "Cari tahu dari mana trafik produk seperti milik Anda berasal.",
+          "traffic": "Bandingkan sumber trafik produk seperti milik saya",
+          "trafficLabel": "Bandingkan trafik kompetitor"
+        },
         "description": "Trafik web, iklan, produk, dan topik",
         "items": {
           "ads": "Jelajahi materi iklan",
@@ -2142,7 +2159,15 @@
           "name": "Undang tim kamu",
           "unit": "per anggota"
         },
+        "messaging": {
+          "description": "Pilih salah satu. Hadiah hanya bisa diterima sekali. Kredit iMessage diberikan kepada Anda dan kredit Slack diberikan ke ruang kerja Anda.",
+          "name": "Tambahkan ke iMessage atau Slack"
+        },
         "pendingState": "{{amount}} tertunda",
+        "presentation": {
+          "action": "Buat",
+          "name": "Buat presentasi"
+        },
         "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
@@ -2153,6 +2178,10 @@
         "streak": "Beruntun {{amount}} hari",
         "title": "Dapatkan lebih banyak kredit",
         "toGo": "Kurang {{amount}}",
+        "website": {
+          "action": "Buat",
+          "name": "Buat situs web"
+        },
         "workflow": {
           "action": "Buat",
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
@@ -2186,6 +2215,14 @@
         "whatsOnYourMind": "Apa yang ada di pikiranmu, {{userName}}?",
         "whatsTheMove": "Mau ngapain, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Kirim pesan ke bot untuk mulai mengobrol.",
+      "direct": "Kirim pesan ke {{assistantName}} untuk mulai mengobrol.",
+      "email": "Kirim atau teruskan email ke {{assistantName}}.",
+      "github": "Sebut {{assistantName}} di issue atau pull request.",
+      "phone": "Kamu bisa menerima SMS dari {{assistantName}} dan langsung membalasnya.",
+      "team": "Sebut {{assistantName}} di kanal atau kirim pesan langsung."
     },
     "mail": {
       "attachmentAccessAction": "Izinkan dan lanjutkan",
@@ -4105,6 +4142,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Gagal memuat",
+      "refreshToContinue": "Periksa koneksi internet Anda, lalu muat ulang halaman.",
       "requestFailed": "Permintaan gagal"
     },
     "sessionChanged": {

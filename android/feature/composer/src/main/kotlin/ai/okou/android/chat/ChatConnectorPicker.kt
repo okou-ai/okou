@@ -77,8 +77,9 @@ internal fun ChatConnectorOptionsButton(
     visualization: VisualizationSelection?,
     visualizationEnabled: Boolean,
     templateEnabled: Boolean,
-    optionsInput: ComposerTextEdit?,
-    editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
+    occurrences: List<ChromeProfileOccurrence>,
+    profileVisit: MutableState<ChromeProfileRequest?>,
+    editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
     modelControls: ComposerModelControls? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
@@ -98,6 +99,7 @@ internal fun ChatConnectorOptionsButton(
     onRestoreEditor: () -> Unit,
 ) {
     var presentation by options
+    var profileRequest by profileVisit
     val modelBackFocus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -106,6 +108,7 @@ internal fun ChatConnectorOptionsButton(
     val interactive = LocalDestinationInteractive.current
     val lostEditor =
         hasDraft &&
+            profileRequest == null &&
             (presentation.page != ComposerOptionsPage.Closed || presentation.restoreEditor) &&
             presentation.blockId != editorBlockId
     val editAvailable = editingEnabled && !lostEditor
@@ -193,15 +196,10 @@ internal fun ChatConnectorOptionsButton(
         )
     }
     if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
-    // A discovery visit is transient. Restoring the sheet must never dial a computer.
-    var profileRequest by
-        remember(composer, target, editorBlockId) { mutableStateOf<ChromeProfileRequest?>(null) }
-    var returnToComputer by remember { mutableStateOf<ComposerInlineMention?>(null) }
-    val computers = chromeProfileMentions(composer.mentionSource?.chromeProfiles, optionsInput)
+    var returnToComputer by remember { mutableStateOf<ChromeProfileOccurrence?>(null) }
+    val computers = chromeProfileMentions(composer.mentionSource?.chromeProfiles, occurrences)
     val request = profileRequest
-    val profiles = request?.let {
-        chromeProfileResult(composer, target, editorBlockId, optionsInput, it)
-    }
+    val profiles = request?.let { chromeProfileResult(composer, target, it) }
     val optionsScroll = rememberScrollState()
     val focusedModel = rememberSavedKey()
     val hasModelPicker = modelControls?.hasPicker == true
@@ -234,7 +232,9 @@ internal fun ChatConnectorOptionsButton(
         if (theme != null && theme !in item.themes) return
         if (
             !composer.uiState.value.canInsertTemplate(target) ||
-                !editFromOptions { it.insertTemplate(item.reference(presentation.pptx, theme)) }
+                !editFromOptions(presentation.blockId) {
+                    it.insertTemplate(item.reference(presentation.pptx, theme))
+                }
         ) {
             feedbackScope.launch { feedback.showFeedbackFailure(insertionFailed) }
             return
@@ -259,7 +259,7 @@ internal fun ChatConnectorOptionsButton(
         if (current.page != page) return
         if (request != null) {
             profileRequest = null
-            returnToComputer = request.mention
+            returnToComputer = request.occurrence
             return
         }
         // The model list opens from the page the composer opened, so Back returns there first.
@@ -310,8 +310,9 @@ internal fun ChatConnectorOptionsButton(
             ComposerOptionsPage.Closed -> Unit
             ComposerOptionsPage.ChromeProfiles ->
                 if (request != null && profiles != null)
-                    ChromeProfilePage(request.computer.nameSnapshot, profiles) {
-                        profileRequest = ChromeProfileRequest(request.mention, request.destination)
+                    ChromeProfilePage(request.occurrence.computer.nameSnapshot, profiles) {
+                        profileRequest =
+                            ChromeProfileRequest(request.occurrence, request.destination)
                     }
             ComposerOptionsPage.Templates -> {
                 val picker = retainLivePageContent(page == entryPage, templatePicker)
@@ -396,15 +397,15 @@ internal fun ChatConnectorOptionsButton(
                         if (computers.isEmpty()) null
                         else {
                             { ->
-                                computers.forEachIndexed { index, mention ->
-                                    val name = mention.target.title
+                                computers.forEachIndexed { index, occurrence ->
+                                    val name = occurrence.computer.title
                                     ComposerPageRow(
                                         stringResource(R.string.composer_chrome_profiles),
                                         UiR.drawable.okou_ic_computer,
                                         if (computers.size == 1) name else "${index + 1} · $name",
                                         Modifier,
                                         enabled = editingEnabled && !workspacePreparing,
-                                        restoreFocus = returnToComputer == mention,
+                                        restoreFocus = returnToComputer == occurrence,
                                         onFocusRestored = { returnToComputer = null },
                                         onOpen = {
                                             val destination =
@@ -412,7 +413,7 @@ internal fun ChatConnectorOptionsButton(
                                                     .entry(target)
                                                     .mentionDestination(target)
                                             profileRequest =
-                                                ChromeProfileRequest(mention, destination)
+                                                ChromeProfileRequest(occurrence, destination)
                                         },
                                     )
                                 }
@@ -524,11 +525,14 @@ internal fun ChatConnectorOptionsButton(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = choices.selected != choices.saved,
                         onClick = {
+                            val occurrence = request.occurrence
                             if (
                                 profileRequest === request &&
                                     choices.current() &&
-                                    editFromOptions {
-                                        it.selectProfiles(request.mention, choices.selected)
+                                    editFromOptions(occurrence.blockId) {
+                                        if (it.content == occurrence.content)
+                                            it.selectProfiles(occurrence.mention, choices.selected)
+                                        else null
                                     }
                             ) {
                                 profileRequest = null
@@ -536,6 +540,7 @@ internal fun ChatConnectorOptionsButton(
                                     presentation.copy(
                                         page = ComposerOptionsPage.Closed,
                                         restoreEditor = true,
+                                        blockId = occurrence.blockId,
                                     )
                             }
                         },

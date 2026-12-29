@@ -1202,7 +1202,15 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun directoryRemovalRetiresOAuthConfirmationAndCancelsUnsentUpdates() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
+        withCustomModel(
+            oauthHttpConnector(),
+            configure = { fixture ->
+                // Unrelated account inspections can reach the credential gate before the save.
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            },
+        ) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             val edited = "https://shared.example.com/v2"

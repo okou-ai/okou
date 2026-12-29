@@ -1596,6 +1596,18 @@
       "uncertainDescription": "瀏覽器可能已收到這些資訊。請讓代理檢查結果。"
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "誰願意參加封閉測試？",
+          "creators": "我的目標客群都關注哪些創作者？",
+          "customers": "誰會買我的產品？",
+          "launch": "新產品可以在哪些社群發表？",
+          "pilots": "哪些團隊適合先試用？",
+          "switching": "誰想換掉手邊的工具？"
+        },
+        "prompt": "{{task}}先問我在做什麼產品、給誰用，再列出合適的選項，逐一附上推薦理由和來源連結。",
+        "title": "找客戶"
+      },
       "back": "返回所有功能",
       "build": {
         "description": "在電腦上選個資料夾，和 Okou 一起寫程式。",
@@ -1610,6 +1622,11 @@
       },
       "explore": "查看範例",
       "research": {
+        "builder": {
+          "description": "看看同類產品的流量都來自哪些管道。",
+          "traffic": "比較同類產品的流量來源",
+          "trafficLabel": "比較競品流量"
+        },
         "description": "分析流量和廣告，研究產品和話題",
         "items": {
           "ads": "分析廣告創意",
@@ -2142,7 +2159,15 @@
           "name": "邀請你的團隊",
           "unit": "每位成員"
         },
+        "messaging": {
+          "description": "任選一個即可，獎勵只能領一次。選 iMessage，點數會發給你個人。選 Slack，點數會發給工作區。",
+          "name": "加入 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待發放",
+        "presentation": {
+          "action": "製作",
+          "name": "製作簡報"
+        },
         "rewardsNote": "完成符合獎勵條件的任務後，積分通常會在 10 分鐘內入帳。任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
         "slack": {
           "action": "新增",
@@ -2153,6 +2178,10 @@
         "streak": "連續 {{amount}} 天",
         "title": "獲得更多積分",
         "toGo": "還差 {{amount}}",
+        "website": {
+          "action": "建立",
+          "name": "建立網站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重複的任務變成可複用的技能",
@@ -2186,6 +2215,14 @@
         "whatsOnYourMind": "在想些什麼，{{userName}}？",
         "whatsTheMove": "下一步怎麼走，{{userName}}？"
       }
+    },
+    "integrationConnected": {
+      "bot": "開啟與機器人的對話，直接向 {{assistantName}} 提問。",
+      "direct": "直接傳訊息給 {{assistantName}}，提問或安排工作。",
+      "email": "可以寄信或轉寄郵件給 {{assistantName}}。",
+      "github": "在 Issue 或 PR 中提及 {{assistantName}} 即可。",
+      "phone": "可接收 {{assistantName}} 的簡訊提醒，也能直接回覆。",
+      "team": "可以在頻道中 @{{assistantName}}，也可以傳私訊。"
     },
     "mail": {
       "attachmentAccessAction": "授權並繼續",
@@ -4105,6 +4142,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "載入失敗",
+      "refreshToContinue": "請檢查網路連線，然後重新整理頁面。",
       "requestFailed": "請求失敗"
     },
     "sessionChanged": {

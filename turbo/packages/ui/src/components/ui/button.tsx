@@ -77,6 +77,12 @@ const buttonVariants = cva(
         md: "[&_svg]:size-[18px]",
         lg: "[&_svg]:size-5",
       },
+      // `round` is for a button nested in the corner of a large-radius surface
+      // or floating over content. Everything else keeps the shared radius.
+      shape: {
+        default: "",
+        round: "rounded-full",
+      },
     },
     defaultVariants: {
       variant: "default",
@@ -108,6 +114,7 @@ const Button = React.forwardRef<HTMLElement, ButtonProps>(
       iconSize,
       highlightWhenOpen,
       pending = false,
+      shape,
       size,
       variant,
       nativeButton,
@@ -136,6 +143,7 @@ const Button = React.forwardRef<HTMLElement, ButtonProps>(
             variant,
             size,
             iconSize,
+            shape,
             highlightWhenOpen,
             className,
           }),

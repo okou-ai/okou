@@ -1601,6 +1601,18 @@
       "uncertainDescription": "The browser may have received the information. Ask the agent to check the result."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Who could test my beta?",
+          "creators": "Which creators reach my audience?",
+          "customers": "Who would buy my product?",
+          "launch": "Where can I share my launch?",
+          "pilots": "Which teams might try a pilot?",
+          "switching": "Who’s looking to switch?"
+        },
+        "prompt": "{{task}} First ask what I’m building and who it’s for. Then share a shortlist with a link and a reason for each match.",
+        "title": "Find customers"
+      },
       "back": "All capabilities",
       "build": {
         "description": "Code with Okou in a folder on your computer.",
@@ -1615,6 +1627,11 @@
       },
       "explore": "Explore",
       "research": {
+        "builder": {
+          "description": "See what drives traffic to products like yours.",
+          "traffic": "Compare traffic sources for products like mine",
+          "trafficLabel": "Compare competitor traffic"
+        },
         "description": "Traffic, ads, products, topics",
         "items": {
           "ads": "Explore ad creatives",
@@ -2147,7 +2164,15 @@
           "name": "Invite your team",
           "unit": "per member"
         },
+        "messaging": {
+          "description": "Choose one to earn the reward once. iMessage credits go to you. Slack credits go to your workspace.",
+          "name": "Add to iMessage or Slack"
+        },
         "pendingState": "{{amount}} pending",
+        "presentation": {
+          "action": "Create",
+          "name": "Create a presentation"
+        },
         "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
@@ -2158,6 +2183,10 @@
         "streak": "{{amount}}-day streak",
         "title": "Get more credits",
         "toGo": "{{amount}} to go",
+        "website": {
+          "action": "Build",
+          "name": "Build a website"
+        },
         "workflow": {
           "action": "Build",
           "description": "Turn a repeat task into a reusable skill",
@@ -2191,6 +2220,14 @@
         "whatsOnYourMind": "What's on your mind, {{userName}}?",
         "whatsTheMove": "What's the move, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Message the bot to start a chat.",
+      "direct": "Send a message to {{assistantName}} to start a chat.",
+      "email": "Send or forward email to {{assistantName}}.",
+      "github": "Mention {{assistantName}} in an issue or pull request.",
+      "phone": "You can now receive and reply to text alerts from {{assistantName}}.",
+      "team": "Mention {{assistantName}} in a channel or send a direct message."
     },
     "mail": {
       "attachmentAccessAction": "Allow and continue",
@@ -4127,6 +4164,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Loading failed",
+      "refreshToContinue": "Check your connection, then refresh the page.",
       "requestFailed": "Request failed"
     },
     "sessionChanged": {
