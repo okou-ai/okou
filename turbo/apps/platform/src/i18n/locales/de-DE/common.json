@@ -2180,6 +2180,14 @@
         "whatsTheMove": "Was ist der nächste Schritt, {{userName}}?"
       }
     },
+    "integrationConnected": {
+      "bot": "Schreibe dem Bot, um zu chatten.",
+      "direct": "Schreibe {{assistantName}}, um zu chatten.",
+      "email": "Sende oder leite E-Mails an {{assistantName}} weiter.",
+      "github": "Erwähne {{assistantName}} in einem Issue oder Pull Request.",
+      "phone": "Du kannst SMS von {{assistantName}} empfangen und direkt antworten.",
+      "team": "Erwähne {{assistantName}} im Kanal oder schicke eine Direktnachricht."
+    },
     "mail": {
       "attachmentAccessAction": "Zugriff erlauben und weiter",
       "attachmentsFailed": "Anhänge konnten nicht geladen werden. Versuche es erneut oder öffne die Nachricht in Gmail.",

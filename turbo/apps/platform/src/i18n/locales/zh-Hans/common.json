@@ -2175,6 +2175,14 @@
         "whatsTheMove": "下一步怎么走，{{userName}}？"
       }
     },
+    "integrationConnected": {
+      "bot": "打开与机器人的对话，直接向 {{assistantName}} 提问。",
+      "direct": "直接给 {{assistantName}} 发消息，提问或安排任务。",
+      "email": "可以给 {{assistantName}} 发邮件，也可以转发邮件。",
+      "github": "在 Issue 或 PR 里提及 {{assistantName}} 即可。",
+      "phone": "可以接收 {{assistantName}} 的短信提醒，也能直接回复。",
+      "team": "可以在频道里 @{{assistantName}}，也可以发私信。"
+    },
     "mail": {
       "attachmentAccessAction": "授权并继续",
       "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",

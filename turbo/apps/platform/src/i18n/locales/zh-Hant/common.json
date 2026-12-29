@@ -2175,6 +2175,14 @@
         "whatsTheMove": "下一步怎麼走，{{userName}}？"
       }
     },
+    "integrationConnected": {
+      "bot": "開啟與機器人的對話，直接向 {{assistantName}} 提問。",
+      "direct": "直接傳訊息給 {{assistantName}}，提問或安排工作。",
+      "email": "可以寄信或轉寄郵件給 {{assistantName}}。",
+      "github": "在 Issue 或 PR 中提及 {{assistantName}} 即可。",
+      "phone": "可接收 {{assistantName}} 的簡訊提醒，也能直接回覆。",
+      "team": "可以在頻道中 @{{assistantName}}，也可以傳私訊。"
+    },
     "mail": {
       "attachmentAccessAction": "授權並繼續",
       "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",

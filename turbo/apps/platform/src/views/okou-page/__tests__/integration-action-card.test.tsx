@@ -120,6 +120,9 @@ test("shows a private phone QR inline and resumes exactly once after a verified 
     clientEventId: expect.any(String),
   });
   await within(frame).findByText("Phone number connected");
+  expect(within(frame).getByRole("status")).toHaveTextContent(
+    "You can now receive and reply to text alerts from Okou.",
+  );
   expect(within(frame).queryByText(prompt)).not.toBeInTheDocument();
   expect(within(frame).queryByText("12345678")).not.toBeInTheDocument();
   expect(
@@ -152,6 +155,9 @@ test("opens Slack settings, waits for the member connection, and keeps the resul
   linked = true;
   context.mocks.ably.trigger("slack:changed");
   await within(frame).findByText("Connected");
+  expect(within(frame).getByRole("status")).toHaveTextContent(
+    "Mention Okou in a channel or send a direct message.",
+  );
   expect(within(frame).queryByText(prompt)).not.toBeInTheDocument();
   expect(input).toMatchObject([{ threadId: RUN_THREAD_ID, prompt }]);
 });
