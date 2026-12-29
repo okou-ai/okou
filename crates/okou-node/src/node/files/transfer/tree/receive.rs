@@ -274,6 +274,7 @@ impl Prepared {
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         caches: Option<&super::Caches>,
         stats: &mut Stats,
+        directory_limit: usize,
     ) -> Result<(), TransferError> {
         frame::write_json(io, &self.requests()?).await?;
         // Read every digest before treating further input as a premature payload.
@@ -349,6 +350,7 @@ impl Prepared {
             }
             let last = batches.peek().is_none();
             let commit = Commit {
+                directory_limit,
                 pending,
                 skipped: std::mem::take(&mut skipped),
                 links: if last {
@@ -423,25 +425,41 @@ enum Pending {
     Buffered(Vec<native::BufferedFile>),
 }
 
+// A lone low-limit receiver can borrow the second receiver's headroom
+// for local writeback. Never hold the exclusive guard across network I/O.
+static SECOND_RECEIVER: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+const SHARED_PUBLICATIONS: usize = 2;
+
 impl Pending {
-    async fn publish(self) -> files::Result<()> {
+    async fn publish(self, directory_limit: usize) -> files::Result<()> {
         let files = match self {
             Self::Single(stage, attrs) => return stage.finish(Some(attrs)).await.map(|_| ()),
             Self::Buffered(files) => files,
+        };
+        let borrowed =
+            if directory_limit == super::LOW_DIRECTORIES && files.len() > SHARED_PUBLICATIONS {
+                SECOND_RECEIVER.try_write().ok()
+            } else {
+                None
+            };
+        let publications = if directory_limit <= super::LOW_DIRECTORIES && borrowed.is_none() {
+            SHARED_PUBLICATIONS
+        } else {
+            48
         };
         // Group new Linux files for writeback. Charge the whole group against
         // the open-file budget, even while some of its syncs are still pending.
         let group_size = if cfg!(target_os = "linux")
             && files.iter().all(|(dest, ..)| dest.existing.is_none())
         {
-            WRITEBACK_GROUP
+            WRITEBACK_GROUP.min(publications)
         } else {
             1
         };
         let workers = files
             .len()
             .div_ceil(group_size)
-            .min(PUBLICATIONS / group_size);
+            .min(publications / group_size);
         // Stop assigning work on the first failure and settle active groups.
         let queue = Arc::new(Mutex::new(VecDeque::from(files)));
         let jobs = (0..workers).map(|_| {
@@ -469,13 +487,13 @@ impl Pending {
 }
 
 struct Commit {
+    directory_limit: usize,
     pending: Pending,
     skipped: Vec<Destination>,
     links: Vec<Link>,
     finished: Vec<Directory>,
 }
 
-const PUBLICATIONS: usize = 48;
 const WRITEBACK_GROUP: usize = 16;
 
 impl Commit {
@@ -495,7 +513,7 @@ impl Commit {
             .await
             .map_err(io::Error::other)??;
         }
-        self.pending.publish().await?;
+        self.pending.publish(self.directory_limit).await?;
         let caches = caches.cloned();
         native::run_change(move |cancelled| {
             for link in self.links {
@@ -521,8 +539,13 @@ async fn receive(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     root: Target,
     caches: Option<&super::Caches>,
-    window: usize,
+    directory_limit: usize,
 ) -> Result<Stats, TransferError> {
+    let _shared = if directory_limit == super::MIN_DIRECTORIES {
+        Some(SECOND_RECEIVER.read().await)
+    } else {
+        None
+    };
     let mut tree = Tree {
         root: Some(root),
         stack: Vec::new(),
@@ -532,13 +555,18 @@ async fn receive(
     loop {
         let mut prepared = Prepared::default();
         let mut total = 0;
+        let mut directories = tree.stack.len();
         loop {
             let entries = match frame::read_json(io).await? {
                 Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
                 Batch::Entries(entries) => entries,
             };
             let len = entries.len();
-            if len == 0 || len > MAX_ENTRIES || total + len > window {
+            directories += entries
+                .iter()
+                .filter(|e| matches!(e, Entry::Directory(..)))
+                .count();
+            if len == 0 || len > MAX_ENTRIES || directories > directory_limit {
                 return Err(Error::BadRequest("Invalid tree batch size").into());
             }
             (tree, prepared) = native::run_change(move |cancelled| {
@@ -548,12 +576,19 @@ async fn receive(
             .await?;
             stats.manifest_frames += 1;
             total += len;
-            if !more_frames(len, total, window, !tree.stack.is_empty()) {
+            if !more_frames(
+                len,
+                total,
+                !tree.stack.is_empty(),
+                directories < directory_limit,
+            ) {
                 break;
             }
         }
         stats.manifest_windows += 1;
-        prepared.transfer(io, caches, &mut stats).await?;
+        prepared
+            .transfer(io, caches, &mut stats, directory_limit)
+            .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
             return Ok(stats);
@@ -566,9 +601,9 @@ pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     root: Target,
     caches: Option<&super::Caches>,
-    window: usize,
+    directory_limit: usize,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, window).await;
+    let result = receive(&mut io, root, caches, directory_limit).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

@@ -1111,7 +1111,7 @@ never changes transport on failure.
 
 Desktop and standalone advertise `tree` independently of `transfer`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Window: 2048`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, `Okou-Tree-Directories: 1024`
 and a JSON body such as
 `{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
 direction. Require the feature and a matching 101 response. The same size,
@@ -1123,21 +1123,32 @@ download or accepting an upload. The first offer must not redirect the copy
 to a different parent, merge into a replaced directory or overwrite an edit
 made during negotiation. Inspect child destinations as their batches arrive.
 
-The client advertises its maximum manifest window in `Okou-Tree-Window`.
-The host returns the smaller of the two limits in the same header on the
-101 response. Both values are required. Reject a response that exceeds the
-advertised limit. The native limits are 2,048 entries for a soft file
-descriptor limit of at least 8,192, 1,024 for at least 4,096,
-256 for at least 1,024 and 64 otherwise. The sender pins one window and
-at most one pending item from a frame split. It releases the current
-window's source files before scanning the next window. Both endpoints
-retain directory handles.
+The receiver budgets pinned directories, including ancestors carried over
+from the previous window. A directory consumes a slot when offered and
+keeps it through the window's last commit, even after its `"leave"`.
+A receiver with a soft file descriptor limit of at least 4,096 uses
+1,024 slots. With 1,024 to 4,095 descriptors it uses 384 slots.
+With 256 to 1,023 descriptors one receiver can reserve 164 slots.
+Concurrent receivers use 68 slots. Below 256 descriptors the limit
+is 68 slots.
+The sender only keeps directory cursors for the current traversal and
+opens regular files as needed. Before reading a digest or file data,
+reopen without following a replacement link and verify the open file
+against the offered version.
+
+Both the request and the 101 response require `Okou-Tree-Directories`
+with one of these four values. The client advertises its receiver budget
+for downloads and 1,024 for uploads. The host echoes the download budget
+or selects the smaller of the offered and local budgets for uploads.
+Reject a response above the advertised budget.
 
 After upgrade the source streams depth-first arrays of up to 256 entries
 in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
-while the last array contained exactly 256 entries, the window limit has
-not been reached and the root directory is still open. A short array ends
-the window, including when the next entry would exceed the frame size.
+while the last array contained exactly 256 entries, the window has fewer
+than 2,048 entries, a directory slot remains and the root directory is
+still open. A short array ends the window, including when the next entry
+would exceed the frame size. Reject a frame exceeding the remaining
+directory budget before preparing its entries.
 Never send an empty array. Offered file sizes do not limit the manifest.
 
 Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
@@ -1211,7 +1222,11 @@ entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
 any replacements. The receiver holds a decoded block in memory until commit.
-Publish up to 48 files concurrently, keeping the single-file sync and
+Publish up to 48 files concurrently. With a 68-directory budget, publish
+up to two. A 164-directory receiver can use 48 while no other receiver
+needs the shared slots. Otherwise it also uses two. A second receiver
+can wait for local writeback to finish before opening directories.
+Keep the single-file sync and
 replacement guarantees. Where available on Linux, create new buffered files
 as unnamed inodes in the destination directory and link them exclusively
 after sync. Other files use private named stages. Recheck source link and
