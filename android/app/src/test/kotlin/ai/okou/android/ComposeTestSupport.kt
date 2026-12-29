@@ -407,7 +407,7 @@ internal abstract class MainActivityFixture :
 
 abstract class SettingsTestApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport, usageThreadId = CHAT_PERSONAL)
+    internal val settings = transport.installSettings()
     internal val fixtureReady = CountDownLatch(1)
 
     override fun onCreate() {

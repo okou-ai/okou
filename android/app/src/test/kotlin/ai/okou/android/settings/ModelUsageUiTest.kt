@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 open class ModelUsageApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val fixture =
-        SettingsApiFixture(transport, usageThreadId = CHAT_PERSONAL).apply {
+        transport.installSettings().apply {
             enabledFeatureSwitches = listOf("usageSubscriptionTokens")
         }
     internal val orgMembersCompleted = AtomicInteger()

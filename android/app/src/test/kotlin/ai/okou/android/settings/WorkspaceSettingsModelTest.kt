@@ -269,7 +269,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
-        SettingsApiFixture(api)
+        api.installSettings()
         val models = DefaultModelApiFixture(api)
         var disconnected = false
         val service =

@@ -20,10 +20,9 @@ private data class FixtureLabSwitch(
 
 @Serializable private data class FixtureLabSwitches(val items: List<FixtureLabSwitch>)
 
-class SettingsApiFixture(
-    val commands: MockApiCommands = MockApiCommands(),
-    private val usageThreadId: String = "thread-1",
-) {
+class SettingsApiFixture(val commands: MockApiCommands, private val usageThreadId: String) {
+    constructor() : this(MockApiCommands(), usageThreadId = "settings-thread")
+
     @Volatile var labReadStatus = 200
     @Volatile var featureWriteStatus = 200
     @Volatile var applyFeatureSwitchBeforeError = false

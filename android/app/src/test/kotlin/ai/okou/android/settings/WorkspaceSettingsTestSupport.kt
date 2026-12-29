@@ -81,7 +81,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         block: suspend TestScope.(ChatListApiFixture, SettingsApiFixture) -> Unit,
     ) =
         withSettingsSession(immediateMain = immediateMain) { api ->
-            block(api, SettingsApiFixture(api).apply(configure))
+            block(api, api.installSettings().apply(configure))
         }
 
     internal fun TestScope.showAndRun(model: WorkspaceSettingsModel, page: Dest) = runStep {
