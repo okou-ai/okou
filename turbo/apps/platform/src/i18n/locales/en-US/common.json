@@ -2137,6 +2137,10 @@
           "name": "Invite your team",
           "unit": "per member"
         },
+        "messaging": {
+          "description": "Choose one to earn the reward once. iMessage credits go to you. Slack credits go to your workspace.",
+          "name": "Add to iMessage or Slack"
+        },
         "pendingState": "{{amount}} pending",
         "presentation": {
           "action": "Create",

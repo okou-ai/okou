@@ -2132,6 +2132,10 @@
           "name": "Undang tim kamu",
           "unit": "per anggota"
         },
+        "messaging": {
+          "description": "Pilih salah satu. Hadiah hanya bisa diterima sekali. Kredit iMessage diberikan kepada Anda dan kredit Slack diberikan ke ruang kerja Anda.",
+          "name": "Tambahkan ke iMessage atau Slack"
+        },
         "pendingState": "{{amount}} tertunda",
         "presentation": {
           "action": "Buat",

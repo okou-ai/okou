@@ -81,6 +81,35 @@ function factScope({ userId, orgId, admin }: TaskIdentity) {
 function linkChecks({ userId, orgId, admin }: TaskIdentity) {
   const db = new QueryBuilder();
   return {
+    // A workspace may have been connected by a different admin. Only the
+    // installer used their personal choice, even after switching workspaces.
+    slackByActor: artifactRewardsEnabled()
+      ? anyMatch(
+          exists(
+            db
+              .select({ id: tasks.id })
+              .from(tasks)
+              .where(
+                and(
+                  eq(tasks.userId, userId),
+                  eq(eventType, "slack.oauth-authorized"),
+                ),
+              ),
+          ),
+          exists(
+            db
+              .select({ id: getStartedClaims.id })
+              .from(getStartedClaims)
+              .where(
+                and(
+                  eq(getStartedClaims.actorUserId, userId),
+                  eq(getStartedClaims.questKey, "slack"),
+                  eq(getStartedClaims.status, "granted"),
+                ),
+              ),
+          ),
+        )
+      : sql`false`.mapWith(pgBooleanDecoder),
     slackInstalled: admin
       ? exists(
           db
@@ -103,28 +132,45 @@ function linkChecks({ userId, orgId, admin }: TaskIdentity) {
   };
 }
 
-function visibleKeys({ admin, showInvites }: TaskIdentity, phoneDone: boolean) {
-  const creation = artifactRewardsEnabled();
-  const keys: GetStartedQuestKey[] = creation
-    ? [
-        "presentation",
-        "website",
-        "imessage",
-        "slack",
-        "workflow",
-        "invite",
-        "checkin",
-      ]
-    : ["connector", "slack", "imessage", "workflow", "invite", "checkin"];
-  return keys.filter((key) => {
-    return (
-      (key !== "invite" || (admin && showInvites)) &&
-      (key !== "slack" || admin) &&
-      (key !== "imessage" ||
-        phoneDone ||
-        optionalEnv("AGENTPHONE_PHONE_NUMBER") !== undefined)
-    );
-  });
+function visibleTasks(
+  { admin, showInvites }: TaskIdentity,
+  phoneDone: boolean,
+  links: {
+    slackByActor: boolean;
+    slackInstalled: boolean;
+    slackPaid?: boolean;
+  },
+) {
+  const phoneAvailable =
+    phoneDone || optionalEnv("AGENTPHONE_PHONE_NUMBER") !== undefined;
+  const keys: GetStartedQuestKey[] = [];
+  let offersSlackAlternative = false;
+  if (artifactRewardsEnabled()) {
+    keys.push("presentation", "website");
+    const slackAvailable = admin && !links.slackInstalled;
+    if (links.slackByActor && (!phoneDone || links.slackPaid)) {
+      keys.push("slack");
+    } else if (phoneAvailable) {
+      keys.push("imessage");
+      offersSlackAlternative = !phoneDone && slackAvailable;
+    } else if (slackAvailable) {
+      keys.push("slack");
+    }
+  } else {
+    keys.push("connector");
+    if (admin) {
+      keys.push("slack");
+    }
+    if (phoneAvailable) {
+      keys.push("imessage");
+    }
+  }
+  keys.push("workflow");
+  if (admin && showInvites) {
+    keys.push("invite");
+  }
+  keys.push("checkin");
+  return { keys, offersSlackAlternative };
 }
 
 function claimScope({ userId, orgId, admin }: TaskIdentity) {
@@ -410,6 +456,60 @@ function anyMatch(first: SQL, second: SQL) {
   return sql`${or(first, second)}`.mapWith(pgBooleanDecoder);
 }
 
+function messagingChoice(
+  key: GetStartedQuestKey,
+  offersSlackAlternative: boolean,
+) {
+  return key === "imessage" && offersSlackAlternative
+    ? { offersSlackAlternative }
+    : {};
+}
+
+function statusTasks(
+  identity: TaskIdentity,
+  row: {
+    phoneLinked: boolean;
+    slackByActor: boolean;
+    slackInstalled: boolean;
+    groups: { key: GetStartedQuestKey; completed: number; paid: number }[];
+  },
+) {
+  const phoneDone =
+    row.phoneLinked ||
+    row.groups.some((g) => {
+      return g.key === "imessage" && g.completed > 0;
+    });
+  const choice = visibleTasks(identity, phoneDone, {
+    slackInstalled: row.slackInstalled,
+    slackByActor: row.slackByActor,
+    // Linking the phone later must not hide a settled Slack reward.
+    slackPaid: row.groups.some((group) => {
+      return group.key === "slack" && group.paid > 0;
+    }),
+  });
+
+  return {
+    ...choice,
+    slackDone: artifactRewardsEnabled() ? row.slackByActor : row.slackInstalled,
+  };
+}
+
+function slackProgress(
+  links: ReturnType<typeof linkChecks>,
+  admin: boolean,
+  completed: (key: GetStartedQuestKey, kind: string) => SQL,
+) {
+  if (artifactRewardsEnabled()) {
+    return links.slackByActor;
+  }
+  return admin
+    ? anyMatch(
+        links.slackInstalled,
+        completed("slack", "slack.oauth-authorized"),
+      )
+    : sql`false`.mapWith(pgBooleanDecoder);
+}
+
 // Probe the indexed source tables directly so a matching event can stop each
 // search. Pending runs, invitation observations and reward amounts are panel data.
 export const readGetStartedProgress$ = command(
@@ -487,12 +587,8 @@ export const readGetStartedProgress$ = command(
         presentation: completed("presentation", "artifact.created"),
         website: completed("website", "artifact.created"),
         workflow: completed("workflow", "workflow.run-completed"),
-        slack: admin
-          ? anyMatch(
-              links.slackInstalled,
-              completed("slack", "slack.oauth-authorized"),
-            )
-          : sql`false`.mapWith(pgBooleanDecoder),
+        slackInstalled: links.slackInstalled,
+        slack: slackProgress(links, admin, completed),
         invite:
           admin && showInvites
             ? completed("invite", "invitation.accepted")
@@ -533,7 +629,10 @@ export const readGetStartedProgress$ = command(
     if (!done) {
       throw new Error("Missing task progress");
     }
-    const keys = visibleKeys(identity, done.imessage);
+    const { keys } = visibleTasks(identity, done.imessage, {
+      slackInstalled: done.slackInstalled,
+      slackByActor: done.slack,
+    });
     return {
       completed: keys.filter((key) => {
         return done[key];
@@ -608,12 +707,12 @@ export const readGetStartedStatus$ = command(
       throw new Error("Task progress query returned no summary");
     }
     const checkin = checkinStatus(day, row.checkinDays);
-    const phoneDone =
-      row.phoneLinked ||
-      row.groups.some((g) => {
-        return g.key === "imessage" && g.completed > 0;
-      });
-    const quests = visibleKeys(identity, phoneDone).map((key) => {
+    const {
+      keys: visible,
+      offersSlackAlternative,
+      slackDone,
+    } = statusTasks(identity, row);
+    const quests = visible.map((key) => {
       const limit = key === "checkin" ? null : catalog.limits[key];
       const rewardAmount = catalog.rewards[key];
       if (limit === undefined || rewardAmount === undefined) {
@@ -623,7 +722,7 @@ export const readGetStartedStatus$ = command(
         return g.key === key;
       });
       const linked =
-        (key === "slack" && row.slackInstalled) ||
+        (key === "slack" && slackDone) ||
         (key === "imessage" && row.phoneLinked);
       const completedCount =
         key === "checkin"
@@ -634,6 +733,7 @@ export const readGetStartedStatus$ = command(
             );
       return {
         key,
+        ...messagingChoice(key, offersSlackAlternative),
         rewardAmount,
         rewardTarget: key === "slack" ? ("org" as const) : ("user" as const),
         limit,

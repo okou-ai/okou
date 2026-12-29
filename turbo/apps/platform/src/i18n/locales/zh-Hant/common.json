@@ -2132,6 +2132,10 @@
           "name": "邀請你的團隊",
           "unit": "每位成員"
         },
+        "messaging": {
+          "description": "任選一個即可，獎勵只能領一次。選 iMessage，點數會發給你個人。選 Slack，點數會發給工作區。",
+          "name": "加入 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待發放",
         "presentation": {
           "action": "製作",

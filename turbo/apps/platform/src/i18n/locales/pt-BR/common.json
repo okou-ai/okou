@@ -2154,6 +2154,10 @@
           "name": "Convide seu time",
           "unit": "por membro"
         },
+        "messaging": {
+          "description": "Escolha uma opção. A recompensa só pode ser recebida uma vez. No iMessage, os créditos vão para você. No Slack, vão para seu espaço de trabalho.",
+          "name": "Adicionar ao iMessage ou Slack"
+        },
         "pendingState": "{{amount}} pendentes",
         "presentation": {
           "action": "Criar",

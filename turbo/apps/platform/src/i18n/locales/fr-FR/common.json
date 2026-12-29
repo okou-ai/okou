@@ -2154,6 +2154,10 @@
           "name": "Invitez votre équipe",
           "unit": "par membre"
         },
+        "messaging": {
+          "description": "Choisissez une option. La récompense ne peut être obtenue qu’une fois. Avec iMessage, vous recevez les crédits. Avec Slack, ils sont versés à votre espace de travail.",
+          "name": "Ajouter à iMessage ou Slack"
+        },
         "pendingState": "{{amount}} en attente",
         "presentation": {
           "action": "Créer",

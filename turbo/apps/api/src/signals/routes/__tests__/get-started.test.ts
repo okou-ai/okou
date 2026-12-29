@@ -12,6 +12,7 @@ import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { useCreationRewards } from "./helpers/get-started-progress";
 import { createRouteMocks } from "./helpers/route-test";
 import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
@@ -222,4 +223,39 @@ test("slack progress belongs to the installed workspace and grants no extra cred
   ).body;
   await expect(progress()).resolves.toStrictEqual(other.progress);
   expect(other.progress?.completed).toBe(0);
+});
+
+test("counts one messaging step and offers only channels available to the member", async () => {
+  mockEnv("ENV", "development");
+  mockOptionalEnv("AGENTPHONE_PHONE_NUMBER", "+12025550163");
+  useCreationRewards(context);
+  const orgId = `org_${randomUUID()}`;
+  const userId = `user_${randomUUID()}`;
+  const channels = async () => {
+    const status = (
+      await accept(app(getStartedContract).status({ headers }), [200])
+    ).body;
+    await expect(progress()).resolves.toStrictEqual(status.progress);
+    return status.quests.filter((q) => {
+      return q.key === "imessage" || q.key === "slack";
+    });
+  };
+  signIn(userId, orgId, "org:admin");
+  await expect(channels()).resolves.toStrictEqual([
+    expect.objectContaining({
+      key: "imessage",
+      offersSlackAlternative: true,
+      rewardAmount: 50,
+    }),
+  ]);
+  signIn(userId, orgId, "org:member");
+  const personal = await channels();
+  expect(personal).toHaveLength(1);
+  expect(personal[0]?.key).toBe("imessage");
+  expect(personal[0]?.offersSlackAlternative).toBeUndefined();
+  mockOptionalEnv("AGENTPHONE_PHONE_NUMBER", undefined);
+  signIn(userId, orgId, "org:admin");
+  await expect(channels()).resolves.toStrictEqual([
+    expect.objectContaining({ key: "slack", rewardAmount: 50 }),
+  ]);
 });

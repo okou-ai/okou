@@ -1154,16 +1154,69 @@ test.each([
   },
 );
 
+async function messagingChoice() {
+  const data = rewards(["imessage", "checkin"]);
+  Object.assign(record(data, "imessage"), {
+    rewardAmount: 50,
+    offersSlackAlternative: true,
+  });
+  serve(data);
+  phone({ linked: false });
+  slackStatus({ installed: false, url: oauth });
+  await home();
+  await open();
+  await expect(quest("imessage")).resolves.toHaveTextContent(
+    "Add to iMessage or Slack",
+  );
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
+  const dialog = await intro("imessage");
+  expect(dialog).toHaveTextContent("50");
+  return dialog;
+}
+
+test("opens the phone QR code from the shared messaging quest", async () => {
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to iMessage", dialog));
+  await expect(
+    screen.findByTestId("agentphone-link-qr"),
+  ).resolves.toBeVisible();
+});
+
+test("opens Slack authorization from the shared messaging quest", async () => {
+  context.mocks.http.get(
+    new URL(oauth).origin + new URL(oauth).pathname,
+    () => {
+      return new Response("<title>Slack connection</title>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    },
+  );
+  const tabs = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to Slack", dialog));
+  const dest = new URL(oauth);
+  dest.searchParams.set("_t", String(Date.parse(clock)));
+  await waitFor(() => {
+    expect(
+      tabs.mock.results.map((r) => {
+        return r.value.url;
+      }),
+    ).toContain(dest.href);
+  });
+  for (const tab of tabs.mock.results) {
+    await tab.value.close();
+  }
+});
+
 test("shows the creation catalog with the remaining balance and settled credits", async () => {
   const data = rewards([
     "presentation",
     "website",
     "imessage",
-    "slack",
     "workflow",
     "checkin",
   ]);
-  for (const key of ["imessage", "slack", "workflow"] as const) {
+  for (const key of ["imessage", "workflow"] as const) {
     const amount = key === "workflow" ? 200 : 50;
     Object.assign(record(data, key), {
       rewardAmount: amount,
@@ -1176,9 +1229,9 @@ test("shows the creation catalog with the remaining balance and settled credits"
   serve(data);
   await home();
   const entry = await open();
-  expect(entry).toHaveTextContent("3/6");
+  expect(entry).toHaveTextContent("2/5");
   await screen.findByText("500 to go");
   await expect(quest("workflow")).resolves.toHaveTextContent("+200");
-  await expect(quest("slack")).resolves.toHaveTextContent("+50");
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
   await expect(quest("imessage")).resolves.toHaveTextContent("+50");
 });

@@ -2132,6 +2132,10 @@
           "name": "チームを招待",
           "unit": "メンバーごと"
         },
+        "messaging": {
+          "description": "どちらかを選んでください。特典は一度だけ受け取れます。iMessage では個人に、Slack ではワークスペースにクレジットが付与されます。",
+          "name": "iMessage または Slack に追加"
+        },
         "pendingState": "{{amount}} 件承諾待ち",
         "presentation": {
           "action": "作成",

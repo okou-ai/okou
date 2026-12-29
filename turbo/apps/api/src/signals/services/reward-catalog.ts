@@ -63,6 +63,9 @@ const rewardCatalogSchema = object({
       rewards.website !== undefined &&
       limits.presentation === 1 &&
       limits.website === 1 &&
+      limits.slack === 1 &&
+      limits.imessage === 1 &&
+      rewards.slack === rewards.imessage &&
       limits.connector === undefined
     );
   }, "Expected either connector or both one-time creation rewards");

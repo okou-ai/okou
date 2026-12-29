@@ -2137,6 +2137,10 @@
           "name": "Team einladen",
           "unit": "pro Mitglied"
         },
+        "messaging": {
+          "description": "Wähle eine Option. Die Belohnung gibt es nur einmal. Bei iMessage erhältst du die Credits, bei Slack dein Workspace.",
+          "name": "Zu iMessage oder Slack hinzufügen"
+        },
         "pendingState": "{{amount}} ausstehend",
         "presentation": {
           "action": "Erstellen",

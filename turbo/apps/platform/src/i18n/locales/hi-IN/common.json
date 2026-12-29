@@ -2137,6 +2137,10 @@
           "name": "अपनी टीम को बुलाएँ",
           "unit": "प्रति सदस्य"
         },
+        "messaging": {
+          "description": "कोई एक चुनें। इनाम सिर्फ़ एक बार मिलेगा। iMessage चुनने पर क्रेडिट आपको मिलेंगे और Slack चुनने पर आपके वर्कस्पेस को।",
+          "name": "iMessage या Slack में जोड़ें"
+        },
         "pendingState": "{{amount}} लंबित",
         "presentation": {
           "action": "बनाएँ",

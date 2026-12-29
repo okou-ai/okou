@@ -129,7 +129,9 @@ interface QuestCopy {
   readonly action: string | null;
 }
 
-function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
+function useQuestCopy(
+  offersSlackAlternative: boolean,
+): Record<GetStartedQuestKey, QuestCopy> {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   return {
@@ -181,9 +183,13 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
       }),
     },
     imessage: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.imessage.name;
-      }),
+      name: offersSlackAlternative
+        ? t(($) => {
+            return $.chat.homePage.getStarted.messaging.name;
+          })
+        : t(($) => {
+            return $.chat.homePage.getStarted.imessage.name;
+          }),
       description: t(
         ($) => {
           return $.chat.homePage.getStarted.imessage.description;
@@ -542,12 +548,18 @@ function useQuestHandoffs(
  */
 function useQuestActions(
   handoffs: ReturnType<typeof useQuestHandoffs>,
+  offersSlackAlternative: boolean,
   checkIn: () => void,
 ): Record<GetStartedQuestKey, () => void> {
   const pageSignal = useGet(pageSignal$);
   const openQuestIntro = useSet(openQuestIntro$);
   return {
     ...handoffs,
+    imessage: offersSlackAlternative
+      ? () => {
+          openQuestIntro("imessage", pageSignal);
+        }
+      : handoffs.imessage,
     checkin: checkIn,
     connector: () => {
       openQuestIntro("connector", pageSignal);
@@ -675,11 +687,14 @@ function GetStartedPanel({
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  const copy = useQuestCopy();
+  const offersSlackAlternative = quests.some((quest) => {
+    return quest.offersSlackAlternative;
+  });
+  const copy = useQuestCopy(offersSlackAlternative);
   const pageSignal = useGet(pageSignal$);
   const checkinLoadable = useLoadable(checkinRequest$);
   const checkIn = useSet(checkInGetStarted$);
-  const actions = useQuestActions(handoffs, () => {
+  const actions = useQuestActions(handoffs, offersSlackAlternative, () => {
     detach(checkIn(pageSignal), Reason.DomCallback);
   });
   if (quests.length === 0) {
@@ -702,7 +717,7 @@ function GetStartedPanel({
     );
   }
   const opensModal = (quest: GetStartedQuest): boolean => {
-    return quest.key === "imessage" || questHasIntro(quest.key);
+    return questHasIntro(quest.key);
   };
   // The check-in leads whatever its state, because it is asked again tomorrow:
   // a daily row that changes place with the day would have to be found again
@@ -951,7 +966,10 @@ function QuestMenu({
           />
         </DropdownMenuContent>
       </DropdownMenu>
-      <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
+      <GetStartedQuestIntroDialog
+        onImessage={handoffs.imessage}
+        onInvite={handoffs.invite}
+      />
       <AgentPhoneConnectDialog
         connectionCode={
           connectionCodeLoadable.state === "hasData"
