@@ -2197,25 +2197,17 @@ describe("Connector tool catalog promotion", () => {
       catalogDigest: setup.baselineHash,
     });
     setup.restoreCandidate();
-    // The publisher can withdraw a release without touching the serving row.
+    // A rollback during preparation takes effect on the next sync.
     const held = setup.holdCandidate();
-    const withdrawn = setup.sync();
+    const inFlight = setup.sync();
     await held.started;
     setup.restoreBaseline();
     held.release();
-    expect((await withdrawn).body).toStrictEqual({
-      outcome: "rejected",
-      failureCode: "invalid-reference",
+    expect((await inFlight).body.outcome).toBe("accepted");
+    await expect(release()).resolves.toMatchObject({
+      catalogDigest: setup.catalogHash,
     });
-
-    // A pinned promotion must also honor withdrawal with an unchanged baseline.
-    setup.restoreCandidate();
-    const pinned = setup.holdCandidate();
-    const promotion = setup.promote();
-    await pinned.started;
-    setup.restoreBaseline();
-    pinned.release();
-    await accept(promotion, [409]);
+    expect((await setup.sync()).body.outcome).toBe("accepted");
     await expect(release()).resolves.toMatchObject({
       catalogDigest: setup.baselineHash,
     });

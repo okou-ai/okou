@@ -128,31 +128,32 @@ const loadCandidateForSync$ = command(
   },
 );
 
-type PublishResult =
-  | { readonly kind: "published" }
-  | {
-      readonly kind: "rejected";
-      readonly failureCode: ConnectorCatalogSyncFailureCode;
-    };
-
-// Only the writer that observed the still-serving release can replace it.
-const publishCatalogPointer$ = command(
+// Prepare the release selected at the start of this sync. A later sync
+// picks up any publication or rollback that happens during preparation.
+const publishCandidate$ = command(
   async (
     { set },
     {
       baseline,
-      pointer,
+      candidate,
     }: {
       readonly baseline: string | null;
-      readonly pointer: ConnectorCatalogActivePointer;
+      readonly candidate: ValidatedConnectorCatalogCandidate;
     },
     signal: AbortSignal,
   ) => {
+    const { entries, pointer } = candidate;
+    const hash = pointer.catalogDigest;
+    await set(prepareImmutableCatalogEntries$, { entries, hash }, signal);
     signal.throwIfAborted();
+    await set(prepareConnectorCatalogSkillBundles$, hash, signal);
+    signal.throwIfAborted();
+
+    // Only the writer that observed the still-serving release can replace it.
     const db = set(writeDb$);
     const release = {
-      hash: pointer.catalogDigest,
-      pinnedHash: pointer.catalogDigest,
+      hash,
+      pinnedHash: hash,
       catalogVersion: pointer.catalogVersion,
     };
     const changed =
@@ -171,75 +172,6 @@ const publishCatalogPointer$ = command(
               and(currentCatalogSchema, eq(connectorCatalog.hash, baseline)),
             );
     return changed.rowCount === 1;
-  },
-);
-
-// Entries first, pointer second. Failed or interrupted preparation leaves the
-// previous generation serving and at most an unreferenced partial generation
-// that the next attempt reuses.
-const publishCandidate$ = command(
-  async (
-    { set },
-    args: {
-      readonly source: ConnectorCatalogSource;
-      readonly candidate: ValidatedConnectorCatalogCandidate;
-      readonly baseline: string | null;
-      readonly preview: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<PublishResult> => {
-    const { pointer } = args.candidate;
-    const hash = pointer.catalogDigest;
-    const result = await settle(
-      (async () => {
-        await set(
-          prepareImmutableCatalogEntries$,
-          { entries: args.candidate.entries, hash },
-          signal,
-        );
-        signal.throwIfAborted();
-        await set(prepareConnectorCatalogSkillBundles$, hash, signal);
-        // Preview seeds pin the initial snapshot. Live sync and promotion
-        // must still reject a release withdrawn during preparation.
-        if (!args.preview) {
-          const latest = await settle(
-            set(loadPointerForSync$, args.source, signal),
-            signal,
-          );
-          if (!latest.ok) {
-            return classifySyncFailure(latest.error);
-          }
-          if (
-            latest.value.catalogDigest !== hash ||
-            latest.value.catalogVersion !== pointer.catalogVersion
-          ) {
-            return "invalid-reference";
-          }
-        }
-        const switched = await set(
-          publishCatalogPointer$,
-          { baseline: args.baseline, pointer },
-          signal,
-        );
-        return switched ? null : "invalid-reference";
-      })(),
-    );
-    signal.throwIfAborted();
-    if (result.ok) {
-      return result.value === null
-        ? { kind: "published" }
-        : { kind: "rejected", failureCode: result.value };
-    }
-    const failure = connectorCatalogSkillFailure(result.error);
-    if (failure) {
-      return { kind: "rejected", failureCode: failure.code };
-    }
-    log.error("Connector catalog publication failed", {
-      sourceId: args.source.sourceId,
-      catalogDigest: hash,
-      error: result.error,
-    });
-    throw new ConnectorCatalogPersistenceError();
   },
 );
 
@@ -358,7 +290,6 @@ export const syncConnectorCatalog$ = command(
     trigger: CatalogPromotion | "preview" | "sync",
     signal: AbortSignal,
   ): Promise<ConnectorCatalogSyncAttemptReport> => {
-    const preview = trigger === "preview";
     const promotion = typeof trigger === "string" ? undefined : trigger;
     const source = connectorCatalogSource();
     const servingCatalog = await get(acceptedConnectorCatalogRelease$);
@@ -419,22 +350,38 @@ export const syncConnectorCatalog$ = command(
     }
     const candidate = candidateResult.value;
 
-    const published = await set(
-      publishCandidate$,
-      { source, candidate, baseline: servingHash, preview },
-      signal,
+    const published = await settle(
+      set(publishCandidate$, { baseline: servingHash, candidate }, signal),
     );
-    if (published.kind === "rejected") {
+    signal.throwIfAborted();
+    if (!published.ok) {
+      const failure = connectorCatalogSkillFailure(published.error);
+      if (!failure) {
+        log.error("Connector catalog publication failed", {
+          sourceId: source.sourceId,
+          catalogDigest: pointer.catalogDigest,
+          error: published.error,
+        });
+        throw new ConnectorCatalogPersistenceError();
+      }
       return rejectedAttempt({
         source,
-        failureCode: published.failureCode,
+        failureCode: failure.code,
+        pointer,
+        servingHash,
+      });
+    }
+    if (!published.value) {
+      return rejectedAttempt({
+        source,
+        failureCode: "invalid-reference",
         pointer,
         servingHash,
       });
     }
     // A preview seed only initializes its own database. It must never publish
     // workspace notifications or a Run snapshot to a shared bucket.
-    if (preview) {
+    if (trigger === "preview") {
       return { outcome: "accepted", failureCode: null };
     }
     log.debug("Connector catalog published", {
