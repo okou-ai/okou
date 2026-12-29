@@ -2,9 +2,9 @@ import { command, computed, state, type Computed } from "ccstate";
 import {
   INTEGRATION_CHANNELS,
   INTEGRATION_SETTINGS_PATHS,
-  INTEGRATION_SWITCHES,
   type IntegrationChannel,
 } from "@okouai/core/integration-routes";
+import { INTEGRATION_SWITCHES } from "@okouai/core/integration-switches";
 import type { AgentPhoneLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { now } from "../../lib/time.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";

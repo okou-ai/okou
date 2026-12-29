@@ -4,9 +4,9 @@ import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   INTEGRATION_CHANNELS,
   INTEGRATION_SETTINGS_PATHS,
-  INTEGRATION_SWITCHES,
   type IntegrationChannel,
 } from "@okouai/core/integration-routes";
+import { INTEGRATION_SWITCHES } from "@okouai/core/integration-switches";
 import {
   getClientConfig,
   handleError,

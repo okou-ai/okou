@@ -1,6 +1,4 @@
-import { FeatureSwitchKey } from "./feature-switch-key";
-import { FEISHU_PLATFORMS } from "./feishu-platform";
-
+// App Worker also loads this route table directly in Node. Keep it free of runtime imports.
 /** Public App destinations; each provider owns its query and authorization state. */
 // An older App Worker can still serve the catalog during promotion or rollback.
 const artifactCatalogPath = "/artifacts";
@@ -28,8 +26,8 @@ export const INTEGRATION_SETTINGS_PATHS = {
   teams: "/settings/teams",
   telegram: "/settings/telegram",
   wechat: "/settings/wechat",
-  feishu: FEISHU_PLATFORMS.feishu.settingsPath,
-  lark: FEISHU_PLATFORMS.lark.settingsPath,
+  feishu: "/settings/feishu",
+  lark: "/settings/lark",
   github: "/settings/github",
 } as const;
 
@@ -38,14 +36,6 @@ export type IntegrationChannel = keyof typeof INTEGRATION_SETTINGS_PATHS;
 export const INTEGRATION_CHANNELS = Object.keys(
   INTEGRATION_SETTINGS_PATHS,
 ) as IntegrationChannel[];
-
-export const INTEGRATION_SWITCHES: Partial<
-  Record<IntegrationChannel, FeatureSwitchKey>
-> = {
-  wechat: FeatureSwitchKey.WechatIntegration,
-  feishu: FEISHU_PLATFORMS.feishu.featureSwitch,
-  lark: FEISHU_PLATFORMS.lark.featureSwitch,
-};
 
 export const INTEGRATION_OAUTH_CALLBACK_PATHS = {
   slack: "/connectors/slack/callback",
