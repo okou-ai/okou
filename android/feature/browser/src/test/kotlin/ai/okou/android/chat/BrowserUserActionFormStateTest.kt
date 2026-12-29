@@ -99,44 +99,65 @@ class BrowserUserActionFormStateTest {
 
     @Test
     fun numberStepsRespectTheMinimumAndAllowUnknownBases() {
-        val number =
-            browserInputField("number", FieldKind.NUMBER, InputType.NUMBER)
-                .control
-                .copy(min = "-3.5", max = "3.5", step = "0.5")
-        assertTrue(number.validBrowserNumber("2e0"))
-        assertTrue(number.copy(step = "ANY").validBrowserNumber("1.1"))
-        assertTrue(number.copy(min = null).validBrowserNumber("1.1"))
-        assertFalse(number.validBrowserNumber("1.1"))
-        assertFalse(number.validBrowserNumber("1e9999"))
-        val wholeStep = number.copy(step = "2")
-        assertTrue(wholeStep.validBrowserNumber("0.5"))
-        assertFalse(wholeStep.validBrowserNumber("1.5"))
+        assertNumberEdits(
+            min = "-3.5",
+            max = "3.5",
+            step = "0.5",
+            accepted = listOf("2e0"),
+            rejected = listOf("1.1", "1e9999"),
+        )
+        assertNumberEdits(
+            min = "-3.5",
+            step = "2",
+            accepted = listOf("0.5"),
+            rejected = listOf("0"),
+        )
+        assertNumberEdits(min = null, step = "0.1", accepted = listOf("0.31"))
+        assertNumberEdits(step = "ANY", accepted = listOf("0.31"))
     }
 
     @Test
     fun numberSubmissionPreservesValuesWithinChromiumsStepTolerance() {
-        fun submit(value: String, step: String = "0.1"): BrowserFormSubmission {
-            val field =
-                browserInputField("amount", FieldKind.NUMBER, InputType.NUMBER) {
-                    it.copy(min = "0", max = "1", step = step)
-                }
+        assertNumberEdits(
+            step = "0.1",
+            accepted =
+                listOf("0.3", "0.30000000000000004", "0.299999999", "0.300000001", "0.3000000059"),
+            rejected = listOf("0.31", "0.300000006", "0.299999994", "-0.000000001", "1.000000001"),
+        )
+        assertNumberEdits(
+            step = "0.001",
+            accepted = listOf("0.30000000001"),
+            rejected = listOf("0.300000001"),
+        )
+        // This step gives an exact tolerance of 0.00000001 in Chromium.
+        assertNumberEdits(step = "0.16777216", accepted = listOf("0.16777215", "0.16777217"))
+    }
+
+    private fun assertNumberEdits(
+        step: String,
+        min: String? = "0",
+        max: String = "1",
+        accepted: List<String>,
+        rejected: List<String> = emptyList(),
+    ) {
+        val field =
+            browserInputField("amount", FieldKind.NUMBER, InputType.NUMBER) {
+                it.copy(min = min, max = max, step = step)
+            }
+        fun submit(value: String): BrowserFormSubmission {
             val edits = mapOf(field.key to BrowserFieldEdit.Text(value))
             return BrowserInputForm(browserInputResponse(field), edits).submission()
         }
 
-        val accepted =
-            listOf("0.3", "0.30000000000000004", "0.299999999", "0.300000001", "0.3000000059")
         for (value in accepted) {
             val submission = submit(value)
             assertTrue(value, submission.invalid.isEmpty())
-            val expected = BrowserUserActionFieldValue.Scalar("amount", value)
+            val expected = ApplyValue.Scalar(field.key, value)
             assertEquals(expected, submission.body.values.single())
         }
-        val rejected = listOf("0.31", "0.300000006", "0.299999994", "-0.000000001", "1.000000001")
         for (value in rejected) {
-            assertEquals(value, setOf("amount"), submit(value).invalid)
+            assertEquals(value, setOf(field.key), submit(value).invalid)
         }
-        assertEquals(setOf("amount"), submit("0.300000001", step = "0.001").invalid)
     }
 
     @Test
