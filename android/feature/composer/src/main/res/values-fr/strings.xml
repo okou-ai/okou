@@ -10,6 +10,7 @@
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
     <string name="composer_accept_followup">Accepter la suggestion</string>
+    <string name="composer_use_followup">Utiliser</string>
     <string name="composer_empty_prompt">Comment puis-je t’aider ?</string>
     <string name="composer_message">Message</string>
     <string name="composer_model_attention">Les paramètres du modèle nécessitent votre attention</string>

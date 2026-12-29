@@ -9,6 +9,7 @@
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
     <string name="composer_accept_followup">सुझाव स्वीकार करें</string>
+    <string name="composer_use_followup">उपयोग करें</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_model_attention">मॉडल सेटिंग्स पर ध्यान देना ज़रूरी है</string>

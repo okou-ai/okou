@@ -10,6 +10,7 @@
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
     <string name="composer_accept_followup">Accetta suggerimento</string>
+    <string name="composer_use_followup">Usa</string>
     <string name="composer_empty_prompt">Come posso aiutarti?</string>
     <string name="composer_message">Messaggio</string>
     <string name="composer_model_attention">Le impostazioni del modello richiedono attenzione</string>
