@@ -75,7 +75,7 @@ internal fun ComposerReferenceField(
     endPadding: Dp = 8.dp,
     alignment: Alignment = Alignment.CenterStart,
     placeholderModifier: Modifier = Modifier,
-    placeholderLines: Int = 1,
+    onAcceptFollowup: (() -> Unit)? = null,
     editorModifier: (ScrollState) -> Modifier = { Modifier },
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.MultiLine(),
 ) {
@@ -165,7 +165,7 @@ internal fun ComposerReferenceField(
                     .onSizeChanged { lineWidth = it.width },
                 contentAlignment = alignment,
             ) {
-                if (state.text.isEmpty()) {
+                if (state.text.isEmpty() && onAcceptFollowup == null) {
                     Text(
                         placeholder,
                         modifier = placeholderModifier.clearAndSetSemantics {},
@@ -173,7 +173,7 @@ internal fun ComposerReferenceField(
                         // not content.
                         color = LocalOkouColors.current.placeholder,
                         style = textStyle,
-                        maxLines = placeholderLines,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -188,6 +188,15 @@ internal fun ComposerReferenceField(
                     },
                 ) {
                     editor()
+                }
+                // Place the button above the native editor. Unhandled taps still focus the field.
+                if (state.text.isEmpty() && onAcceptFollowup != null) {
+                    ComposerFollowupHint(
+                        placeholder,
+                        textStyle,
+                        onAcceptFollowup,
+                        placeholderModifier,
+                    )
                 }
             }
         },

@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 final class ComposerInputContainer: UIView {
@@ -51,17 +52,21 @@ final class ComposerInputContainer: UIView {
 /// The compact hint is a placeholder. Only the expanded editor offers a "Use" button.
 final class ComposerFollowupHint: UIView {
   let useButton = UIButton(type: .custom)
-  private let suggestion = UILabel()
+  private var preview = ""
+  private let firstLine = UILabel()
+  private let lastLine = UILabel()
   private let useLabel = UILabel()
   private let useFill = UIView()
   private let usePressed = UIView()
 
   init() {
     super.init(frame: .zero)
-    suggestion.textColor = UIColor(OkouColor.placeholder)
-    suggestion.lineBreakMode = .byTruncatingTail
-    suggestion.isAccessibilityElement = false
-    addSubview(suggestion)
+    for line in [firstLine, lastLine] {
+      line.textColor = UIColor(OkouColor.placeholder)
+      line.lineBreakMode = .byTruncatingTail
+      line.isAccessibilityElement = false
+      addSubview(line)
+    }
     useLabel.text = String(localized: "Use")
     useLabel.textColor = UIColor(OkouColor.foreground)
     useLabel.textAlignment = .center
@@ -96,14 +101,14 @@ final class ComposerFollowupHint: UIView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func configure(_ followup: String?, expanded: Bool) {
-    useButton.isHidden = !expanded
-    let lineLimit = expanded ? 2 : 1
-    if suggestion.text != followup || suggestion.numberOfLines != lineLimit {
-      suggestion.text = followup
-      suggestion.numberOfLines = lineLimit
-      setNeedsLayout()
-    }
+    let text = (followup ?? "").split(whereSeparator: { $0.isNewline }).joined(separator: " ")
+      .trimmingCharacters(in: .whitespaces)
     useButton.accessibilityValue = followup
+    let hidden = !expanded
+    guard preview != text || useButton.isHidden != hidden else { return }
+    preview = text
+    useButton.isHidden = hidden
+    setNeedsLayout()
   }
 
   override func didMoveToWindow() {
@@ -116,50 +121,68 @@ final class ComposerFollowupHint: UIView {
     !useButton.isHidden && useButton.frame.contains(point)
   }
 
-  override func sizeThatFits(_ size: CGSize) -> CGSize { layout(width: size.width).size }
+  override func sizeThatFits(_ size: CGSize) -> CGSize {
+    let line = ceil(lastLine.font.lineHeight)
+    // Keep an inline target below the first line, even when only one line is needed.
+    let height = useButton.isHidden ? line : line + max(line, OkouControl.inlineActionHeight)
+    return CGSize(width: size.width, height: height)
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let frames = layout(width: bounds.width)
-    suggestion.frame = frames.suggestion
-    guard !useButton.isHidden else { return }
-    // Grow the touch target around the chip without extending into the suggestion.
-    let dx = min(OkouSpace.sm, max(0, (OkouControl.minimumTarget - frames.use.width) / 2))
-    let dy = max(0, (OkouControl.minimumTarget - frames.use.height) / 2)
-    useButton.frame = frames.use.insetBy(dx: -dx, dy: -dy)
-    useFill.frame = useButton.bounds.insetBy(dx: dx, dy: dy)
+    let line = ceil(lastLine.font.lineHeight)
+    guard !useButton.isHidden else {
+      firstLine.isHidden = true
+      lastLine.text = preview
+      lastLine.frame = bounds
+      return
+    }
+
+    let label = useLabel.intrinsicContentSize
+    let chipWidth = min(bounds.width, ceil(label.width) + OkouSpace.sm * 2)
+    let targetWidth = min(bounds.width, max(chipWidth, OkouControl.minimumTarget))
+    let available = max(0, bounds.width - targetWidth - OkouSpace.sm)
+    let (first, last) = splitPreview(lastWidth: available)
+    firstLine.isHidden = first.isEmpty
+    firstLine.text = first
+    firstLine.frame = CGRect(x: 0, y: 0, width: bounds.width, height: line)
+    lastLine.text = last
+    let y = first.isEmpty ? 0 : line
+    let width = max(0, min(available, ceil(lastLine.intrinsicContentSize.width)))
+    lastLine.frame = CGRect(x: 0, y: y, width: width, height: line)
+
+    // Grow the hit area downwards. A centred target would also accept taps on the row above.
+    useButton.frame = CGRect(
+      x: min(width + OkouSpace.sm, bounds.width - targetWidth), y: y,
+      width: targetWidth, height: max(line, OkouControl.inlineActionHeight))
+    let chipHeight = min(line, ceil(label.height) + OkouSpace.six)
+    useFill.frame = CGRect(
+      x: (targetWidth - chipWidth) / 2, y: (line - chipHeight) / 2,
+      width: chipWidth, height: chipHeight)
     usePressed.frame = useFill.bounds
     useLabel.frame = useFill.bounds
   }
 
-  private struct Layout {
-    let size: CGSize
-    let suggestion: CGRect
-    let use: CGRect
-  }
-
-  private func layout(width: CGFloat) -> Layout {
-    let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-    let fittedLabel = useLabel.sizeThatFits(unbounded)
-    let label = CGSize(width: ceil(fittedLabel.width), height: ceil(fittedLabel.height))
-    let line = suggestion.font.lineHeight
-    // Never taller than a text line: the editor's scroll view clips anything above it.
-    let useHeight = min(label.height + OkouSpace.six, floor(line))
-    let useWidth = label.width + OkouSpace.sm * 2
-    let reservedWidth = useButton.isHidden ? 0 : OkouSpace.sm + useWidth
-    let available = max(0, width - reservedWidth)
-    let fitted = suggestion.sizeThatFits(CGSize(width: available, height: unbounded.height))
-    let textWidth = min(ceil(fitted.width), available)
-    let text = CGRect(x: 0, y: 0, width: textWidth, height: ceil(fitted.height))
-    let useY = (text.midY - useHeight / 2).rounded()
-    let use = CGRect(x: text.maxX + OkouSpace.sm, y: useY, width: useWidth, height: useHeight)
-    return Layout(
-      size: CGSize(width: textWidth + reservedWidth, height: text.height), suggestion: text,
-      use: use)
+  /// Only the last visible line shares its width with Use. If the text fits by itself but
+  /// not beside the button, break earlier so a word travels with the button.
+  private func splitPreview(lastWidth: CGFloat) -> (String, String) {
+    guard !preview.isEmpty, lastWidth > 0 else { return ("", preview) }
+    let text = NSAttributedString(string: preview, attributes: [.font: lastLine.font as UIFont])
+    let typesetter = CTTypesetterCreateWithAttributedString(text as CFAttributedString)
+    let narrow = CTTypesetterSuggestLineBreak(typesetter, 0, Double(lastWidth))
+    guard narrow < text.length else { return ("", preview) }
+    let full = CTTypesetterSuggestLineBreak(typesetter, 0, Double(bounds.width))
+    let source = preview as NSString
+    let split = full < text.length ? full : narrow
+    return (
+      source.substring(to: split).trimmingCharacters(in: .whitespaces),
+      source.substring(from: split).trimmingCharacters(in: .whitespaces)
+    )
   }
 
   private func refreshAppearance() {
-    suggestion.font = ComposerAttributedDocument.scaledFont(for: traitCollection)
+    firstLine.font = ComposerAttributedDocument.scaledFont(for: traitCollection)
+    lastLine.font = firstLine.font
     let metrics = UIFontMetrics(forTextStyle: .footnote)
     let useFont = OkouTypography.font(ofSize: 13, weight: .medium)
     useLabel.font = metrics.scaledFont(for: useFont, compatibleWith: traitCollection)

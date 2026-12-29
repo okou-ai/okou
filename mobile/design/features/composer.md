@@ -50,13 +50,18 @@ first keystroke, including quote notes.
 Show an [eligible suggestion](conversation.md#completion-and-follow-ups) as
 placeholder text. Accepting it inserts editable text without sending.
 
-- **Android** uses a neutral tonal `Accept suggestion` in the primary slot.
-  Hold it for `300ms` after acceptance to prevent accidental submission. Typing
-  restores `Send`.
-- **iOS** keeps the primary action in place. In the compact capsule, show
-  only the suggestion text. Tapping anywhere in the text area opens the
-  editor with an empty draft. Show the inline `Use` chip (`Use this suggestion`)
-  only in the expanded editor. `Use`, Space or Tab insert the suggestion.
+- In the compact capsule, show only the single-line suggestion. Tapping the
+  text area opens an empty editor when the window allows expansion.
+- In the expanded editor, place a localized `Use` button after the last
+  visible word. Leave the first line full width when the preview wraps.
+  Move text with the button if it would otherwise sit on its own line.
+  Truncate at two lines, keeping the button after the ellipsis. Always
+  insert the full suggestion.
+- Extend the inline target downwards, keeping the previous line tappable
+  as ordinary editor space. The target includes part of the usual bottom
+  padding. Leave a gap of `4` before the toolbar targets.
+- Keep Send in its usual position and disabled for an empty draft.
+  On iOS, Space or Tab can also accept the suggestion.
 
 ## Short windows and keyboard
 
@@ -239,8 +244,10 @@ the composer when composing inside a Project.
 
 - Check focus, toolbar reach and caret visibility with a short window, keyboard
   and large text. Check folding with reduced motion.
-- On iOS, tap the trailing end of a compact suggestion and confirm the editor
-  opens empty with `Use` available. Fold it again to hide `Use`.
+- On both platforms, tap the end of a compact suggestion. Confirm the editor
+  opens empty and folding it hides `Use`. Check short, wrapped and truncated
+  prompts, including a line that fits without the button. Tap the previous
+  line before using the button and confirm only the button fills the draft.
 - Accept a suggestion by touch or keyboard and confirm it remains editable.
 - Check microphone denial, interruption and the recording limit. Compare
   silence with a failed transcription and check voice-only labels on saved clips.

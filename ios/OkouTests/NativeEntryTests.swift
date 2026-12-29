@@ -200,7 +200,9 @@ final class NativeEntryTests: XCTestCase {
     let fixture = AttachmentFlowFixture()
     let chat = fixture.conversation()
     defer { chat.close() }
-    let prompt = "Turn this into a slide deck with detailed speaker notes for the board"
+    let prompt =
+      "Turn this into a slide deck with detailed speaker notes for the board and a checklist "
+      + "covering the dates and owners for the entire rollout."
     let host = UIHostingController(
       rootView: MentionComposerHarness(conversation: chat, followup: prompt))
     let window = try await mountMentionHost(host)
@@ -221,6 +223,10 @@ final class NativeEntryTests: XCTestCase {
 
     let use = hint.useButton
     try await eventually { hint.hitTest(use.center, with: nil) === use }
+    // Tapping the line above the inline target must leave the suggestion unaccepted.
+    let above = CGPoint(x: use.center.x, y: try XCTUnwrap(input.font).lineHeight / 2)
+    (container.hitTest(above, with: nil) as? UIControl)?.sendActions(for: .touchUpInside)
+    XCTAssertEqual(chat.draft, "")
     use.sendActions(for: .touchUpInside)
     XCTAssertEqual(chat.draft, prompt)
     XCTAssertTrue(try fixture.sentMessages().isEmpty)
