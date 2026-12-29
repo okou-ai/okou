@@ -111,10 +111,6 @@ function getInternalAllowedLiterals() {
       "Web Crypto key agreement algorithm identifier",
     ],
     [
-      "src/lib/agent-catalog.ts\u0000AES-GCM",
-      "Web Crypto authenticated encryption algorithm identifier",
-    ],
-    [
       "src/views/okou-page/agent-session-pairing.tsx\u0000okou-node agent-pair {…} {…}{…}",
       "Literal shell command to run on the paired computer",
     ],
