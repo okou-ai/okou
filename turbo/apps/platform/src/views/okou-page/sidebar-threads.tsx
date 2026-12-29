@@ -132,11 +132,6 @@ import { ThreadPinMoveMenuItems } from "./sidebar-thread-reorder.tsx";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 
-// The row glyphs draw at 17px, which the shared button base (`[&_svg]:size-4`)
-// would otherwise clamp to 16px. Dimming stays on the individual glyphs so the
-// state indicators keep their own contrast.
-const CHAT_THREAD_ROW_ICON_CLASS = "[&_svg]:size-[17px]";
-
 // Labels never wrap: the menu grows past its minimum when a label shares its
 // row with a long shortcut such as Ctrl+Shift+X.
 function chatThreadMenuContentClassName(touch: boolean) {
@@ -405,13 +400,14 @@ function ChatThreadMenuButton({
       {...props}
       type="button"
       variant="quiet"
-      size="icon-2xs"
+      size="icon-sm"
+      iconSize="md"
       className={cn(
-        `group/thread-menu pointer-events-auto absolute left-1 top-1 rounded-md ${touch ? "min-h-11 min-w-11" : ""} ${
+        `group/thread-menu pointer-events-auto shrink-0 ${touch ? "min-h-11 min-w-11 pointer-coarse:before:inset-0" : ""} ${
           hasRestingIndicator
             ? ""
             : "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
-        } ${CHAT_THREAD_ROW_ICON_CLASS}`,
+        }`,
         className,
       )}
       aria-label={t(($) => {
@@ -449,7 +445,7 @@ function ChatThreadMenuGlyph({
           <span
             aria-hidden="true"
             data-testid="chat-thread-state-indicator"
-            className="flex items-center justify-center md:group-hover:hidden group-focus-visible/thread-menu:hidden md:group-data-[popup-open]/thread-menu:hidden"
+            className="flex items-center justify-center md:group-hover:hidden group-focus-visible/thread-menu:hidden md:group-data-[popup-open]/thread-menu:hidden [&_svg]:size-[17px]!"
           >
             {showStateIndicator ? (
               <ChatThreadStateIndicator
@@ -460,13 +456,10 @@ function ChatThreadMenuGlyph({
               <Pin size={17} className="opacity-70" />
             )}
           </span>
-          <Ellipsis
-            size={17}
-            className="hidden opacity-70 md:group-hover:block group-focus-visible/thread-menu:block md:group-data-[popup-open]/thread-menu:block"
-          />
+          <Ellipsis className="hidden md:group-hover:block group-focus-visible/thread-menu:block md:group-data-[popup-open]/thread-menu:block" />
         </>
       ) : (
-        <Ellipsis size={17} className="opacity-70" />
+        <Ellipsis />
       )}
     </span>
   );

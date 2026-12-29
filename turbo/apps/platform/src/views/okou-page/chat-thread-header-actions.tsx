@@ -21,7 +21,6 @@ import {
   PinOff,
 } from "lucide-react";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -65,25 +64,22 @@ export function ChatThreadMutedButton({
   }
 
   return (
-    <Button
-      showTooltip
-      type="button"
-      variant="quiet"
-      size="icon-sm"
-      iconSize="md"
-      className="shrink-0 text-gray-600 duration-150"
-      aria-label={t(($) => {
+    <ChatHeaderIconButton
+      thread={thread}
+      icon={<BellOff />}
+      label={t(($) => {
         return $.chat.sidebar.unmute;
       })}
-      onClick={() => {
-        detach(
-          setMuted({ threadId: thread.threadId, muted: false }, rootSignal),
-          Reason.DomCallback,
-        );
+      usage={{
+        kind: "action",
+        onClick: () => {
+          detach(
+            setMuted({ threadId: thread.threadId, muted: false }, rootSignal),
+            Reason.DomCallback,
+          );
+        },
       }}
-    >
-      <BellOff size={18} strokeWidth={1.75} />
-    </Button>
+    />
   );
 }
 
@@ -175,7 +171,7 @@ export function ProjectGitAction({
   ) : (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<GitBranch size={18} />}
+      icon={<GitBranch />}
       label={label}
       usage={{ kind: "sidebar", pressed, onClick: select }}
     />
@@ -219,7 +215,7 @@ export function ChatComputersAction({
   ) : (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Monitor size={18} />}
+      icon={<Monitor />}
       label={label}
       usage={{ kind: "sidebar", pressed, onClick: select }}
     />
@@ -249,7 +245,7 @@ export function MobileChatThreadMoreMenu({
     <DropdownMenu>
       <ChatHeaderIconButton
         thread={thread}
-        icon={<Ellipsis size={18} />}
+        icon={<Ellipsis />}
         label={t(($) => {
           return $.chat.actions.more;
         })}
@@ -352,7 +348,7 @@ export function DesktopChatThreadMoreMenu({
         <ChatHeaderIconButton
           id={`mail-trigger-${thread.threadId}`}
           thread={thread}
-          icon={<Ellipsis size={18} />}
+          icon={<Ellipsis />}
           label={t(($) => {
             return $.chat.actions.more;
           })}

@@ -49,7 +49,7 @@ Other templates insert on tap.
 - Back, dismissal or loss of access leaves the message intact. Return an
   initially folded, unfocused composer to that state with the keyboard hidden.
 - Keep title and settings together, even for identical names. Follow
-  [inline reference styling](conversation.md#inline-references).
+  [inline reference styling](conversation-content.md#inline-references).
   Keep a fitting title together even with spaces and wrap longer titles at
   word boundaries. Leave Visualization and other content untouched. A template
   alone enables Send. Choosing it never sends, starts generation or grants access.
@@ -76,27 +76,27 @@ or clearing, even if the same preference is chosen again.
 ### Per-chat settings
 
 Use the [model panel](models.md#model-panel) for `Okou`, catalog models,
-personal subscriptions and available `Thinking effort` and `Speed` options.
-Show `Plan restricted` or `Reconnect required` where applicable. New chats
-inherit member defaults. Apply draft overrides to that chat alone on creation.
-Running tasks keep their original settings.
+personal subscriptions, `Thinking effort`, and `Speed` options. New chats
+inherit member defaults, draft overrides apply to that chat alone on creation,
+and running tasks keep their original settings.
 
 Show the model mark before the mic in the open editor, with a warning when
-unavailable. On short Android windows keep it in the capsule at widths of at
-least `480dp` and move it into Add to chat as `Model` at narrower widths.
+unavailable. On short Android windows keep it in the capsule at `>= 480dp`
+width and move it into Add to chat as `Model` at narrower widths.
 
-- **Android** opens `Model settings`. Save changes immediately without blocking
-  Send. When only `Thinking effort` changes, keep the current speed if the
-  model still supports it. If an existing chat uses `Ultrafast`, show it in
-  the `Speed` row when available and leave both `Standard` and `Fast` unchecked.
-  Hide the mark until the draft and defaults are known. Keep known choices disabled
-  during first send or list sync. If no catalog loads, disable `Model` with
-  `Couldn’t load`. Revert only the affected change and show one Snackbar,
-  `Couldn’t save the model change for this chat.` or, taking precedence for
-  uncertain outcomes, `Couldn’t confirm the model change for this chat.`
-- **iOS** uses the vendor mark with `circle-alert` when unavailable. Save the
-  model, effort and Fast mode together on `Done` in the native sheet. Dismissal
-  leaves the saved choice intact.
+- **Android** keeps the mark visible (disabled while draft/defaults are still
+  loading, hiding only when `Okou` is confirmed as the sole choice per
+  [Model panel](models.md#platform-differences-model-panel)), disables choices
+  during first send or sync, and saves changes immediately without blocking
+  Send. Changing `Thinking effort` alone keeps the current speed if still
+  supported; an existing chat on `Ultrafast` shows it in `Speed` with `Standard`
+  and `Fast` unchecked. If no catalog loads, disable `Model` with `Couldn’t
+  load`. Revert only failed edits with `Couldn’t save the model change for this
+  chat.` or, when unconfirmed, `Couldn’t confirm the model change for this
+  chat.`
+- **iOS** follows [Model panel](models.md#platform-differences-model-panel)
+  (committing model, effort, and Fast mode together on `Done` and discarding on
+  dismissal).
 
 ## Suggestion panel
 
@@ -159,7 +159,7 @@ directories. List linked Android phones as computers. Include shared and
 offline devices. Omit devices without a connection. Disambiguate artifacts
 by source chat. Project names can label chats but are not results.
 
-Insert one bound [inline reference](conversation.md#inline-references).
+Insert one bound [inline reference](conversation-content.md#inline-references).
 A single arrow press crosses it and Backspace removes it as a unit. Allow a
 reference-only send. Opening [New chat from a computer](computers.md#new-chat-and-system-usage)
 on Android prepends `@Computer name` and a space to the existing draft while

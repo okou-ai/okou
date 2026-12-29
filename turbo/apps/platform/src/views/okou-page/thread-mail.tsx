@@ -104,7 +104,7 @@ export function ThreadMailButton({
     <ChatHeaderIconButton
       id={`mail-trigger-${thread.threadId}`}
       thread={thread}
-      icon={<Mail size={18} />}
+      icon={<Mail />}
       label={t(($) => {
         return $.chat.mail.manager.open;
       })}

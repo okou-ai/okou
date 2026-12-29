@@ -296,16 +296,32 @@ function InlineProviderCard({
 }) {
   const { form, answered, loading, failed, provider, choices, status, verify } =
     card;
+  const { t } = useTranslation();
   const error = usePermissionError(verify);
+  const target = providerTarget(card);
+  const missingDetails =
+    answered && !form && !provider.question && !provider.name && !target;
   return (
     <PermissionCard
       testId="elicitation-action-card"
       busy={loading || !!(status?.locked && !status.decided)}
       icon={provider.icon}
       connectorName={provider.name}
-      question={provider.question}
+      question={
+        missingDetails
+          ? t(($) => {
+              return $.chat.elicitation.grantHistory;
+            })
+          : provider.question
+      }
       description={
-        <ChatActionCardFacts facts={[providerTarget(card), provider.account]} />
+        missingDetails ? (
+          t(($) => {
+            return $.chat.elicitation.grantDetailsUnavailable;
+          })
+        ) : (
+          <ChatActionCardFacts facts={[target, provider.account]} />
+        )
       }
       details={
         form &&

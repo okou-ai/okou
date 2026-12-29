@@ -158,7 +158,7 @@ function AccountActions({
           />
         }
       >
-        <EllipsisVertical size={16} />
+        <EllipsisVertical />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

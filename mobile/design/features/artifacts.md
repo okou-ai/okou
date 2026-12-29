@@ -29,7 +29,7 @@ The Android directory supports browsing without a query. Use
   search and mixed sequences.
 - Use [catalog refresh](../shared/state-and-feedback.md#catalog-memory-cache)
   for changes and reconnect. Update
-  [conversation resources](conversation-tools.md#conversation-resources) for the open
+  [conversation resources](conversation.md#conversation-resources) for the open
   chat. Preserve search, filter, reading position and loaded items. Keep a
   failed page’s tail notice until that page changes or the list ends.
 
@@ -79,7 +79,7 @@ Use the same recognition in search,
 [Deliverables](conversation-cards.md#deliverables). Recognize
 canonical artifacts, uploaded files, media links, published sites and exact
 official template links. Open listed illustrations as images and HTML embeds as
-[hosted content](media-viewers.md#presentation-viewer). Treat unlisted
+[hosted content](media-viewers.md#hosted-websites-and-presentations). Treat unlisted
 neighbors as ordinary links. Reject unsafe paths.
 
 ### Access and refresh
@@ -87,7 +87,7 @@ neighbors as ordinary links. Reject unsafe paths.
 - Use confirmed permissions for each file. A temporary preview link grants no
   export or sharing rights. Keep public content separate from signed-in access.
 - For restricted results show `Preview only` under `Access` in
-  [Details](#details) or Image details where available. Keep the canvas
+  [Details](#details) or [Image details](media-viewers.md#image-details) where available. Keep the canvas
   unobstructed and omit original download, export and file sharing. Preserve
   permitted reading, zoom and text actions.
 - Refresh active previews when the artifact or source changes and on reconnect.
@@ -134,7 +134,7 @@ before Close.
 - Offer `Copy content` for readable text and `Share or save to Files` for
   authorized files. If the original is needed, offer
   `Download file to share or save` with `Downloading file` progress.
-- Use [hosted sharing actions](media-viewers.md#presentation-viewer) for sites
+- Use [hosted sharing actions](media-viewers.md#hosted-websites-and-presentations) for sites
   and slides. Multi-image galleries add `Previous image` / `Next image`
   chevrons.
 - If supplemental information fails, keep content open and show
@@ -171,30 +171,8 @@ On Android open a scrollable sheet with filename and
 [read-only cards](../shared/components.md#read-only-detail-cards) for kind,
 creation time, access and source conversation. Local files and archive entries
 show kind and size. Hide the action during initial reading, after refusal and
-for locked entries.
-
-Put `Image details` (`info`) first on a settled image. Show known information
-from the original on demand. Omit missing fields, empty sections and a lone
-Basic information heading.
-
-- **Basic information** includes oriented dimensions, pixel count, format,
-  rounded and exact file size (extracted size for entries), type, color space,
-  access and `Play count` including the first play or `Infinite`. A
-  single-frame GIF is static. Reduced motion preserves the reported type. SVG
-  shows `No fixed resolution`.
-- **Capture information** includes recorded time and offset, camera, lens,
-  aperture, shutter speed, ISO, focal length, 35 mm equivalent, exposure
-  compensation, white balance and flash.
-- **Location and other information** includes only embedded coordinates,
-  altitude, software, artist and copyright. Never request device location or
-  show owner identifiers or serial numbers.
-
-Keep known values and access status when metadata is unreadable. If only a
-thumbnail is available or the original cannot be identified, explain that
-original details are unavailable. Never substitute thumbnail dimensions. Keep
-the sheet open through upload of the same image. Close it on page change,
-replacement or access loss. Dismiss back to the same zoom, position and menu
-trigger.
+for locked entries. For EXIF and original image metadata, see
+[Image details](media-viewers.md#image-details).
 
 ## Continuous browsing
 

@@ -140,18 +140,32 @@ and value in `OnSurface` normally, warning orange at `<= 25%` remaining, and
 
 ### Usage resets
 
-Offer `Reset usage` to eligible active or standby Codex accounts with at least
-one reset credit. Confirm the account, irreversible action and single-credit
-cost. Require fresh confirmation after a change in identity or eligibility.
-Update a changed count in place while eligible. One confirmation consumes at
-most one credit. Refresh limits without switching accounts.
+Offer `Reset usage` from Subscriptions or [failed-turn recovery](conversation.md#failed-replies-and-recovery)
+to eligible active or standby Codex accounts with at least one reset credit.
+Show the account (omitting identity when neither name nor email is available),
+usage windows, renewal times, and remaining resets; explain ineligibility for
+other providers or reconnect-required accounts. Confirm the account,
+irreversible action, and single-credit cost. Require fresh confirmation after a
+change in identity or eligibility. Update a changed count in place while
+eligible. One confirmation consumes at most one credit. Refresh limits without
+switching accounts and keep the result visible.
 
 - **Android** shows `Resets available` with count and tabular expiry (using
-  `Error` Medium when expiry is `<= 24` hours). Disable the
-  action as `Resetting…`. Return focus to the action, account row if exhausted
-  or `Reconnect` if needed. Success updates the card quietly.
-- **iOS** shows `N left`, `Credits expire …` in the footer and
-  `Use one reset credit` in confirmation.
+  `Error` Medium when expiry is `<= 24` hours) in Subscriptions, disabling the
+  action as `Resetting…`, returning focus to the action (or account row if
+  exhausted / `Reconnect` if needed), and updating quietly on success. In
+  failed-turn recovery, offer `Reset usage and continue`; for uncertain results
+  offer `Check original reset` (`Checking the original request…`) and
+  distinguish an already redeemed request. Continue the turn only if no newer
+  message arrived after it; otherwise show
+  `Usage reset. Sent messages will continue as usual.`
+- **iOS** shows `N left`, `Credits expire …` in the footer, and
+  `Use one reset credit` in confirmation under Subscriptions. In recovery, use
+  `Reset · N left`; the `Reset subscription usage` card (`refresh-cw`) opens
+  `Reset usage` with provider, plan, account details, `View on Web`, and `Reset
+  usage` (`Check status` on error or `Done`), distinguishing `Subscription usage
+  window reset.`, `Nothing to reset right now.`, `No reset credits remaining.`,
+  and `This reset link was already redeemed.`
 
 ## Model usage
 

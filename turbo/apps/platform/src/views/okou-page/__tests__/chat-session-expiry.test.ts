@@ -31,9 +31,11 @@ import {
   findEnabledButton,
   RUN_PATH,
   RUN_THREAD_ID,
+  sendText,
 } from "./chat-run-test-fixtures.ts";
 import {
   continuityThread,
+  draftPlainText,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
 import { createChatLifecycleHelpers } from "./chat-lifecycle-test-helpers.ts";
@@ -463,14 +465,19 @@ test("expired indicators wait past unrelated Clerk updates for a renewed token",
   expect(reports).toHaveLength(1);
 });
 
+function conversationWithPush() {
+  vi.stubEnv("VITE_VAPID_PUBLIC_KEY_PREVIEW", "AQID");
+  createChatLifecycleHelpers(context).mockPushBrowserSupport();
+  conversation();
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  return reports;
+}
+
 test.each([true, false])(
   "overlapping send and push registration stay failed without replay (marked expiry: %s)",
   async (expired) => {
-    vi.stubEnv("VITE_VAPID_PUBLIC_KEY_PREVIEW", "AQID");
-    createChatLifecycleHelpers(context).mockPushBrowserSupport();
-    conversation();
-    const { reports } = context.mocks.sentry();
-    setupSentryLogger();
+    const reports = conversationWithPush();
     const writes: string[] = [];
     const both = context.mocks.deferred<void>();
     for (const route of [
@@ -507,6 +514,70 @@ test.each([true, false])(
       expect(reports).toHaveLength(expected + 1);
     });
     expect(editor).toHaveTextContent("Next draft");
+  },
+);
+
+test.each([true, false])(
+  "an expired draft save overlaps push registration without replay (push expiry marked: %s)",
+  async (pushExpired) => {
+    const reports = conversationWithPush();
+    const releasePush = context.mocks.deferred<void>();
+    const pushTokens: (string | null)[] = [];
+    const saves: { text: string; token: string | null }[] = [];
+    context.mocks.http.post(
+      "*" + pushSubscriptionsContract.register.path,
+      async ({ request }) => {
+        pushTokens.push(request.headers.get("authorization"));
+        await releasePush.promise;
+        return denied(pushExpired);
+      },
+    );
+    context.mocks.http.patch(
+      "*" + chatThreadByIdContract.patch.path,
+      async ({ request }) => {
+        const { draftUserMessage } = chatThreadByIdContract.patch.body.parse(
+          await request.json(),
+        );
+        // Let the first message save and clear before failing the next draft.
+        if (pushTokens.length > 0 && draftUserMessage !== null) {
+          saves.push({
+            text: draftPlainText(draftUserMessage),
+            token: request.headers.get("authorization"),
+          });
+          if (saves.length === 1) {
+            mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+            return denied();
+          }
+        }
+        return new HttpResponse(null, { status: 204 });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Start the review");
+    await waitFor(() => {
+      expect(pushTokens).toStrictEqual(["Bearer test-token"]);
+    });
+    const editor = await findComposerEditor();
+    await fill(editor, "Follow-up notes");
+    const unauthorized = { error: { status: 401 } };
+    await waitFor(() => {
+      expect(reports).toMatchObject([unauthorized]);
+    });
+    expect(editor).toHaveTextContent("Follow-up notes");
+    releasePush.resolve();
+
+    await fill(editor, "Revised follow-up notes");
+    await waitFor(() => {
+      expect(saves).toStrictEqual([
+        { text: "Follow-up notes", token: "Bearer test-token" },
+        { text: "Revised follow-up notes", token: "Bearer renewed" },
+      ]);
+      expect(reports).toMatchObject(
+        pushExpired ? [unauthorized] : [unauthorized, unauthorized],
+      );
+    });
+    expect(editor).toHaveTextContent("Revised follow-up notes");
+    expect(pushTokens).toStrictEqual(["Bearer test-token"]);
   },
 );
 

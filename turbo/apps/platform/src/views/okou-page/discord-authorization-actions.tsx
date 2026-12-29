@@ -59,7 +59,7 @@ export function DiscordAuthorizationActions({
         detach(authorize({}, viewSignal), Reason.DomCallback);
       }}
     >
-      <Link2 size={16} aria-hidden="true" />
+      <Link2 aria-hidden="true" />
     </Button>
   );
 }

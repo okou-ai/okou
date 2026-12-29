@@ -57,23 +57,23 @@ conventions, see:
 
 #### Chat and mail
 
-| Chapter                                                    | Scope                                                                                    |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [Conversation](features/conversation.md)                   | Transcript, app bar, messages, reading, run activity, recovery and reply actions         |
-| [Conversation tools](features/conversation-tools.md)       | Find messages, Chat resources and the automation queue                                   |
-| [Conversation content](features/conversation-content.md)   | Markdown, math, tables, galleries, code, diagrams, HTML preview, selection and copy      |
-| [Conversation cards](features/conversation-cards.md)       | Links, Result cards, Deliverables, workflow recaps, action cards and approval sheets     |
-| [Conversation approvals](features/conversation-approvals.md) | Browser, devices, connectors, banking, forms, Options, Gmail, usage resets and billing |
-| [Mail review](features/mail-review.md)                     | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions        |
-| [Composer](features/composer.md)                           | Input, short windows, keyboard, voice, quotes, reply forks and Project targets           |
-| [Composer tools](features/composer-tools.md)               | Add to chat, templates, visualization, model settings, workflows, skills and mentions    |
-| [Drafts and delivery](features/drafts-and-delivery.md)     | Drafts, cross-device references, system share, attachments, send, queue and Stop         |
+| Chapter                                                                | Scope                                                                                         |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [Conversation](features/conversation.md)                               | Transcript, app bar, reading, run activity, recovery, reply actions, Find, and Chat resources |
+| [Conversation content](features/conversation-content.md)               | Inline references, quotes, voice, attachments, Markdown, math, tables, media, code, diagrams  |
+| [Conversation cards](features/conversation-cards.md)                   | Links, Result cards, Deliverables, workflow recaps, action cards, and approval sheets         |
+| [Conversation approvals](features/conversation-approvals.md)           | Browser/device/connector/banking permissions, Google/Gmail approvals, and billing handoffs    |
+| [Conversation interactive cards](features/conversation-interactive-cards.md) | Browser previews and input forms, MCP forms and questions, Options cards, and Gmail picker |
+| [Mail review](features/mail-review.md)                                 | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions             |
+| [Composer](features/composer.md)                                       | Input, short windows, keyboard, voice, quotes, reply forks, and Project targets               |
+| [Composer tools](features/composer-tools.md)                           | Add to chat, templates, visualization, model entry, workflows, skills, and mentions           |
+| [Drafts and delivery](features/drafts-and-delivery.md)                 | Drafts, cross-device references, system share, attachments, send, queue, and Stop             |
 
 #### Tools and computers
 
-| Chapter                                            | Scope                                                                                 |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Workflows](features/workflows.md)                 | Workflow catalog, detail, editor, chat automations and schedule editor                |
+| Chapter                                            | Scope                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Workflows](features/workflows.md)                 | Workflow catalog, detail, editor, chat automations, Automation Queue, and schedule editor   |
 | [Connectors](features/connectors.md)               | Connector catalog, service detail, accounts, access policy, firewall, authorization   |
 | [Custom connectors](features/custom-connectors.md) | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation  |
 | [Computers](features/computers.md)                 | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing |
@@ -85,7 +85,7 @@ conventions, see:
 | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | [Artifacts](features/artifacts.md)               | Catalog, preview access, Details, continuous browsing, Find and Quote                 |
 | [Document viewers](features/document-viewers.md) | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives |
-| [Media viewers](features/media-viewers.md)       | Images, video and audio, PDFs, hosted websites and presentations                      |
+| [Media viewers](features/media-viewers.md)       | Images, Image details, video and audio, PDFs, hosted websites and presentations       |
 | [Sharing](features/sharing.md)                   | Shared link-visibility contract, conversation snapshots, artifact export & access     |
 
 #### Settings and system
@@ -93,18 +93,18 @@ conventions, see:
 | Chapter                                    | Scope                                                                           |
 | ------------------------------------------ | ------------------------------------------------------------------------------- |
 | [Settings](features/settings.md)           | Navigation, preferences, Proactive services, usage filters, tools and licenses  |
-| [Models](features/models.md)               | Model picker, subscriptions & limits, and subscription token usage              |
-| [Credits](features/credits.md)             | Read-only credit balance, member balances, and credit usage                     |
-| [Notifications](features/notifications.md) | Notification setting, permission timing, tray appearance, tap routing, and sync |
-| [Home screen](features/home-screen.md)     | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets |
+| [Models](features/models.md)                         | Model picker, subscriptions & limits, usage resets, and subscription token usage       |
+| [Credits](features/credits.md)                       | Read-only credit balance, member balances, and credit usage                            |
+| [Notifications](features/notifications.md)           | Notification setting, permission timing, tray appearance, tap routing, and sync        |
+| [Home screen](features/home-screen.md)               | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets   |
+| [Developer options](features/developer-options.md)   | Build commit, feature switches, run debug logs, and Android push diagnostics           |
 
 #### Platform-only native capabilities
 
-| Platform | Chapter                                                    | Scope                                                                 |
-| -------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
-| Android  | [App updates](platform/android/app-updates.md)             | Settings indicator, Play and APK downloads, installation and recovery |
-| Android  | [This phone](platform/android/this-phone.md)               | Linking, availability, background sessions and folder access          |
-| Android  | [Developer options](platform/android/developer-options.md) | Build commit, feature switches, run debug logs and push diagnostics   |
+| Platform | Chapter                                        | Scope                                                                 |
+| -------- | ---------------------------------------------- | --------------------------------------------------------------------- |
+| Android  | [App updates](platform/android/app-updates.md) | Settings indicator, Play and APK downloads, installation and recovery |
+| Android  | [This phone](platform/android/this-phone.md)   | Linking, availability, background sessions and folder access          |
 
 ## What belongs in `mobile/design/`
 

@@ -11,7 +11,7 @@ when there is no native destination.
 - On Android open bare `www.` domains with at least two following labels over
   HTTPS. Open explicit `mailto:` and `<user@example.com>` links in the mail app.
   Keep bare email addresses plain.
-- Link bare addresses in user messages and notes. A URL-like [reference](conversation.md#structured-feedback-and-inline-references)
+- Link bare addresses in user messages and notes. A URL-like [reference](conversation-content.md#structured-feedback-and-inline-references)
   opens only its bound item. Keep quotes, share selection and snapshot previews
   inert. Long press and drag select without opening. Preserve link and quote
   colors through selection. On Android use the surrounding text color inside
@@ -74,13 +74,15 @@ vertical padding. Leave `10dp` after a `16dp` glyph or `40dp` provider tile
 (`27%` corners on `FieldFill`). Use a wrapping Medium `Callout` title and
 `bodyMedium` supporting text `2dp` below. Leave `12dp` before a muted `16dp`
 `chevron-right` for in-app detail or `arrow-up-right` for a browser.
-Use `OnSurfaceVariant` for supporting text and pending, stopped or expired
-states, `Primary` for live status and the [shared error roles](../shared/foundations.md#theme-and-color)
-for read failures, rejected writes and confirmed bounces.
+Use `OnSurfaceVariant` for supporting text, temporary read failures, mail
+delivery summaries, and pending, stopped, or expired states; `Primary` for live
+status; and `Error` only for actionable account or authorization errors,
+rejected writes, and confirmed bounces inside review per
+[shared error roles](../shared/foundations.md#theme-and-color).
 
 ### Result cards
 
-Present results and [sent attachments](conversation.md#sent-attachments) in
+Present results and [sent attachments](conversation-content.md#sent-attachments) in
 authored order. Size the card from the link before a preview arrives.
 Use the [shared width cap, cover ratio and media tile dimensions](../shared/foundations.md#spacing-shape-and-accessibility).
 
@@ -142,9 +144,11 @@ other workflows, unidentified recaps and prior runs.
 Show a `16`-unit glyph, title and one ellipsized `status · subject` line.
 Keep height steady as status changes. One target with a chevron opens review.
 Opening never makes a decision. Use inline actions for fieldless confirmations,
-[short single-choice forms](conversation-approvals.md#mcp-form-elicitation-requests),
-Gmail requests, Options and [reply recovery](conversation.md#failed-replies-and-recovery).
-See [conversation approvals](conversation-approvals.md) for individual requests.
+[short single-choice forms](conversation-interactive-cards.md#mcp-form-elicitation-requests),
+Gmail requests, Options, and [reply recovery](conversation.md#failed-replies-and-recovery).
+See [Conversation approvals](conversation-approvals.md) and
+[Conversation interactive cards](conversation-interactive-cards.md) for
+individual requests.
 
 ### Approval sheet
 
@@ -159,7 +163,8 @@ answer. Block dismissal only while saving an account selection.
   a submitted decision. Report `Couldn’t open a browser.` in the conversation
   Snackbar without changing the card.
 - **iOS** uses a native sheet with an inline navigation bar and close button.
-  Refresh on activation. Apply [AI sharing consent](composer.md#input-layout)
+  Refresh on activation. Apply
+  [AI sharing consent](../shared/state-and-feedback.md#platform-compliance-and-consent-gates)
   before continuing chat.
 
 ### Loading and status
@@ -168,7 +173,7 @@ Keep usable details during refresh. On Android reserve disabled summary cards
 at final height with `Loading request…` or `Checking request…`. Use the
 [delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 with a localized announcement for inline actions, mail and actions awaiting
-workspace readiness. [Browser previews](conversation-approvals.md#cloud-browser-session-preview)
+workspace readiness. [Browser previews](conversation-interactive-cards.md#cloud-browser-session-preview)
 show an immediate loading summary.
 
 Recheck unanswered Options and ordinary chat questions on activation and

@@ -7,10 +7,10 @@ override ordinary offers, including a download already in progress.
 
 ## Entry and presentation
 
-- Keep the list menu and Settings in their usual
-  [Inbox](../../features/inbox.md#home-toolbar) positions. The unread dot on the
-  account avatar and an accessible state description indicate an available
-  update. Do not move controls when the status changes.
+- Keep the account avatar and Settings entry in their usual
+  [Inbox bottom bar](../../features/inbox.md#bottom-bar) position. The unread
+  dot on the account avatar and an accessible state description indicate an
+  available update. Do not move controls when the status changes.
 - Under **On this device**, show `App updates` with the `refresh-cw` icon and
   `Current version: <version>` as supporting text. Reserve space for status,
   stacked on narrow screens and at large font scales. Allow two lines for a
@@ -84,9 +84,8 @@ transfer and restart action on the blocking screen.
 
 ## Website APK and Debug
 
-Check an unexamined installed version on first visibility. While any window is
-visible, check every ten minutes after success or final failure, honoring a
-longer service delay. Resume overdue checks when visible. Keep the last
+Check an unexamined installed version on first visibility, refreshing
+periodically while visible while honoring server delays. Keep the last
 confirmed offer through temporary failures. `Retry check` and `Retry download`
 act immediately.
 

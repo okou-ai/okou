@@ -527,6 +527,32 @@ test("An open tool card cannot confirm while a remote permission change is refre
   expect(server.writes[permission]?.action).toBe("allow");
 });
 
+test("A granted permission exposes the full operation and expiry in its details", async () => {
+  mockNow(new Date(NOW), context.signal);
+  const permission =
+    "reports.financial-statements.including-unpublished-drafts.read";
+  mockGrantServer([
+    {
+      connectorSlug: REPORTS,
+      permission,
+      action: "allow",
+      expiresAt: "2026-11-21T08:00:00.000Z",
+    },
+  ]);
+  mockConnectorPermissions(REPORTS, "Reports Service", [permission]);
+  await openPermissionChat([
+    permissionLink({ connectorSlug: REPORTS, permission }),
+  ]);
+  const card = within(await findCard(permission));
+  await card.findByText("Allowed");
+  expect(card.getByText("Expires in 24 hours")).toBeInTheDocument();
+  click(card.getByLabelText("View permission details"));
+  const details = await screen.findByRole("dialog");
+  expect(details).toHaveTextContent("Reports Service");
+  expect(details).toHaveTextContent(`Use ${permission}.`);
+  expect(details).toHaveTextContent("Expires in 24 hours");
+});
+
 test("Reflect current connector permission decisions", async () => {
   const server = mockGrantServer([
     {
@@ -753,4 +779,9 @@ test("The operation request names its method, path, reason and grant scope", asy
   expect(card).toHaveTextContent("GET /monthly-reports");
   expect(card).toHaveTextContent("Prepare monthly summary");
   expect(card).toHaveTextContent("All your accounts and chats");
+  click(within(card).getByLabelText("View permission details"));
+  const details = await screen.findByRole("dialog");
+  expect(details).toHaveTextContent("Reports Service");
+  expect(details).toHaveTextContent("GET /monthly-reports");
+  expect(details).toHaveTextContent("Prepare monthly summary");
 });

@@ -471,7 +471,7 @@ function ChatListHeader() {
         size="icon-sm"
         iconSize="md"
       >
-        <Search size={18} />
+        <Search />
       </Button>
     ),
   };

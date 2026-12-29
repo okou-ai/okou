@@ -113,6 +113,7 @@ export {
   PopoverSeparator,
 } from "./components/ui/popover";
 export {
+  DropdownChevron,
   Select,
   SelectGroup,
   SelectValue,

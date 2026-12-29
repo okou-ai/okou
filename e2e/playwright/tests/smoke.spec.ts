@@ -14,6 +14,7 @@ import {
   completePromptOnboarding,
 } from "../lib/onboarding";
 import { deriveAppUrl } from "../playwright.config";
+import { checkChatIcons } from "../regressions/chat-icons";
 
 test("receive a reply and compose with an IME", async ({ page }) => {
   test.setTimeout(240_000);
@@ -152,4 +153,8 @@ test("receive a reply and compose with an IME", async ({ page }) => {
   } finally {
     await cdp.detach();
   }
+
+  await test.step("Chat actions keep their geometry and theme colors", async () => {
+    await checkChatIcons(page);
+  });
 });

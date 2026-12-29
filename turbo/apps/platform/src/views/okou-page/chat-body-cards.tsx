@@ -1118,21 +1118,17 @@ function PermissionActionEditor({
 }
 
 function OperationDetails({
-  description,
   operation,
-  signals,
+  reason,
 }: {
-  description: string;
-  operation: string;
-  signals: PermissionSignals;
+  readonly operation: string;
+  readonly reason: PermissionSignals["reason"];
 }) {
   const { t } = useTranslation();
   return (
     <>
-      {" "}
-      <p className="font-medium">{description}</p>
       {operation && <code className="wrap-anywhere">{operation}</code>}
-      {signals.reason && <p className="wrap-anywhere">{signals.reason}</p>}
+      {reason && <p className="wrap-anywhere">{reason}</p>}
       <p className="text-muted-foreground">
         {t(($) => {
           return $.chat.elicitation.grantScope;
@@ -1166,11 +1162,21 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
   // Say what the permission does. Its identifier is only a fallback.
   const permission =
     metadata && findPermissionInMetadata(metadata, signals.permission);
+  const connectorName = metadata?.label ?? signals.connectorSlug;
   const description = permission?.description || actionDescription;
   const operation = [signals.method, signals.path].filter(Boolean).join(" ");
-  const scope = t(($) => {
-    return $.chat.elicitation.grantScopeSummary;
-  });
+  const summary = (
+    <ChatActionCardFacts
+      facts={[
+        description,
+        operation,
+        signals.reason,
+        t(($) => {
+          return $.chat.elicitation.grantScopeSummary;
+        }),
+      ]}
+    />
+  );
   const expiry = expiryText && (
     <span className="text-amber-700 dark:text-amber-400">{expiryText}</span>
   );
@@ -1179,19 +1185,25 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
       testId="permission-action-card-shell"
       busy={status.kind === "loading" || status.kind === "saving"}
       icon={metadata?.icon}
-      connectorName={metadata?.label ?? signals.connectorSlug}
+      connectorName={connectorName}
       deny={signals.action === "deny"}
       description={
-        <ChatActionCardFacts
-          facts={[description, operation, signals.reason, scope, expiry]}
-        />
+        expiry ? (
+          <span className="flex items-center gap-1">
+            <span className="truncate">{summary}</span>
+            <span className="shrink-0">· {expiry}</span>
+          </span>
+        ) : (
+          summary
+        )
       }
       details={
-        <OperationDetails
-          description={description}
-          operation={operation}
-          signals={signals}
-        />
+        <>
+          <p className="font-medium">{connectorName}</p>
+          <p>{description}</p>
+          <OperationDetails operation={operation} reason={signals.reason} />
+          {expiry}
+        </>
       }
       error={
         error && <ChatActionCardFacts facts={[error.label, description]} />

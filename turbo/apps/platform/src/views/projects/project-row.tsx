@@ -246,7 +246,7 @@ function ProjectMenuTrigger({
           iconSize="md"
           className={cn(
             "group/project-menu pointer-events-auto shrink-0",
-            touch && "min-h-11 min-w-11",
+            touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
           )}
           aria-label={t(
             ($) => {
@@ -388,7 +388,7 @@ function ProjectActions({
                 iconSize: "md",
               }),
               "pointer-events-auto shrink-0",
-              touch && "min-h-11 min-w-11",
+              touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
               resting &&
                 "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
             )}
@@ -545,7 +545,10 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
       variant="quiet"
       size={touch ? "icon" : "icon-sm"}
       iconSize={touch ? "lg" : "md"}
-      className={cn("shrink-0", touch && "min-h-11 min-w-11")}
+      className={cn(
+        "shrink-0",
+        touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
+      )}
       data-project-create=""
       aria-label={label}
       showTooltip

@@ -61,37 +61,36 @@ otherwise. A settings visit leaves the session deadline and access untouched.
   bottom action area. Keep the chevron slot at the end of each row and
   move the access value below the folder source on narrow cards or at
   large text sizes, just as in the loaded list.
-- Open **File access** from the local phone detail. Use the grouped settings
+- Open `File access` from the local phone detail. Use the grouped settings
   page and standard Back action. For an empty list, show the Okou carrying a
-  folder illustration, a brief explanation and **Add folder**. With folders,
-  show each name, storage provider and access level, keep **Add folder** below
-  the list and omit the illustration. Use text with icons for unavailable
-  locations. Allow long labels and large text to wrap. While offline or
-  paused, explain that access has stopped and link back to **This phone**.
-  When online, link to **Agent access** for a confirmed ask or block policy.
+  folder illustration, a brief explanation, and `Add folder`. With folders,
+  show each name, storage provider, and access level, keep `Add folder` below
+  the list, and omit the illustration. Use text with icons for unavailable
+  locations. Allow long labels and large text to wrap. While offline or paused,
+  explain that access has stopped and link back to `This phone`. When online,
+  link to `Agent access` for a confirmed ask or block policy.
 - If the folder list fails to load, show `Couldn’t load folders` above one
   `Try again` button. Keep individual folder errors with the affected action.
 - If a shared folder keeps its system permission after a rename, show its
   new name on refresh. Keep the same access settings and ongoing transfers.
-- **Add folder** opens the Android folder picker. Confirm the folder and its
+- `Add folder` opens the Android folder picker. Confirm the folder and its
   subtree in an Okou sheet before sharing. Cancelling either step leaves
   existing access intact. Reject duplicates and parent/child overlaps. An
   authorized agent can only use these folders when the phone is online.
   Selecting a folder grants no chat access by itself.
-- Offer **Read only** at confirmation and in folder details. Default to read
-  and write when the system grants it and files can be replaced atomically.
-  Explain that agents can read, edit and replace files, create and rename
-  files and folders, move them between writable selections on the same
-  storage, and permanently delete folders with their contents. This uses
-  the existing read and write choice. When storage cannot support
-  atomic writes, show a locked read-only row with the reason. Enabling read-only
-  stops pending changes and leaves reads available. Show ongoing reads and
-  writes on the folder and in its sheet.
-- Keep an inaccessible folder in the list. For lost permission, **Select
-  again** requires the original folder and retains the read-only choice.
-  For temporary storage failures, offer **Retry**. **Remove folder** works
-  offline and with lost permission. Confirm that transfers stop and files
-  stay on the phone. Leave other workspaces' selections intact.
+- Offer `Read only` at confirmation and in folder details. Default to read and
+  write when storage supports safe file replacement; explain that agents can
+  read, edit, and replace files, create and rename files and folders, move them
+  between writable selections on the same storage, and permanently delete
+  folders with their contents. When storage does not support writable access,
+  show a locked `Read only` row with the reason. Enabling `Read only` stops
+  pending changes while leaving reads available. Show ongoing reads and writes
+  on the folder and in its sheet.
+- Keep an inaccessible folder in the list. For lost permission, `Select again`
+  requires the original folder and retains the read-only choice. For temporary
+  storage failures, offer `Retry`. `Remove folder` works offline and with lost
+  permission. Confirm that transfers stop and files stay on the phone. Leave
+  other workspaces' selections intact.
 - Pausing, going offline, expiry and leaving the workspace stop transfers.
   The selection persists on this installation for this workspace until
   removal or unlinking. The chat file picker remains separate.

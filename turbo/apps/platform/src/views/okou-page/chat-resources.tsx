@@ -87,7 +87,7 @@ function ChatResourcesButtonInner({
     >
       <ChatHeaderIconButton
         thread={thread}
-        icon={<Package size={18} />}
+        icon={<Package />}
         label={t(($) => {
           return $.chat.resources.title;
         })}
