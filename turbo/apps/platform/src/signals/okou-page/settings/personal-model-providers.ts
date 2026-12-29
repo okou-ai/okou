@@ -13,7 +13,7 @@ import {
   resetPersonalCodexSubscriptionUsage$ as resetPersonalCodexSubscriptionUsageRequest$,
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
-import { now } from "../../../lib/time.ts";
+import { monotonicNow, now } from "../../../lib/time.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ export const watchCodexResets$ = command(
         if (!accounts.some(codexObservationTime)) {
           return false;
         }
-        const time = now();
+        const time = monotonicNow();
         if (time >= get(codexForecastExpiresAt$)) {
           set(codexForecastExpiresAt$, time + CODEX_RESET_INTERVAL_MS);
         }

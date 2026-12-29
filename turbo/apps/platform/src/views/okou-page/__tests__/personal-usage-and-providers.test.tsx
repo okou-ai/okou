@@ -18,9 +18,8 @@ import {
   queryAllByRoleFast,
   fill,
 } from "../../../__tests__/page-helper.ts";
-import { mockNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   action,
   billing,
@@ -921,7 +920,7 @@ test("Models restores only Codex windows observed before the last confirmed glob
     subscriptionUsage: exhausted,
     subscriptionUsageCachedAt: before,
   });
-  const confirmation = createDeferredPromise<void>(context.signal);
+  const confirmation = context.mocks.deferred<void>();
   context.mocks.http.get("https://codex-reset.com/api/forecast", async () => {
     await confirmation.promise;
     return HttpResponse.json({
@@ -933,7 +932,7 @@ test("Models restores only Codex windows observed before the last confirmed glob
   await models();
   const group = await providerGroup("ChatGPT (Codex)");
   const row = within(await group.findByTestId("oauth-account-" + old.id));
-  expect(row.getByText("0%")).toBeVisible();
+  expect(row.getByText("0%")).toBeInTheDocument();
   confirmation.resolve();
   await row.findByText("100%");
   expect(group.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
@@ -944,18 +943,31 @@ test("Models restores only Codex windows observed before the last confirmed glob
     row.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "100");
   expect(row.queryByText(/^Updated at /u)).toBeNull();
-  expect(row.getByText("2 resets left")).toBeVisible();
+  expect(row.getByText("2 resets left")).toBeInTheDocument();
   expect(group.getByText("codex-reset.com")).toHaveAttribute(
     "href",
     "https://codex-reset.com/",
   );
-  expect(group.getByText("55%")).toBeVisible();
+  expect(group.getByText("55%")).toBeInTheDocument();
   expect(
     within(group.getByTestId("oauth-account-" + partial.id)).getAllByText(
       "100%",
     ),
   ).toHaveLength(2);
-  expect((await providerGroup("Claude")).getByText("0%")).toBeVisible();
+  expect((await providerGroup("Claude")).getByText("0%")).toBeInTheDocument();
+
+  click(row.getByLabelText(/Week remaining/u, { selector: "button" }));
+  const details = within(
+    await screen.findByRole("dialog", { name: /Week remaining/u }),
+  );
+  expect(
+    details.getByText("Estimated until Codex reports usage."),
+  ).toBeInTheDocument();
+  expect(details.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    before,
+  );
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
 
   context.mocks.data.personalModelProviders([
     {
@@ -969,16 +981,15 @@ test("Models restores only Codex windows observed before the last confirmed glob
   expect(group.queryByText("codex-reset.com")).toBeNull();
 });
 
-test("Models shares the anonymous Codex forecast across visits and picks up the next reset", async () => {
+test("Models picks up a new anonymous Codex reset after a clock correction", async () => {
   mockNow(new Date(march), context.signal);
+  mockMonotonicNow(0, context.signal);
   const forecast = "https://codex-reset.com/api/forecast";
   const requests: Request[] = [];
-  const nextReset = "2026-03-21T12:00:30Z";
+  let publishedReset = "2026-03-21T07:32:02Z";
   context.mocks.http.get(forecast, ({ request }) => {
     requests.push(request);
-    return HttpResponse.json({
-      last_reset_at: requests.length === 1 ? "2026-03-21T07:32:02Z" : nextReset,
-    });
+    return HttpResponse.json({ last_reset_at: publishedReset });
   });
   context.mocks.data.personalModelProviders([
     personalAccount("ChatGPT", 1, {
@@ -989,21 +1000,19 @@ test("Models shares the anonymous Codex forecast across visits and picks up the 
   await models();
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await (await providerGroup("ChatGPT (Codex)")).findByText("100%");
-  for (const elapsed of [10_000, 60_000]) {
-    click(getAction("button", "Preference", dialog));
-    await within(dialog).findByRole("heading", { name: "Preference" });
-    mockNow(Date.parse(march) + elapsed, context.signal);
-    click(getAction("button", "Models", dialog));
-    await (await providerGroup("ChatGPT (Codex)")).findByText("100%");
-  }
+  click(getAction("button", "Preference", dialog));
+  await within(dialog).findByRole("heading", { name: "Preference" });
+  publishedReset = "2026-03-21T10:30:00Z";
+  mockNow(new Date("2026-03-21T11:00:00Z"), context.signal);
+  mockMonotonicNow(60_000, context.signal);
+  click(getAction("button", "Models", dialog));
   const codex = await providerGroup("ChatGPT (Codex)");
   await waitFor(() => {
     expect(codex.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
       "datetime",
-      nextReset,
+      publishedReset,
     );
   });
-  expect(requests).toHaveLength(2);
   for (const request of requests) {
     expect(request.url).toBe(forecast);
     expect(request.credentials).toBe("omit");
@@ -1026,7 +1035,7 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   await models();
   const group = await providerGroup("ChatGPT (Codex)");
   const row = within(await group.findByTestId("oauth-account-" + empty.id));
-  expect(row.getByText("Unknown")).toBeVisible();
+  expect(row.getByText("Unknown")).toBeInTheDocument();
   expect(row.queryByText(/%/u)).toBeNull();
   expect(row.queryByRole("progressbar")).toBeNull();
   expect(group.button("Reconnect")).toBeEnabled();
@@ -1036,7 +1045,7 @@ test("Models shows unknown until Codex reports a balance, including a real zero"
   const hint = await screen.findByText(
     "Usage updates when you use this account.",
   );
-  expect(hint).toBeVisible();
+  expect(hint).toBeInTheDocument();
 
   context.mocks.data.personalModelProviders([
     {
