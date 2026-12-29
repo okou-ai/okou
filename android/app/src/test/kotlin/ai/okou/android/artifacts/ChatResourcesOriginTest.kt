@@ -5,7 +5,6 @@ import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.link
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import java.util.concurrent.CountDownLatch
 import org.junit.Test
 
 internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
@@ -50,9 +49,8 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                 denial.hold(10)
                 httpStatusResponse(403)
             }
-            val rechecking = CountDownLatch(2)
-            val release = CountDownLatch(1)
-            releaseLatches(denial.release, release) {
+            val recheck = LatchGate()
+            releaseLatches(denial.release, recheck.release) {
                 mountResources(model)
                 waitMainIdle { denial.started.count == 0L }
                 waitMainText("No artifacts yet")
@@ -66,16 +64,18 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                 tag("chat_artifact_resources").assertDoesNotExist()
                 api.commandResponse = { request ->
                     if (request.requestUrl?.encodedPath?.startsWith("$relations/") == true) {
-                        rechecking.countDown()
-                        release.waitOrFail()
+                        recheck.hold(10)
                         httpStatusResponse(503, retryAfter = "0")
                     } else null
                 }
-                compose.runOnUiThread { open.value = true }
-                waitMainIdle { rechecking.count == 0L }
+                updateAndSettle { open.value = true }
+                tag("chat_artifact_resources").assertIsDisplayed()
+                waitMainIdle("related read on reopen") { recheck.started.count == 0L }
                 assertDisplayed("No artifacts yet", "Related chats are no longer available")
                 assertMissing(origin, "Origin")
-                release.signalAndAwait { waitMainText("Couldn’t load related chats") }
+                recheck.release.signalAndAwait {
+                    compose.waitForRetryError("Couldn’t load related chats")
+                }
                 assertMissing(origin, "Origin")
 
                 api.commandResponse = { null }
