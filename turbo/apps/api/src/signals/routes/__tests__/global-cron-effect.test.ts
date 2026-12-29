@@ -4004,6 +4004,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     signIn,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
+  const chat = createChatFilesBddApi(context);
   const runs = createRunsApi(context);
   const workflows = createWorkflowsBddApi(context);
   const automations = setupApp({ context, routes: workflowAutomationsRoutes })(
@@ -4013,40 +4014,41 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     mockNow(Date.UTC(2019, 0, 1, 12, minute));
   }
 
-  async function startManualRun() {
+  // Isolated cases discard unfinished Runs without a teardown completion
+  // that would replay an expired sandbox token after the clock resets.
+  async function startChat(actor: ApiTestUser, model: string | null) {
+    const sent = await chat.requestSendEvent(
+      actor,
+      { prompt: "Check for updates", model },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected a new chat");
+    }
+    return sent.body.threadId;
+  }
+
+  async function createWorkflowInActiveChat() {
     const actor = workflows.user();
     initRuntimeMocks();
     signIn(actor);
-    const [group, { workflowId, sibling }] = await joinAll([
+    const [group] = await joinAll([
       runs.configureRunnerGroup(),
-      createScheduledWorkflow(actor),
       provisionOrg(actor),
     ]);
-    const { body } = await accept(
-      automations.run({ headers, params: sibling }),
-      [201],
-    );
+    const threadId = await startChat(actor, null);
     const execution = await runs.nextReceivedExecution(group);
-    return { actor, workflowId, threadId: body.chatThreadId, execution };
+    const workflowId = await workflows.createWorkflow(actor, {
+      name: `schedule-${randomUUID()}`,
+      chatThreadId: threadId,
+      visibility: "private",
+      instruction: "Summarize the latest changes.",
+    });
+    return { actor, workflowId, threadId, execution };
   }
 
   function cronHeaders() {
     return { authorization: `Bearer ${env("CRON_SECRET")}` };
-  }
-
-  async function createScheduledWorkflow(actor: ApiTestUser) {
-    const workflowId = await workflows.createWorkflow(actor, {
-      name: `schedule-${randomUUID()}`,
-      visibility: "private",
-      instruction: "Summarize the latest changes.",
-    });
-    // Only the manual Run can fire this schedule during the noon tests.
-    const sibling = await addSchedule(workflowId, {
-      type: "cron",
-      cronExpression: "0 0 * * *",
-      timezone: "UTC",
-    });
-    return { workflowId, sibling };
   }
 
   async function addSchedule(workflowId: string, schedule: WorkflowSchedule) {
@@ -4088,7 +4090,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(0);
-      const { actor, workflowId, threadId } = await startManualRun();
+      const { actor, workflowId, threadId } =
+        await createWorkflowInActiveChat();
       const queuedLoop = await addSchedule(workflowId, {
         type: "loop",
         intervalSeconds: 300,
@@ -4098,7 +4101,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const queuedAt = "2019-01-01T12:01:00.000Z";
       const queued = await pendingInput(threadId, queuedAt);
       atMinute(2);
-      await createChatFilesBddApi(context).requestSendEvent(
+      await chat.requestSendEvent(
         actor,
         { threadId, revokesEventId: queued.id },
         [201],
@@ -4154,9 +4157,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(2);
-      const { workflowId, threadId, execution } = await startManualRun();
+      const { workflowId, threadId, execution } =
+        await createWorkflowInActiveChat();
 
-      // Pausing leaves the input queued behind the manual Run. Editing recalls it.
+      // Pausing leaves the input queued behind the chat Run. Editing recalls it.
       const once = {
         type: "once",
         atTime: "2019-01-01T12:03:00.000Z",
@@ -4227,19 +4231,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const setup = await setupNativeRunMember();
       const { actor, runner } = setup;
       await enableDebugRun(actor);
-      // Let the isolated database discard interrupted Runs. A teardown callback
-      // would use an expired sandbox token after the test clock resets.
-      const chat = createChatFilesBddApi(context);
-      const sent = await chat.requestSendEvent(
-        actor,
-        { prompt: "Check for updates", model: CLAUDE_MODEL },
-        [201],
-      );
-      if (sent.status !== 201) {
-        throw new Error("Expected a new chat for the debug Run");
-      }
+      const threadId = await startChat(actor, CLAUDE_MODEL);
       const execution = runner.nextAccepted(0);
-      const launched = { threadId: sent.body.threadId, runId: execution.runId };
+      const launched = { threadId, runId: execution.runId };
       expect(execution).toMatchObject({
         cliAgentType: "claude-code",
         modelUsageProvider: CLAUDE_MODEL,
