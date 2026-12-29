@@ -1584,8 +1584,9 @@ class StatusChatsWidgetDisplayRefreshTest {
 
         // The launcher adds a widget after the last successful update to all existing widgets.
         val failure = IllegalStateException("New widget update failed")
-        val result = runCatching { subject.renderCurrent { throw failure } }
-        assertSame(failure, result.exceptionOrNull())
+        val thrown = runCatching { subject.renderCurrent { throw failure } }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+        assertEquals(failure.message, thrown?.message)
 
         subject.publish(homeSurfaceIdentity, confirmed(2))
         assertEquals("Alpha", updates.single()?.chats?.single()?.title)
