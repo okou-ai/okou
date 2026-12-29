@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.13...runner-lifecycle-v0.24.14) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** skip repeated staging of unchanged invalid session files ([#60879](https://github.com/okou-ai/okou/issues/60879)) ([1f1b229](https://github.com/okou-ai/okou/commit/1f1b22997ee630d124970bc43e62d93592fb2880))
+
 ## [0.24.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.12...runner-lifecycle-v0.24.13) (2026-12-29)
 
 ## [0.24.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.11...runner-lifecycle-v0.24.12) (2026-12-28)

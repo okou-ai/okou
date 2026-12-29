@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.62.4](https://github.com/okou-ai/okou/compare/desktop-v1.62.3...desktop-v1.62.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** reuse the sidebar chat menu on right-click ([#60866](https://github.com/okou-ai/okou/issues/60866)) ([dc988c5](https://github.com/okou-ai/okou/commit/dc988c5dd577e48f19e5afed0ee342da06a419f2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.62.3](https://github.com/okou-ai/okou/compare/desktop-v1.62.2...desktop-v1.62.3) (2026-12-29)
 
 

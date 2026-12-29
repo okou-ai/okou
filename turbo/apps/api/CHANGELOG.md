@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.5](https://github.com/okou-ai/okou/compare/api-v3.125.4...api-v3.125.5) (2026-12-29)
+
+
+### Performance Improvements
+
+* **api:** move completed chat push delivery off the response path ([#60683](https://github.com/okou-ai/okou/issues/60683)) ([af4a5cb](https://github.com/okou-ai/okou/commit/af4a5cb597828ea819cb45e32efbd96c2459759f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/db bumped to 3.55.5
+    * @okouai/pi-agent-runtime bumped to 1.59.88
+
 ## [3.125.4](https://github.com/okou-ai/okou/compare/api-v3.125.3...api-v3.125.4) (2026-12-29)
 
 

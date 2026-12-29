@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.1](https://github.com/okou-ai/okou/compare/okou-node-v1.54.0...okou-node-v1.54.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **okou-node:** reject nonempty files that report zero length on read ([#60875](https://github.com/okou-ai/okou/issues/60875)) ([1bd143b](https://github.com/okou-ai/okou/commit/1bd143b0a2b606a9de8a5f3f571f9954baf5a84e))
+
 ## [1.54.0](https://github.com/okou-ai/okou/compare/okou-node-v1.53.1...okou-node-v1.54.0) (2026-12-29)
 
 
