@@ -219,7 +219,6 @@ export function controller(
   let pressed;
   let editable;
   let body;
-  let located;
   let keyboardTarget;
   let down;
   let pendingClick;
@@ -390,14 +389,7 @@ export function controller(
   function resetTargets() {
     nodes.clear();
     objects.clear();
-    candidate =
-      pressed =
-      editable =
-      body =
-      located =
-      keyboardTarget =
-      down =
-        undefined;
+    candidate = pressed = editable = body = keyboardTarget = down = undefined;
   }
   function invalidate(restoreFocus = true) {
     ++documentVersion;
@@ -603,32 +595,14 @@ export function controller(
         if (!objects.delete(p.objectId)) break;
         return send(method, { objectId: p.objectId });
       case "Runtime.evaluate": {
-        const label = findLabel(p.expression, nodes);
-        if (label !== undefined) {
-          // Older clients mark a matching DOM node. Keep that mark virtual
-          // and consume it once instead of changing the user's page.
-          if (p.returnByValue === true) {
-            located = label;
-            return scalar(true);
-          }
-          return { result: await resolve(label) };
-        }
-        if (
-          p.expression ===
-            `document.querySelector("[data-agent-browser-located='true']")` &&
-          located
-        ) {
-          const target = located;
-          located = undefined;
-          return { result: await resolve(target) };
+        if (p.returnByValue !== true) {
+          const label = findLabel(p.expression, nodes);
+          if (label !== undefined) return { result: await resolve(label) };
         }
         const text = normalize(p.expression);
         if (
-          (text.startsWith("(() => { const domToString =") &&
-            text.endsWith(
-              `return call(document, 'querySelector', "body"); })()`,
-            )) ||
-          text === 'document.querySelector("body")'
+          text.startsWith("(() => { const domToString =") &&
+          text.endsWith(`return call(document, 'querySelector', "body"); })()`)
         ) {
           body = crypto.randomUUID();
           return {
@@ -708,9 +682,7 @@ export function controller(
         }
         if (op === "control" || op === "box")
           return { result: { objectId: id, type: "object", subtype: "node" } };
-        if (
-          ["precheck", "land", "focus", "select", "point", "hit"].includes(op)
-        )
+        if (["precheck", "land", "focus", "select", "point"].includes(op))
           keyboardTarget = undefined;
         if (op === "precheck") {
           if (!(await edit(id, { focus: false })).result.value) break;
@@ -741,7 +713,7 @@ export function controller(
         if (op === "select") {
           const values = list(p.arguments?.[0]?.value, 64);
           values.forEach((value) => text(value, 16000));
-          const by = p.arguments?.[1]?.value ?? null;
+          const by = p.arguments?.[1]?.value;
           if (![null, "value", "label"].includes(by)) break;
           await finishEdit(id);
           if (interrupted) break;
@@ -755,18 +727,6 @@ export function controller(
           const { connected, reason } = result.result.value;
           if (connected && !reason) candidate = { objectId: id, measure: true };
           return result;
-        }
-        if (op === "hit") {
-          candidate = pressed = undefined;
-          const coords = p.arguments?.map((a) => a.value);
-          if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
-          const result = await call(p.objectId, hitTest, coords);
-          const { blocker, reason, needsFrame } = result.result.value;
-          if (!blocker && !reason) {
-            candidate = { objectId: p.objectId, coords, needsFrame };
-            show?.({ kind: "move", x: coords[0], y: coords[1] });
-          }
-          return scalar({ blocker, reason });
         }
         break;
       }

@@ -11,10 +11,6 @@ export function operation(source) {
   )
     return "value";
   if (code === "function() { this.focus(); }") return "focus";
-  if (code.startsWith("function() { this.select && this.select();"))
-    return "clear";
-  if (code.startsWith("function(x, y) { let topDoc = this.ownerDocument"))
-    return "hit";
   if (
     code.startsWith("function() { var el = this;") &&
     code.includes("el.type === 'checkbox'") &&
@@ -23,17 +19,14 @@ export function operation(source) {
   )
     return "checked";
   if (
-    code ===
-      "function() { return this.innerText || this.textContent || ''; }" ||
-    (code.startsWith("function() { const domToString =") &&
-      code.endsWith(
-        "return get(this, 'innerText') || get(this, 'textContent') || ''; }",
-      ))
+    code.startsWith("function() { const domToString =") &&
+    code.endsWith(
+      "return get(this, 'innerText') || get(this, 'textContent') || ''; }",
+    )
   )
     return "text";
   if (
-    (code.startsWith("async function(vals, by) {") ||
-      code.startsWith("function(vals) {")) &&
+    code.startsWith("async function(vals, by) {") &&
     code.endsWith("return { matched: wanted.size }; }")
   )
     return "select";
@@ -79,12 +72,8 @@ export function operation(source) {
 export function findLabel(expression, nodes) {
   if (
     typeof expression !== "string" ||
-    !(
-      (expression.startsWith("((root) => {") &&
-        expression.endsWith("})(document)")) ||
-      (expression.startsWith("(() => {") &&
-        expression.includes("data-agent-browser-located"))
-    ) ||
+    !expression.startsWith("((root) => {") ||
+    !expression.endsWith("})(document)") ||
     !expression.includes("'aria-labelledby'")
   )
     return;
