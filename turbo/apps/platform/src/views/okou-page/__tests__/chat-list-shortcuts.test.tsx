@@ -24,6 +24,7 @@ import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 
 const context = testContext();
 
@@ -421,6 +422,57 @@ test("chat-pin-shortcuts-015 Windows exposes both pin hints and the shortcuts di
   fireEvent.keyDown(help, { key: "ArrowDown", altKey: true, shiftKey: true });
   fireEvent.keyDown(help, { key: "Escape" });
   await order(titles);
+});
+
+async function openShortcutHelp() {
+  fireEvent.keyDown(document.body, { key: "?", code: "Slash", shiftKey: true });
+  return within(
+    await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
+  );
+}
+
+test.each(["Desktop", "standalone PWA"])(
+  "%s lists Command-L and copies the full page link from the composer",
+  async (mode) => {
+    context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+    if (mode === "Desktop") {
+      desktop();
+    } else {
+      context.mocks.browser.matchMedia((query) => {
+        return query === "(display-mode: standalone)";
+      });
+    }
+    const user = userEvent.setup({ delay: null });
+    const clipboard = context.mocks.browser.clipboardWriteText();
+    const path =
+      completedMarkdownReply(context, "Project notes") + "?view=all#notes";
+    await setupPage({ context, path });
+    const editor = await findComposerEditor();
+    await user.click(editor);
+    await user.keyboard("{Meta>}l{/Meta}");
+    expect(clipboard.writes).toStrictEqual([location.origin + path]);
+    expect(editor).toHaveFocus();
+
+    const help = await openShortcutHelp();
+    expect(help.getByText("Copy link").parentElement).toHaveTextContent(/⌘L/i);
+  },
+);
+
+test("a browser tab keeps Command-L for its address bar", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await setupPage({ context, path: "/" });
+  const editor = await findComposerEditor();
+  const allowed = fireEvent.keyDown(editor, {
+    key: "l",
+    code: "KeyL",
+    metaKey: true,
+  });
+  expect(allowed).toBeTruthy();
+  expect(clipboard.writes).toHaveLength(0);
+
+  const help = await openShortcutHelp();
+  expect(help.queryByText("Copy link")).not.toBeInTheDocument();
 });
 
 test("sidebar-mac-shortcut-001 Command-B collapses the open chat list from the focused composer", async () => {

@@ -18,6 +18,7 @@ type ShortcutLabelId =
   | "changeIcon"
   | "clearIcon"
   | "collapseProject"
+  | "copyLink"
   | "expandProject"
   | "movePinDown"
   | "movePinUp"
@@ -64,6 +65,7 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     labelId: "togglePanel",
   },
   { key: GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding, labelId: "newChat" },
+  { key: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding, labelId: "copyLink" },
   {
     key: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
     labelId: "searchWorkspace",
@@ -213,6 +215,9 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     collapseProject: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.collapseProject;
     }),
+    copyLink: i18n.t(($) => {
+      return $.chat.resources.copyLink;
+    }),
     expandProject: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.expandProject;
     }),
@@ -285,6 +290,9 @@ function localizeShortcutSections(
       title: sectionTitles[section.titleId],
       shortcuts: section.shortcuts
         .filter((shortcut) => {
+          if (shortcut.labelId === "copyLink") {
+            return GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled();
+          }
           if (shortcut.labelId === "togglePanel") {
             return canTogglePanel;
           }
