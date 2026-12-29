@@ -79,6 +79,7 @@ export {
 } from "./components/ui/command";
 export {
   DropdownMenu,
+  useDropdownMenuAtPointer,
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,
