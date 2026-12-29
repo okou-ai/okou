@@ -265,7 +265,7 @@ function EnvelopeFold() {
         <path
           d="M2 4L222 51Q250 57 278 51L498 4"
           fill="none"
-          className="stroke-white/50"
+          className="stroke-on-filled/50 dark:stroke-overlay/50"
         />
       </svg>
       <OkouLogomark className="absolute bottom-[11%] left-1/2 h-[24%] -translate-x-1/2 text-[#ae711d] dark:text-[#ffe0af]" />
@@ -281,7 +281,9 @@ export function SuggestionsComplete({
   const { t } = useTranslation();
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
   const note = useLoadable(forYouReflection$);
-  if (note.state === "loading") return null;
+  if (note.state === "loading") {
+    return null;
+  }
   if (note.state === "hasData" && note.data?.content.trim()) {
     return (
       <article className="relative col-start-1 row-start-1 mx-auto -mt-12 w-full max-w-138 self-start">
