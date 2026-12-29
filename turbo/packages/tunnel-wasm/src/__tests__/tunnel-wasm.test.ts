@@ -168,6 +168,59 @@ describe("createIrohWasmDialer", () => {
     },
   );
 
+  function connectDiagnostics(conn: WasmConnectionLike) {
+    const { target, ticket, signal } = controllerParams(
+      new AbortController().signal,
+    );
+    return tryConnectBrowserSession({
+      connect: {
+        target,
+        ticket,
+        ticketExp: Math.floor(Date.now() / 1000) + 60,
+      },
+      signal,
+      client: CLIENT,
+      pureBrowserDialer: createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn: () => {
+          return Promise.resolve(conn);
+        },
+      }),
+    });
+  }
+
+  it("resets a blocked welcome reader when the peer shuts down", async () => {
+    let shutdown!: () => void;
+    const closed = new Promise<string>((resolve) => {
+      shutdown = () => {
+        resolve("closed by peer: shutdown (code 403)");
+      };
+    });
+    let cancel!: (error: Error) => void;
+    const read = new Promise<Uint8Array>((_, reject) => {
+      cancel = reject;
+    });
+    const bi = makeMockBiStream([read]);
+    const conn = connection({
+      ...bi.stream,
+      async writeBytes(chunk) {
+        await bi.stream.writeBytes(chunk);
+        shutdown();
+      },
+      async reset(code) {
+        cancel(new Error("stream reset"));
+        await bi.stream.reset(code);
+      },
+    });
+    conn.waitClosed = () => {
+      return closed;
+    };
+    await expect(connectDiagnostics(conn)).resolves.toBe("node_shutdown");
+    expect(bi.resetCodes).toEqual([0]);
+  });
+
   it.each([
     { code: "timeout", message: "timed out" },
     {
@@ -177,34 +230,15 @@ describe("createIrohWasmDialer", () => {
     },
     { code: "unauthorized", message: "Ticket is invalid or expired" },
     { code: "policy_denied", message: "No matching publication" },
+    { code: "node_shutdown", message: "Node shut down during hello" },
   ])(
     "propagates a $code handshake failure after a successful dial",
     async (error) => {
-      const { target, ticket, signal } = controllerParams(
-        new AbortController().signal,
-      );
       const { stream } = makeMockBiStream([
         frameJson({ type: "error", ...error }),
       ]);
-      const pureBrowserDialer = createIrohWasmDialer({
-        loadWasm: () => {
-          return Promise.resolve();
-        },
-        connectFn: () => {
-          return Promise.resolve(connection(stream));
-        },
-      });
       await expect(
-        tryConnectBrowserSession({
-          connect: {
-            target,
-            ticket,
-            ticketExp: Math.floor(Date.now() / 1000) + 60,
-          },
-          signal,
-          client: CLIENT,
-          pureBrowserDialer,
-        }),
+        connectDiagnostics(connection(stream)),
       ).rejects.toMatchObject(error);
     },
   );
