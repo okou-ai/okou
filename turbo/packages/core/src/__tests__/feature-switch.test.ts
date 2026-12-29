@@ -54,6 +54,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
+    FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,

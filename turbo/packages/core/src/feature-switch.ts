@@ -58,8 +58,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:
-      "Show Build, Research and Create on every Home visit. Find people is in Research, and Workflow is in the Add menu.",
+      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
