@@ -1293,6 +1293,7 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
     service: "svc:agent:context",
     phase: "streaming",
     owner_closed: false,
+    read_cause: "unknown",
   });
 
   mockNow(now() + 60_000, context.signal);
@@ -1805,26 +1806,36 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   });
 });
 
-test("background diagnostics wait for the first output and keep the current Run on stream loss", async () => {
+test("background diagnostics wait for output, pause on loss and follow the next Run", async () => {
   const prior = crypto.randomUUID();
   const run = crypto.randomUUID();
+  const next = crypto.randomUUID();
+  let target = run;
   const events = [
     input(prior, 1, "Previous request"),
     output(prior, 2, "Previous result"),
     end(prior, 3),
     input(run, 4, "Count the orders"),
   ];
-  const issued = context.mocks.deferred<void>();
+  let tickets = 0;
   const node = mockLiveDiagnostics(
     () => {
-      issued.resolve();
-      return run;
+      tickets++;
+      return target;
     },
-    { panel: { connectors: ["github"], connections: [] } },
+    {},
+    (send) => {
+      send({
+        panel: {
+          connectors: [target === run ? "github" : "slack"],
+          connections: [],
+        },
+      });
+    },
   );
   createChatRunFixtures(context).installRunChat({
     chatEvents: events,
-    activeRunIds: [run],
+    activeRunIds: [run, next],
   });
   context.mocks.api(
     chatThreadActivitySummaryContract.readActivity,
@@ -1852,7 +1863,7 @@ test("background diagnostics wait for the first output and keep the current Run 
   });
   await screen.findByText("Count the orders");
   await screen.findByText("Previous plan");
-  expect(issued.settled()).toBeFalsy();
+  expect(tickets).toBe(0);
   events.push(output(run, 5, "Checking orders"));
   publishRunUpdate();
   await findEnabledButton("Manage GitHub accounts");
@@ -1862,6 +1873,19 @@ test("background diagnostics wait for the first output and keep the current Run 
     screen.findByText("Live updates paused"),
   ).resolves.toBeInTheDocument();
   expect(screen.queryByText("Previous plan")).toBeNull();
+
+  target = next;
+  events.push(
+    end(run, 6),
+    input(next, 7, "Check notifications"),
+    output(next, 8, "Reading notifications"),
+  );
+  publishRunUpdate();
+  await findEnabledButton("Manage Slack accounts");
+  expect(tickets).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+  expect(screen.queryByText("Live updates paused")).toBeNull();
+  expect(queryButton("Manage GitHub accounts")).toBeNull();
 });
 
 test("opening statistics before the first output still dials on demand", async () => {

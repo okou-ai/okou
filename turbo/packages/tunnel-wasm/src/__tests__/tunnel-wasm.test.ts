@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
+import { createNodeSubscription } from "@okouai/core/node-tunnel/subscription";
 import {
   createIrohWasmDialer,
   tryConnectBrowserSession,
@@ -244,6 +245,49 @@ describe("createIrohWasmDialer", () => {
     expect(bi.resetCodes).toEqual([0]);
     expect(link.streamCount).toBe(0);
   });
+
+  it.each([
+    ["publication_withdrawn", "publication_withdrawn"],
+    ["stream_reset", "stream_reset"],
+    ["publication_withdrawn: private detail", "unknown"],
+  ])(
+    "reports a bounded cause when a live read fails with %s",
+    async (reason, expected) => {
+      const { signal } = new AbortController();
+      let interrupt!: (cause: string) => void;
+      const pending = new Promise<Uint8Array>((_, reject) => {
+        interrupt = reject;
+      });
+      const frame = Uint8Array.of(42);
+      const bi = makeMockBiStream([frame, pending]);
+      const dial = createIrohWasmDialer({
+        loadWasm: async () => {},
+        connectFn: async () => {
+          return connection(bi.stream);
+        },
+      });
+      const { link } = await dial(controllerParams(signal));
+      const channel = await link.open();
+      const subscription = createNodeSubscription("svc:agent:context", signal);
+      const chunks = subscription.read(channel.body().readable);
+      await expect(chunks.next()).resolves.toEqual({
+        done: false,
+        value: frame,
+      });
+      interrupt(`iroh-wasm stream read error: ${reason}`);
+      await expect(chunks.next()).rejects.toMatchObject({
+        name: "NodeSubscriptionError",
+        diagnostics: {
+          service: "svc:agent:context",
+          phase: "streaming",
+          owner_closed: false,
+          read_cause: expected,
+        },
+      });
+      expect(link.streamCount).toBe(0);
+      expect(bi.resetCodes).toEqual([0]);
+    },
+  );
 
   it("fails closed when target has no relay URLs without loading WASM", async () => {
     const loadWasm = vi.fn(() => {
