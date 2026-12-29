@@ -1624,7 +1624,7 @@
       },
       "back": "Toutes les fonctionnalités",
       "build": {
-        "description": "Codez avec Okou dans un dossier de votre ordinateur.",
+        "description": "Codez avec Okou dans un dossier de votre ordinateur. Modifiez vos fichiers locaux, exécutez des commandes dans le terminal et livrez sans quitter votre espace de travail.",
         "title": "Développer"
       },
       "capabilities": "Que peut faire Okou ?",

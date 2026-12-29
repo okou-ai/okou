@@ -1610,7 +1610,7 @@
       },
       "back": "Alle Funktionen",
       "build": {
-        "description": "Programmiere mit Okou in einem Ordner auf deinem Computer.",
+        "description": "Programmiere mit Okou in einem Ordner auf deinem Computer. Bearbeite lokale Dateien, führe Terminalbefehle aus und liefere direkt aus deinem Arbeitsbereich.",
         "title": "Entwickeln"
       },
       "capabilities": "Was kann Okou?",

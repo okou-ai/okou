@@ -1624,7 +1624,7 @@
       },
       "back": "Todas las funciones",
       "build": {
-        "description": "Programa con Okou en una carpeta de tu ordenador.",
+        "description": "Programa con Okou en una carpeta de tu ordenador. Edita archivos locales, ejecuta comandos de terminal y entrega sin salir de tu espacio de trabajo.",
         "title": "Desarrollar"
       },
       "capabilities": "¿Qué puede hacer Okou?",
