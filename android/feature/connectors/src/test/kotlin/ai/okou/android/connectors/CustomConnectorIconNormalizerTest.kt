@@ -13,6 +13,7 @@ import coil3.request.SuccessResult
 import java.io.*
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,8 +51,31 @@ internal class CustomConnectorIconNormalizerTest {
             normalizeCustomConnectorIconBytes(bytes, mime),
         )
 
+    private suspend fun normalizePickedIcon(input: InputStream): CustomConnectorIconResult {
+        val context = RuntimeEnvironment.getApplication()
+        val uri = Uri.parse("content://com.external.photos/icon.png")
+        val stream =
+            object : FilterInputStream(input) {
+                var closed = false
+
+                override fun available() = 0
+
+                override fun read(b: ByteArray, off: Int, len: Int) =
+                    super.read(b, off, minOf(len, 1_431))
+
+                override fun close() {
+                    super.close()
+                    closed = true
+                }
+            }
+        shadowOf(context.contentResolver).registerInputStream(uri, stream)
+        val result = normalizeCustomConnectorIcon(context, uri)
+        assertTrue(stream.closed)
+        return result
+    }
+
     @Test
-    fun rejectsPrivatePickerImagesBeforeProbingAndAcceptsAnExternalPng() = runBlocking {
+    fun rejectsPrivatePickerImagesBeforeProbingAndAcceptsAnExternalPng() = runTest {
         val context = RuntimeEnvironment.getApplication()
         for (uri in rejectedPickerUris(context)) {
             assertEquals(
@@ -59,11 +83,36 @@ internal class CustomConnectorIconNormalizerTest {
                 normalizeCustomConnectorIcon(context, uri),
             )
         }
-        val external = Uri.parse("content://com.external.photos/icon.png")
-        shadowOf(context.contentResolver)
-            .registerInputStream(external, encodeBitmap(64, 64).inputStream())
-        val result = normalizeCustomConnectorIcon(context, external)
-        assertTrue(result is CustomConnectorIconResult.Success)
+        val png = encodeBitmap(64, 64)
+        assertTrue(normalizePickedIcon(png.inputStream()) is CustomConnectorIconResult.Success)
+    }
+
+    @Test
+    fun acceptsShortReadsAtTheLimitAndStopsAfterTheFirstExcessByte() = runTest {
+        val limit = CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES
+        val png = encodeBitmap(1024, 1024)
+        val exact = png.copyOf(limit).inputStream()
+        assertTrue(normalizePickedIcon(exact) is CustomConnectorIconResult.Success)
+        assertEquals(0, exact.available())
+
+        val oversized = png.copyOf(limit + 2).inputStream()
+        assertEquals(
+            CustomConnectorIconResult.Failure(CustomConnectorIconError.Size),
+            normalizePickedIcon(oversized),
+        )
+        assertEquals(1, oversized.available())
+    }
+
+    @Test
+    fun reportsPickerReadFailureAsUnreadable() = runTest {
+        val broken =
+            object : InputStream() {
+                override fun read(): Int = throw IOException("Provider read failed")
+            }
+        assertEquals(
+            CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
+            normalizePickedIcon(broken),
+        )
     }
 
     @Test
