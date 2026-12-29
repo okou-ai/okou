@@ -4,8 +4,6 @@ import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devic
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import {
-  createAgentRef,
-  resolveAgentRef,
   browserCode,
   confirmComputer,
   createCatalogReader,
@@ -84,7 +82,6 @@ export const catalogQuery$ = computed((get) => {
   return get(query$);
 });
 const selected$ = state<{
-  ref: string;
   owner: string;
   host: string;
   name: string;
@@ -100,75 +97,69 @@ export type PairDialog = {
 };
 const pairDialog$ = state<(PairDialog & { signal: AbortSignal }) | null>(null);
 
-export const currentCatalogTarget$ = computed((get) => {
-  const params = get(panelRouteParams$);
+// A URL selects an instance. Only the paired computer supplies the endpoint
+// and the permit. Keep an attached terminal independent of directory renewal.
+const requestedTarget$ = computed((get) => {
+  const panel = get(panelRouteParams$);
   const page = get(searchParams$);
-  const ref = params.get("pnl_agentRef") ?? page.get("agentRef");
-  if (!ref) {
+  const instanceId = panel.get("pnl_agentRef") ?? page.get("agentRef");
+  if (instanceId === null) {
     return;
   }
-  const selection = get(selected$);
+  return {
+    host: panel.get("pnl_connectionId") ?? page.get("localAgent"),
+    instanceId,
+  };
+});
+
+export const currentCatalogTarget$ = computed((get) => {
+  const request = get(requestedTarget$);
+  if (!request) {
+    return;
+  }
+  const selected = get(selected$);
   if (
-    !selection ||
-    selection.ref !== ref ||
-    selection.owner !== get(authenticatedSessionKey$) ||
-    selection.host !==
-      (params.get("pnl_connectionId") ?? page.get("localAgent"))
+    selected?.instanceId === request.instanceId &&
+    selected.host === request.host &&
+    selected.owner === get(authenticatedSessionKey$)
   ) {
+    return selected;
+  }
+  return null;
+});
+
+export const resolveCatalogTarget$ = command(({ get, set }, host: string) => {
+  const request = get(requestedTarget$);
+  if (!request) {
+    return;
+  }
+  const owner = get(authenticatedSessionKey$);
+  if (!owner || request.host !== host) {
     return null;
   }
-  return selection;
+  const reading = get(catalogComputers$)?.find((h) => {
+    return h.id === host;
+  })?.reading;
+  if (typeof reading !== "object") {
+    return null;
+  }
+  const row = reading.sessions.find((s) => {
+    return s.instanceId === request.instanceId;
+  });
+  if (!row) {
+    return null;
+  }
+  const selected = {
+    owner,
+    host,
+    instanceId: row.instanceId,
+    name: row.name,
+    endpoint: reading.endpoint,
+    permit: reading.permit,
+  };
+  set(selected$, selected);
+  return selected;
 });
-// Back/forward can restore a different URL without a click. Only a live
-// directory entry can supply its current Control endpoint and permit.
-export const resolveCatalogTarget$ = command(
-  async ({ get, set }, host: string, signal: AbortSignal) => {
-    const current = get(currentCatalogTarget$);
-    if (current !== null) {
-      return current;
-    }
-    const params = get(panelRouteParams$);
-    const ref = params.get("pnl_agentRef");
-    const owner = get(authenticatedSessionKey$);
-    if (!ref || !owner || params.get("pnl_connectionId") !== host) {
-      return null;
-    }
-    const member = await get(pairingOwner$);
-    signal.throwIfAborted();
-    const instanceId = await resolveAgentRef(member, host, ref);
-    signal.throwIfAborted();
-    if (
-      !instanceId ||
-      owner !== get(authenticatedSessionKey$) ||
-      ref !== get(panelRouteParams$).get("pnl_agentRef")
-    ) {
-      return null;
-    }
-    const reading = get(catalogComputers$)?.find((h) => {
-      return h.id === host;
-    })?.reading;
-    if (typeof reading !== "object") {
-      return null;
-    }
-    const row = reading.sessions.find((item) => {
-      return item.instanceId === instanceId;
-    });
-    if (!row) {
-      return null;
-    }
-    const selected = {
-      owner,
-      host,
-      ref,
-      instanceId,
-      name: row.name,
-      endpoint: reading.endpoint,
-      permit: reading.permit,
-    };
-    set(selected$, selected);
-    return selected;
-  },
-);
 
 export const catalogPairDialog$ = computed((get): PairDialog | null => {
   return get(pairDialog$);
@@ -282,57 +273,20 @@ export type HomeDirectory = NonNullable<
   Awaited<ReturnType<typeof homeCatalog$.read>>
 >;
 
-export const openCatalogSession$ = command(
-  async ({ get, set }, row: HostRow, signal: AbortSignal) => {
-    const identity = get(authenticatedSessionKey$);
-    if (!identity || row.renewing) {
-      return;
-    }
-    const ref = await createAgentRef(
-      await get(pairingOwner$),
-      row.host,
-      row.instanceId,
-    );
-    signal.throwIfAborted();
-    if (!ref) {
-      return;
-    }
-    const store = get(store$);
-    const source = store?.hosts.find((h) => {
-      return h.id === row.host;
-    })?.reading;
-    if (
-      !store ||
-      store.owner !== get(authenticatedSessionKey$) ||
-      typeof source !== "object" ||
-      !source.sessions.some((s) => {
-        return s.instanceId === row.instanceId && s.name === row.name;
-      })
-    ) {
-      return;
-    }
-
-    set(selected$, {
-      ref,
-      owner: store.owner,
-      host: row.host,
-      instanceId: row.instanceId,
-      name: row.name,
-      endpoint: source.endpoint,
-      permit: source.permit,
-    });
+export const openCatalogSession$ = command(({ set }, row: HostRow) => {
+  if (!row.renewing) {
     set(
       updatePanelParams$,
       new URLSearchParams({
         pnl_type: "agent",
         pnl_connectionId: row.host,
-        pnl_agentRef: ref,
+        pnl_agentRef: row.instanceId,
       }),
     );
-  },
-);
+  }
+});
 
-type Handoff = { host: string; ref: string; open: () => void };
+type Handoff = { host: string; open: () => void };
 const handoff$ = state<Handoff | null>(null);
 const readCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(authenticatedSessionKey$);
@@ -368,16 +322,11 @@ const readCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const member = await get(pairingOwner$);
   signal.throwIfAborted();
-  const instance = transfer
-    ? await resolveAgentRef(member, transfer.host, transfer.ref)
-    : undefined;
-  signal.throwIfAborted();
   if (
     transfer &&
-    (!instance ||
-      !eligible.some((h) => {
-        return h.id === transfer.host;
-      }))
+    !eligible.some((h) => {
+      return h.id === transfer.host;
+    })
   ) {
     transfer.open();
     return;
@@ -401,7 +350,7 @@ const readCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     transfer?.open();
     return;
   }
-  const publish = set(catalogPublisher$, owner, transfer, instance, signal);
+  const publish = set(catalogPublisher$, owner, transfer, signal);
   if (response.status === 403) {
     for (const id of pairs.keys()) {
       publish(id, "verify");
@@ -734,7 +683,6 @@ const catalogPublisher$ = command(
     { get, set },
     owner: string,
     transfer: Handoff | null,
-    instance: string | undefined,
     signal: AbortSignal,
   ) => {
     const publish = (id: string, reading: Host["reading"]) => {
@@ -755,31 +703,6 @@ const catalogPublisher$ = command(
           set(selected$, { ...selected, permit: reading.permit });
         }
       }
-      if (
-        transfer &&
-        get(handoff$) === transfer &&
-        id === transfer.host &&
-        reading !== "subscribing"
-      ) {
-        const row =
-          typeof reading === "object"
-            ? reading.sessions.find((s) => {
-                return s.instanceId === instance;
-              })
-            : undefined;
-        if (row && typeof reading === "object") {
-          set(selected$, {
-            owner,
-            host: id,
-            name: row.name,
-            instanceId: row.instanceId,
-            ref: transfer.ref,
-            endpoint: reading.endpoint,
-            permit: reading.permit,
-          });
-        }
-        transfer.open();
-      }
       set(store$, (previous) => {
         return (
           previous && {
@@ -799,6 +722,14 @@ const catalogPublisher$ = command(
           }
         );
       });
+      if (
+        transfer &&
+        get(handoff$) === transfer &&
+        id === transfer.host &&
+        reading !== "subscribing"
+      ) {
+        transfer.open();
+      }
     };
     return publish;
   },

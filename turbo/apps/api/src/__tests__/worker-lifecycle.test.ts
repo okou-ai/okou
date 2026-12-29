@@ -44,6 +44,7 @@ import { makeIrohTransport } from "../signals/routes/__tests__/helpers/iroh-host
 import { updateFeatureSwitchesForUser } from "../signals/routes/__tests__/helpers/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 const context = testContext();
@@ -148,8 +149,8 @@ test("admits only the owner's capable computers to the Agent directory with the 
   const register = async (
     user: ReturnType<typeof member>,
     catalog: boolean,
+    installationId = randomUUID(),
   ) => {
-    const installationId = randomUUID();
     const { connection } = await hosts.startComputerUseHost(user, {
       installationId,
       supportedCapabilities: [
@@ -163,12 +164,13 @@ test("admits only the owner's capable computers to the Agent directory with the 
       ],
       irohTransport: makeIrohTransport(installationId).transport,
     });
-    return connection.hostId;
+    return connection;
   };
   await publicPlanLifecycle(context, owner).update("active");
-  const capable = await register(owner, true);
-  const legacy = await register(owner, false);
-  const other = await register(member(), true);
+  const installation = randomUUID();
+  const { hostId: capable } = await register(owner, true, installation);
+  const { hostId: legacy } = await register(owner, false);
+  const { hostId: other } = await register(member(), true);
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.LocalCodingAgents]: false,
   });
@@ -219,31 +221,74 @@ test("admits only the owner's capable computers to the Agent directory with the 
   const id = agentCatalog.idFromString(
     body.url.slice(body.url.lastIndexOf("/") + 1),
   );
-  const response = await agentCatalog
-    .get(id)
-    .fetch("https://catalog.internal/live", {
-      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": body.key },
-    });
-  const socket = response.webSocket;
-  if (!socket) {
-    throw new Error("Expected a directory subscription");
-  }
-  const messages = new ReadableStream<unknown>({
-    start(controller) {
-      socket.addEventListener("message", ({ data }) => {
-        controller.enqueue(JSON.parse(String(data)));
+  async function connect(key: string) {
+    const response = await agentCatalog
+      .get(id)
+      .fetch("https://catalog.internal/live", {
+        headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": key },
       });
-    },
-  }).getReader();
-  socket.accept();
+    const socket = response.webSocket;
+    if (!socket) {
+      throw new Error("Expected a directory subscription");
+    }
+    const messages = new ReadableStream<unknown>({
+      start(controller) {
+        socket.addEventListener("message", ({ data }) => {
+          controller.enqueue(JSON.parse(String(data)));
+        });
+      },
+    }).getReader();
+    socket.accept();
+    return { socket, messages };
+  }
+  const { socket, messages } = await connect(body.key);
   const offline = { from: capable, online: false };
   expect((await messages.read()).value).toMatchObject(offline);
   // A manual retry must settle even when there is no host to reply.
   socket.send(JSON.stringify({ to: capable, box: "subscription" }));
   expect((await messages.read()).value).toMatchObject(offline);
-  socket.close(1000);
   const rejected = await subscribe([legacy, other]);
   expect(rejected.status).toBe(400);
+
+  // The already-open Home page must receive the new registration without
+  // requesting another viewer ticket or refreshing the device list.
+  const restarted = await register(owner, true, installation);
+  const access = computerUseSessionHostsContract.v3Access;
+  const grant = await host.request(
+    access.path.replace(":hostId", restarted.hostId),
+    {
+      method: access.method,
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        connectionGeneration: restarted.connectionGeneration,
+        catalog: true,
+      }),
+    },
+  );
+  expect(grant.status).toBe(200);
+  const { catalog } = access.responses[200].parse(await grant.json());
+  if (!catalog) {
+    throw new Error("Expected a host ticket");
+  }
+  const computer = await connect(catalog.key);
+  expect((await messages.read()).value).toMatchObject({
+    from: capable,
+    online: true,
+  });
+  socket.send(JSON.stringify({ to: capable, box: "subscribe" }));
+  const request = (await computer.messages.read()).value;
+  if (!request || typeof request !== "object" || !("from" in request)) {
+    throw new Error("Expected a viewer subscription");
+  }
+  computer.socket.send(
+    JSON.stringify({ to: request.from, box: "new snapshot" }),
+  );
+  expect((await messages.read()).value).toMatchObject({
+    from: capable,
+    box: "new snapshot",
+  });
+  computer.socket.close(1000);
+  socket.close(1000);
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {

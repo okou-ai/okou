@@ -1,8 +1,5 @@
-import { detach, Reason } from "../../signals/utils.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -148,9 +145,8 @@ function SessionRows({
   showComputer,
 }: Pick<HomeDirectory, "expanded" | "keys" | "rows" | "showComputer">) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
   const hold = useSet(holdCatalogOrder$);
-  const [, open] = useLoadableSet(openCatalogSession$);
+  const open = useSet(openCatalogSession$);
   return (
     <ScrollArea.Root
       className="min-w-0 overflow-hidden rounded-2xl border bg-background"
@@ -189,7 +185,7 @@ function SessionRows({
                 disabled={row.renewing}
                 className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
                 onClick={() => {
-                  detach(open(row, signal), Reason.DomCallback);
+                  open(row);
                 }}
               >
                 <AgentIcon agent={row.agent} />

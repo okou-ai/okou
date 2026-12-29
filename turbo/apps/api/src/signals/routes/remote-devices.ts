@@ -149,7 +149,6 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const rows = await get(db$)
     .select({
       id: computerUseHosts.id,
-      generation: computerUseHosts.connectionGeneration,
       capabilities: computerUseHosts.supportedCapabilities,
     })
     .from(computerUseHosts)
@@ -168,8 +167,8 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
         row.capabilities.includes("node.terminal.v1")
       );
     })
-    .map(({ id, generation }) => {
-      return { id, generation };
+    .map(({ id }) => {
+      return id;
     });
   if (!hosts.length) {
     return badRequestMessage("No eligible computers");
@@ -183,9 +182,7 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       ...lease,
-      connections: hosts.map((h) => {
-        return h.id;
-      }),
+      connections: hosts,
     },
   };
 });

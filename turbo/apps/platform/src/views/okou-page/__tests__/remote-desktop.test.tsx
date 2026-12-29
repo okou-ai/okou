@@ -2346,9 +2346,15 @@ test("home merges computers, updates status and opens only the selected Agent in
     instanceId,
     permit: viewer.permit,
   });
-  expect(
-    new URLSearchParams(location.search).has("pnl_agentSession"),
-  ).toBeFalsy();
+  const panel = new URLSearchParams(location.search);
+  expect(panel.get("pnl_agentRef")).toBe(instanceId);
+  expect(panel.has("pnl_agentSession")).toBeFalsy();
+  await expect(
+    findFastControl("link", "Open in a new window"),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&agentRef=${instanceId}`,
+  );
   click(await findFastControl("button", /one.*Working/, catalog));
   await findFastControl("tab", /Agent.*one/);
   act(() => {

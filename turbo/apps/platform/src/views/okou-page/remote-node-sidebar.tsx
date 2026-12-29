@@ -459,7 +459,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
 function browserAgentLink(
   connectionId: string,
   name: string | undefined,
-  target: { name: string; ref: string } | null | undefined,
+  target: { name: string; instanceId: string } | null | undefined,
 ) {
   if (target !== undefined) {
     if (!target || target.name !== name) {
@@ -470,7 +470,7 @@ function browserAgentLink(
       new URLSearchParams({
         scope: "remote-control",
         localAgent: connectionId,
-        agentRef: target.ref,
+        agentRef: target.instanceId,
       }).toString()
     );
   }

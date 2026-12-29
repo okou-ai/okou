@@ -24,12 +24,10 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
       set(standaloneTerminal.open$, terminal, signal);
     }
   } else if (agent) {
-    const ref = get(searchParams$).get("agentRef");
-    if (ref) {
+    if (get(searchParams$).has("agentRef")) {
       let started = false;
       set(setupAgentCatalog$, signal, {
         host: agent,
-        ref,
         open() {
           if (started || signal.aborted) {
             return;

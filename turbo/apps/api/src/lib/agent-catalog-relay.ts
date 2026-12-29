@@ -16,13 +16,15 @@ import { now } from "./time";
 
 declare const WebSocketPair: typeof import("@cloudflare/workers-types").WebSocketPair;
 
-const destination = object({
-  id: uuid(),
-  generation: number().int().positive(),
-});
+// Order concurrent registrations of one computer. A viewer follows the
+// computer across restarts for the lifetime of its own admission.
 const admission = discriminatedUnion("role", [
-  destination.extend({ role: literal("host") }),
-  object({ role: literal("viewer"), hosts: array(destination).max(128) }),
+  object({
+    role: literal("host"),
+    id: uuid(),
+    generation: number().int().positive(),
+  }),
+  object({ role: literal("viewer"), hosts: array(uuid()).max(128) }),
 ]);
 const packet = object({
   to: uuid(),
@@ -142,21 +144,16 @@ export class AgentCatalogRelay {
       const destination = this.peers.get(to);
       if (destination && this.allowed(peer, destination)) {
         this.send(to, { from: id, box });
-      } else if (
-        access.role === "viewer" &&
-        access.hosts.some((host) => {
-          return host.id === to;
-        })
-      ) {
+      } else if (access.role === "viewer" && access.hosts.includes(to)) {
         // A retry for an absent computer has no host to answer it.
         this.send(id, { from: to, online: false });
       }
     });
     if (access.role === "viewer") {
       for (const host of access.hosts) {
-        const node = this.peers.get(host.id);
+        const node = this.peers.get(host);
         this.send(id, {
-          from: host.id,
+          from: host,
           online: !!node && this.allowed(node, peer),
         });
       }
@@ -209,9 +206,7 @@ export class AgentCatalogRelay {
     return (
       host.role === "host" &&
       viewer.role === "viewer" &&
-      viewer.hosts.some((h) => {
-        return h.id === host.id && h.generation === host.generation;
-      })
+      viewer.hosts.includes(host.id)
     );
   }
 }

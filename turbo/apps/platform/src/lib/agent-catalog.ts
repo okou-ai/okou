@@ -53,7 +53,6 @@ export type Reading =
 interface Pair {
   browser: CryptoKeyPair;
   computer?: string;
-  selectionKey: CryptoKey;
 }
 interface LocalDirectory extends DBSchema {
   pairing: { key: string; value: Pair };
@@ -107,12 +106,7 @@ export async function browserCode(owner: string, host: string) {
       false,
       ["deriveBits"],
     );
-    const selectionKey = await crypto.subtle.generateKey(
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
-    pair = { browser, selectionKey };
+    pair = { browser };
     using store = await directory();
     const { db } = store;
     {
@@ -142,55 +136,6 @@ export async function confirmComputer(
 export async function forgetCatalog(owner: string, host: string) {
   using store = await directory();
   await store.db.delete("pairing", owner + host);
-}
-
-// The browser can carry the selected instance to a new window without
-// putting the name, instance id or a live attachment permit in a URL.
-export async function createAgentRef(
-  owner: string,
-  host: string,
-  instanceId: string,
-) {
-  const pair = await pairing(owner, host);
-  if (!pair?.computer) {
-    return;
-  }
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ref = await crypto.subtle.encrypt(
-    {
-      name: "AES-GCM",
-      iv,
-      additionalData: new TextEncoder().encode("selection/" + owner + host),
-    },
-    pair.selectionKey,
-    new TextEncoder().encode(JSON.stringify({ instanceId, at: now() })),
-  );
-  return encode(Uint8Array.from([...iv, ...new Uint8Array(ref)]));
-}
-
-export async function resolveAgentRef(
-  owner: string,
-  host: string,
-  ref: string,
-) {
-  const pair = await pairing(owner, host);
-  if (!pair?.computer || ref.length > 256) {
-    return;
-  }
-  const data = decode(ref);
-  const bytes = await crypto.subtle.decrypt(
-    {
-      name: "AES-GCM",
-      iv: data.slice(0, 12),
-      additionalData: new TextEncoder().encode("selection/" + owner + host),
-    },
-    pair.selectionKey,
-    data.slice(12),
-  );
-  const { instanceId, at } = object({ instanceId: uuid(), at: number() }).parse(
-    JSON.parse(new TextDecoder().decode(bytes)),
-  );
-  return now() - at < 3_600_000 ? instanceId : undefined;
 }
 
 // One authenticated reader per computer, with a fresh challenge on every

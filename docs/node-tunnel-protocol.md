@@ -1225,9 +1225,12 @@ One WebSocket per side connects to the account's in-memory relay using a
 short-lived, single-use subprotocol ticket. Admissions expire after five
 minutes. During planned host renewal, the browser retains visible rows
 without allowing new attachments until it has a fresh permit. An actual
-disconnect removes the rows. Routing checks both the owner and the host generation. Only the
-endpoints keep session state. The service can observe device membership,
-presence, traffic sizes and timing. The channel has no offline delivery.
+disconnect removes the rows. A viewer follows the admitted computer IDs
+within its own organization and account. Host registration generations
+prevent an older process from displacing a newer one. A new registration
+can serve the existing viewer after a fresh authenticated subscription.
+The relay has no history or offline delivery. It can observe device
+membership, presence, traffic sizes and timing.
 
 Browser and host authenticate messages using RFC 9180 Auth mode with
 DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM. Each subscription has
@@ -1245,10 +1248,11 @@ Opening a row still requires a fresh Control connection and a signed
 The request `attachExact` carries `name`, `instanceId` and `permit`. The host
 checks current browser approval and the instance under the native input
 lock. It refuses stale selections without falling back to a name. The
-standalone browser window obtains its own permit and resolves the opaque
-selection locally. This protects the directory and its handoff. It assumes
-trusted browser code and devices and does not alter other remote services
-or local agents' own model-provider traffic.
+Home panel and standalone window use the instance UUID as a URL selector.
+URLs can correlate visits to the same instance. They carry no session name,
+permit or terminal content. Each window obtains its own permit from the
+paired computer. This assumes trusted browser code and devices and does
+not alter other remote services or local agents' own model-provider traffic.
 
 #### Local Agent sessions
 
