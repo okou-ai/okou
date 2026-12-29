@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.127.1](https://github.com/okou-ai/okou/compare/api-v3.127.0...api-v3.127.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* open uploaded artifacts in google drive from the download menu ([#61061](https://github.com/okou-ai/okou/issues/61061)) ([b3de2c1](https://github.com/okou-ai/okou/commit/b3de2c1c192bdaa38bdc59ced7f39505cce81c52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.1
+    * @okouai/core bumped to 8.1057.1
+    * @okouai/db bumped to 3.56.3
+    * @okouai/pi-agent-runtime bumped to 1.59.93
+
 ## [3.127.0](https://github.com/okou-ai/okou/compare/api-v3.126.1...api-v3.127.0) (2026-12-29)
 
 

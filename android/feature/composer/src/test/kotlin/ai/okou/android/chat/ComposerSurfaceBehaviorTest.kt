@@ -426,12 +426,39 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun foldingOrTypingRemovesTheInlineSuggestionAction() {
+        val host = FakeComposerConversationHost(followup = "Next steps")
+        withField(host) { _, _ ->
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            editor.performClick()
+            accept.assertIsDisplayed()
+            keyboard(300)
+            compose.waitForIdle()
+            keyboard(0)
+            compose.waitForIdle()
+            accept.assertDoesNotExist()
+            editor.performClick()
+            accept.assertIsDisplayed()
+            editor.performTextInput("My own reply")
+            accept.assertDoesNotExist()
+            editor.assertTextEquals("My own reply")
+        }
+    }
+
+    @Test
     fun acceptingTheSuggestionFillsTheDraftWithoutSendingIt() {
-        val prompt = "Draft the release date"
+        val prompt =
+            "Draft a release update with the date, owners, and a detailed checklist for each " +
+                "of the remaining milestones before we ship the next version."
         val host = FakeComposerConversationHost(followup = prompt)
         withField(host) { model, target ->
             val accept = compose.activity.getString(R.string.composer_accept_followup)
-            compose.onNodeWithContentDescription(accept).assertDisplayedAndClick()
+            compose.onNodeWithContentDescription(accept).assertDoesNotExist()
+            desc(compose.activity.getString(UiR.string.composer_send)).assertIsNotEnabled()
+            editor.performClick().assertIsFocused().assertTextEquals("")
+            compose.onNodeWithContentDescription(accept).assertIsDisplayed().performTouchInput {
+                click()
+            }
             editor.assertTextContains(prompt)
             compose.onNodeWithContentDescription(accept).assertDoesNotExist()
             desc(compose.activity.getString(UiR.string.composer_send)).assertIsDisplayed()

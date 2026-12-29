@@ -494,6 +494,8 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 host.stopping = false
                 host.followup = "Next step"
             }
+            desc(str(R.string.composer_accept_followup)).assertDoesNotExist()
+            tag("message_input").performClick()
             desc(str(R.string.composer_accept_followup)).assertIsDisplayed().assertIsEnabled()
 
             // changeModel opens the model page and suspends activeEditor while covered.

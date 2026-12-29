@@ -26,14 +26,6 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    // A retired Project filter must never widen to the whole workspace. Remove
-    // after web (>= 0.1372.0) and iOS (>= 0.139.0) floors exclude old clients (#60508).
-    if (query.projectId) {
-      return {
-        status: 200 as const,
-        body: { projectId: query.projectId, artifacts: [], nextCursor: null },
-      };
-    }
     const result = await set(
       listArtifactCatalog$,
       { ...query, orgId: auth.orgId, userId: auth.userId },

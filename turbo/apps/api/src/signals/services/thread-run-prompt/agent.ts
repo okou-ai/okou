@@ -26,17 +26,13 @@ export function agentInstructions(
   limited: boolean,
   contextType: PickedThreadInputEvent["contextType"],
 ) {
-  const tableGuidance =
-    (contextType === "web" || contextType === "agent_run") &&
-    "Use tables only when readers need to compare or look up information and cells contain short values or phrases.";
   return {
     agentIdentity: OKOU_IDENTITY_PROMPT,
     executionLimit: buildExecutionTimeLimitPrompt(),
     tools: [
       buildAgentToolsPrompt(tools),
-      tableGuidance,
       (contextType === "web" || contextType === "agent_run") &&
-        "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
+        "Use tables only when readers need to compare or look up information and cells contain short values or phrases. Consider html-preview when visuals make data patterns, abstract concepts or spatial relationships much clearer. See okou run context.",
       PERSONAL_SCOPE_PROMPT,
       limited &&
         `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Offer ${FREE_PRESENTATION_SLIDE_LIMIT} and return okou upgrade pro --presentation-limit URL.`,

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -79,7 +80,7 @@ fun BankingAccessSheet(
                 val allowLabel = stringResource(BankingR.string.banking_allow)
                 val savingLabel = stringResource(UiR.string.settings_saving)
                 val sendingLabel = stringResource(UiR.string.composer_sending)
-                val continueLabel = stringResource(UiR.string.conversation_action_continue)
+                val continueLabel = stringResource(CardsR.string.conversation_action_continue)
                 ConversationApprovalActions {
                     OkouActionButton(
                         label =
