@@ -717,33 +717,92 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
         }
 
     @Test
-    fun serviceReadbackStillFailsAfterGrantingAnotherConnection() = runFixture { fixture ->
-        val connection = noFollowupRequest("connection").copy(deviceId = deviceB)
-        val grant = SuspendGate()
+    fun queuedRefreshRemovesASiblingWhileAnOlderServiceReadbackIsPending() = runFixture { fixture ->
+        val readback = SuspendGate()
         val last = SuspendGate()
-        fixture.beforeGrant = grant::hold
         fixture.readDirectory = {
-            directorySnapshot(
-                execDevice(cardA.deviceId, "Device A", WireAction.ASK),
-                RemoteDeviceDirectoryEntry(deviceB, "Device B", accessAllowed = false),
-            )
-        }
-        completeOnExit(grant.release, last.release) {
-            fixture.activate(cardA, connection)
-            fixture.readDirectory = {
-                if (fixture.directoryReads == 4) last.hold()
-                throw httpError(429, retryAfter = 0)
+            when (fixture.directoryReads) {
+                1 -> pendingDirectory()
+                2 -> {
+                    readback.hold()
+                    afterFirstApproval(WireAction.ASK)
+                }
+                3,
+                4 -> throw httpError(429, retryAfter = 0)
+                5 -> {
+                    last.hold()
+                    afterFirstApproval(WireAction.ASK)
+                }
+                else -> directorySnapshot(execDevice(cardA.deviceId, "Device A", WireAction.ALLOW))
             }
-            fixture.allow(connection, cardA)
+        }
+        completeOnExit(readback.release, last.release) {
+            fixture.activate(cardA, cardB)
+            fixture.allow(cardA)
+            assertTrue(readback.started.isCompleted)
+            fixture.emitDirectoryChange()
             assertTrue(last.started.isCompleted)
-            runStep { grant.release.complete(Unit) }
+            fixture.emitDirectoryChange()
+            runStep { last.release.complete(Unit) }
+            assertEquals(Status.Unavailable, fixture.status(cardB))
         }
         runCurrent()
 
-        assertEquals(Status.Allowed, fixture.status(connection))
-        assertTrue(fixture.state(cardA).directoryFailed)
-        assertFalse(fixture.state(cardA).canAllow)
-        assertTrue(fixture.sends.isEmpty())
+        assertEquals(6, fixture.directoryReads)
+        assertEquals(Status.Unavailable, fixture.status(cardB))
+        assertFalse(fixture.state(cardB).canAllow)
+        assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
+    }
+
+    @Test
+    fun olderServiceReadbackCannotReviveAPausedApprovalAfterReentry() = runTest {
+        for (cancel in listOf(false, true)) {
+            withFixture { fixture ->
+                val readback = SuspendGate()
+                val verification = SuspendGate()
+                val last = SuspendGate()
+                fixture.readDirectory = {
+                    when (fixture.directoryReads) {
+                        1 -> pendingDirectory()
+                        2 -> {
+                            readback.hold()
+                            afterFirstApproval(WireAction.ASK)
+                        }
+                        else -> {
+                            if (fixture.directoryReads == 5) last.hold()
+                            throw httpError(429, retryAfter = 0)
+                        }
+                    }
+                }
+                completeOnExit(readback.release, verification.release, last.release) {
+                    fixture.activate(cardA, cardB)
+                    fixture.allow(cardA)
+                    assertTrue(readback.started.isCompleted)
+                    fixture.reverify = verification::hold
+                    fixture.allow(cardB)
+                    assertTrue(verification.started.isCompleted)
+                    fixture.model.deactivate(cardA)
+                    fixture.model.deactivate(cardB)
+                    fixture.activate(cardB)
+                    assertTrue(last.started.isCompleted)
+                    if (cancel) fixture.model.deactivate(cardB)
+                    runStep { last.release.complete(Unit) }
+                    runStep { readback.release.complete(Unit) }
+                    runStep { verification.release.complete(Unit) }
+                }
+                runCurrent()
+
+                assertEquals(listOf(cardA.deviceId), fixture.serviceGrants.map { it.first })
+                assertEquals(5, fixture.directoryReads)
+                assertEquals(!cancel, fixture.state(cardB).directoryFailed)
+                assertFalse(fixture.state(cardB).canAllow)
+
+                fixture.readDirectory = { afterFirstApproval(WireAction.ASK) }
+                if (cancel) fixture.activate(cardB) else fixture.emitDirectoryChange()
+                assertTrue(fixture.state(cardB).canAllow)
+                assertEquals(1, fixture.serviceGrants.size)
+            }
+        }
     }
 
     @Test

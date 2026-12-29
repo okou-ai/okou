@@ -450,132 +450,6 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertEquals(1, fixture.grants.size)
     }
 
-    @Test
-    fun queuedReadRemovesAnotherDeviceWithoutRevertingAConcurrentGrant() = runFixture { fixture ->
-        val card = noFollowupRequest()
-        val other = card.copy(deviceId = "other", actionId = "other-action")
-        val device = fixture.directory("Desktop").devices.single()
-        val both = directorySnapshot(device, device.copy(id = other.deviceId))
-        val grant = SuspendGate()
-        val last = SuspendGate()
-        val followUp = SuspendGate()
-        fixture.beforeGrant = grant::hold
-        fixture.readDirectory = {
-            when (fixture.directoryReads) {
-                1 -> both
-                2,
-                3 -> throw httpError(429, retryAfter = 0)
-                4 -> {
-                    last.hold()
-                    both
-                }
-                else -> {
-                    followUp.hold()
-                    directorySnapshot(device)
-                }
-            }
-        }
-        completeOnExit(grant.release, last.release, followUp.release) {
-            fixture.activate(card, other)
-            assertTrue(fixture.state(other).canAllow)
-            fixture.allow(card)
-            fixture.emitDirectoryChange()
-            assertTrue(last.started.isCompleted)
-            fixture.emitDirectoryChange()
-            runStep { last.release.complete(Unit) }
-            assertTrue(followUp.started.isCompleted)
-            runStep { grant.release.complete(Unit) }
-            assertFalse(fixture.state(other).canAllow)
-        }
-        runCurrent()
-
-        assertEquals(5, fixture.directoryReads)
-        assertEquals(Status.Allowed, fixture.status(card))
-        assertEquals(Status.Unavailable, fixture.status(other))
-        assertFalse(fixture.state(other).canAllow)
-
-        fixture.emitDirectoryChange()
-        assertTrue(fixture.state(card).canAllow)
-    }
-
-    @Test
-    fun grantCannotEnableAnotherCardWhenItsReentryReadFailsOrIsCancelled() = runTest {
-        for (cancel in listOf(false, true)) {
-            withFixture { fixture ->
-                val card = noFollowupRequest()
-                val other = card.copy(deviceId = "other", actionId = "other-action")
-                val device = fixture.directory("Desktop").devices.single()
-                fixture.readDirectory = {
-                    directorySnapshot(device, device.copy(id = other.deviceId))
-                }
-                val grant = SuspendGate()
-                val last = SuspendGate()
-                fixture.beforeGrant = grant::hold
-                completeOnExit(grant.release, last.release) {
-                    fixture.activate(card)
-                    fixture.allow(card)
-                    fixture.model.deactivate(card)
-                    fixture.readDirectory = {
-                        if (fixture.directoryReads == 4) {
-                            last.hold()
-                            if (cancel) throw CancellationException()
-                        }
-                        throw httpError(429, retryAfter = 0)
-                    }
-                    fixture.activate(other)
-                    assertTrue(last.started.isCompleted)
-                    runStep { grant.release.complete(Unit) }
-                }
-                runCurrent()
-
-                assertEquals(4, fixture.directoryReads)
-                assertEquals(Status.Allowed, fixture.status(card))
-                assertEquals(!cancel, fixture.state(other).directoryFailed)
-                assertFalse(fixture.state(other).canAllow)
-            }
-        }
-    }
-
-    @Test
-    fun grantKeepsOtherCardsDisabledAfterSyncDuringBackoff() =
-        grantDuringLastAttempt(syncAt = 1_000L)
-
-    @Test
-    fun grantKeepsOtherCardsDisabledAfterSyncDuringLastAttempt() =
-        grantDuringLastAttempt(syncAt = 18_000L)
-
-    private fun grantDuringLastAttempt(syncAt: Long) = runFixture { fixture ->
-        val card = noFollowupRequest()
-        val other = card.copy(deviceId = "other", actionId = "other-action")
-        val device = fixture.directory("Desktop").devices.single()
-        fixture.readDirectory = { directorySnapshot(device, device.copy(id = other.deviceId)) }
-        fixture.activate(card, other)
-        assertTrue(fixture.state(other).canAllow)
-
-        val grant = SuspendGate()
-        val last = SuspendGate()
-        completeOnExit(grant.release, last.release) {
-            fixture.beforeGrant = grant::hold
-            fixture.allow(card)
-            fixture.readDirectory = {
-                if (fixture.directoryReads == 4) last.hold()
-                throw httpError(429, retryAfter = 9)
-            }
-            fixture.emitDirectoryChange()
-            fixture.advance(syncAt)
-            fixture.emitDirectoryChange()
-            fixture.advance(18_000L - syncAt)
-            assertTrue(last.started.isCompleted)
-            runStep { grant.release.complete(Unit) }
-        }
-        runCurrent()
-
-        assertEquals(4, fixture.directoryReads)
-        assertEquals(Status.Allowed, fixture.status(card))
-        assertTrue(fixture.state(other).directoryFailed)
-        assertFalse(fixture.state(other).canAllow)
-    }
-
     private fun assertAllowedAndSent(fixture: Fixture, request: RemoteDeviceRequest) {
         assertEquals(Status.Allowed, fixture.status(request))
         assertEquals(Followup.Sent, fixture.followup(request))
@@ -1183,6 +1057,8 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
     @Test
     fun lastDirectoryFailureSettlesDespiteQueuedChanges() = runFixture { fixture ->
+        val card = serviceRequest()
+        fixture.setExecPolicy()
         val times = mutableListOf<Long>()
         val lastAttempt = SuspendGate()
         fixture.readDirectory = {
@@ -1192,7 +1068,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         }
 
         completeOnExit(lastAttempt.release) {
-            fixture.activate(request)
+            fixture.activate(card)
             fixture.advance(1_000L)
             fixture.emitDirectoryChange()
             fixture.advance(17_000L)
@@ -1202,19 +1078,23 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         runCurrent()
 
         assertEquals(listOf(0L, 9_000L, 18_000L), times)
-        assertTrue(fixture.state(request).directoryFailed)
+        assertTrue(fixture.state(card).directoryFailed)
 
         fixture.advance(1_000L)
-        fixture.setDirectory("Recovered")
+        fixture.readDirectory = {
+            fixture.directory("Recovered", services = fixture.servicePolicies)
+        }
         fixture.emitDirectoryChange()
         assertEquals(4, fixture.directoryReads)
-        assertEquals("Recovered", fixture.state(request).deviceName)
-        assertTrue(fixture.state(request).canAllow)
+        assertEquals("Recovered", fixture.state(card).deviceName)
+        assertTrue(fixture.state(card).canAllow)
     }
 
     @Test
     fun changesDuringTheLastAttemptKeepGrantsDisabledUntilOneFollowUpSettles() =
         runFixture { fixture ->
+            val card = serviceRequest()
+            fixture.setExecPolicy()
             val times = mutableListOf<Long>()
             val retry = SuspendGate()
             val followUp = SuspendGate()
@@ -1226,22 +1106,22 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     3 -> retry.hold()
                     else -> followUp.hold()
                 }
-                fixture.directory("Desktop ${times.size}")
+                fixture.directory("Desktop ${times.size}", services = fixture.servicePolicies)
             }
             completeOnExit(retry.release, followUp.release) {
-                fixture.activate(request)
+                fixture.activate(card)
                 fixture.advance(18_000L)
                 assertTrue(retry.started.isCompleted)
                 repeat(2) { fixture.emitDirectoryChange() }
                 runStep { retry.release.complete(Unit) }
                 assertTrue(followUp.started.isCompleted)
                 assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
-                assertFalse(fixture.state(request).canAllow)
+                assertFalse(fixture.state(card).canAllow)
             }
             runCurrent()
             assertEquals(listOf(0L, 9_000L, 18_000L, 18_000L), times)
-            assertEquals("Desktop 4", fixture.state(request).deviceName)
-            assertTrue(fixture.state(request).canAllow)
+            assertEquals("Desktop 4", fixture.state(card).deviceName)
+            assertTrue(fixture.state(card).canAllow)
         }
 
     @Test

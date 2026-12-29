@@ -177,12 +177,8 @@ class RemoteDeviceActionModel(
         val directoryStatus: DirectoryStatus = DirectoryStatus.Initial,
         val evaluatedAt: Instant = Instant.DISTANT_PAST,
         val entries: Map<Pair<String, String>, Entry> = emptyMap(),
-        val lastDirectoryEpoch: Long = 0L,
-        val connectionEpochs: Map<String, Long> = emptyMap(),
+        val lastPublishedEpoch: Long = 0L,
     ) {
-        val lastPublishedEpoch: Long
-            get() = maxOf(lastDirectoryEpoch, connectionEpochs.values.maxOrNull() ?: 0L)
-
         fun entryFor(request: RemoteDeviceRequest): Entry? =
             entries[request.key]?.takeIf { it.request == request }
 
@@ -204,6 +200,8 @@ class RemoteDeviceActionModel(
             canRead = ::hasVisibleRequest,
             onStart = { mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) } },
             read = {
+                // Re-entry also needs a fresh directory, even if this request is cancelled.
+                invalidatedThrough = directoryEpoch.get()
                 activeDirectoryReadEpoch = directoryEpoch.incrementAndGet()
                 remoteDevices.remoteDeviceDirectory()
             },
@@ -351,22 +349,9 @@ class RemoteDeviceActionModel(
     private fun publishDirectory(epoch: Long, directory: RemoteDeviceDirectorySnapshot): Snapshot {
         val now = clock.now()
         return mutable.updateAndGet { snapshot ->
-            if (epoch < snapshot.lastDirectoryEpoch) return@updateAndGet snapshot
-            // An approval confirms only its own connection. Keep the read for all other devices.
-            val newer = snapshot.connectionEpochs.filterValues { it > epoch }
-            val devices = directory.devices.associateByTo(mutableMapOf()) { it.id }
-            for (id in newer.keys) {
-                val confirmed = snapshot.devices.getValue(id)
-                devices[id] =
-                    devices[id]?.copy(
-                        displayName = confirmed.displayName,
-                        accessAllowed = confirmed.accessAllowed,
-                        accessExpiresAt = confirmed.accessExpiresAt,
-                    ) ?: confirmed
-            }
+            if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
             snapshot.copy(
-                devices = devices,
-                connectionEpochs = newer,
+                devices = directory.devices.associateBy { it.id },
                 // An older read can reconcile a grant without clearing a later change or failure.
                 directoryStatus =
                     when {
@@ -375,38 +360,32 @@ class RemoteDeviceActionModel(
                         else -> DirectoryStatus.Ready
                     },
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                lastDirectoryEpoch = epoch,
+                lastPublishedEpoch = epoch,
             )
         }
     }
-
-    // A single-device grant cannot settle a refresh, even if it completed more recently.
-    private fun Snapshot.coversDirectoryRead(epoch: Long) =
-        lastDirectoryEpoch >= epoch && lastDirectoryEpoch > invalidatedThrough
 
     private fun failDirectoryRead(denied: Boolean) {
         val epoch = checkNotNull(activeDirectoryReadEpoch)
         val now = clock.now()
         mutable.update { snapshot ->
-            if (snapshot.coversDirectoryRead(epoch)) return@update snapshot
+            if (snapshot.lastPublishedEpoch > invalidatedThrough) return@update snapshot
             snapshot.copy(
                 devices = if (denied) emptyMap() else snapshot.devices,
-                connectionEpochs = if (denied) emptyMap() else snapshot.connectionEpochs,
                 directoryStatus = DirectoryStatus.Failed,
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                lastDirectoryEpoch = maxOf(snapshot.lastDirectoryEpoch, epoch),
+                lastPublishedEpoch = maxOf(snapshot.lastPublishedEpoch, epoch),
             )
         }
     }
 
     private fun finishDirectoryRead() {
-        val epoch = activeDirectoryReadEpoch
         activeDirectoryReadEpoch = null
         val visible = scope.isActive && hasVisibleRequest()
         mutable.update { snapshot ->
             if (snapshot.directoryStatus != DirectoryStatus.Loading) return@update snapshot
             // Cancellation also finishes the burst. Only a published result can enable grants.
-            val ready = visible && epoch != null && snapshot.coversDirectoryRead(epoch)
+            val ready = visible && snapshot.lastPublishedEpoch > invalidatedThrough
             snapshot.copy(
                 directoryStatus = if (ready) DirectoryStatus.Ready else DirectoryStatus.Initial,
             )
@@ -426,45 +405,44 @@ class RemoteDeviceActionModel(
                 }
             } catch (failure: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                val denied = failure.isAuthorizationLostFailure()
+                val clearCached = failure.isAuthorizationLostFailure()
                 val backgroundActive = directoryRead.running && hasVisibleRequest()
                 val olderBackgroundActive = activeDirectoryReadEpoch.let {
                     it != null && it < epoch
                 }
                 val updated = mutable.updateAndGet { snapshot ->
                     when {
-                        epoch < snapshot.lastDirectoryEpoch -> snapshot
-                        denied && epoch >= snapshot.lastPublishedEpoch ->
+                        epoch < snapshot.lastPublishedEpoch -> snapshot
+                        clearCached ->
                             snapshot.copy(
                                 devices = emptyMap(),
-                                connectionEpochs = emptyMap(),
                                 directoryStatus = DirectoryStatus.Failed,
-                                lastDirectoryEpoch = epoch,
+                                lastPublishedEpoch = epoch,
                             )
                         backgroundActive -> snapshot
                         else ->
                             snapshot.copy(
                                 directoryStatus = DirectoryStatus.Failed,
-                                lastDirectoryEpoch = epoch,
+                                lastPublishedEpoch = epoch,
                             )
                     }
                 }
-                if (denied && updated.lastPublishedEpoch == epoch) {
+                if (clearCached && updated.lastPublishedEpoch == epoch) {
                     if (olderBackgroundActive) directoryRead.cancel()
                     syncHostPresence()
-                } else if (olderBackgroundActive && epoch >= updated.lastDirectoryEpoch) {
+                } else if (olderBackgroundActive && epoch >= updated.lastPublishedEpoch) {
                     directoryRead.refresh()
                 }
                 reportSessionFailure(failure)
                 val supersededReady =
-                    !denied &&
-                        epoch < updated.lastDirectoryEpoch &&
+                    !clearCached &&
+                        epoch < updated.lastPublishedEpoch &&
                         updated.directoryStatus != DirectoryStatus.Failed
                 return if (supersededReady) updated.devices else null
             }
         currentCoroutineContext().ensureActive()
         val updated = publishDirectory(epoch, fetched)
-        if (updated.lastDirectoryEpoch == epoch) {
+        if (updated.lastPublishedEpoch == epoch) {
             syncHostPresence(refresh = true)
             return updated.devices
         }
@@ -557,7 +535,7 @@ class RemoteDeviceActionModel(
                     snapshot.copy(
                         devices = snapshot.devices + (confirmed.id to updated),
                         evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                        connectionEpochs = snapshot.connectionEpochs + (confirmed.id to epoch),
+                        lastPublishedEpoch = maxOf(snapshot.lastPublishedEpoch, epoch),
                     )
                 }
                 onDirectoryChanged()
