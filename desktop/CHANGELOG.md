@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.65.0](https://github.com/okou-ai/okou/compare/desktop-v1.64.0...desktop-v1.65.0) (2026-12-29)
+
+
+### Features
+
+* **mcp:** guide new hosts through okou-node login and install ([#61010](https://github.com/okou-ai/okou/issues/61010)) ([9824bba](https://github.com/okou-ai/okou/commit/9824bba0abd3b281dbc08f1642353c1693eb7dab))
+
+
+### Bug Fixes
+
+* **desktop:** open connector oauth in the default browser ([#61006](https://github.com/okou-ai/okou/issues/61006)) ([9156a00](https://github.com/okou-ai/okou/commit/9156a003ab1d4441936b07dcda431404f64ee3cd))
+* **desktop:** show the native mac menu bar in chat ([#61095](https://github.com/okou-ai/okou/issues/61095)) ([a653e90](https://github.com/okou-ai/okou/commit/a653e900919ac7f4dac36ecaaf869270b6f4a8ef))
+* **desktop:** switch workspaces and sign out from chat menus ([#61052](https://github.com/okou-ai/okou/issues/61052)) ([ae3f3a7](https://github.com/okou-ai/okou/commit/ae3f3a702f2e3dc6eb631b9b39d07f5282305e3c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.64.0](https://github.com/okou-ai/okou/compare/desktop-v1.63.0...desktop-v1.64.0) (2026-12-29)
 
 
