@@ -91,12 +91,21 @@ Show Projects first, then a hairline with `8` units above and below if
 ungrouped chats follow. Within each group place pinned chats first, with no
 divider. Status, unread and draft changes leave the order intact.
 
-Use the [Inbox row layout and mark priority](../shared/components.md#list-rows-and-segmented-lists),
-[working spinner](../shared/motion.md#shared-rhythmic-timings-and-clocks) and
-[live title transition](../shared/motion.md#in-place-transitions). Untitled and
-provisional rows read `New chat`. Split the [status emoji](#chat-status) from
-the title. Use `bell-off`, `pencil` and `pin` for muted, draft and pinned.
-Expose every applicable state even when only one mark fits.
+Use [standard list rows](../shared/components.md#list-rows-and-segmented-lists),
+the [working spinner](../shared/motion.md#shared-rhythmic-timings-and-clocks),
+and [live title transition](../shared/motion.md#in-place-transitions). Both
+platforms share one row layout (`10`-unit horizontal gaps): a `22`-unit status
+column (always present on Android; on iOS collapsing only when no chat in that
+section carries a status emoji and no Projects appear beside it—holding the
+chat's title status emoji, or a quiet `message-circle` glyph when none is set
+so titles share one leading edge), one `Body` (`17`) title line (medium weight
+when unread), and one trailing mark centered in a `20`-unit column showing the
+highest-priority active state (`working` > `muted` > `unread` > `draft` >
+`pinned`, using `20`-unit `QuietMark` icons and an `8`-unit `Running` unread
+dot; screen readers announce all active states in that order even when only one
+mark fits). Untitled and provisional rows read `New chat`. Split the
+[status emoji](#chat-status) from the title, and use `bell-off`, `pencil`, and
+`pin` for muted, draft, and pinned.
 
 - Tap a Project to toggle it. Keep its title regular and show a muted
   `Archived` caption when applicable. Its `folder` opens to `folder-open` as

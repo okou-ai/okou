@@ -40,10 +40,12 @@ feedback unless explicitly specified here or in
     to touch clears navigation outlines and keyboard candidate highlights
     without disturbing selection, search matches, hover, editor focus, or
     accessibility focus. Returning from overlays/actions always restores scroll
-    position, and restores trigger focus only when keyboard or D-pad mode is
-    active when the trigger is ready (waiting if briefly disabled; canceling if
-    gone or focus moves elsewhere, including another pane; never replaying later
-    on mode switch).
+    position, and restores trigger focus once the last modal closes and the
+    original window regains focus when keyboard or D-pad mode is active at the
+    moment the trigger is ready (existing focus behind the modal does not cancel
+    that return; wait if briefly disabled, cancel if gone or if the user moves
+    focus elsewhere, including another pane, and never replay later on mode
+    switch).
   - **Disabled row content:** Shared settings, switch, and single-choice rows
     use `38%` `OnSurface` for disabled text, icons, and marks while keeping row
     surfaces and decorative placeholders; switches keep Material 3 disabled
@@ -278,7 +280,8 @@ flush with prose; on iOS, `36pt` tall × `44pt` wide minimum target with `16pt`
     button side padding, full-dialog scroll).
   - **iOS:** Native anchored confirmation dialogs for destructive prompts;
     single-field renames/creations use native alerts (one field, Cancel,
-    neutral-tinted preferred Save disabled while empty or over limit).
+    neutral-tinted preferred Save—ink in light, mid-gray in dark—disabled while
+    empty or over limit).
 
 ## Outlined fields, forms, and mixed form sheets
 
