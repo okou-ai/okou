@@ -1015,6 +1015,71 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
+  it("accepts personal and project skills only from the current Desktop endpoint", async () => {
+    signInDesktop(createBddApi(context).user());
+    const headers = sessionHeaders;
+    const v3 = deviceHost();
+    const host = sessionHosts();
+    const body = runtimeBody();
+    const register = async () => {
+      const { transport } = makeIrohTransport(body.installationId);
+      const registration = await accept(
+        v3.register({
+          headers,
+          body: {
+            ...body,
+            irohTransport: { ...transport, endpointRegistration: true },
+          },
+        }),
+        [200],
+      );
+      return registration.body;
+    };
+    const previous = await register();
+    const { hostId } = previous;
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const workspaceId = v7({ msecs: nowDate().getTime() });
+    await accept(
+      projects.create({
+        headers,
+        body: {
+          id: workspaceId,
+          eventId: workspaceId,
+          name: "Dev",
+          path: "/dev",
+          connectionId: hostId,
+        },
+      }),
+      [201],
+    );
+    const current = await register();
+    const params = { hostId };
+    for (const [endpointId, skillsHash, status] of [
+      [current.endpointId, "current", 200],
+      [previous.endpointId, "stale", 409],
+    ] as const) {
+      const skills = { endpointId, skillsHash, skills: [] };
+      await accept(host.syncPersonalSkills({ headers, params, body: skills }), [
+        status,
+      ]);
+      await accept(
+        host.syncWorkspaceSkills({
+          headers,
+          params: { hostId, workspaceId },
+          body: skills,
+        }),
+        [status],
+      );
+    }
+    const listed = await accept(host.workspaces({ headers, params }), [200]);
+    expect(listed.body).toMatchObject({
+      personalSkillsHash: "current",
+      workspaces: [{ id: workspaceId, skillsHash: "current" }],
+    });
+  });
+
   it("uses one host generation across v3 and installed Desktop routes", async () => {
     const desktop = createBddApi(context).user();
     signInDesktop(desktop);

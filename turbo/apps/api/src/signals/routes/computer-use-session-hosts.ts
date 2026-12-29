@@ -728,16 +728,13 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
     pathParamsOf(route),
     bodyResultOf(route),
     async ({ set }, { auth, params, body }, signal) => {
-      const host = await set(
-        resolveComputerUseHost$,
-        {
-          connectionId: params.connectionId,
-          connectionGeneration: body.connectionGeneration,
-          endpointId: body.endpointId,
-          ...auth.identity,
-        },
-        signal,
-      );
+      const authority = {
+        connectionId: params.connectionId,
+        connectionGeneration: body.connectionGeneration,
+        endpointId: body.endpointId,
+        ...auth.identity,
+      };
+      const host = await set(resolveComputerUseHost$, authority, signal);
       signal.throwIfAborted();
       if (!host || host.hostKind === "android") {
         return invalidConnection;
@@ -746,14 +743,16 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         syncOwnedSkills$,
         {
           ...params,
-          orgId: auth.identity.orgId,
-          userId: auth.identity.userId,
+          ...authority,
           skillsHash: body.skillsHash,
           skills: body.skills,
         },
         signal,
       );
       signal.throwIfAborted();
+      if (result.status === "invalid_connection") {
+        return invalidConnection;
+      }
       if (result.status === "not_found") {
         return notFound(
           kind === "personal"

@@ -498,7 +498,6 @@ public actor HostRuntime {
         }
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
         await publish()
-        if !pendingStateRefresh { return }
       } catch is CancellationError { return } catch {
         guard running, generation == current else { return }
         if await rejectAuthentication(error) { return }
@@ -507,8 +506,10 @@ public actor HostRuntime {
         stateDiagnostics.failed(error: error, requests: operation.requests, retryDelay: 0, operation: operation)
         state.lastError = error.localizedDescription
         await publish()
-        return
       }
+      // A replacement child may have announced itself during the previous request.
+      // Only a new observation or relay refresh can schedule another pass.
+      if !pendingStateRefresh { return }
     }
   }
   private func rejectAuthentication(_ error: Error) async -> Bool {
