@@ -134,6 +134,7 @@ struct ForYouSuggestionView: View {
 struct ForYouAutomationView: View {
   let event: ForYouAutomation
   let confirmation: ForYouStore.EnabledReminder?
+  let pendingAction: ForYouStore.Action?
   /// The height the deck gives the card's content, or none to take its own.
   var height: CGFloat?
   let enable: () -> Void
@@ -153,16 +154,34 @@ struct ForYouAutomationView: View {
     } actions: {
       HStack(spacing: OkouSpace.sm) {
         if confirmation == nil {
-          Button("Enable", action: enable)
-            .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
+          button("Enable", for: .enableAutomation, action: enable)
             .accessibilityIdentifier("for-you-enable")
         }
-        Button("Dismiss", action: dismiss)
-          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
+        button("Dismiss", for: .dismissEvent, action: dismiss)
           .accessibilityIdentifier("for-you-event-dismiss")
       }
     }
     .foregroundStyle(OkouColor.foreground)
+  }
+
+  private func button(
+    _ title: LocalizedStringKey, for operation: ForYouStore.Action, action: @escaping () -> Void
+  ) -> some View {
+    let primary = operation == .enableAutomation
+    let pending = pendingAction == operation
+    return Button(action: action) {
+      Text(title)
+        .opacity(pending ? 0 : 1)
+        .overlay {
+          if pending {
+            ProgressView().controlSize(.small)
+              .tint(primary ? OkouColor.primaryForeground : OkouColor.foreground)
+          }
+        }
+    }
+    .buttonStyle(OkouButtonStyle(isPrimary: primary, isCompact: true))
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(pending ? Text("Working") : Text(""))
   }
 
   private var heading: some View {

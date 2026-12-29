@@ -67,6 +67,63 @@ final class ForYouAutomationTests: XCTestCase {
       api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id), .dismiss(card.id)])
   }
 
+  func testConfirmedReminderReturnsAfterHigherPriorityCardsLeave() async throws {
+    let api = AutomationReminderAPI()
+    api.dismissStatus = 503
+    let feed = await open(api).forYou
+    let card = try XCTUnwrap(feed.current)
+    await feed.enableAutomation(card)
+
+    api.showExpiringCredits = true
+    await feed.beginVisit()
+    XCTAssertEqual(feed.cards.count, 5)
+    XCTAssertFalse(feed.cards.contains { $0.id == card.id })
+    XCTAssertNil(feed.deck.enabledReminder)
+
+    api.showExpiringCredits = false
+    await feed.beginVisit()
+    let returned = try XCTUnwrap(feed.current)
+    XCTAssertEqual(returned.id, card.id)
+    XCTAssertEqual(feed.deck.enabledReminder?.title, String(localized: "Automation enabled"))
+    await feed.enableAutomation(returned)
+    api.dismissStatus = 204
+    await feed.dismissEvent(returned)
+    XCTAssertNil(feed.current)
+    XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id)])
+  }
+
+  func testPendingActionStaysOnTheInitiatingButtonUntilDismissalSettles() async throws {
+    let api = AutomationReminderAPI()
+    let feed = await open(api).forYou
+    let card = try XCTUnwrap(feed.current)
+    let first = DraftRequest(expectation(description: "Dismiss after enabling"))
+    api.dismissal = first
+    api.dismissStatus = 503
+    defer { first.release() }
+    async let enable: Void = feed.enableAutomation(card)
+    await fulfillment(of: [first.sent], timeout: 3)
+    XCTAssertEqual(feed.deck.pendingAction, .enableAutomation)
+    await feed.dismissEvent(card)
+    first.release()
+    await enable
+    XCTAssertFalse(feed.busy)
+    XCTAssertNotNil(feed.deck.enabledReminder)
+
+    let retry = DraftRequest(expectation(description: "Retry dismissal"))
+    api.dismissal = retry
+    api.dismissStatus = 204
+    defer { retry.release() }
+    async let dismiss: Void = feed.dismissEvent(card)
+    await fulfillment(of: [retry.sent], timeout: 3)
+    XCTAssertEqual(feed.deck.pendingAction, .dismissEvent)
+    await feed.dismissEvent(card)
+    retry.release()
+    await dismiss
+    XCTAssertFalse(feed.busy)
+    XCTAssertNil(feed.current)
+    XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id)])
+  }
+
   func testRequiredUpdateDuringDismissalBlocksRetry() async throws {
     let api = AutomationReminderAPI()
     api.dismissStatus = 426
@@ -149,8 +206,10 @@ private final class AutomationReminderAPI {
   var eventID = storeEventID(1)
   var details = "Daily summary"
   var enabled = false
+  var showExpiringCredits = false
   var failEnable = false
   var dismissStatus = 204
+  var dismissal: DraftRequest?
   var refresh: DraftRequest?
   var requests: [Request] = []
 
@@ -160,6 +219,18 @@ private final class AutomationReminderAPI {
     if matchesChatRequest(
       request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
     {
+      if showExpiringCredits {
+        let reminders = (0..<5).map { index in
+          """
+          {"position":\(index),"item":{"type":"event","id":"\(storeEventID(20 + index))",
+          "state":{"status":"active"},
+          "content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":1,
+          "remainingCredits":10,"creditExpiresAt":"2026-09-17T1\(index):00:00.000Z"}}}
+          """
+        }
+        return .init(
+          body: "{\"items\":[],\"creditExpiryReminders\":[\(reminders.joined(separator: ","))]}")
+      }
       let body = """
         {"items":[{"type":"event","id":"\(eventID)","state":{"status":"active"},
         "content":{"eventType":"automation-disabled","automationId":"\(automationID)",
@@ -183,6 +254,7 @@ private final class AutomationReminderAPI {
     }
     if matchesChatRequest(request, method: "POST", path: "/api/feed/items/\(eventID)/dismiss") {
       requests.append(.dismiss(eventID))
+      await dismissal?.intercept()
       if dismissStatus == 204 { return .init(status: 204, body: "") }
       if dismissStatus == 404 { return try .accessFailure(404, message: "Already dismissed") }
       if dismissStatus == 426 { return try .accessFailure(426, message: "Update required") }

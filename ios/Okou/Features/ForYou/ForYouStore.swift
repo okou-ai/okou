@@ -14,7 +14,6 @@ final class ForYouStore {
   }
   /// Activation succeeded, but the reminder still needs dismissal. A later pause has a new ID.
   struct EnabledReminder: Equatable {
-    let id: String
     let title: String
     let message = String(localized: "Couldn’t dismiss this reminder. Try again.")
   }
@@ -73,7 +72,7 @@ final class ForYouStore {
     navigationState = Computed { try $0(deckState).navigationState }
   }
 
-  /// Clear transient feedback on entry. A reminder still in the deck keeps its confirmation.
+  /// Clear transient feedback on entry. Unsettled reminders keep their confirmations.
   func beginVisit() async {
     handled = []
     notice = nil
@@ -168,7 +167,7 @@ final class ForYouStore {
   private func resolveEvent(_ card: ForYouCard, enabling automation: ForYouAutomation?) async {
     // A delayed consent callback must still refer to the front card.
     guard current?.id == card.id else { return }
-    await perform {
+    await perform(automation == nil ? .dismissEvent : .enableAutomation) {
       eventRevision += 1
       notice = nil
       var confirmation: Notice?
@@ -184,7 +183,7 @@ final class ForYouStore {
         workspace?.reportWorkspaceFailure(error)
         guard workspace?.isClosed == false else { return }
         // Leaving the page during dismissal cannot undo the confirmed activation.
-        updateDeck { $0.enabledReminder = EnabledReminder(id: card.id, title: confirmation.text) }
+        updateDeck { $0.enabledReminders[card.id] = EnabledReminder(title: confirmation.text) }
         return
       }
       guard workspace?.isClosed == false else { return }
@@ -358,19 +357,20 @@ final class ForYouStore {
     if direction?.cardID == card.id { closeDirection() }
     updateDeck { deck in
       deck.cards.removeAll { $0.id == card.id }
+      deck.enabledReminders[card.id] = nil
       deck.position = min(deck.position, max(0, deck.cards.count - 1))
     }
     selections[card.id] = nil
     workspace?.requestRefresh(.forYou)
   }
 
-  private func perform(_ operation: () async throws -> Void) async {
+  private func perform(_ action: Action = .suggestion, _ operation: () async throws -> Void) async {
     guard !busy, workspace?.isClosed == false else { return }
     updateDeck {
-      $0.busy = true
+      $0.pendingAction = action
       $0.error = nil
     }
-    defer { busy = false }
+    defer { updateDeck { $0.pendingAction = nil } }
     do {
       try await operation()
     } catch is CancellationError {} catch {
@@ -382,6 +382,10 @@ final class ForYouStore {
 }
 
 extension ForYouStore {
+  enum Action: Equatable {
+    case suggestion, enableAutomation, dismissEvent
+  }
+
   enum NavigationState: Equatable {
     case empty, showingCard, busy
   }
@@ -393,14 +397,18 @@ extension ForYouStore {
     var position = 0
     var loaded = false
     var reflection: String?
-    var busy = false
+    var pendingAction: Action?
     var error: String?
     var notice: Notice?
-    var enabledReminder: EnabledReminder?
+    // The feed only returns the highest-priority cards. Absence from a page cannot confirm
+    // dismissal. Keep the result by event ID until dismissal succeeds or the workspace ends.
+    var enabledReminders: [String: EnabledReminder] = [:]
     var handled: [Handled] = []
     var direction: ForYouDirection?
 
     var current: ForYouCard? { cards.indices.contains(position) ? cards[position] : nil }
+    var enabledReminder: EnabledReminder? { current.flatMap { enabledReminders[$0.id] } }
+    var busy: Bool { pendingAction != nil }
 
     var navigationState: NavigationState {
       if busy { return .busy }
@@ -409,8 +417,9 @@ extension ForYouStore {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.cards == rhs.cards && lhs.position == rhs.position && lhs.loaded == rhs.loaded
-        && lhs.busy == rhs.busy && lhs.error == rhs.error && lhs.notice == rhs.notice
-        && lhs.enabledReminder == rhs.enabledReminder && lhs.reflection == rhs.reflection
+        && lhs.pendingAction == rhs.pendingAction && lhs.error == rhs.error
+        && lhs.notice == rhs.notice
+        && lhs.enabledReminders == rhs.enabledReminders && lhs.reflection == rhs.reflection
         && lhs.handled == rhs.handled && lhs.direction === rhs.direction
     }
   }
@@ -430,10 +439,7 @@ extension ForYouStore {
     get { deck.loaded }
     set { updateDeck { $0.loaded = newValue } }
   }
-  private(set) var busy: Bool {
-    get { deck.busy }
-    set { updateDeck { $0.busy = newValue } }
-  }
+  var busy: Bool { deck.busy }
   var error: String? {
     get { deck.error }
     set { updateDeck { $0.error = newValue } }
@@ -454,9 +460,6 @@ extension ForYouStore {
   private func updateDeck(_ change: (inout Deck) -> Void) {
     var next = deck
     change(&next)
-    if let reminder = next.enabledReminder, reminder.id != next.current?.id {
-      next.enabledReminder = nil
-    }
     guard next != deck else { return }
     do { try resources.store.set(deckState, next) } catch {
       preconditionFailure("Cannot publish the For you deck: \(error)")

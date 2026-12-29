@@ -388,7 +388,8 @@ struct ForYouView: View {
         })
     case .automation(let event):
       ForYouAutomationView(
-        event: event, confirmation: visit.enabledReminder, height: height,
+        event: event, confirmation: visit.enabledReminder, pendingAction: visit.pendingAction,
+        height: height,
         enable: {
           requireAIDataSharing { run { await store.enableAutomation(card) } }
         },
@@ -540,7 +541,7 @@ private struct ForYouHaptics: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sensoryFeedback(.success, trigger: deck.handled.count, condition: Self.grew)
-      .sensoryFeedback(.success, trigger: deck.enabledReminder?.id, condition: Self.appeared)
+      .sensoryFeedback(.success, trigger: deck.enabledReminders.count, condition: Self.grew)
       .sensoryFeedback(.error, trigger: deck.error, condition: Self.appeared)
   }
 
