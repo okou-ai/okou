@@ -86,16 +86,15 @@ final class ChatForkStore: Identifiable {
       voiceStorage: .ephemeral(), featureSwitches: models.featureSwitches,
       didFail: didFail, voiceCapture: voiceCapture,
       lifecycleTasks: lifecycleTasks, preservesFeedbackNotes: true)
-    let draftValue = composer.signals.value
+    let editorBlocks = composer.signals.blocks
     let uploadsValue = composer.attachments.value
     let voicePhase = composer.voice?.phaseValue ?? ComposerVoiceInputStore.idlePhase
     composerEdits = Computed { get in
-      let draft = try get(draftValue)
+      let blocks = try get(editorBlocks)
       let uploads = try get(uploadsValue)
       let recording = try get(voicePhase)
       return recording != .idle || uploads.hasAttachments
-        || !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        || draft.document.parts.contains { $0["type"]?.string == "voice" }
+        || blocks.contains { ComposerDraftRules.hasContent($0.content) }
     }
     let modelSettings = CCState.State(
       ChatModelSelectionStore(models: models, lifecycleTasks: lifecycleTasks))
@@ -121,8 +120,7 @@ final class ChatForkStore: Identifiable {
     }
   }
 
-  /// Typed text, files, voice clips or active/saved voice recordings in the fork's composer.
-  /// The source quote alone is not an edit.
+  /// Editor block content includes the user's note and excludes the prefilled quote.
   let composerEdits: Computed<Bool>
 
   var hasEdits: Bool {
