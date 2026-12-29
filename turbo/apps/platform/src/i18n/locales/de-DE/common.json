@@ -70,6 +70,12 @@
     "total": "Token insgesamt"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Alle Artefakte",
+      "gitChanges": "Git-Änderungen",
+      "openChat": "Halte {{modifier}} gedrückt und klicke in der Seitenleiste auf einen Chat, um ihn hier zu öffnen.",
+      "title": "Im rechten Bereich öffnen"
+    },
     "pwaNavigation": {
       "back": "Zurück",
       "backToChats": "Zurück zu Chats",

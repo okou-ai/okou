@@ -70,6 +70,12 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "すべてのアーティファクト",
+      "gitChanges": "Git の変更",
+      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
+      "title": "右パネルで開く"
+    },
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",

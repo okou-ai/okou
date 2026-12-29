@@ -70,6 +70,12 @@
     "total": "총 토큰 수"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "모든 아티팩트",
+      "gitChanges": "Git 변경 사항",
+      "openChat": "{{modifier}} 키를 누른 채 사이드바에서 채팅을 클릭하면 여기에 열립니다.",
+      "title": "오른쪽 패널에서 열기"
+    },
     "pwaNavigation": {
       "back": "뒤로",
       "backToChats": "채팅 목록으로 돌아가기",

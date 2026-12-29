@@ -70,6 +70,12 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "全部成果",
+      "gitChanges": "Git 变更",
+      "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
+      "title": "在右侧打开"
+    },
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",

@@ -70,6 +70,12 @@
     "total": "कुल टोकन"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "सभी आर्टिफ़ैक्ट",
+      "gitChanges": "Git के बदलाव",
+      "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
+      "title": "दाएँ पैनल में खोलें"
+    },
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",

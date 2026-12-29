@@ -70,6 +70,12 @@
     "total": "Total token"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Semua artefak",
+      "gitChanges": "Perubahan Git",
+      "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
+      "title": "Buka di panel kanan"
+    },
     "pwaNavigation": {
       "back": "Kembali",
       "backToChats": "Kembali ke obrolan",

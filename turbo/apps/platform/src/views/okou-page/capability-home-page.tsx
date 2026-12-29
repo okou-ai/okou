@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
@@ -243,11 +243,11 @@ function ChristmasOfferEntry() {
           </span>
           <span
             aria-hidden="true"
-            className="text-emerald-900/40 dark:text-sky-200/40"
+            className="text-emerald-900/40 dark:text-sky-200/40 @max-[28rem]/chat-header:hidden"
           >
             &middot;
           </span>
-          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75">
+          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75 @max-[28rem]/chat-header:sr-only">
             {t(($) => {
               return $.billing.christmasOffer.holiday;
             })}
@@ -656,14 +656,16 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <ChatPageHeader className="hidden justify-end gap-2 md:flex">
-          <ChristmasOfferEntry />
-          <GetStartedEntry
-            onCreate={(kind) => {
-              detach(openCapability(kind, pageSignal), Reason.DomCallback);
-            }}
-          />
-        </ChatPageHeader>
+        <ChatPageActions>
+          <div className="flex min-w-0 items-center gap-2">
+            <ChristmasOfferEntry />
+            <GetStartedEntry
+              onCreate={(kind) => {
+                detach(openCapability(kind, pageSignal), Reason.DomCallback);
+              }}
+            />
+          </div>
+        </ChatPageActions>
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>
