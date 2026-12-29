@@ -1,7 +1,5 @@
 import { randomInt } from "node:crypto";
-import { staffRolloutFingerprints } from "@okouai/core/feature-switch";
 import type { UserLocale } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { sql, type SQLWrapper } from "drizzle-orm";
 
 interface ReflectionLens {
@@ -245,17 +243,12 @@ export function buildReflectionInstruction(options: {
     .join("\n\n");
 }
 
-// Apply the same member override and staff default at admission, publication and read.
-const key = FeatureSwitchKey.ForYouReflection;
 export function reflectionEnabled(orgId: SQLWrapper, userId: SQLWrapper) {
   return sql`EXISTS (
-  SELECT 1
-  FROM org_members_metadata prefs LEFT JOIN user_feature_switches flags USING (org_id,user_id)
-  WHERE prefs.org_id=${orgId} AND prefs.user_id=${userId}
-    AND prefs.proactive_suggestions_enabled AND coalesce(
-    flags.switches -> ${key}::text = 'true'::jsonb,
-    encode(sha256(convert_to(prefs.org_id, 'UTF8')), 'hex') = ANY(${sql.param(staffRolloutFingerprints(key))}::text[])
-  ))`;
+    SELECT 1 FROM org_members_metadata prefs
+    WHERE prefs.org_id=${orgId} AND prefs.user_id=${userId}
+      AND prefs.proactive_suggestions_enabled
+  )`;
 }
 
 // Only publish the final marked block to the member. Keep the Learning

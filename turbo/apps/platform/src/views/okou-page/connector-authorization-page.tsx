@@ -1,3 +1,5 @@
+import { ScopeChanges } from "./components/settings/scope-review-modal.tsx";
+import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import {
   Button,
   buttonVariants,
@@ -23,7 +25,8 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const [request, confirm] = useLoadableSet(confirmConnectorAuthorization$);
-  const { pending, workspace, user } = details;
+  const { pending, workspace, user, selected, changes } = details;
+  const label = useConnectorAccountLabel();
   const { target, account, connector, source, authMethod, scopes } = pending;
   const adding = account.intent === "add";
   const popup = request.state === "hasData" ? request.data : undefined;
@@ -71,7 +74,12 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
         <p>
           {sourceLabel} · {authMethod}
         </p>
-        <p>{adding ? account.displayName : account.connectionId}</p>
+        {selected ? (
+          <p>{label(selected)}</p>
+        ) : (
+          adding && <p>{account.displayName}</p>
+        )}
+        {changes && <ScopeChanges scopeDiff={changes} />}
         {scopes.length > 0 && (
           <ul className="text-xs text-muted-foreground">
             {scopes.map((scope) => {

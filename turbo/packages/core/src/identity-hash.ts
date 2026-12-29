@@ -23,7 +23,7 @@ export function fnv1a(input: string): string {
  * grants that org access to every endpoint that uses `isStaffOrg` as an
  * authorization check. Treat changes with the same care as role grants.
  */
-export const STAFF_ORG_ID_FINGERPRINTS = [
+const STAFF_ORG_ID_FINGERPRINTS = [
   {
     // org_3ANttyrbWYJk6JKRSTRLEsbsDLe
     hash: "afce210e",

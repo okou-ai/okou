@@ -1,3 +1,8 @@
+import { buttonVariants } from "@okouai/ui";
+import {
+  connectGithubInstallation$,
+  githubIntegrationData$,
+} from "../../signals/okou-page/github.ts";
 import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { JSX } from "react";
@@ -19,6 +24,8 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
+  SettingsBackLink,
+  ConnectCheckingState,
   CenterText,
   ConnectBackLink,
   ConnectErrorAlert,
@@ -371,5 +378,94 @@ export function GithubConnectPage(): JSX.Element {
         detach(connectGithub(pageSignal), Reason.DomCallback);
       }}
     />
+  );
+}
+
+export function GithubSettingsPage() {
+  const { t } = useTranslation();
+  const data = useLoadable(githubIntegrationData$);
+  const [connecting, connect] = useLoadableSet(connectGithubInstallation$);
+  const signal = useGet(pageSignal$);
+  if (data.state === "loading") {
+    return (
+      <PageShell>
+        <ConnectCheckingState />
+      </PageShell>
+    );
+  }
+  if (data.state === "hasError") {
+    return (
+      <PageShell>
+        <GithubMark state="error" />
+        <CenterText
+          title={t(($) => {
+            return $.works.github.title;
+          })}
+          body={t(($) => {
+            return $.connectors.providerConnect.common.connectionFailed;
+          })}
+        />
+        <SettingsBackLink />
+      </PageShell>
+    );
+  }
+  const github = data.data;
+  if (github.isConnected) {
+    return (
+      <PageShell>
+        <GithubMark state="success" />
+        <CenterText
+          title={t(($) => {
+            return $.connectors.providerConnect.github.alreadyTitle;
+          })}
+          body={t(
+            ($) => {
+              return $.connectors.providerConnect.github.alreadyDescription;
+            },
+            {
+              account: githubUserLabel(
+                github.connectedGithubUsername ?? undefined,
+              ),
+            },
+          )}
+        />
+        <SettingsBackLink />
+      </PageShell>
+    );
+  }
+  return (
+    <PageShell>
+      <GithubMark />
+      <CenterText
+        title={t(($) => {
+          return $.connectors.providerConnect.github.connectTitle;
+        })}
+        body={t(($) => {
+          return !github.isInstalled && !github.installUrl
+            ? $.works.github.adminInstall
+            : $.works.channelExamples.github;
+        })}
+      />
+      {github.isInstalled ? (
+        <ConnectSubmitButton
+          connecting={connecting.state === "loading"}
+          onConnect={() => {
+            detach(connect(github.connectUrl, signal), Reason.DomCallback);
+          }}
+        />
+      ) : github.installUrl ? (
+        <a
+          className={buttonVariants({ className: "w-full" })}
+          href={github.installUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t(($) => {
+            return $.works.actions.connect;
+          })}
+        </a>
+      ) : null}
+      <SettingsBackLink />
+    </PageShell>
   );
 }

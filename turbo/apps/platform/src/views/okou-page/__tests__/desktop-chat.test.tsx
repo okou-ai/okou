@@ -7,6 +7,7 @@ import {
   openAccountMenu,
   setupAddAccountPage,
 } from "./sidebar-account-test-helpers.ts";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -135,6 +136,21 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
     });
   });
   context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, query, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      expect(query).toStrictEqual(target);
+      return respond(
+        200,
+        connectorAccountFixture(target, {
+          id: connectionId,
+          displayName: "Work GitHub",
+          isDefault: false,
+        }),
+      );
+    },
+  );
+  context.mocks.api(
     builtinConnectorOauthStartContract.start,
     ({ body, request, respond }) => {
       expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
@@ -165,6 +181,7 @@ test("Desktop returns delegated consent to the signed-in window and checks the r
     context,
     path: "/connectors/oauth/confirm?attemptId=" + attemptId,
   });
+  await screen.findByText("Work GitHub");
   click(await findButton("Reconnect"));
   await waitFor(() => {
     expect(open).toHaveBeenCalledWith(attemptId, authorizationUrl);

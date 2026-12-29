@@ -84,7 +84,9 @@ struct ComposerConnectorDetail: View {
         accountDestination = store.openAccounts(current, managesAccounts: true)
       } label: {
         HStack {
-          OkouRowLabel("Manage accounts", okouSymbol: "users")
+          OkouRowLabel(Text("Manage accounts", tableName: "Connectors")) {
+            OkouIcon("users", size: OkouIconSize.standard)
+          }
           Spacer(minLength: 0)
           Text("\(current.access.accounts.count)").foregroundStyle(OkouColor.mutedForeground)
           OkouIcon("chevron-right", size: OkouIconSize.inline)
@@ -146,17 +148,10 @@ struct ComposerConnectorDetail: View {
 
   private var facts: some View {
     VStack(spacing: 0) {
-      factRow("Status") {
-        HStack(spacing: OkouSpace.xs) {
-          if added {
-            OkouIcon("check", size: OkouIconSize.inline).foregroundStyle(OkouStatusColor.success)
-            Text("Connected")
-          } else {
-            Text("Not connected")
-          }
-        }
+      if !snapshot.connectors.contains(where: { $0.target.connectorSlug == connector.slug }) {
+        factRow("Status") { Text("Not connected") }
+        Divider()
       }
-      Divider()
       factRow("Category") { Text(ConnectorCategoryName.full(connector.category)) }
       if !connector.authMethods.isEmpty {
         Divider()

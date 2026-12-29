@@ -2141,7 +2141,15 @@
           "name": "Invite your team",
           "unit": "per member"
         },
+        "messaging": {
+          "description": "Choose one to earn the reward once. iMessage credits go to you. Slack credits go to your workspace.",
+          "name": "Add to iMessage or Slack"
+        },
         "pendingState": "{{amount}} pending",
+        "presentation": {
+          "action": "Create",
+          "name": "Create a presentation"
+        },
         "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
@@ -2152,6 +2160,10 @@
         "streak": "{{amount}}-day streak",
         "title": "Get more credits",
         "toGo": "{{amount}} to go",
+        "website": {
+          "action": "Build",
+          "name": "Build a website"
+        },
         "workflow": {
           "action": "Build",
           "description": "Turn a repeat task into a reusable skill",
@@ -2185,6 +2197,14 @@
         "whatsOnYourMind": "What's on your mind, {{userName}}?",
         "whatsTheMove": "What's the move, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Message the bot to start a chat.",
+      "direct": "Send a message to {{assistantName}} to start a chat.",
+      "email": "Send or forward email to {{assistantName}}.",
+      "github": "Mention {{assistantName}} in an issue or pull request.",
+      "phone": "You can now receive and reply to text alerts from {{assistantName}}.",
+      "team": "Mention {{assistantName}} in a channel or send a direct message."
     },
     "mail": {
       "attachmentAccessAction": "Allow and continue",
@@ -2404,7 +2424,9 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
+      "operationTitle": "Allow this action in {{connectorName}}?",
       "otherEndpoints": "other endpoints",
+      "toolTitle": "Allow this MCP tool in {{connectorName}}?",
       "unknown": "Unknown permission",
       "updateFailed": "Couldn't update permissions"
     },
@@ -3218,6 +3240,7 @@
       "actions": "Account actions",
       "addAccount": "Add account",
       "connected": "Connected",
+      "defaultChanged": "The default account changed. Refresh and review the account before continuing.",
       "disconnectAccount": "Disconnect account",
       "disconnectDescription": "Disconnecting this account from Okou won’t delete it. Chats using it will switch to the default account if one is available.",
       "disconnectDescriptionWithCount_one": "Disconnecting this account from Okou won’t delete it. {{count}} chat will switch to the default account if one is available.",
@@ -3230,8 +3253,10 @@
       },
       "fallbackUnnamed": "Unnamed account",
       "find": "Find accounts",
+      "googleWarning": "Google may show a security warning for this connection. Review the requested access before continuing.",
       "loading": "Loading accounts…",
       "loadMore": "Load more",
+      "manage": "Manage accounts",
       "managerTitle": "Manage {{connector}} accounts",
       "namePresets": {
         "company": "Company",

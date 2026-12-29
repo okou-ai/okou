@@ -1,5 +1,6 @@
 import {
   Button,
+  type ButtonProps,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -114,7 +115,11 @@ function SubscriptionProviderMarks() {
  * Auto on Okou credits, then the subscriptions that run on the member's own
  * plan. Once one is linked, the same slot becomes the model picker.
  */
-export function SubscriptionLinkingComposerMenu() {
+export function SubscriptionLinkingComposerMenu({
+  shape,
+}: {
+  readonly shape: ButtonProps["shape"];
+}) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
   const { title, plans, connect } = useConnectProvider("composer_model_slot");
@@ -142,6 +147,7 @@ export function SubscriptionLinkingComposerMenu() {
                     type="button"
                     variant="quiet"
                     size="sm"
+                    shape={shape}
                     className="group shrink-0 gap-1 px-2"
                     aria-label={label}
                   />

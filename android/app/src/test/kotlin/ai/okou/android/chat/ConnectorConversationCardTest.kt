@@ -218,13 +218,20 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             }
             val allow = hasText("Allow") and hasClickAction() and inApprovalSheet
             val scope = "This approval applies to the account across your chats in this workspace."
+            waitNode(card and hasText("Reconnect required", substring = true), 5_000)
+            node(card).assert(hasText("工作日历", substring = true))
+            node(allow).assertDoesNotExist()
+            assertTrue(fixture.memberApprovals.isEmpty())
+
+            // Restoring this account elsewhere makes the original approval available again.
+            fixture.expiredExactAccountId = null
+            emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
+            waitNode(card and hasText("Approve connector account", substring = true), 5_000)
             compose.openApproval("connector-conversation-card")
             waitNode(hasText("Continue") and hasClickAction() and inApprovalSheet, 5_000)
-            listOf("Google Calendar", "工作日历", "calendar@example.com", "Reconnect required")
-                .forEach {
-                    node(hasText(it, substring = true) and inApprovalSheet)
-                        .scrollAndAssertDisplayed()
-                }
+            listOf("Google Calendar", "工作日历", "calendar@example.com").forEach {
+                node(hasText(it, substring = true) and inApprovalSheet).scrollAndAssertDisplayed()
+            }
             text(scope).assertDoesNotExist()
             runBlocking {
                 fixture.service.setAccountPolicy(

@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1056.0](https://github.com/okou-ai/okou/compare/core-v8.1055.0...core-v8.1056.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add a resizable recents panel below the chat list ([#60963](https://github.com/okou-ai/okou/issues/60963)) ([07b9f02](https://github.com/okou-ai/okou/commit/07b9f02d0a6277169a6c22b1a3b11ac04c9d6b03))
+
 ## [8.1055.0](https://github.com/okou-ai/okou/compare/core-v8.1054.0...core-v8.1055.0) (2026-12-29)
 
 

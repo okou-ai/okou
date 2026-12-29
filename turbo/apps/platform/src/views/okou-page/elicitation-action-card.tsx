@@ -596,7 +596,12 @@ function ToolGrantCard({
         testId="elicitation-action-card"
         busy={loading || (locked && !decided)}
         icon={metadata?.icon ?? connectorCatalogIcon(slug)}
-        connectorName={name}
+        question={t(
+          ($) => {
+            return $.chat.permissions.toolTitle;
+          },
+          { connectorName: name },
+        )}
         description={<ChatActionCardFacts facts={[description, lifetime]} />}
         details={
           <>
@@ -880,6 +885,7 @@ function ToolGrantButtons({
 }) {
   // The answer being sent, or the last one that failed, keeps its duration.
   const chosen = useGet(form.draft$).duration;
+  const updateFieldValue = useSet(form.updateFieldValue$);
   const duration =
     parseUserPermissionGrantExpiresIn(
       typeof chosen === "string" ? chosen : null,
@@ -901,6 +907,9 @@ function ToolGrantButtons({
         <AllowDurationItems
           options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
           value={duration}
+          select={(value) => {
+            updateFieldValue("duration", value, false);
+          }}
           allow={allow}
         />
       }

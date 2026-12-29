@@ -91,6 +91,7 @@
   {"method":"PATCH","route":"/api/connector-accounts/:connectionId","target":"/api/connector-accounts/53000000-0000-4000-8000-000000000019","body":{"target":{"kind":"builtin","connectorSlug":"a"},"displayName":"a"}},
   {"method":"POST","route":"/api/connector-accounts/:connectionId/default","target":"/api/connector-accounts/53000000-0000-4000-8000-000000000019/default","body":{"target":{"kind":"builtin","connectorSlug":"a"}}},
   {"method":"GET","route":"/api/connector-accounts/:connectionId/deletion-impact","target":"/api/connector-accounts/53000000-0000-4000-8000-000000000019/deletion-impact?kind=builtin&connectorSlug=a"},
+  {"method":"GET","route":"/api/connector-accounts/:connectionId/scope-diff","target":"/api/connector-accounts/53000000-0000-4000-8000-000000000019/scope-diff?connectorSlug=slack"},
   {"method":"GET","route":"/api/connector-accounts/connections","target":"/api/connector-accounts/connections?kind=builtin&connectorSlug=a"},
   {"method":"POST","route":"/api/connector-accounts/inspect","body":{"selections":[]}},
   {"method":"GET","route":"/api/connector-accounts/oauth-completions/:attemptId","target":"/api/connector-accounts/oauth-completions/53000000-0000-4000-8000-000000000019?kind=builtin&connectorSlug=a"},

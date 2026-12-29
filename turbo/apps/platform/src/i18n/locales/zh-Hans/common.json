@@ -2136,7 +2136,15 @@
           "name": "邀请你的团队",
           "unit": "每位成员"
         },
+        "messaging": {
+          "description": "任选一个即可，奖励只能领一次。选 iMessage，积分归你个人。选 Slack，积分归工作区。",
+          "name": "添加到 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待发放",
+        "presentation": {
+          "action": "制作",
+          "name": "制作 PPT"
+        },
         "rewardsNote": "完成符合奖励条件的任务后，积分通常会在 10 分钟内到账。任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
         "slack": {
           "action": "添加",
@@ -2147,6 +2155,10 @@
         "streak": "连续 {{amount}} 天",
         "title": "获得更多积分",
         "toGo": "还差 {{amount}}",
+        "website": {
+          "action": "创建",
+          "name": "创建网站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重复的任务变成可复用的技能",
@@ -2180,6 +2192,14 @@
         "whatsOnYourMind": "在想些什么，{{userName}}？",
         "whatsTheMove": "下一步怎么走，{{userName}}？"
       }
+    },
+    "integrationConnected": {
+      "bot": "打开与机器人的对话，直接向 {{assistantName}} 提问。",
+      "direct": "直接给 {{assistantName}} 发消息，提问或安排任务。",
+      "email": "可以给 {{assistantName}} 发邮件，也可以转发邮件。",
+      "github": "在 Issue 或 PR 里提及 {{assistantName}} 即可。",
+      "phone": "可以接收 {{assistantName}} 的短信提醒，也能直接回复。",
+      "team": "可以在频道里 @{{assistantName}}，也可以发私信。"
     },
     "mail": {
       "attachmentAccessAction": "授权并继续",
@@ -2388,7 +2408,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
       "otherEndpoints": "其他接口",
+      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？",
       "unknown": "未知权限",
       "updateFailed": "无法更新权限"
     },
@@ -3197,6 +3219,7 @@
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
+      "defaultChanged": "默认账号已更改。请刷新并核对账号后再继续。",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
@@ -3208,8 +3231,10 @@
       },
       "fallbackUnnamed": "未命名账号",
       "find": "查找账号",
+      "googleWarning": "Google 可能会显示安全警告。请核对请求的权限后再继续。",
       "loading": "正在加载账号…",
       "loadMore": "加载更多",
+      "manage": "管理账号",
       "managerTitle": "管理{{connector}}账号",
       "namePresets": {
         "company": "公司",

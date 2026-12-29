@@ -52,7 +52,10 @@ import { setupSlackConnectPage$ } from "./okou-page/slack-connect-page.ts";
 import { setupWechatConnectPage$ } from "./okou-page/wechat-connect-page.ts";
 import { setupDiscordConnectPage$ } from "./okou-page/discord-connect-page.ts";
 import { setupAgentPhoneConnectPage$ } from "./okou-page/agentphone-connect-page.ts";
-import { setupGithubConnectPage$ } from "./okou-page/github-connect-page.ts";
+import {
+  setupGithubConnectPage$,
+  setupGithubSettingsPage$,
+} from "./okou-page/github-connect-page.ts";
 import { setupTeamsConnectPage$ } from "./okou-page/teams-connect-page.ts";
 import { setupTelegramConnectPage$ } from "./okou-page/telegram-connect-page.ts";
 import {
@@ -518,6 +521,11 @@ const ROUTE_CONFIG = [
     path: ROUTES.settingsLarkSetupBot,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
+  },
+  {
+    path: ROUTES.settingsGithub,
+    ...workspacePanelRoute,
+    setup: setupAuthSidebarPageWrapper(setupGithubSettingsPage$),
   },
   {
     path: ROUTES.githubConnect,

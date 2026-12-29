@@ -608,14 +608,39 @@ const authorizeCustomConnector$ = command(
 const resetCustomConnectorAuthorizationSignal$ = resetSignal();
 const resetCustomConnectorConnectionSignal$ = resetSignal();
 
-export const connectCustomConnectorAuthorization$ = command(
+export function canConnectCustomDirectly(connector: CustomConnectorResponse) {
+  return (
+    connector.authMode === "oauth" ||
+    connector.authMode === "automatic" ||
+    (connector.authMode === "none" && connector.fields.length === 0)
+  );
+}
+
+export const connectCustomConnectorDirectly$ = command(
   (
     { set },
-    args: CustomConnectorAuthorizationArgs,
+    args: Omit<CustomConnectorAuthorizationArgs, "id"> & {
+      readonly connector: CustomConnectorResponse;
+    },
     parentSignal: AbortSignal,
   ) => {
+    if (args.connector.authMode === "none") {
+      return set(
+        submitCustomConnectorConnection$,
+        {
+          connector: args.connector,
+          accountOptions: { account: args.account },
+          values: [],
+        },
+        parentSignal,
+      );
+    }
     const signal = set(resetCustomConnectorAuthorizationSignal$, parentSignal);
-    return set(authorizeCustomConnector$, args, signal);
+    return set(
+      authorizeCustomConnector$,
+      { ...args, id: args.connector.id },
+      signal,
+    );
   },
 );
 

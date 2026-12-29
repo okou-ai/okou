@@ -50,7 +50,8 @@ internal fun ConnectorAuthorizationCard(
     val title =
         when (action) {
             is Authorize ->
-                if (action.connectionId != null || account?.connected == false)
+                if (account?.scopeMismatch == true) ConnectorsR.string.connector_update_permissions
+                else if (action.connectionId != null || account?.connected == false)
                     UiR.string.okou_action_reconnect
                 else ConnectorsR.string.connector_connect
             is CustomConnect ->
@@ -112,9 +113,14 @@ internal fun ConnectorAuthorizationCard(
     val statusLabel =
         listOfNotNull(
                 stringResource(ConnectorsR.string.connector_connected).takeIf { connected },
-                stringResource(ConnectorsR.string.connector_needs_auth).takeIf {
-                    needsAuthorization
-                },
+                stringResource(
+                        if (account?.scopeMismatch == true)
+                            ConnectorsR.string.connector_needs_permissions
+                        else ConnectorsR.string.connector_needs_auth,
+                    )
+                    .takeIf {
+                        needsAuthorization
+                    },
                 // "Reconnect required" already says what a tap does.
                 status.label().takeUnless {
                     connected && button == null || needsAuthorization && status.note == null

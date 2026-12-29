@@ -1,10 +1,14 @@
+import type { ScopeDiffResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/client/connectors";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/client/custom-connectors";
-import type { PendingConnectorAuthorization } from "@okouai/api-contracts/contracts/connector-accounts";
+import type {
+  PendingConnectorAuthorization,
+  ConnectorAccountConnection,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { openIsolatedWindow } from "@okouai/ui";
 import {
   authorizeDesktopConnector,
@@ -19,6 +23,8 @@ import { clearConfirmation$ } from "./connector-oauth-continuation.ts";
 export interface ConnectorConfirmation {
   readonly attemptId: string;
   readonly pending: PendingConnectorAuthorization;
+  readonly selected?: ConnectorAccountConnection;
+  readonly changes?: ScopeDiffResponse;
   readonly workspace: string;
   readonly user: string;
 }

@@ -1630,6 +1630,17 @@ class ConnectorModel(
         customAuthorization.clear()
     }
 
+    internal suspend fun readScopeChanges(
+        slug: String,
+        id: String,
+    ): ConnectorRead<ConnectorScopeChanges> =
+        try {
+            ConnectorRead(data = service.scopeChanges(slug, id))
+        } catch (error: ApiFailure) {
+            reportSessionFailure(error)
+            error.toConnectorRead(snapshotClock)
+        }
+
     fun startAuthorization(
         id: String?,
         methodId: String,

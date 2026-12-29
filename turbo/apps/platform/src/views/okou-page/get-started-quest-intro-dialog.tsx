@@ -54,6 +54,7 @@ import {
 const INTRODUCED_QUESTS = Object.freeze([
   "connector",
   "slack",
+  "imessage",
   "workflow",
   "invite",
 ] as const);
@@ -259,9 +260,8 @@ function ConnectorIntro({
  * Without an available install URL, the connection page owns status recovery
  * and any account-linking or admin choices.
  */
-function SlackIntro({ onClose, reward }: IntroProps) {
+function SlackConfirm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const assistantName = useGet(assistantName$);
   const slack = useLastResolved(slackOrgData$);
   const installUrl =
     slack && slack.isAdmin && slack.isInstalled !== true
@@ -270,6 +270,50 @@ function SlackIntro({ onClose, reward }: IntroProps) {
   const confirmLabel = t(($) => {
     return $.chat.homePage.getStarted.intro.slack.confirm;
   });
+  return (
+    <Button
+      type="button"
+      onClick={() => {
+        openFreshOAuth(installUrl ?? INTEGRATION_SETTINGS_PATHS.slack);
+        onClose();
+      }}
+      data-testid="quest-intro-confirm"
+    >
+      {confirmLabel}
+    </Button>
+  );
+}
+
+function MessagingIntro({
+  onClose,
+  reward,
+  onImessage,
+}: IntroProps & { onImessage: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <IntroLayout
+      title={t(($) => {
+        return $.chat.homePage.getStarted.messaging.name;
+      })}
+      description={t(($) => {
+        return $.chat.homePage.getStarted.messaging.description;
+      })}
+      reward={reward}
+      secondaryLabel={t(($) => {
+        return $.chat.homePage.getStarted.imessage.name;
+      })}
+      onSecondary={() => {
+        onClose();
+        onImessage();
+      }}
+      confirm={<SlackConfirm onClose={onClose} />}
+    />
+  );
+}
+
+function SlackIntro({ onClose, reward }: IntroProps) {
+  const { t } = useTranslation();
+  const assistantName = useGet(assistantName$);
   return (
     <IntroLayout
       title={t(($) => {
@@ -285,18 +329,7 @@ function SlackIntro({ onClose, reward }: IntroProps) {
       figure={<QuestFigure art="slack" />}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
-      confirm={
-        <Button
-          type="button"
-          onClick={() => {
-            openFreshOAuth(installUrl ?? INTEGRATION_SETTINGS_PATHS.slack);
-            onClose();
-          }}
-          data-testid="quest-intro-confirm"
-        >
-          {confirmLabel}
-        </Button>
-      }
+      confirm={<SlackConfirm onClose={onClose} />}
     >
       <IntroNote>
         {t(($) => {
@@ -412,7 +445,9 @@ function WorkflowIntro({ onClose, reward }: IntroProps) {
  */
 export function GetStartedQuestIntroDialog({
   onInvite,
+  onImessage,
 }: {
+  onImessage: () => void;
   onInvite: () => void;
 }) {
   const openKey = useGet(questIntroKey$);
@@ -450,6 +485,7 @@ export function GetStartedQuestIntroDialog({
             <QuestIntroContent
               introducedKey={introducedKey}
               close={close}
+              onImessage={onImessage}
               confirmInvite={onInvite}
             />
           )}
@@ -464,7 +500,9 @@ function QuestIntroContent({
   introducedKey,
   close,
   confirmInvite,
+  onImessage,
 }: {
+  onImessage: () => void;
   introducedKey: IntroducedQuestKey;
   close: () => void;
   confirmInvite: () => void;
@@ -487,6 +525,9 @@ function QuestIntroContent({
   switch (introducedKey) {
     case "connector": {
       return <ConnectorIntro {...props} onNeedsChoice={needsChoice} />;
+    }
+    case "imessage": {
+      return <MessagingIntro {...props} onImessage={onImessage} />;
     }
     case "slack": {
       return <SlackIntro {...props} />;

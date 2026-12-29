@@ -2136,7 +2136,15 @@
           "name": "チームを招待",
           "unit": "メンバーごと"
         },
+        "messaging": {
+          "description": "どちらかを選んでください。特典は一度だけ受け取れます。iMessage では個人に、Slack ではワークスペースにクレジットが付与されます。",
+          "name": "iMessage または Slack に追加"
+        },
         "pendingState": "{{amount}} 件承諾待ち",
+        "presentation": {
+          "action": "作成",
+          "name": "プレゼン資料を作成"
+        },
         "rewardsNote": "対象のタスクを完了すると、通常10分以内にクレジットが残高に反映されます。タスクの報酬は付与から7日後に失効します。チェックインは UTC 00:00 にリセットされます。Slack の報酬は組織に、それ以外は個人残高に加算されます。",
         "slack": {
           "action": "追加",
@@ -2147,6 +2155,10 @@
         "streak": "{{amount}}日連続",
         "title": "クレジットをもっと獲得",
         "toGo": "残り {{amount}}",
+        "website": {
+          "action": "作成",
+          "name": "ウェブサイトを作成"
+        },
         "workflow": {
           "action": "作成",
           "description": "繰り返しの作業を再利用できるスキルに変える",
@@ -2180,6 +2192,14 @@
         "whatsOnYourMind": "{{userName}}さん、何を考えていますか？",
         "whatsTheMove": "{{userName}}さん、次は何をしますか？"
       }
+    },
+    "integrationConnected": {
+      "bot": "ボットにメッセージを送ると会話を始められます。",
+      "direct": "{{assistantName}} にメッセージを送ると会話を始められます。",
+      "email": "{{assistantName}} にメールを送信または転送できます。",
+      "github": "Issue やプルリクエストで {{assistantName}} にメンションできます。",
+      "phone": "{{assistantName}} からの通知を SMS で受け取り、そのまま返信できます。",
+      "team": "チャンネルで {{assistantName}} にメンションするか、DM を送れます。"
     },
     "mail": {
       "attachmentAccessAction": "許可して続ける",
@@ -2388,7 +2408,9 @@
       "expiresInHours_other": "{{count}} 時間で期限切れになります",
       "loadFailed": "権限ステータスを読み込めませんでした",
       "memberNotFound": "ワークスペースのメンバーが見つかりません。",
+      "operationTitle": "{{connectorName}} でこの操作を許可しますか？",
       "otherEndpoints": "その他のエンドポイント",
+      "toolTitle": "{{connectorName}} でこの MCP ツールを許可しますか？",
       "unknown": "不明な権限",
       "updateFailed": "権限を更新できませんでした"
     },
@@ -3197,6 +3219,7 @@
       "actions": "アカウント操作",
       "addAccount": "アカウントを追加",
       "connected": "接続済み",
+      "defaultChanged": "デフォルトのアカウントが変更されました。ページを更新してアカウントを確認してから続行してください。",
       "disconnectAccount": "アカウントの接続を解除",
       "disconnectDescription": "Okou との接続を解除しても、連携先のアカウントは削除されません。このアカウントを使用中のチャットは、デフォルトのアカウントがあればそちらに切り替わります。",
       "disconnectDescriptionWithCount_other": "Okou との接続を解除しても、連携先のアカウントは削除されません。デフォルトのアカウントがあれば、{{count}} 件のチャットでそちらに切り替わります。",
@@ -3208,8 +3231,10 @@
       },
       "fallbackUnnamed": "名前のないアカウント",
       "find": "アカウントを検索",
+      "googleWarning": "Google のセキュリティ警告が表示されることがあります。続行する前にリクエストされた権限を確認してください。",
       "loading": "アカウントを読み込み中…",
       "loadMore": "さらに読み込む",
+      "manage": "アカウントを管理",
       "managerTitle": "{{connector}} のアカウントを管理",
       "namePresets": {
         "company": "会社",

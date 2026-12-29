@@ -342,6 +342,7 @@ data class ConnectorSavedAccount(
     val policy: ConnectorMemberPolicy? = null,
     val missingRequiredFields: List<String> = emptyList(),
     val configuredFieldKeys: List<String> = emptyList(),
+    val scopeMismatch: Boolean = status == ConnectorAccountStatus.UpdatePermissions,
 ) {
     val identity: String? = identities.firstOrNull()
 
@@ -450,6 +451,12 @@ data class ConnectorServiceDetail(
     val methods: List<ConnectorAuthMethod>,
     val hasPermissions: Boolean,
     val customDefinition: CustomConnectorDefinition? = null,
+    val showGoogleWarning: Boolean = false,
+)
+
+internal data class ConnectorScopeChanges(
+    val added: List<String>,
+    val removed: List<String>,
 )
 
 data class ConnectorConnectionReview(
@@ -458,6 +465,7 @@ data class ConnectorConnectionReview(
     val authMethod: String,
     val connected: Boolean,
     val identity: String? = null,
+    val scopeMismatch: Boolean = false,
 )
 
 data class CustomConnectorManagedStatus(
@@ -753,7 +761,13 @@ class ConnectorService(
                 ConnectorDetailConnectorAuthMethodsItem::toDomainOrNull,
             ),
             connector.permissionSummary.hasPermissions,
+            showGoogleWarning = connector.connectNotice != null,
         )
+    }
+
+    internal suspend fun scopeChanges(slug: String, id: String): ConnectorScopeChanges {
+        val diff = transport.read(service) { connectorAccountScopeDiff(it, id, slug) }
+        return ConnectorScopeChanges(diff.addedScopes, diff.removedScopes)
     }
 
     suspend fun customDetail(id: String): ConnectorServiceDetail {
@@ -852,6 +866,7 @@ class ConnectorService(
                             policy = policies[account.id],
                             missingRequiredFields = account.missingRequiredFields,
                             configuredFieldKeys = account.configuredFieldKeys,
+                            scopeMismatch = account.scopeMismatch == true,
                         ),
                     )
                 }
@@ -953,6 +968,7 @@ class ConnectorService(
                 account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
                     account.scopeMismatch != true,
                 identity = identity,
+                scopeMismatch = account.scopeMismatch == true,
             )
         }
         val account =
@@ -968,7 +984,12 @@ class ConnectorService(
                         ),
                     )
                 }
-                .defaultConnection ?: return null
+                .let { page ->
+                    if (page.defaultConnection == null && page.connections.isNotEmpty()) {
+                        throw ApiFailure.IncompatibleResponse()
+                    }
+                    page.defaultConnection
+                } ?: return null
         if (
             (account.target as? ConnectorAccountsDefaultConnectionTargetVariant1)?.connectorSlug !=
                 slug
@@ -989,6 +1010,7 @@ class ConnectorService(
                 ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
                 account.scopeMismatch != true,
             identity = identity,
+            scopeMismatch = account.scopeMismatch == true,
         )
     }
 
@@ -1456,7 +1478,12 @@ class ConnectorService(
                         ),
                     )
                 }
-                .defaultConnection ?: return null
+                .let { page ->
+                    if (page.defaultConnection == null && page.connections.isNotEmpty()) {
+                        throw ApiFailure.IncompatibleResponse()
+                    }
+                    page.defaultConnection
+                } ?: return null
         val target = account.target as? ConnectorAccountsDefaultConnectionTargetVariant2
         if (target?.customConnectorId?.equals(customConnectorId, ignoreCase = true) != true) {
             throw ApiFailure.IncompatibleResponse()

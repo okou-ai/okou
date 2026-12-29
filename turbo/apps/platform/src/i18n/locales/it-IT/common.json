@@ -2158,7 +2158,15 @@
           "name": "Invita il tuo team",
           "unit": "per membro"
         },
+        "messaging": {
+          "description": "Scegli un’opzione. Puoi ricevere il premio una sola volta. Con iMessage i crediti spettano a te, con Slack al tuo spazio di lavoro.",
+          "name": "Aggiungi a iMessage o Slack"
+        },
         "pendingState": "{{amount}} in sospeso",
+        "presentation": {
+          "action": "Crea",
+          "name": "Crea una presentazione"
+        },
         "rewardsNote": "Di solito i crediti compaiono nel saldo entro 10 minuti dal completamento di un’attività idonea. I premi delle attività scadono 7 giorni dopo l’assegnazione. Il check-in si reimposta alle 00:00 UTC. Quelli di Slack vanno all’organizzazione; gli altri al tuo saldo personale.",
         "slack": {
           "action": "Aggiungi",
@@ -2169,6 +2177,10 @@
         "streak": "{{amount}} giorni di fila",
         "title": "Ottieni più crediti",
         "toGo": "Mancano {{amount}}",
+        "website": {
+          "action": "Crea",
+          "name": "Crea un sito web"
+        },
         "workflow": {
           "action": "Crea",
           "description": "Trasforma un'attività ricorrente in una competenza riutilizzabile",
@@ -2202,6 +2214,14 @@
         "whatsOnYourMind": "Cos'hai in mente, {{userName}}?",
         "whatsTheMove": "Qual è la mossa, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Scrivi al bot per iniziare a chattare.",
+      "direct": "Scrivi a {{assistantName}} per iniziare a chattare.",
+      "email": "Invia o inoltra email a {{assistantName}}.",
+      "github": "Menziona {{assistantName}} in una issue o una pull request.",
+      "phone": "Puoi ricevere avvisi da {{assistantName}} via SMS e rispondere direttamente.",
+      "team": "Menziona {{assistantName}} in un canale o invia un messaggio diretto."
     },
     "mail": {
       "attachmentAccessAction": "Autorizza e continua",
@@ -2434,7 +2454,9 @@
       "expiresInHours_other": "Scade tra {{count}} ore",
       "loadFailed": "Impossibile caricare lo stato dell'autorizzazione",
       "memberNotFound": "Membro dello spazio di lavoro non disponibile.",
+      "operationTitle": "Consentire questa azione in {{connectorName}}?",
       "otherEndpoints": "altri endpoint",
+      "toolTitle": "Consentire questo strumento MCP in {{connectorName}}?",
       "unknown": "Autorizzazione sconosciuta",
       "updateFailed": "Impossibile aggiornare le autorizzazioni"
     },
@@ -3259,6 +3281,7 @@
       "actions": "Azioni account",
       "addAccount": "Aggiungi account",
       "connected": "Connesso",
+      "defaultChanged": "L’account predefinito è cambiato. Aggiorna la pagina e verifica l’account prima di continuare.",
       "disconnectAccount": "Disconnetti account",
       "disconnectDescription": "Scollegare questo account da Okou non lo elimina dal servizio. Le chat che lo usano passeranno all’account predefinito, se disponibile.",
       "disconnectDescriptionWithCount_one": "Scollegare questo account da Okou non lo elimina dal servizio. {{count}} chat passerà all’account predefinito, se disponibile.",
@@ -3272,8 +3295,10 @@
       },
       "fallbackUnnamed": "Account senza nome",
       "find": "Cerca account",
+      "googleWarning": "Google potrebbe mostrare un avviso di sicurezza. Verifica le autorizzazioni richieste prima di continuare.",
       "loading": "Caricamento account…",
       "loadMore": "Carica altro",
+      "manage": "Gestisci account",
       "managerTitle": "Gestisci gli account di {{connector}}",
       "namePresets": {
         "company": "Azienda",

@@ -100,7 +100,14 @@ export function createEmailCommand() {
     )
     .addHelpText(
       "after",
-      "\nBinding commands require the current Email-originated run. They always target its verified sender, never an address supplied in the email body.",
+      `
+To chat with Okou by email, see okou integration connect email --help.
+To check the sender's workspace, see okou email status --help.
+To send a notification to your own account, see okou notify mail --help.
+To review Gmail or Outlook drafts, see okou mail --help.
+
+Binding commands require the current Email-originated run. They always target
+its verified sender, never an address supplied in the email body.`,
     )
     .addCommand(createEmailUploadFileCommand());
 }

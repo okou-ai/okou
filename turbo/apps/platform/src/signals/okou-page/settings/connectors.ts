@@ -24,7 +24,6 @@ import {
   type ConnectorAuthMethodId,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import {
   builtinConnectorOpenIdStartContract,
   builtinConnectorOauthStartContract,
@@ -45,12 +44,15 @@ import {
 import type {
   PublicConnectorCatalogAuthMethodDetail,
   PublicConnectorCatalogIcon,
+  PublicConnectorCatalogConnectItem,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalogItemForSlug,
   createDebouncedConnectorKeyword,
   relatedConnectorCatalog,
   withConnectorCompletion,
+  withMemberAccount,
+  withBuiltinConnectorDefaults,
 } from "../../external/connectors.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
@@ -75,10 +77,12 @@ import type {
   PlatformConnectorCatalogStatusItem,
 } from "../../connector-domain.ts";
 import {
+  readConnectorAccount$,
   readConnectorAccountPage,
   readConnectorOAuthCompletion,
   readConnectorAccountCompletion,
   resolveDefaultConnectorAccountMutation,
+  requireSameConnectorAccount,
   ConnectorConnectionError,
 } from "./connector-accounts.ts";
 
@@ -91,6 +95,8 @@ type BrowserAuthPostConnectOptions = PostConnectOptions & {
   readonly connectorIcon: PublicConnectorCatalogIcon;
   /** Names the account if the authorization window waits for a click. */
   readonly displayAccount?: AuthorizationWindowAccount;
+  /** Mail and Drive name an exact account without loading its permission state. */
+  readonly recoveryConnector?: PublicConnectorCatalogConnectItem;
 };
 
 /** The initiating surface must finish its work under the same attempt. */
@@ -119,7 +125,8 @@ const resolveConnectorPostConnectOptions$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { ...options, account };
+    requireSameConnectorAccount(options.account, account);
+    return options;
   },
 );
 
@@ -208,26 +215,45 @@ export function getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(
 
 export function getBuiltinConnectorStatusDirectConnectMethod(
   connector: PlatformConnectorCatalogConnectItem,
-  reconnectAuthMethod?: ConnectorAuthMethodId,
+  reconnectAuthMethod: ConnectorAuthMethodId | undefined = connector.connection
+    ?.authMethod,
 ): ConnectorStatusDirectConnectMethod | null {
+  if (
+    connector.scopeMismatch ||
+    connector.connectNotice ||
+    connector.slug === "mercury"
+  ) {
+    return null;
+  }
   if (reconnectAuthMethod !== undefined) {
     const method = connector.authMethods.find((candidate) => {
       return candidate.id === reconnectAuthMethod;
     });
-    if (method && isBrowserAuthGrantKind(method.grantKind)) {
+    if (!method || method.manualFields.length || method.startOptions.length) {
+      return null;
+    }
+    if (isBrowserAuthGrantKind(method.grantKind)) {
       return { kind: "browser-auth", authMethod: method };
     }
-    return method?.grantKind === "none"
+    return method.grantKind === "none"
       ? { kind: "no-auth", authMethod: method.id }
       : null;
+  }
+  const [method] = connector.authMethods;
+  if (
+    connector.authMethods.length !== 1 ||
+    !method ||
+    method.manualFields.length ||
+    method.startOptions.length
+  ) {
+    return null;
   }
   const browser =
     getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(connector);
   if (browser) {
     return { kind: "browser-auth", authMethod: browser };
   }
-  const [method] = connector.authMethods;
-  if (connector.authMethods.length !== 1 || method?.grantKind !== "none") {
+  if (method.grantKind !== "none") {
     return null;
   }
   const id = connectorAuthMethodIdSchema.safeParse(method.id);
@@ -534,9 +560,18 @@ const connectorOAuthDeviceAuthStartOptionValues$ = state<
 export const selectedBuiltinConnectorSlug$ = computed((get) => {
   return get(internalSelectedConnectorSlug$);
 });
-export const selectedBuiltinConnectorCatalogItem$ = connectorCatalogItemForSlug(
+const selectedDefinition$ = connectorCatalogItemForSlug(
   selectedBuiltinConnectorSlug$,
 );
+const selectedDefaults$ = withBuiltinConnectorDefaults(
+  computed(async (get) => {
+    const item = await get(selectedDefinition$);
+    return item ? [item] : [];
+  }),
+);
+export const selectedBuiltinConnectorCatalogItem$ = computed(async (get) => {
+  return (await get(selectedDefaults$))[0] ?? null;
+});
 export const setSelectedBuiltinConnectorSlug$ = command(
   ({ get, set }, connectorSlug: ConnectorSlug | null) => {
     if (connectorSlug) {
@@ -622,53 +657,6 @@ export const setBuiltinConnectorOAuthDeviceAuthStartOptionValue$ = command(
 );
 
 // ---------------------------------------------------------------------------
-// Scope review modal state
-// ---------------------------------------------------------------------------
-
-export interface BuiltinConnectorScopeReviewSelection {
-  readonly connectorSlug: ConnectorSlug;
-  readonly connectionId: string;
-  readonly authMethod: ConnectorAuthMethodId;
-}
-
-const internalScopeReviewSelection$ =
-  state<BuiltinConnectorScopeReviewSelection | null>(null);
-export const builtinConnectorScopeReviewSelection$ = computed((get) => {
-  return get(internalScopeReviewSelection$);
-});
-
-/** The catalog entry the scope review dialog names. */
-export const builtinConnectorScopeReviewCatalogItem$ =
-  connectorCatalogItemForSlug(
-    computed((get) => {
-      return get(internalScopeReviewSelection$)?.connectorSlug ?? null;
-    }),
-  );
-
-export const builtinConnectorScopeDiff$ = computed(async (get) => {
-  const selection = get(internalScopeReviewSelection$);
-  if (!selection) {
-    return null;
-  }
-  const createClient = get(apiClient$);
-  const client = createClient(connectorAccountsContract);
-  const result = await accept(
-    client.scopeDiff({
-      params: { connectionId: selection.connectionId },
-      query: { connectorSlug: selection.connectorSlug },
-    }),
-    [200],
-  );
-  return result.body;
-});
-
-export const setBuiltinConnectorScopeReviewSelection$ = command(
-  ({ set }, selection: BuiltinConnectorScopeReviewSelection | null) => {
-    set(internalScopeReviewSelection$, selection);
-  },
-);
-
-// ---------------------------------------------------------------------------
 // Manual grant form state (used by connector connection dialogs)
 // ---------------------------------------------------------------------------
 
@@ -741,12 +729,14 @@ async function isConnectedDefaultBuiltinAccount(
     createClient,
     { kind: "builtin", connectorSlug },
     signal,
+    { includeBuiltinScopeMismatch: true },
   );
   signal.throwIfAborted();
   const account = page.defaultConnection;
   return (
     account?.id === expected.connectionId &&
     account.authMethod === expected.authMethod &&
+    account.scopeMismatch !== true &&
     account.connectionStatus === "connected"
   );
 }
@@ -1577,10 +1567,65 @@ function openBuiltinAuthorizationWindow(
   return opened;
 }
 
+const reviewRecoveryAccount$ = command(
+  async (
+    { set },
+    { connectorSlug, method, options }: BrowserGrantParams,
+    redirect: Parameters<typeof connectorRedirectingPath>[0],
+    beforePrompt: () => void,
+    signal: AbortSignal,
+  ) => {
+    const { recoveryConnector, account } = options;
+    if (!recoveryConnector || account.intent !== "reconnect") {
+      return null;
+    }
+    const selected = await set(
+      readConnectorAccount$,
+      {
+        target: { kind: "builtin", connectorSlug },
+        connectionId: account.connectionId,
+      },
+      signal,
+    );
+    if (
+      selected.id !== account.connectionId ||
+      selected.authMethod !== method.id
+    ) {
+      throw new ConnectorConnectionError(
+        i18n.t(($) => {
+          return $.connectors.accounts.setupUnavailable;
+        }),
+      );
+    }
+    const review = withMemberAccount(recoveryConnector, selected);
+    if (!review.scopeDiff$ && !review.connectNotice) {
+      return { account: selected };
+    }
+    beforePrompt();
+    const outcome = await set(
+      requestAuthorizationWindow$,
+      {
+        ...builtinAuthorizationWindowRequest(redirect, isStandaloneMode(), {
+          reconnect: true,
+          account: selected,
+          url: new URL(
+            connectorRedirectingPath(redirect),
+            window.location.origin,
+          ).href,
+        }),
+        review,
+      },
+      signal,
+    );
+    return { account: selected, outcome };
+  },
+);
+
 const launchBuiltinConnectorAuthorization$ = command(
   async ({ get, set }, args: BrowserGrantParams, signal: AbortSignal) => {
     const { connectorSlug } = args;
     const standalone = isStandaloneMode();
+    const desktop = window.okouDesktop?.connector;
     const redirect = {
       connectorSlug,
       label: args.options.connectorLabel ?? connectorSlug,
@@ -1590,7 +1635,10 @@ const launchBuiltinConnectorAuthorization$ = command(
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
     const initial =
-      window.okouDesktop?.connector || get(reverificationExpected$)
+      desktop ||
+      get(reverificationExpected$) ||
+      (args.options.account.intent === "reconnect" &&
+        args.options.recoveryConnector?.connectNotice)
         ? null
         : openBuiltinAuthorizationWindow(redirect, standalone);
     // Only an installed PWA can continue in-page after a blocked popup.
@@ -1609,6 +1657,27 @@ const launchBuiltinConnectorAuthorization$ = command(
 
     let handedOff = false;
     const launch = async () => {
+      const recovery = args.options.recoveryConnector
+        ? await set(
+            reviewRecoveryAccount$,
+            args,
+            redirect,
+            beforePrompt,
+            signal,
+          )
+        : null;
+      signal.throwIfAborted();
+      const reviewed = recovery?.outcome;
+      if (reviewed) {
+        if (
+          reviewed.kind === "dismissed" ||
+          (reviewed.kind === "blocked" && !standalone)
+        ) {
+          return null;
+        }
+        authWindow = reviewed.kind === "opened" ? reviewed.window : null;
+        useSameTab = reviewed.kind === "blocked";
+      }
       const started = await set(
         startConnectorBrowserAuthorization$,
         args,
@@ -1620,24 +1689,10 @@ const launchBuiltinConnectorAuthorization$ = command(
         return null;
       }
       const { options, body } = started;
-      if ("result" in body && body.result === "connected") {
+      if (("result" in body && body.result === "connected") || desktop) {
         signal.removeEventListener("abort", closeWindow);
         closeWindow();
-        return { options, connectionId: body.connectionId };
-      }
-      if (window.okouDesktop?.connector) {
-        return {
-          options,
-          connectionId: await authorizeDesktopConnector(
-            get(apiClient$),
-            body,
-            { kind: "builtin", connectorSlug },
-            options.account,
-            signal,
-          ),
-        };
-      }
-      if (authWindow) {
+      } else if (authWindow) {
         authWindow.location.href = body.authorizationUrl;
       } else if (useSameTab) {
         window.location.href = body.authorizationUrl;
@@ -1646,7 +1701,7 @@ const launchBuiltinConnectorAuthorization$ = command(
           requestAuthorizationWindow$,
           builtinAuthorizationWindowRequest(redirect, standalone, {
             reconnect: options.account.intent === "reconnect",
-            account: args.options.displayAccount ?? null,
+            account: args.options.displayAccount ?? recovery?.account ?? null,
             url: body.authorizationUrl,
           }),
           signal,
@@ -1660,17 +1715,7 @@ const launchBuiltinConnectorAuthorization$ = command(
         }
       }
       handedOff = true;
-      const connectionId = await set(
-        waitForConnectorAuthorization$,
-        {
-          connectorSlug,
-          account: options.account,
-          oauthAttemptId: body.oauthAttemptId,
-        },
-        authWindow,
-        signal,
-      );
-      return { options, connectionId };
+      return { options, body, authWindow };
     };
     return await launch().finally(() => {
       if (authWindow && !handedOff) {
@@ -1706,7 +1751,32 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     if (!launched) {
       return false;
     }
-    const { options, connectionId } = launched;
+    const { options, body, authWindow } = launched;
+
+    let connectionId: string | null;
+    if ("result" in body && body.result === "connected") {
+      connectionId = body.connectionId;
+    } else if (window.okouDesktop?.connector) {
+      connectionId = await authorizeDesktopConnector(
+        get(apiClient$),
+        body,
+        { kind: "builtin", connectorSlug },
+        options.account,
+        signal,
+      );
+    } else {
+      connectionId = await set(
+        waitForConnectorAuthorization$,
+        {
+          connectorSlug,
+          account: options.account,
+          oauthAttemptId: body.oauthAttemptId,
+        },
+        authWindow,
+        signal,
+      );
+    }
+    signal.throwIfAborted();
     if (
       connectionId === null ||
       !(await readCompletedBuiltinConnectorAccount(
@@ -1733,5 +1803,38 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     }
     set(internalSelectedConnectorSlug$, null);
     return { connectionId, attemptSignal: signal };
+  },
+);
+
+/** The calling card has already resolved both the account and a single input-free method. */
+export const connectBuiltinDirectly$ = command(
+  (
+    { set },
+    connector: PlatformConnectorCatalogConnectItem,
+    direct: ConnectorStatusDirectConnectMethod,
+    accountOptions: PostConnectOptions,
+    signal: AbortSignal,
+  ) => {
+    const options = { ...accountOptions, connectorLabel: connector.label };
+    const connectorSlug = connector.slug;
+    return direct.kind === "browser-auth"
+      ? set(
+          connectBuiltinConnectorOAuthAuthCode$,
+          {
+            connectorSlug,
+            method: direct.authMethod,
+            options: {
+              ...options,
+              connectorIcon: connector.icon,
+              displayAccount: connector.connection ?? undefined,
+            },
+          },
+          signal,
+        )
+      : set(
+          connectBuiltinConnectorNoAuth$,
+          { connectorSlug, authMethod: direct.authMethod, options },
+          signal,
+        );
   },
 );

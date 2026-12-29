@@ -37,6 +37,8 @@ import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
 const TEST_GET_STARTED_REWARDS = {
+  presentation: { amount: 200, limit: 1, target: "user" },
+  website: { amount: 200, limit: 1, target: "user" },
   connector: { amount: 100, limit: 10, target: "user" },
   slack: { amount: 2000, limit: 1, target: "org" },
   imessage: { amount: 1000, limit: 1, target: "user" },
@@ -1130,4 +1132,106 @@ test("dismissing a loading menu keeps focus and applies the newer progress witho
   });
   expect(entry).toHaveFocus();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test.each([
+  ["presentation", "Create a presentation", "group", "Presentation templates"],
+  ["website", "Build a website", "region", "Website examples"],
+] as const)(
+  "opens the %s creation tools from the rewards menu",
+  async (key, title, role, label) => {
+    serve(rewards(["presentation", "website", "checkin"]));
+    await home();
+    await open();
+    const row = await quest(key);
+    expect(row).toHaveTextContent(title);
+    expect(row).toHaveTextContent("+200");
+    expect(screen.queryByText("Connect a connector")).not.toBeInTheDocument();
+    click(row);
+    await expect(
+      screen.findByRole(role, { name: label }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+async function messagingChoice() {
+  const data = rewards(["imessage", "checkin"]);
+  Object.assign(record(data, "imessage"), {
+    rewardAmount: 50,
+    offersSlackAlternative: true,
+  });
+  serve(data);
+  phone({ linked: false });
+  slackStatus({ installed: false, url: oauth });
+  await home();
+  await open();
+  await expect(quest("imessage")).resolves.toHaveTextContent(
+    "Add to iMessage or Slack",
+  );
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
+  const dialog = await intro("imessage");
+  expect(dialog).toHaveTextContent("50");
+  return dialog;
+}
+
+test("opens the phone QR code from the shared messaging quest", async () => {
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to iMessage", dialog));
+  await expect(
+    screen.findByTestId("agentphone-link-qr"),
+  ).resolves.toBeVisible();
+});
+
+test("opens Slack authorization from the shared messaging quest", async () => {
+  context.mocks.http.get(
+    new URL(oauth).origin + new URL(oauth).pathname,
+    () => {
+      return new Response("<title>Slack connection</title>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    },
+  );
+  const tabs = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to Slack", dialog));
+  const dest = new URL(oauth);
+  dest.searchParams.set("_t", String(Date.parse(clock)));
+  await waitFor(() => {
+    expect(
+      tabs.mock.results.map((r) => {
+        return r.value.url;
+      }),
+    ).toContain(dest.href);
+  });
+  for (const tab of tabs.mock.results) {
+    await tab.value.close();
+  }
+});
+
+test("shows the creation catalog with the remaining balance and settled credits", async () => {
+  const data = rewards([
+    "presentation",
+    "website",
+    "imessage",
+    "workflow",
+    "checkin",
+  ]);
+  for (const key of ["imessage", "workflow"] as const) {
+    const amount = key === "workflow" ? 200 : 50;
+    Object.assign(record(data, key), {
+      rewardAmount: amount,
+      earnedCredits: amount,
+      completedCount: 1,
+      claimedCount: 1,
+      canEarnMore: false,
+    });
+  }
+  serve(data);
+  await home();
+  const entry = await open();
+  expect(entry).toHaveTextContent("2/5");
+  await screen.findByText("500 to go");
+  await expect(quest("workflow")).resolves.toHaveTextContent("+200");
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
+  await expect(quest("imessage")).resolves.toHaveTextContent("+50");
 });

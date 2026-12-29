@@ -91,7 +91,7 @@ test("connectors-custom-011 renaming the connected API preserves its prefix unti
   click(await findFastControl("button", "Save", form));
   await screen.findByText("Acme Billing API");
   const card = getConnectorCard("Acme Billing API");
-  expect(card).toHaveTextContent("Connected");
+  expect(card).toHaveTextContent("Manage accounts");
   expect(card).toHaveTextContent("https://api.acme.test/v1/");
   click(await findFastControl("button", "More options"));
   click(await screen.findByText("Delete", { selector: '[role="menuitem"]' }));
@@ -463,7 +463,7 @@ test("connectors-custom-017 connected filters retain a service whose nondefault 
   await expect(
     findFastControl("button", "Connect Empty MCP", unused),
   ).resolves.toBeEnabled();
-  expect(getConnectorCard("Acme MCP")).toHaveTextContent("Connected");
+  expect(getConnectorCard("Acme MCP")).toHaveTextContent("Manage accounts");
   click(await findFastControl("radio", /^Connected/));
   await waitFor(() => {
     return expect(screen.queryByText("Empty MCP")).toBeNull();
@@ -752,11 +752,10 @@ test("custom-default-reconnect-009 a saved account without a default explains wh
   });
   const changed = accountChanges();
   await setupPage({ context, path: oauthPath });
-  await connect();
   await expect(
-    screen.findByText(/saved accounts.*no default|no default.*saved account/i),
-  ).resolves.toBeVisible();
-  expect(popup.closed).toBeTruthy();
+    screen.findByText("Manage accounts", { selector: "a" }),
+  ).resolves.toHaveAttribute("href", "/connectors");
+  expect(queryFastControl("button", "Connect")).toBeNull();
   expect(popup.location.href).toBe("about:blank");
   expect(changed.has(definition.id)).toBeFalsy();
 });
@@ -1269,3 +1268,51 @@ test("The custom account manager opens consent for the selected account directly
   ).not.toBeInTheDocument();
   popup.close();
 });
+
+test.each(["http", "mcp"])(
+  "A %s connector with no fields connects without an empty dialog",
+  async (kind) => {
+    const props = {
+      authMode: "none" as const,
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+      account: undefined,
+    };
+    const connector =
+      kind === "http" ? customConnector(props) : mcpCustomConnector(props);
+    const account = customConnectorAccount(connector.id);
+    context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+      return respond(200, { connectors: [connector] });
+    });
+    const saved = context.mocks.deferred<unknown>();
+    mockSavedConnectorAccounts(context, () => {
+      return saved.settled() ? [account] : [];
+    });
+    context.mocks.api(
+      customConnectorValuesContract.set,
+      ({ body, respond }) => {
+        saved.resolve(body);
+        return respond(200, { ...connector, connectionId: account.id });
+      },
+    );
+    await setupPage({ context, path });
+    await screen.findByText(connector.displayName);
+    click(
+      await findFastControl(
+        "button",
+        "Connect " + connector.displayName,
+        getConnectorCard(connector.displayName),
+      ),
+    );
+    await expect(saved.promise).resolves.toStrictEqual({
+      account: { intent: "add" },
+      values: [],
+    });
+    expect(
+      screen.queryByRole("dialog", {
+        name: "Connect " + connector.displayName,
+      }),
+    ).toBeNull();
+  },
+);
