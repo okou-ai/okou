@@ -96,6 +96,8 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected var historyJob: Job? = null
         private set
 
+    private var chatArtifactsJob: Job? = null
+
     protected var editor: ChatComposerModel? = null
         private set
 
@@ -155,6 +157,9 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
         listJob = chats.viewModelScope.coroutineContext[Job]
         val history = checkNotNull(state.ready?.history ?: opened?.history)
         historyJob = history.viewModelScope.coroutineContext[Job]
+        // Losing history access also evicts the catalog on a separate cache writer.
+        val entries = checkNotNull(state.ready?.entries ?: opened?.entries)
+        chatArtifactsJob = entries.chatArtifacts.viewModelScope.coroutineContext[Job]
     }
 
     @After
@@ -171,7 +176,8 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
                     shadowOf(Looper.getMainLooper()).idle()
                     editorJob?.isCompleted != false &&
                         listJob?.isCompleted != false &&
-                        historyJob?.isCompleted != false
+                        historyJob?.isCompleted != false &&
+                        chatArtifactsJob?.isCompleted != false
                 }
             },
             { runBlocking { checkNotNull(app.journalStore).close() } },
