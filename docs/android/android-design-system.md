@@ -163,7 +163,7 @@ rules to Android executable tokens in `designsystem/foundations/`:
 | Radius | `OkouRadius` (`inline` through `sheet`) and `OkouShapes` (`extraSmall` 14, `small` 8, `medium` 16, `large` 20, `extraLarge` 28; capsules use `CircleShape`) |
 | Controls | `OkouControl` (`minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, `chipHeight` 36, segment 48, logo tiles 44 / 64) |
 | Layout | `OkouControl.pageInset` (`16dp`), `OkouControl.pageInsetWide` (`24dp` at `>= 600dp`), `OkouControl.readableWidth` (`440dp`); pane and width rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md) |
-| Motion | `OkouMotion`: shared tokens (`press`, `transition`, `disclosure()`, `dock()`, `composer()`, `send()`) plus Android-only `page()` (`360ms`), `chromeMillis` (`200ms`, titles and sheet levels), `holdRevealMillis` (`400ms`), and `pressedScale` (`95%`); honor reduced motion via `rememberReducedMotion()` |
+| Motion | `OkouMotion`: shared tokens (`press()`, `transition()`, `disclosure()`, `dock()`, `composer()`, `send()`) plus Android-only `page()` (`360ms`), `chromeMillis` (`200ms`, titles and sheet levels), `holdRevealMillis` (`400ms`), and `pressedScale` (`95%`); honor reduced motion via `rememberReducedMotion()` |
 | Elevation | Zero elevation on controls, cards, chips, fields, composer, and floating controls; Material elevation only on floating layers (menus, sheets, dialogs). `OkouElevation` holds reference constants; nothing draws control shadows |
 | Haptics | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions; long press and swipe thresholds stay Android's |
 
@@ -215,7 +215,7 @@ Android (normative sizes and symbol ownership live in
 | Badge / working spinner | `badge`, `runningIndicator` (`14dp`); `runningBadge` (`10dp`) |
 | Feature artwork / media overlay | `large` (`24dp`) / `mediaOverlay` (`32dp`) |
 | Empty state / file preview | `emptyState` (`24dp`) / `filePreview` (`48dp`) |
-| Model and partner marks | `toolbarMark` (`18dp`), `providerMark` (`20dp`), `partnerLogo` (`24` / `36dp`) |
+| Model and partner marks | `toolbarMark` (`18dp`), `providerMark` (`20dp`), `partnerLogo` (`24dp`), `partnerLogoLarge` (`36dp`) |
 
 Running the script and naming new drawables are documented in
 [Android development — Interface Icons](android-development.md#interface-icons).

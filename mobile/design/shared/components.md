@@ -486,7 +486,7 @@ or text aligned to the surrounding prose edge.
     label across resting, pending, and verification states so buttons stay
     fixed in place.
 - **iOS:**
-  - Standalone first-party fields (currently native sign-in) use `52pt`
+  - Standalone first-party fields (such as native sign-in) use `52pt`
     minimum height on `input` fill with a `0.5pt` `control-border` hairline
     that strengthens to `primary` with a `10%` `3pt` focus ring when focused
     (`50%` opacity when disabled).

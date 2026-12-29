@@ -231,7 +231,7 @@ Android also uses the workspace accent for interactive states and text buttons.
     ink is used for filled commits (Send, primary buttons, sign-in `Continue`,
     voice hold), circular photo/message selection marks,
     Android's built-in Okou composer model mark, iOS standalone first-party
-    field focus borders/rings (currently native sign-in), the For You corner
+    field focus borders/rings (such as native sign-in), the For You corner
     brush texture and sending-option
     progress bar, the registered active Find match highlight in
     text/Markdown/code previews, and iOS Remote Computers/Sessions active
@@ -309,7 +309,8 @@ Android also uses the workspace accent for interactive states and text buttons.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
   - Without a profile photo, account avatar initials render borderless in
-    `Primary` on `PrimaryContainer` (iOS uses `muted` fill and foreground).
+    `Primary` on `PrimaryContainer` (iOS uses `muted` fill and
+    `muted-foreground` with a `0.5pt` hairline border).
 - **iOS:**
   - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
     interactive bars. Over strongly colored scenes, glass controls carry an
