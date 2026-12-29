@@ -122,9 +122,16 @@ async function setupSchedule(
   };
 
   async function nextExecution() {
-    const execution = await runs.nextReceivedExecution(group);
-    dispatchedRunId = execution.runId;
-    return execution;
+    const { runId, sandboxToken } = await runs.nextReceivedExecution(group);
+    dispatchedRunId = runId;
+    return {
+      runId,
+      sandboxToken,
+      async cancel() {
+        await runs.requestCancelRun(actor, runId, [200]);
+        dispatchedRunId = null;
+      },
+    };
   }
   return {
     actor,
@@ -146,7 +153,7 @@ async function setupSchedule(
   };
 }
 
-async function verifyUnfundedLoopHeldUntilFunded(options: {
+async function startLoopAfterFunding(options: {
   readonly funding: "organization renewal" | "member bonus";
   readonly startIso: string;
   readonly dueIso: string;
@@ -206,22 +213,36 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
   await runs.registerDirectRunner(group);
   const [first, second] = await Promise.all([tick(), tick()]);
   expect(first.body.executed + second.body.executed).toBe(1);
-  await nextExecution();
-  return (await read()).body;
+  const { cancel } = await nextExecution();
+  return { read, cancel };
 }
 
 test(
-  "pf-352 (1/2) holds an unfunded loop until an organization renewal funds one occurrence",
+  "pf-352 (1/2) resumes a loop after renewal and schedules from cancellation of the started Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const dueIso = "2019-05-01T12:00:00.000Z";
-    await expect(
-      verifyUnfundedLoopHeldUntilFunded({
-        funding: "organization renewal",
-        startIso: "2019-01-01T12:00:00.000Z",
-        dueIso,
-      }),
-    ).resolves.toMatchObject({ enabled: true, lastRunAt: dueIso });
+    const { read, cancel } = await startLoopAfterFunding({
+      funding: "organization renewal",
+      startIso: "2019-01-01T12:00:00.000Z",
+      dueIso,
+    });
+    expect((await read()).body).toMatchObject({
+      enabled: true,
+      lastRunAt: dueIso,
+    });
+
+    mockNow(Date.parse("2019-05-01T12:04:00.000Z"));
+    await cancel();
+    expect((await read()).body).toMatchObject({
+      lastOccurrence: {
+        triggeredAt: dueIso,
+        status: "cancelled",
+        started: true,
+      },
+      lastRunAt: dueIso,
+      nextRunAt: "2019-05-01T12:09:00.000Z",
+    });
   },
 );
 
@@ -230,13 +251,15 @@ test(
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const dueIso = "2019-11-01T12:00:00.000Z";
-    await expect(
-      verifyUnfundedLoopHeldUntilFunded({
-        funding: "member bonus",
-        startIso: "2019-07-01T12:00:00.000Z",
-        dueIso,
-      }),
-    ).resolves.toMatchObject({ enabled: true, lastRunAt: dueIso });
+    const { read } = await startLoopAfterFunding({
+      funding: "member bonus",
+      startIso: "2019-07-01T12:00:00.000Z",
+      dueIso,
+    });
+    expect((await read()).body).toMatchObject({
+      enabled: true,
+      lastRunAt: dueIso,
+    });
   },
 );
 

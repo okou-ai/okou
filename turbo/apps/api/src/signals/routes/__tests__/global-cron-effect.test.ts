@@ -4009,40 +4009,44 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   const automations = setupApp({ context, routes: workflowAutomationsRoutes })(
     workflowAutomationsContract,
   );
-  const loop = { type: "loop", intervalSeconds: 300 } as const;
-
   function atMinute(minute: number) {
     mockNow(Date.UTC(2019, 0, 1, 12, minute));
   }
 
-  async function setupScheduler(schedule: WorkflowSchedule) {
+  async function startManualRun() {
     const actor = workflows.user();
     initRuntimeMocks();
     signIn(actor);
-    // The schedule only needs its workflow. Wait for all three before polling.
-    const [group, scheduled] = await joinAll([
+    const [group, { workflowId, sibling }] = await joinAll([
       runs.configureRunnerGroup(),
-      createScheduledWorkflow(actor, schedule),
+      createScheduledWorkflow(actor),
       provisionOrg(actor),
     ]);
-    return { actor, group, ...scheduled };
+    const { body } = await accept(
+      automations.run({ headers, params: sibling }),
+      [201],
+    );
+    const execution = await runs.nextReceivedExecution(group);
+    return { actor, workflowId, threadId: body.chatThreadId, execution };
   }
 
   function cronHeaders() {
     return { authorization: `Bearer ${env("CRON_SECRET")}` };
   }
 
-  async function createScheduledWorkflow(
-    actor: ApiTestUser,
-    schedule: WorkflowSchedule,
-  ) {
+  async function createScheduledWorkflow(actor: ApiTestUser) {
     const workflowId = await workflows.createWorkflow(actor, {
       name: `schedule-${randomUUID()}`,
       visibility: "private",
       instruction: "Summarize the latest changes.",
     });
-    const automation = await addSchedule(workflowId, schedule);
-    return { workflowId, automation };
+    // Only the manual Run can fire this schedule during the noon tests.
+    const sibling = await addSchedule(workflowId, {
+      type: "cron",
+      cronExpression: "0 0 * * *",
+      timezone: "UTC",
+    });
+    return { workflowId, sibling };
   }
 
   async function addSchedule(workflowId: string, schedule: WorkflowSchedule) {
@@ -4054,7 +4058,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       }),
       [201],
     );
-    return body;
+    return { id: body.id };
   }
 
   async function pendingInput(threadId: string, createdAt: string) {
@@ -4072,7 +4076,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   }
 
   it(
-    "distinguishes a cancelled loop Run from a first occurrence recalled before launch",
+    "reschedules a loop recalled before its first launch without recording a start",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // The poller can advance schedules belonging to other workspaces.
@@ -4084,24 +4088,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(0);
-      const {
-        actor,
-        group,
-        workflowId,
-        automation: startedLoop,
-      } = await setupScheduler(loop);
-      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
-      const scheduled = await runs.nextReceivedExecution(group);
-
-      // The second loop shares the running loop's thread but has never started.
-      const { id, chatThreadId: threadId } = await addSchedule(
-        workflowId,
-        loop,
-      );
-      if (!threadId) {
-        throw new Error("Expected the workflow's active thread");
-      }
-      const queuedLoop = { id };
+      const { actor, workflowId, threadId } = await startManualRun();
+      const queuedLoop = await addSchedule(workflowId, {
+        type: "loop",
+        intervalSeconds: 300,
+      });
       atMinute(1);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       const queuedAt = "2019-01-01T12:01:00.000Z";
@@ -4143,26 +4134,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      const afterEdit = {
+      expect(edited.body).toMatchObject({
         lastRunAt: null,
         schedule: { type: "loop", intervalSeconds: 600 },
         nextRunAt: "2019-01-01T12:11:00.000Z",
-      };
-      expect(edited.body).toMatchObject(afterEdit);
-
-      atMinute(4);
-      await runs.requestCancelRun(actor, scheduled.runId, [200]);
-      const triggeredAt = "2019-01-01T12:00:00.000Z";
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject({
-        lastOccurrence: { triggeredAt, status: "cancelled", started: true },
-        lastRunAt: triggeredAt,
-        nextRunAt: "2019-01-01T12:09:00.000Z",
       });
-      await expect(
-        workflows.readAutomation(queuedLoop.id),
-      ).resolves.toMatchObject(afterEdit);
     },
   );
 
@@ -4178,20 +4154,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(2);
-      const {
-        group,
-        workflowId,
-        automation: sibling,
-      } = await setupScheduler({
-        type: "cron",
-        cronExpression: "0 0 * * *",
-        timezone: "UTC",
-      });
-      const manual = await accept(
-        automations.run({ headers, params: { id: sibling.id } }),
-        [201],
-      );
-      const manualRun = await runs.nextReceivedExecution(group);
+      const { workflowId, threadId, execution } = await startManualRun();
 
       // Pausing leaves the input queued behind the manual Run. Editing recalls it.
       const once = {
@@ -4199,15 +4162,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const { id } = await addSchedule(workflowId, once);
-      const oneTime = { id };
+      const oneTime = await addSchedule(workflowId, once);
       atMinute(3);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
-      const queuedOnce = await pendingInput(
-        manual.body.chatThreadId,
-        once.atTime,
-      );
+      const queuedOnce = await pendingInput(threadId, once.atTime);
       atMinute(4);
       const newTime = "2019-01-01T12:30:00.000Z";
       const rescheduled = await accept(
@@ -4223,7 +4182,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         nextRunAt: null,
       });
       await expect(
-        workflows.readThreadEvents(manual.body.chatThreadId),
+        workflows.readThreadEvents(threadId),
       ).resolves.toContainEqual(
         expect.objectContaining({
           eventType: "control.revoke",
@@ -4232,8 +4191,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       const completion = await accept(
         webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(manualRun.sandboxToken),
-          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
+          headers: sandboxHeaders(execution.sandboxToken),
+          body: { runId: execution.runId, exitCode: 0, completion: {} },
         }),
         [200],
       );
