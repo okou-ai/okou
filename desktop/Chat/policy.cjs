@@ -334,12 +334,12 @@ function refreshMenuItem(contents, origin, BrowserWindow) {
 }
 
 module.exports = {
-  settingRequest,
   connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
   computerRequest,
+  settingRequest,
   canOpenExternal,
   secure,
   internal,

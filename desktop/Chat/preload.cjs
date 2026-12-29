@@ -9,24 +9,18 @@ if (
   // Only a real context click in this frame can request one native popup.
   let contextClick;
   let settingsClick;
-  // Capture the actual control before page handlers run. A click elsewhere,
-  // a synthetic event or a later callback cannot confirm a settings change.
-  let settingPress;
-  function rememberSetting(event) {
-    if (!event.isTrusted) return;
-    const control = event.target.closest?.("button[data-mac-setting]");
-    if (!control || control.disabled) return;
-    settingPress = {
-      event: new WeakRef(event),
-      action: control.dataset.macSetting,
-      profileId: control.dataset.macProfile,
-    };
-  }
-  window.addEventListener("click", rememberSetting, true);
   window.addEventListener(
     "click",
     (event) => {
-      if (event.isTrusted) settingsClick = new WeakRef(event);
+      if (!event.isTrusted) return;
+      // Pin the action and profile before page handlers run. Consume this
+      // click once, while it is still being dispatched.
+      const control = event.target.closest?.("button[data-mac-setting]");
+      settingsClick = {
+        event: new WeakRef(event),
+        action: control?.dataset.macSetting,
+        profileId: control?.dataset.macProfile,
+      };
     },
     true,
   );
@@ -146,19 +140,21 @@ if (
     computer: {
       applySetting: (request) => {
         if (
-          !settingPress?.event.deref()?.eventPhase ||
-          settingPress.action !== request?.action ||
-          settingPress.profileId !== request.profileId
+          !settingsClick?.event.deref()?.eventPhase ||
+          !settingsClick.action ||
+          settingsClick.action !== request?.action ||
+          settingsClick.profileId !== request.profileId
         )
           return false;
-        settingPress = undefined;
+        settingsClick = undefined;
         ipcRenderer.send("chat:setting", request);
         return true;
       },
       open: (action, connectionId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.
         if (action === "keepAwake" || action === "allowSleep") {
-          if (!settingsClick?.deref()?.eventPhase) return;
+          if (!settingsClick?.event.deref()?.eventPhase || settingsClick.action)
+            return;
           settingsClick = undefined;
         }
         ipcRenderer.send("chat:open", action, connectionId, sessionId);

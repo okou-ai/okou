@@ -542,7 +542,7 @@ function ChromeProfileRow({
             })}
             description={t(
               ($) => {
-                return $.thisMac.stopHint;
+                return $.thisMac.chromeStopHint;
               },
               { profile: profile.name },
             )}
@@ -615,7 +615,7 @@ export function ChromeExtension() {
                   return $.thisMac.stopAll;
                 })}
                 description={t(($) => {
-                  return $.thisMac.stopAllHint;
+                  return $.thisMac.chromeStopAllHint;
                 })}
               />
             </div>

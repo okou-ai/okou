@@ -325,14 +325,14 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
-  ipcMain.on("chat:setting", (event, payload) => {
-    if (exiting || !ready || !trusted(event)) return;
-    const request = settingRequest(payload);
-    if (request) process.stdout.write(JSON.stringify(request) + "\n");
-  });
   ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
     if (exiting || !ready || !trusted(event)) return;
     const request = computerRequest(action, connectionId, sessionId);
+    if (request) process.stdout.write(JSON.stringify(request) + "\n");
+  });
+  ipcMain.on("chat:setting", (event, payload) => {
+    if (exiting || !ready || !trusted(event)) return;
+    const request = settingRequest(payload);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;
