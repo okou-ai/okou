@@ -504,8 +504,9 @@ class ChatListModel(
             onNotificationsMayBeRead,
             ::invalidateIndicators,
             restartIndicatorsAfterBulkRead = {
-                indicatorsRetry?.stopRetrying()
-                invalidateIndicators()
+                if (needsListRead && remoteAccessVerified()) {
+                    viewModelScope.launch { readIndicatorsAfterWrite() }
+                }
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
@@ -1472,6 +1473,8 @@ class ChatListModel(
      */
     fun retryListReads() {
         if (!current() || !remoteAccessVerified()) return
+        // A failure from an in-flight read must not put the user's request back on hold.
+        listReadScope = Any()
         resetListReadFailures()
         listFailures = listRetryProgressThreshold - 1
         requestListRead()
@@ -1749,7 +1752,7 @@ class ChatListModel(
     private fun resetListReadFailures(keepServerDelay: Boolean = false) {
         listRetry?.cancel()
         listRetry = null
-        listRetryDeadline = listRetryDeadline?.takeIf { keepServerDelay && it.fromServer }
+        listRetryDeadline = if (keepServerDelay) listRetryDeadline?.serverOnly() else null
         listFailures = 0
         listRetryIndex = 0
     }
@@ -1757,22 +1760,31 @@ class ChatListModel(
     private fun recordListReadFailure(delayMillis: Long, retryAfterSeconds: Long?) {
         listFailures = (listFailures + 1).coerceAtMost(continuousRetryDelays.size)
         listRetryIndex = nextContinuousRetryIndex(listRetryIndex, retryAfterSeconds)
-        val deadline = retryDeadline(delayMillis, retryAfterSeconds)
+        val deadline =
+            retryDeadline(
+                delayMillis,
+                fromServer = retryAfterDelayMillis(retryAfterSeconds) != null,
+                previous = listRetryDeadline,
+            )
         listRetryDeadline = deadline
         scheduleListRetry(deadline.atMillis)
     }
 
-    private class RetryDeadline(val atMillis: Long, val fromServer: Boolean)
+    private class RetryDeadline(val atMillis: Long, val serverAtMillis: Long?) {
+        fun serverOnly() = serverAtMillis?.let { RetryDeadline(it, it) }
+    }
 
-    private fun retryDeadline(delayMillis: Long, retryAfterSeconds: Long?) =
-        RetryDeadline(
-            retryDeadlineMillis(delayMillis),
-            fromServer = retryAfterDelayMillis(retryAfterSeconds) != null,
-        )
-
-    private fun retryDeadlineMillis(delayMillis: Long): Long {
+    private fun retryDeadline(
+        delayMillis: Long,
+        fromServer: Boolean,
+        previous: RetryDeadline? = null,
+    ): RetryDeadline {
         val now = monotonicMillis()
-        return now + minOf(delayMillis, Long.MAX_VALUE - now.coerceAtLeast(0L))
+        val at = now + minOf(delayMillis, Long.MAX_VALUE - now.coerceAtLeast(0L))
+        // Explicit verification can run early. Its failure cannot shorten the automatic wait.
+        val serverAt = previous?.serverAtMillis?.takeIf { it > now }
+        val next = maxOf(at, serverAt ?: at)
+        return RetryDeadline(next, if (fromServer) next else serverAt)
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
@@ -1978,7 +1990,7 @@ class ChatListModel(
     private fun resetIndicatorReadFailures(keepServerDelay: Boolean = false) {
         indicatorFailures = 0
         indicatorRetryIndex = 0
-        indicatorRetryDeadline = indicatorRetryDeadline?.takeIf { keepServerDelay && it.fromServer }
+        indicatorRetryDeadline = if (keepServerDelay) indicatorRetryDeadline?.serverOnly() else null
     }
 
     private fun readIndicators(
@@ -1986,6 +1998,7 @@ class ChatListModel(
         afterWrite: Boolean = false,
     ) {
         if (!current() || indicatorsJob?.isCompleted == false) return
+        val retryScope = listReadScope.takeIf { needsListRead }
         val feedbackScope = visibleListFeedbackScope.takeUnless { afterWrite }
         val retry =
             if (afterWrite) null
@@ -2042,10 +2055,11 @@ class ChatListModel(
                         isCurrent = { needsListRead && current() },
                         continuous = true,
                         onRetry = { failures, retryIndex, retryAfterMillis ->
+                            if (retryScope !== listReadScope) return@read
                             indicatorFailures = failures
                             indicatorRetryIndex = retryIndex
                             indicatorRetryDeadline = retryAfterMillis?.let {
-                                RetryDeadline(retryDeadlineMillis(it), fromServer = true)
+                                retryDeadline(it, fromServer = true)
                             }
                             val state = mutable.value
                             // Only Unread depends on this read; the other lists stay as they are.
@@ -2101,15 +2115,22 @@ class ChatListModel(
             } catch (error: Exception) {
                 val retryDelay = dependencyRetryDelayMillis(error, indicatorRetryIndex)
                 fail(error) { state ->
-                    if (afterWrite && retryDelay != null && needsListRead) {
+                    if (retryDelay == null) {
+                        resetIndicatorReadFailures()
+                    } else if (afterWrite && needsListRead && retryScope === listReadScope) {
                         indicatorFailures =
                             (indicatorFailures + 1).coerceAtMost(continuousRetryDelays.size)
                         val retryAfter = error.retryAfterSeconds()
                         indicatorRetryIndex =
                             nextContinuousRetryIndex(indicatorRetryIndex, retryAfter)
-                        indicatorRetryDeadline = retryDeadline(retryDelay, retryAfter)
-                    } else resetIndicatorReadFailures()
-                    val resumeListIndicators = indicatorRetryDeadline != null
+                        indicatorRetryDeadline =
+                            retryDeadline(
+                                retryDelay,
+                                fromServer = retryAfterDelayMillis(retryAfter) != null,
+                                previous = indicatorRetryDeadline,
+                            )
+                    }
+                    val resumeListIndicators = needsListRead && indicatorRetryDeadline != null
                     state.copy(
                         indicatorsPhase = ChatReadPhase.Failed,
                         indicatorsNonRetryableFailure = retryDelay == null,
