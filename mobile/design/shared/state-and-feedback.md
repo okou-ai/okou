@@ -144,10 +144,11 @@ strip on headerless search empty states so categories stay aligned):
 | Width   | Max `300` inside `24` padding                                                              | Same                                                                                                    |
 
 Where space lacks room for the mark, left-align the text alone. Use full empty
-states for chat filters, completed search/Find, tool directories, empty existing
-chats, wholly empty resources, and wholly unconnected model accounts; use local
-text states for empty Projects, single resource sections, workflow tabs,
-candidate lists, queues, or one connector's accounts.
+states for completed search/Find, tool directories, empty existing chats, wholly
+empty resources, and wholly unconnected model accounts; use local text states
+for empty Inbox lists or filters below `For you`, empty Projects, single
+resource sections, workflow tabs, candidate lists, queues, or one connector's
+accounts.
 
 ## Editing and saving
 
@@ -260,6 +261,7 @@ copy unless a feature documents an explicit exception:
   top-up, and Link Wallet purchase links in Play builds (website APK and debug
   builds retain them where applicable).
 - **iOS third-party AI data-sharing consent:** Require one-time
-  `Share with AI services` consent (Settings Privacy) before sending chat
-  content, For You directions, or continuation replies to AI services; if
-  declined, keep the draft or action state intact without sending.
+  `Share with AI services` consent (Settings Privacy) in the main app before
+  sending chat content, voice, For You directions, continuation replies, or
+  conversation share links to AI services (the iOS Share Extension prompts per
+  attempt); if declined, keep the draft or action state intact without sending.

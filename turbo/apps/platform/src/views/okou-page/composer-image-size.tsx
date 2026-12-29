@@ -1,7 +1,8 @@
+import { DropdownChevron } from "@okouai/ui/components/ui/select";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Scaling } from "lucide-react";
+import { Check, Scaling } from "lucide-react";
 import {
   cn,
   Popover,
@@ -205,7 +206,7 @@ export function ComposerImageSize({
               return $.chat.composer.create.slideCountAuto;
             })}
       </span>
-      <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+      <DropdownChevron />
     </button>
   );
   const options = <FormatOptions create={create} mobile={mobile} auto={auto} />;

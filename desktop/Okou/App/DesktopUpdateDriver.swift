@@ -101,6 +101,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
           reply(.dismiss)
           return
         }
+        if choice == .skip { self.model.availableUpdateVersion = nil }
         if self.model.compatibility.required && choice == .install {
           guard !self.informationOnly,
             self.model.compatibility.permitsUpdate(appcastItem.versionString)
@@ -227,6 +228,7 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {
+    model.availableUpdateVersion = nil
     DesktopTelemetry.hangs?.setUpdatePhase(.finished)
     if !unattended { await standard.showUpdateInstalledAndRelaunched(relaunched) }
   }

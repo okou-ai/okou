@@ -43,6 +43,7 @@ import {
   findButton,
   promptEvent,
   publishRunUpdate,
+  revokedInputEvent,
 } from "./chat-run-test-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -526,11 +527,17 @@ test("a single inline Gmail approval continues without a dialog or upload", asyn
   await screen.findByText("From: billing@example.com");
   await screen.findByText("invoice #1.pdf");
   await screen.findByText("items.csv");
-  await screen.findByText(/only to the next run, for up to 24 hours/u);
+  await screen.findByText(
+    /only to the next run in this chat, for up to 24 hours/u,
+  );
   expect(submitted).toHaveLength(0);
   click(approve);
   fireEvent.click(approve);
-  await screen.findByText("Files submitted for one run.");
+  const result = await screen.findByText("Files submitted for one run.");
+  expect(result).toHaveRole("status");
+  expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
+  expect(screen.getByText("From: billing@example.com")).toBeInTheDocument();
+  expect(screen.getByText("items.csv")).toBeInTheDocument();
   expect(submitted).toStrictEqual([
     {
       params: { threadId: RUN_THREAD_ID, sourceEventId },
@@ -611,7 +618,9 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   const cancel = await findButton("Cancel");
   expect(group).toContainElement(cancel);
   click(cancel);
-  await screen.findByText("Cancelled");
+  const cancelled = await screen.findByText("Cancelled");
+  expect(cancelled).toHaveRole("status");
+  expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
   expect(screen.getByText("invoice #1.pdf")).toBeVisible();
   expect(cancel).toBeDisabled();
   expect(approve).toBeDisabled();
@@ -799,6 +808,35 @@ test("a restored approval receipt does not offer another upload or a permanent p
   expect(filename.closest("a,button")).toBeNull();
 });
 
+test("a revoked Gmail attachment request shows a closed receipt with its original files", async () => {
+  const sourceEventId = crypto.randomUUID();
+  const events = completedConversation(attachmentRequest);
+  installCapabilityChat({
+    events: [
+      events[0]!,
+      { ...events[1]!, id: sourceEventId },
+      revokedInputEvent(
+        gmailAttachmentInputId(RUN_THREAD_ID, sourceEventId),
+        3,
+      ),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const result = await screen.findByText("This request is closed.");
+  expect(result).toHaveRole("status");
+  expect(screen.getByText("From: billing@example.com")).toBeVisible();
+  expect(screen.getByText("invoice #1.pdf")).toBeVisible();
+  expect(
+    screen.queryByRole("group", { name: "Review permissions" }),
+  ).toBeNull();
+});
+
 test("Gmail approval ignores user, external and other chat links", async () => {
   installCapabilityChat({
     events: [
@@ -821,7 +859,7 @@ test("Gmail approval ignores user, external and other chat links", async () => {
   });
   await readyChat();
   await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
+  expect(screen.queryByText("Gmail attachments")).toBeNull();
 });
 
 test("Gmail attachment handoff stays inactive outside remediation", async () => {
@@ -836,7 +874,7 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
   });
   await readyChat();
   await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
+  expect(screen.queryByText("Gmail attachments")).toBeNull();
 });
 
 async function sendForBounceCheck(

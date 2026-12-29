@@ -514,7 +514,7 @@ export function AutomationMenuButton({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Clock size={18} />}
+      icon={<Clock />}
       label={
         ariaLabel ??
         t(($) => {
@@ -628,7 +628,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
         <PanelActions className="gap-0.5">
           <ChatHeaderIconButton
             thread={thread}
-            icon={<Share2 size={18} />}
+            icon={<Share2 />}
             label={t(($) => {
               return $.chat.sharing.start;
             })}
@@ -752,7 +752,7 @@ function ChatThreadEmojiMenuButton({
                     {emoji}
                   </span>
                 ) : (
-                  <SmilePlus size={18} aria-hidden="true" />
+                  <SmilePlus aria-hidden="true" />
                 )}
               </Button>
             }

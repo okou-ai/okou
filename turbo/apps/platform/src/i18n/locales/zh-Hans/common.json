@@ -1848,6 +1848,8 @@
         "trashEmail": "将邮件移至回收站"
       },
       "grantAnswered": "请求已处理",
+      "grantDetailsUnavailable": "无法查看原请求详情",
+      "grantHistory": "工具授权",
       "grantScope": "此权限适用于你在当前工作区的所有账号和聊天，涵盖所有同名操作。",
       "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
@@ -1989,12 +1991,12 @@
     },
     "gmailAttachment": {
       "approve": "允许一次并继续",
-      "closed": "该请求已关闭。",
+      "closed": "请求已关闭",
       "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
       "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
-      "review": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。",
-      "submitted": "已提交文件，仅本轮可用。",
-      "title": "允许读取 Gmail 附件吗？",
+      "review": "一次授权仅允许 Okou 从 Gmail 下载以上附件。私有副本仅供当前对话的下一轮任务读取，最长 24 小时。",
+      "submitted": "文件已提交",
+      "title": "Gmail 附件",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
@@ -6550,6 +6552,8 @@
     "syncing": "同步中…",
     "systemSettings": "系统设置",
     "title": "这台 Mac",
+    "update": "更新",
+    "updateAvailable": "可更新至 Okou {{version}}",
     "updates": "检查更新…",
     "version": "v{{version}}"
   },

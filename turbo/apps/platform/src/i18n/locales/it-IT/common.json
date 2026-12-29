@@ -1867,6 +1867,8 @@
         "trashEmail": "Sposta un’email nel cestino"
       },
       "grantAnswered": "Richiesta elaborata",
+      "grantDetailsUnavailable": "Dettagli della richiesta non disponibili",
+      "grantHistory": "Autorizzazione dello strumento",
       "grantScope": "Si applica a tutte le azioni con questo nome in tutti i tuoi account e le tue chat di questo spazio di lavoro.",
       "grantScopeSummary": "Tutti i tuoi account e le tue chat",
       "loadFailed": "Impossibile caricare questa richiesta.",
@@ -2014,9 +2016,9 @@
       "closed": "Richiesta chiusa.",
       "connect": "Collega Gmail per {{email}}. L’account resterà collegato. Solo la prossima esecuzione potrà accedere a questi file, per un massimo di 24 ore.",
       "failed": "Invio non confermato. Controlla la chat prima di riprovare.",
-      "review": "Okou scaricherà questi file da Gmail e continuerà in questa chat. Solo la prossima esecuzione potrà accedere alle copie private, per un massimo di 24 ore.",
+      "review": "L’autorizzazione una tantum consente a Okou di scaricare da Gmail solo questi allegati. Le copie private sono disponibili solo per la prossima esecuzione in questa chat, per un massimo di 24 ore.",
       "submitted": "File inviati per una sola esecuzione.",
-      "title": "Leggere gli allegati di Gmail?",
+      "title": "Allegati Gmail",
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
     "gmailTrigger": {
@@ -6637,6 +6639,8 @@
     "syncing": "Sincronizzazione…",
     "systemSettings": "Impostazioni di Sistema",
     "title": "Questo Mac",
+    "update": "Aggiorna",
+    "updateAvailable": "È disponibile Okou {{version}}",
     "updates": "Verifica aggiornamenti…",
     "version": "v{{version}}"
   },

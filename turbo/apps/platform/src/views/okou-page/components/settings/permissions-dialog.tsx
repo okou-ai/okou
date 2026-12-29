@@ -16,7 +16,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
-  Input,
 } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -64,7 +63,7 @@ import type { PermissionDrawerSnapshot } from "../../../../signals/okou-page/set
 import { connectorPermissions$ } from "../../../../signals/okou-page/settings/connector-permissions.ts";
 import { activeUserPermissionGrantSnapshot } from "../../../../signals/user-permission-grants.ts";
 import type { PermissionPolicy } from "../../../../signals/okou-page/settings/permissions.ts";
-import { ChevronRight, Clock, ChevronDown, Search, X } from "lucide-react";
+import { ChevronRight, Clock, ChevronDown } from "lucide-react";
 import {
   PermissionPolicyMixedBadge,
   PermissionPolicyToggle,
@@ -72,7 +71,7 @@ import {
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { i18n } from "../../../../i18n/index.ts";
-import { IconTooltipButton } from "../../../components/icon-tooltip.tsx";
+import { SearchField } from "../../search-field.tsx";
 
 interface ConnectorPermission {
   name: string;
@@ -617,39 +616,22 @@ function PermissionsSearchBar({
     <div
       className={`flex flex-col gap-2 pb-3 -mx-6 px-6 transition-shadow ${scrolled ? "shadow-[0_4px_8px_-4px_rgba(0,0,0,0.08)]" : ""}`}
     >
-      <div className="relative w-full">
-        <Search
-          size={15}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-        />
-        <Input
-          value={search}
-          onChange={(event) => {
-            setSearch(stateKey, event.currentTarget.value);
-          }}
-          aria-label={t(($) => {
-            return $.connectors.permissions.find;
-          })}
-          placeholder={t(($) => {
-            return $.connectors.permissions.findPlaceholder;
-          })}
-          className="pl-9 pr-9"
-        />
-        {search && (
-          <IconTooltipButton
-            type="button"
-            onClick={() => {
-              setSearch(stateKey, "");
-            }}
-            className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-state-hover hover:text-foreground"
-            aria-label={t(($) => {
-              return $.connectors.permissions.clearSearch;
-            })}
-          >
-            <X size={13} />
-          </IconTooltipButton>
-        )}
-      </div>
+      <SearchField
+        value={search}
+        label={t(($) => {
+          return $.connectors.permissions.find;
+        })}
+        placeholder={t(($) => {
+          return $.connectors.permissions.findPlaceholder;
+        })}
+        clearLabel={t(($) => {
+          return $.connectors.permissions.clearSearch;
+        })}
+        showTooltip
+        onChange={(value) => {
+          setSearch(stateKey, value);
+        }}
+      />
       {showSelectAll && (
         <div className="flex items-center justify-between gap-2 overflow-y-auto [scrollbar-gutter:stable]">
           <span className="text-xs font-medium text-foreground">

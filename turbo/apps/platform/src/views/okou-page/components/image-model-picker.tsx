@@ -1,5 +1,5 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
-import { Check, ChevronDown, PowerOff, Sparkles } from "lucide-react";
+import { Check, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, PopoverItem } from "@okouai/ui";
 import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import {
+  DropdownChevron,
   Select,
   SelectContent,
   SelectItem,
@@ -291,7 +292,7 @@ function ImageModelDrawer({
           >
             {valueLabel}
           </span>
-          <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
+          <DropdownChevron />
         </button>
       }
     >
@@ -510,13 +511,14 @@ function ImageModelSelect({
     >
       <SelectTrigger
         aria-label={label}
+        compactIcon={Boolean(composer)}
         variant={composer ? "default" : "neutral"}
         className={
           // A narrow composer gives the task's line to its parameters, so the
           // name truncates only when that line runs out; inline at the width
           // rule it keeps its 160px cap.
           composer
-            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
+            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover composer-wide:max-w-40 composer-wide:gap-1.5 composer-wide:px-2"
             : undefined
         }
       >

@@ -221,7 +221,7 @@ test("renders safe Markdown with {{...}} pills, switches options, and submits co
   ]);
   await expectSelectionBubble();
 
-  const status = await view.findByTestId("options-action-card-confirmed");
+  const status = await view.findByRole("status");
   expect(status).toHaveTextContent("Deep dive");
   expect(queryButton("Generate report", card)).toBeNull();
   expect(queryButton("Adjust this plan", card)).toBeNull();

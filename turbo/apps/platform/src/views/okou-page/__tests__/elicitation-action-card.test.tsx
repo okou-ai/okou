@@ -951,7 +951,13 @@ test("a known member receipt skips the authenticated read", async () => {
     ],
   });
   await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
-  await screen.findByText("Request answered");
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await view.findByText("Request answered");
+  expect(view.getByText("Tool permission")).toBeInTheDocument();
+  expect(view.getByText("Request details unavailable")).toBeInTheDocument();
+  expect(view.queryByText("Review permissions")).toBeNull();
+  expect(view.queryByText("Allowed")).toBeNull();
   expect(reads).toBe(0);
 });
 

@@ -348,7 +348,7 @@ function FolderPathInput({
         type="button"
         variant="quiet"
         size="icon-xs"
-        className="absolute right-1 [&_svg]:size-3.5"
+        className="absolute right-1"
         disabled={!trimmed || loading}
         aria-label={t(($) => {
           return $.chat.workspace.enterPath;
@@ -422,7 +422,7 @@ function FolderAddressBar({
           type="button"
           variant="quiet"
           size="icon-xs"
-          className="shrink-0 [&_svg]:size-3.5"
+          className="shrink-0"
           disabled={loading}
           aria-label={t(($) => {
             return $.chat.workspace.upOneLevel;
@@ -458,7 +458,7 @@ function FolderAddressBar({
         variant="quiet"
         size="icon-xs"
         showTooltip
-        className="shrink-0 [&_svg]:size-3.5"
+        className="shrink-0"
         aria-label={t(($) => {
           return $.chat.workspace.enterPath;
         })}
@@ -525,7 +525,7 @@ export function DesktopFolderPicker({
               })}
               onClick={deviceMenu.onBack}
             >
-              <ChevronLeft size={15} />
+              <ChevronLeft />
             </Button>
             <span
               className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"

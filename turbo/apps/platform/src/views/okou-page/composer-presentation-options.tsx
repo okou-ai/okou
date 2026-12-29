@@ -22,7 +22,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
 const TRIGGER_CLASS =
-  "h-8 w-auto min-w-8 gap-0.5 border-transparent bg-transparent px-1 text-xs composer-wide:gap-1 composer-wide:px-2 @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent [&>[data-slot=select-icon]>svg]:size-3";
+  "h-8 w-auto min-w-8 gap-0.5 border-transparent bg-transparent px-1 text-xs composer-wide:gap-1.5 composer-wide:px-2 @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent";
 
 export function ComposerPresentationOptions({
   signals,
@@ -82,6 +82,7 @@ function PresentationFormatSelect({
       "html");
   const selectTrigger = (
     <SelectTrigger
+      compactIcon
       disabled={lockedToHtml}
       aria-label={t(($) => {
         return $.chat.taskChips.visualization.outputFormat;
@@ -189,6 +190,7 @@ function PresentationSlideCountSelect({
       }}
     >
       <SelectTrigger
+        compactIcon
         aria-label={t(($) => {
           return $.chat.composer.create.slideCount;
         })}

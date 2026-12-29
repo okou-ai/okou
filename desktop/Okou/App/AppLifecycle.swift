@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var orangeTrayImage: NSImage?
   private var updater: SPUUpdater?
   private var updateDriver: DesktopUpdateDriver?
+  private var updateProbe = DesktopUpdateProbe()
+  private var probeTimer: Task<Void, Never>?
   private var requiredCheckPending = false
   private var terminating = false
   private var menuRefreshPending = false
@@ -181,8 +183,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         try updater.start()
         model.requestRemoteUpdate = { [weak self] in
           guard let self, !terminating, !model.compatibility.required,
-            let updater = self.updater, let driver = updateDriver, updater.canCheckForUpdates
+            let updater = self.updater, let driver = updateDriver
           else { return }
+          if let owner = model.lastSessionIdentity, updateProbe.deferIfProbing(.remote(owner)) {
+            return
+          }
+          guard updater.canCheckForUpdates else { return }
           driver.beginRemoteUpdate()
           updater.checkForUpdates()
         }
@@ -545,7 +551,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   @objc private func workspaceDidWake(_ notification: Notification) {
     DesktopTelemetry.hangs?.didWake()
     guard model != nil, !terminating else { return }
+    scheduleUpdateProbe()
     Task { await model.synchronizeSession() }
+  }
+  private func scheduleUpdateProbe() {
+    probeTimer?.cancel()
+    probeTimer = nil
+    // An active Sparkle session reschedules from its completion callback.
+    guard !terminating, model.chatIdentity != nil, !model.compatibility.required,
+      let updater, !updater.sessionInProgress
+    else { return }
+    if updateProbe.beginIfDue() {
+      updater.checkForUpdateInformation()
+    } else if let deadline = updateProbe.nextCheck {
+      probeTimer = Task { [weak self] in
+        do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+        self?.scheduleUpdateProbe()
+      }
+    }
   }
   private func checkRequiredUpdate() {
     guard let updater else {
@@ -592,6 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard model != nil, !terminating else { return .terminateNow }
     terminating = true
+    probeTimer?.cancel()
     chatViewer.reset()
     Task {
       await model.shutdown()
@@ -754,7 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func updateMainMenu() {
     let main = mainMenu
-    let canCheckForUpdates = updater?.canCheckForUpdates == true
+    let canCheckForUpdates = updateProbe.isProbing || updater?.canCheckForUpdates == true
     if checkForUpdatesItem.isEnabled != canCheckForUpdates {
       checkForUpdatesItem.isEnabled = canCheckForUpdates
     }
@@ -859,7 +883,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func about() { NSApplication.shared.orderFrontStandardAboutPanel(nil) }
   @objc private func quit() { NSApplication.shared.terminate(nil) }
-  @objc private func checkForUpdates() { updater?.checkForUpdates() }
+  @objc private func checkForUpdates() {
+    guard !updateProbe.deferIfProbing(.local) else { return }
+    updater?.checkForUpdates()
+  }
+  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+    model.availableUpdateVersion =
+      !item.isInformationOnlyUpdate && model.compatibility.permitsUpdate(item.versionString)
+      ? item.versionString : nil
+  }
+  func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+    model.availableUpdateVersion = nil
+  }
   func updater(
     _ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
     updateCheck: SPUUpdateCheck
@@ -875,14 +910,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
     error: Error?
   ) {
-    updateDriver?.finishCycle(failed: error != nil)
-    if let error, model.compatibility.required, !model.upgradePhase.failed {
-      model.upgradePhase = .failed(DesktopUpdateDriver.failureMessage(error))
+    if updateProbe.isProbing {
+      let pending = updateProbe.finish(owner: model.lastSessionIdentity)
+      if !terminating, !model.compatibility.required {
+        switch pending {
+        case .local: checkForUpdates()
+        case .remote: model.requestRemoteUpdate?()
+        case nil: break
+        }
+      }
+    } else {
+      updateDriver?.finishCycle(failed: error != nil)
+      if let error, model.compatibility.required, !model.upgradePhase.failed {
+        model.upgradePhase = .failed(DesktopUpdateDriver.failureMessage(error))
+      }
     }
     if requiredCheckPending, model.compatibility.required {
       requiredCheckPending = false
       DispatchQueue.main.async { [weak self] in self?.checkRequiredUpdate() }
     }
+    scheduleUpdateProbe()
     scheduleMenus()
   }
 }
@@ -909,6 +956,7 @@ extension AppDelegate {
       chromeSetup?.close()
       chromeSetup = nil
       chatOwner = owner
+      scheduleUpdateProbe()
       chatViewer.reset()
       model.chat.stop()
       model.setWindowMode(.status)

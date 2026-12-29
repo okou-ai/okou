@@ -40,7 +40,7 @@ export function ProviderCardMenu({
             className="shrink-0"
             aria-label={moreOptionsLabel}
           >
-            <Settings size={16} />
+            <Settings />
           </Button>
         }
       />

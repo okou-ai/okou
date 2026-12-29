@@ -1853,6 +1853,8 @@
         "trashEmail": "Move an email to Trash"
       },
       "grantAnswered": "Request answered",
+      "grantDetailsUnavailable": "Request details unavailable",
+      "grantHistory": "Tool permission",
       "grantScope": "This covers every action with this name across all your accounts and chats in this workspace.",
       "grantScopeSummary": "All your accounts and chats",
       "loadFailed": "Could not load this request.",
@@ -1997,9 +1999,9 @@
       "closed": "This request is closed.",
       "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
-      "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
+      "review": "One-time access lets Okou download only these attachments from Gmail. Private copies are available only to the next run in this chat, for up to 24 hours.",
       "submitted": "Files submitted for one run.",
-      "title": "Read Gmail attachments?",
+      "title": "Gmail attachments",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "gmailTrigger": {
@@ -6580,6 +6582,8 @@
     "syncing": "Syncing…",
     "systemSettings": "System Settings",
     "title": "This Mac",
+    "update": "Update",
+    "updateAvailable": "Okou {{version}} is available",
     "updates": "Check for updates…",
     "version": "v{{version}}"
   },

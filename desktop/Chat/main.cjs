@@ -1,12 +1,5 @@
 "use strict";
-const {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  Menu,
-  shell,
-} = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
@@ -14,6 +7,7 @@ const {
   computerRequest,
   connectorHandoff,
   settingsMenuItem,
+  refreshMenuItem,
   configureNavigation,
   secure,
   internal,
@@ -62,18 +56,12 @@ function fail() {
 }
 
 // Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installRefresh(win, trusted, origin, connector) {
+function installAutoRefresh(win, trusted, origin, connector) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
   let version;
   let request = 0;
-  let manual = false;
-  function check(explicit) {
-    if (connector.active() || BrowserWindow.getAllWindows().length > 1) return;
-    manual = explicit;
-    contents.send("chat:check", ++request, explicit);
-  }
   function visibilityChanged() {
     request++;
     hiddenSince = visible() ? null : (hiddenSince ?? Date.now());
@@ -85,20 +73,15 @@ function installRefresh(win, trusted, origin, connector) {
     request++;
     if (
       !connector.active() &&
-      safe === true &&
-      (manual ||
-        canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe }))
+      canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe })
     ) {
       contents.reload();
-    } else if (manual) {
-      void dialog.showMessageBox(win, {
-        message: "Finish your current action before refreshing Okou.",
-      });
     }
   });
   setInterval(async () => {
     if (
       !version ||
+      connector.active() ||
       !canRefresh({
         hiddenSince,
         now: Date.now(),
@@ -117,18 +100,21 @@ function installRefresh(win, trusted, origin, connector) {
       });
       if (!response.ok) return;
       const html = await response.text();
-      if (expected === request && !exiting && isNewVersion(html, version))
-        check(false);
+      if (
+        expected === request &&
+        !exiting &&
+        isNewVersion(html, version) &&
+        BrowserWindow.getAllWindows().length === 1
+      ) {
+        contents.send("chat:check", ++request);
+      }
     } catch {
       // Offline. Wait for the next idle check.
     }
   }, 300000).unref();
-  return {
-    manual: () => check(true),
-    setVersion(value) {
-      version = value;
-      request++;
-    },
+  return (value) => {
+    version = value;
+    request++;
   };
 }
 
@@ -189,7 +175,7 @@ async function openChat(config, lines) {
     });
   }
   const connector = connectorHandoff(shell);
-  const refresh = installRefresh(win, trusted, origin, connector);
+  const setVersion = installAutoRefresh(win, trusted, origin, connector);
   let ready = false;
   let wantsWindow = false;
   let wantsSettings = false;
@@ -227,11 +213,7 @@ async function openChat(config, lines) {
       {
         label: "View",
         submenu: [
-          {
-            label: "Refresh Okou",
-            accelerator: "Command+R",
-            click: refresh.manual,
-          },
+          refreshMenuItem(contents, origin, BrowserWindow),
           { role: "resetZoom" },
           { role: "zoomIn" },
           { role: "zoomOut" },
@@ -312,7 +294,7 @@ async function openChat(config, lines) {
     if (event.isMainFrame && !event.isSameDocument) {
       ready = false;
       connector.reset();
-      refresh.setVersion(null);
+      setVersion(null);
     }
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
@@ -323,7 +305,7 @@ async function openChat(config, lines) {
     }
     ready = true;
     sendComputer();
-    refresh.setVersion(version);
+    setVersion(version);
     if (signInOrigin) {
       signInOrigin = null;
       contents.navigationHistory.clear();

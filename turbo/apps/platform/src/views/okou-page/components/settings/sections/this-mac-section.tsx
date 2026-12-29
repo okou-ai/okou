@@ -136,7 +136,7 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
           open("settings");
         }}
       >
-        <Settings size={16} />
+        <Settings />
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -150,7 +150,7 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
             />
           }
         >
-          <MoreHorizontal size={16} />
+          <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <MacMenuItems mac={mac} />

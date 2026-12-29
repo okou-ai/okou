@@ -552,8 +552,11 @@ function DeviceMenuTrigger({
       ref={mount}
       data-device-id={device.id}
       render={
-        <IconButton
-          className="size-8 shrink-0"
+        <Button
+          variant="quiet"
+          size="icon-sm"
+          highlightWhenOpen
+          className="shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0"
           aria-label={t(
             ($) => {
               return $.remoteDevices.moreOptions;
@@ -563,7 +566,7 @@ function DeviceMenuTrigger({
         />
       }
     >
-      <MoreHorizontal size={16} aria-hidden />
+      <MoreHorizontal aria-hidden />
     </DropdownMenuTrigger>
   );
 }
@@ -1350,7 +1353,7 @@ function DeviceChatButton({
     <Button
       variant="quiet"
       size="icon-sm"
-      className="shrink-0 text-foreground"
+      className="shrink-0"
       showTooltip
       aria-label={t(($) => {
         return $.chat.newChat;
@@ -1359,7 +1362,7 @@ function DeviceChatButton({
         detach(open(device, signal), Reason.DomCallback);
       }}
     >
-      <MessageCircle size={16} aria-hidden />
+      <MessageCircle aria-hidden />
     </Button>
   ) : null;
 }
@@ -1448,9 +1451,9 @@ function ComputerRowActions({
       {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0">
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 pointer-coarse:mt-0 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 pointer-coarse:[&_:is(button,a)]:size-11 pointer-coarse:[&_:is(button,a)]:before:inset-0">
           <DeviceChatButton device={device} />
-          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
+          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:pointer-coarse:w-23 @xl:grid-cols-2 @xl:empty:grid">
             {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
@@ -1472,7 +1475,7 @@ function ComputerRowActions({
                                     : "@xl:col-start-1",
                               })}
                             >
-                              <Icon size={16} aria-hidden />
+                              <Icon aria-hidden />
                             </Link>
                           }
                         />
@@ -1491,11 +1494,14 @@ function ComputerRowActions({
               size="icon-sm"
             />
           ) : (
-            <span aria-hidden className="hidden @xl:block @xl:w-8" />
+            <span
+              aria-hidden
+              className="hidden @xl:block @xl:w-8 @xl:pointer-coarse:w-11"
+            />
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @xl:pointer-coarse:w-11">
         <DeviceMenuTrigger device={device} />
       </div>
     </>

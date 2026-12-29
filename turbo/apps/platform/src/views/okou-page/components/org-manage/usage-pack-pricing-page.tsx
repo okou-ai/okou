@@ -1278,7 +1278,7 @@ function PricingBackButton({ onBack }: { readonly onBack: () => void }) {
                 return $.billing.common.back;
               })}
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft />
             </Button>
           }
         />

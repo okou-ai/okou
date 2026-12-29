@@ -66,6 +66,25 @@ export function ArtifactBanner({
   );
 }
 
+/** The viewer and publisher use the same row, including real, non-overlapping touch targets. */
+export function ArtifactBannerActions({
+  children,
+}: {
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1 pointer-coarse:max-sm:gap-0 pointer-coarse:[&_button]:size-11 pointer-coarse:[&>a]:min-h-11 pointer-coarse:[&>a]:min-w-11 pointer-coarse:[&_:is(button,a)]:before:inset-0">
+      {children}
+    </div>
+  );
+}
+
+const bannerButton = buttonVariants({
+  variant: "quiet",
+  size: "icon-sm",
+  iconSize: "md",
+});
+
 /** Small native actions that can run on a publisher origin without App state. */
 export function HostedSiteBannerActions({
   continueUrl,
@@ -78,7 +97,7 @@ export function HostedSiteBannerActions({
   readonly favorite?: { readonly favorited: boolean };
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <ArtifactBannerActions>
       {favorite && (
         <button
           type="button"
@@ -87,37 +106,31 @@ export function HostedSiteBannerActions({
           aria-label={
             favorite.favorited ? "Remove from favorites" : "Add to favorites"
           }
-          className={cn(
-            buttonVariants({ variant: "quiet", size: "icon-sm" }),
-            "aria-pressed:[&_svg]:fill-current",
-          )}
+          className={cn(bannerButton, "aria-pressed:[&_svg]:fill-current")}
         >
-          <Star size={16} aria-hidden />
+          <Star aria-hidden />
         </button>
       )}
       <button
         type="button"
         data-okou-banner-share=""
         aria-label="Share"
-        className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+        className={bannerButton}
       >
-        <Share2 size={16} aria-hidden />
+        <Share2 aria-hidden />
       </button>
       {downloadAllowed && (
         <button
           type="button"
           data-okou-banner-download=""
           aria-label="Download"
-          className={cn(
-            buttonVariants({ variant: "quiet", size: "icon-sm" }),
-            "group",
-          )}
+          className={cn(bannerButton, "group")}
         >
-          <Download size={16} aria-hidden className="group-aria-busy:hidden" />
+          <Download aria-hidden className="group-aria-busy:hidden" />
           <ProgressRing
             label="Download"
             percent={null}
-            className="hidden group-aria-busy:inline-flex"
+            className="hidden size-4.5 group-aria-busy:inline-flex"
           />
         </button>
       )}
@@ -127,16 +140,12 @@ export function HostedSiteBannerActions({
         aria-label="Enter fullscreen"
         aria-pressed="false"
         className={cn(
-          buttonVariants({ variant: "quiet", size: "icon-sm" }),
+          bannerButton,
           "group aria-pressed:fixed aria-pressed:top-3 aria-pressed:right-3 aria-pressed:visible aria-pressed:bg-background aria-pressed:shadow-md",
         )}
       >
-        <Maximize size={16} aria-hidden className="group-aria-pressed:hidden" />
-        <Minimize
-          size={16}
-          aria-hidden
-          className="hidden group-aria-pressed:block"
-        />
+        <Maximize aria-hidden className="group-aria-pressed:hidden" />
+        <Minimize aria-hidden className="hidden group-aria-pressed:block" />
       </button>
       <span className="mx-1 h-4 border-l border-border" aria-hidden />
       <a
@@ -170,6 +179,6 @@ export function HostedSiteBannerActions({
         />
         <span data-okou-banner-message="" />
       </span>
-    </div>
+    </ArtifactBannerActions>
   );
 }

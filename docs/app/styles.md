@@ -923,6 +923,42 @@ its overflow. Inside a `pre`, which admits phrasing content only, its
 `span`s. Its root clips to the caller's radius, because the bar is placed
 against the root's box rather than inside the rounded viewport.
 
+### Action icons
+
+Choose the target with `size` and the glyph with `iconSize` on a quiet
+`Button`. A child SVG's numeric size can lose to the button's CSS. Check the
+rendered box, including the clickable area, in a browser.
+
+| Use                                  | Glyph | Desktop target           | Shared control                                           |
+| ------------------------------------ | ----- | ------------------------ | -------------------------------------------------------- |
+| Composer dropdown indicator          | 12px  | Part of the 32px trigger | `DropdownChevron` or `<SelectTrigger compactIcon />`     |
+| Clear search, reply actions          | 16px  | 28 × 28px                | `SearchField` or `size="icon-xs"`                        |
+| Computer row, panel actions          | 16px  | 32 × 32px                | `PanelAction` or `size="icon-sm"`                        |
+| Chat and file headers, sidebar menus | 18px  | 32 × 32px                | `ChatHeaderIconButton` or `size="icon-sm" iconSize="md"` |
+| Existing large standalone actions    | 20px  | 36 × 36px                | `size="icon" iconSize="lg"`                              |
+
+```tsx
+<Button variant="quiet" size="icon-sm" iconSize="md" aria-label={downloadLabel}>
+  <Download />
+</Button>
+```
+
+- Keep leading glyphs and regular form select arrows at 16px. Allow 6px
+  between a compact trigger's parts. Use the shared 36px search input and
+  return focus to it when clearing.
+- Center glyphs, use the default 8px radius and leave 4px between independent
+  actions. Keep compact navigation spacing. Reserve 44 × 44px per independent
+  touch action, allowing the row to grow or wrap without overlapping targets.
+- Inherit `currentColor` and the shared 1.5 stroke. Quiet controls move from
+  muted to foreground on hover. Keep the focus ring, pressed background,
+  open or selected state and 50% disabled opacity on the whole button.
+  Preserve meaningful status colors, rating fills, destructive actions,
+  progress graphics and brand marks.
+- `ccstate/icon-button-style` checks direct Lucide icons in standard quiet
+  buttons, including Base UI triggers, panel actions and chat headers.
+  Remove local glyph sizing, stroke, ink and opacity overrides. For a new
+  size, update the shared control and this table together.
+
 ### Icon controls and dialog bodies
 
 `IconButton` from `@okouai/ui` owns a neutral 36px square control, the shared
