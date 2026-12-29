@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -93,7 +94,8 @@ class BrowserAuthorizationModel(
 
     fun deactivate(request: BrowserAuthorizationTarget) {
         if (!cards.deactivate(request)) return
-        reads.remove(request)?.cancel()
+        reads[request]?.cancel(keepScheduledRetry = true)
+        stopReading(request)
         pruneInactive(request)
     }
 
@@ -170,7 +172,11 @@ class BrowserAuthorizationModel(
             val settled = reconcile(request, raw)
             if (settled != raw) put(request, settled)
         }
-        reads.getOrPut(request) { createRead(request) }.refresh()
+        if (!canRead(request)) return
+        val read = reads.getOrPut(request) { createRead(request) }
+        // A retry survives the pause, but its presentation may have been pruned.
+        if (read.running && raw?.reading != true) startReading(request)
+        read.refresh()
     }
 
     private fun canRead(request: BrowserAuthorizationTarget): Boolean {
@@ -186,18 +192,26 @@ class BrowserAuthorizationModel(
         }
     }
 
+    private fun startReading(request: BrowserAuthorizationTarget) {
+        val entry = mutable.value[request]
+        put(
+            request,
+            if (entry == null || entry.approval == ApprovalState.ReadFailed) Entry()
+            else entry.copy(reading = true),
+        )
+    }
+
+    private fun stopReading(request: BrowserAuthorizationTarget) {
+        val entry = mutable.value[request]
+        if (entry?.reading == true) put(request, entry.copy(reading = false))
+    }
+
     private fun createRead(request: BrowserAuthorizationTarget) =
         CoalescedRead(
             scope = scope,
             canRead = { canRead(request) },
-            onStart = {
-                val entry = mutable.value[request]
-                put(
-                    request,
-                    if (entry == null || entry.approval == ApprovalState.ReadFailed) Entry()
-                    else entry.copy(reading = true),
-                )
-            },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+            onStart = { startReading(request) },
             read = {
                 readBrowserEntry(request, mutable.value[request])
                     ?: Entry(ApprovalState.Unavailable)
@@ -213,8 +227,8 @@ class BrowserAuthorizationModel(
             },
             isAccessDenied = { it is ApiFailure && it.targetUnavailable() },
             onFinish = {
-                val entry = mutable.value[request]
-                if (entry?.reading == true) put(request, entry.copy(reading = false))
+                reads.remove(request)
+                if (cards.isVisible(request)) stopReading(request)
             },
         )
 

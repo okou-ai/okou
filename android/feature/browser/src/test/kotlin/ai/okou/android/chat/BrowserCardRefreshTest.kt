@@ -25,7 +25,8 @@ class BrowserCardRefreshTest {
     private class Cards(
         private val scope: TestScope,
         state: BrowserUserActionState = BrowserUserActionState.PENDING,
-    ) : BrowserAuthorizationService, BrowserUserActionService {
+        includeSession: Boolean = false,
+    ) : BrowserAuthorizationService, BrowserUserActionService, BrowserSessionService {
         val target = BrowserAuthorizationTarget("token", BROWSER_TEST_THREAD, "Continue")
         val continuation = FakeBrowserContinuation()
         val request = browserInputRequest
@@ -40,6 +41,7 @@ class BrowserCardRefreshTest {
             )
         private val authorizationTimes = mutableListOf<Long>()
         private val inputTimes = mutableListOf<Long>()
+        private val sessionTimes = mutableListOf<Long>()
         val authorizationFailures = mutableListOf<ApiFailure>()
         val inputFailures = mutableListOf<ApiFailure>()
         var beforeRead: suspend (Int) -> Unit = {}
@@ -48,6 +50,11 @@ class BrowserCardRefreshTest {
         val authorization =
             BrowserAuthorizationModel(this, continuation, {}, ::authorizationFailed, scope)
         val actions = BrowserUserActionModel(this, continuation, {}, ::inputFailed, scope)
+        private val sessions =
+            if (includeSession) BrowserSessionModel(this, { throw it }, scope) else null
+
+        val session
+            get() = checkNotNull(sessions).currentEntry(BROWSER_TEST_THREAD)
 
         val approval
             get() = authorization.currentEntry(target)
@@ -85,6 +92,12 @@ class BrowserCardRefreshTest {
             return input
         }
 
+        override suspend fun read(threadId: String): BrowserSessionSummary {
+            sessionTimes += scope.testScheduler.currentTime
+            beforeRead(sessionTimes.size)
+            return BrowserSessionSummary(BrowserSessionStatus.Live)
+        }
+
         override suspend fun allowBrowser(token: String) = beforeCommand()
 
         override suspend fun preflight(request: BrowserUserActionRequest): BrowserUserAction {
@@ -114,12 +127,14 @@ class BrowserCardRefreshTest {
         fun activate() {
             authorization.activate(target)
             actions.activate(request)
+            sessions?.activate(BROWSER_TEST_THREAD)
             scope.runCurrent()
         }
 
         fun deactivate() {
             authorization.deactivate(target)
             actions.deactivate(request)
+            sessions?.deactivate(BROWSER_TEST_THREAD)
             scope.runCurrent()
         }
 
@@ -127,17 +142,32 @@ class BrowserCardRefreshTest {
             val changes = ChatChanges(resync = true)
             authorization.onChatChanges(changes)
             actions.onChatChanges(changes)
+            sessions?.onChatChanges(changes)
             scope.runCurrent()
         }
 
         fun assertReads(vararg times: Long) {
             assertEquals("Authorization", times.toList(), authorizationTimes)
             assertEquals("Input", times.toList(), inputTimes)
+            if (sessions != null) assertEquals("Session", times.toList(), sessionTimes)
         }
 
         fun assertReady() {
             assertEquals(BrowserAuthorizationModel.Entry(ApprovalState.Ready, "id"), approval)
             assertTrue(entry.canStart)
+            if (sessions != null) {
+                assertEquals(BrowserSessionStatus.Live, session.summary?.status)
+                assertFalse(session.reading)
+                assertFalse(session.failed)
+            }
+        }
+
+        fun assertReadFailed() {
+            assertEquals(ApprovalState.ReadFailed, approval.approval)
+            assertEquals(BrowserActionProblem.ReadFailed, entry.problem)
+            assertNull(entry.operation)
+            assertTrue(session.failed)
+            assertFalse(session.reading)
         }
 
         fun openEditor(): BrowserTextEditor {
@@ -164,34 +194,109 @@ class BrowserCardRefreshTest {
 
     @Test
     fun persistentRateLimitHonorsRetryAfterWithoutStartingAnotherBudget() = runTest {
-        val cards = Cards(this)
+        val cards = Cards(this, includeSession = true)
         cards.beforeRead = { throw httpError(429, retryAfter = 9) }
         cards.activate()
         advanceTimeBy(1_000)
         cards.resync()
         advanceUntilIdle()
         cards.assertReads(0, 9_000, 18_000)
-        assertEquals(ApprovalState.ReadFailed, cards.approval.approval)
-        assertEquals(BrowserActionProblem.ReadFailed, cards.entry.problem)
-        assertNull(cards.entry.operation)
+        cards.assertReadFailed()
     }
 
     @Test
-    fun burstAfterTheRetryStartsTriggersOneMoreRead() = runTest {
-        val cards = Cards(this)
+    fun pauseAndResumeKeepTheOriginalRetryDeadlineAndBudget() = runTest {
+        val cards = Cards(this, includeSession = true)
+        cards.beforeRead = { throw httpError(429, retryAfter = 9) }
+        cards.activate()
+        advanceTimeBy(1_000)
+        cards.deactivate()
+        advanceTimeBy(1_000)
+        cards.activate()
+        assertTrue(cards.approval.reading)
+        assertEquals(BrowserActionOperation.Reading, cards.entry.operation)
+        assertTrue(cards.session.reading)
+        advanceUntilIdle()
+        cards.assertReads(0, 9_000, 18_000)
+        cards.assertReadFailed()
+    }
+
+    @Test
+    fun resyncDuringLastFailureSettlesBeforeAnIndependentRefresh() = runTest {
+        val cards = Cards(this, includeSession = true)
+        val last = SuspendGate()
+        cards.beforeRead = {
+            if (it == 3) last.hold()
+            throw httpError(429, retryAfter = 9)
+        }
+        completeOnExit(last.release) {
+            cards.activate()
+            advanceUntilIdle()
+            cards.assertReads(0, 9_000, 18_000)
+            cards.resync()
+            last.release.complete(Unit)
+            advanceUntilIdle()
+        }
+        cards.assertReads(0, 9_000, 18_000)
+        cards.assertReadFailed()
+        advanceTimeBy(1_000)
+        cards.beforeRead = {}
+        cards.resync()
+        cards.assertReads(0, 9_000, 18_000, 19_000)
+        cards.assertReady()
+    }
+
+    @Test
+    fun retryExpiresWhileHiddenAndNextActivationReadsImmediately() = runTest {
+        val cards = Cards(this, includeSession = true)
+        cards.beforeRead = { if (it == 1) throw httpError(429, retryAfter = 9) }
+        cards.activate()
+        cards.deactivate()
+        advanceTimeBy(10_000)
+        cards.assertReads(0)
+        assertTrue(cards.authorization.state.value.isEmpty())
+        assertNull(cards.actions.currentEntry(cards.request))
+        assertNull(cards.session.summary)
+        assertFalse(cards.session.failed)
+        cards.activate()
+        cards.assertReads(0, 10_000)
+        cards.assertReady()
+    }
+
+    @Test
+    fun onlyLastDetachCancelsDispatchedReads() = runTest {
+        val cards = Cards(this, includeSession = true)
+        val first = SuspendGate()
+        cards.beforeRead = { if (it == 1) first.hold() }
+        completeOnExit(first.release) {
+            cards.activate()
+            cards.activate()
+            cards.deactivate()
+            cards.resync()
+            cards.assertReads(0)
+            cards.deactivate()
+            cards.activate()
+            cards.assertReads(0, 0)
+            cards.assertReady()
+        }
+    }
+
+    @Test
+    fun burstDuringSuccessfulLastAttemptTriggersOneMoreRead() = runTest {
+        val cards = Cards(this, includeSession = true)
         val retry = SuspendGate()
         cards.beforeRead = {
-            if (it == 1) throw httpError(503)
-            if (it == 2) retry.hold()
+            if (it < 3) throw httpError(503)
+            if (it == 3) retry.hold()
         }
         completeOnExit(retry.release) {
             cards.activate()
-            advanceTimeBy(3_500)
-            cards.assertReads(0, 3_000)
+            advanceTimeBy(6_500)
+            cards.assertReads(0, 3_000, 6_000)
             repeat(3) { cards.resync() }
             retry.release.complete(Unit)
             advanceUntilIdle()
-            cards.assertReads(0, 3_000, 3_500)
+            cards.assertReads(0, 3_000, 6_000, 6_500)
             cards.assertReady()
         }
     }

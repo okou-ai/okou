@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.net.Uri
@@ -207,7 +208,10 @@ class BrowserUserActionModel(
 
     fun deactivate(request: BrowserUserActionRequest) {
         if (!jobs.deactivate(request)) return
-        reads.remove(request)?.cancel()
+        reads[request]?.cancel(keepScheduledRetry = true)
+        if (current(request)?.operation == BrowserActionOperation.Reading) {
+            update(request) { it.copy(operation = null) }
+        }
         prune(request)
     }
 
@@ -309,8 +313,8 @@ class BrowserUserActionModel(
             entry.editor?.form?.action?.fields?.singleOrNull {
                 it.key == key && it.fieldKind == BrowserUserActionFieldKind.FILE
             } ?: return
-        if (entry.operation == BrowserActionOperation.Reading) {
-            // The system picker can return just after the foreground read starts.
+        if (reads[request]?.running == true) {
+            // The picker can return before resume while a scheduled retry still owns the read.
             returnedFiles[request.token] = key to uris
             return
         }
@@ -531,7 +535,7 @@ class BrowserUserActionModel(
             return
         }
         val read = reads.getOrPut(request) { createRead(request) }
-        if (!read.running) {
+        if (current(request)?.operation != BrowserActionOperation.Reading) {
             update(request) {
                 it.copy(
                     operation = BrowserActionOperation.Reading,
@@ -551,6 +555,7 @@ class BrowserUserActionModel(
             canRead = {
                 !retired && jobs.isVisible(request) && current(request)?.isSettled == false
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             read = { service.read(request) },
             onSuccess = { publishAction(request, it) },
             onFailure = { error, _ ->
@@ -569,8 +574,9 @@ class BrowserUserActionModel(
             isAccessDenied = Exception::isBrowserActionUnavailable,
             onFinish = {
                 if (!retired) {
-                    update(request) { it.copy(operation = null) }
-                    if (jobs.isVisible(request)) {
+                    reads.remove(request)
+                    if (jobs.isVisible(request) && current(request) != null) {
+                        update(request) { it.copy(operation = null) }
                         returnedFiles.remove(request.token)?.let { (key, uris) ->
                             pickFiles(request, key, uris)
                         }
