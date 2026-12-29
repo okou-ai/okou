@@ -27,7 +27,6 @@ import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowTab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -43,7 +42,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -234,23 +232,6 @@ private constructor(
 
 internal data class WorkflowReadStart(val workflowId: String, val startedAt: TimeMark)
 
-enum class WorkflowDraftOutcome {
-    Pending,
-    Ready,
-    Failed,
-}
-
-interface WorkflowDraftOrigin
-
-data class WorkflowDraftHandoff(
-    val requestId: Long,
-    val workflowId: String?,
-    val origin: WorkflowDraftOrigin,
-    val useOriginTab: WorkflowTab?,
-    val draftReturn: WorkflowDraftAction?,
-    val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
-)
-
 private fun WorkflowState.reconcileEditor(): WorkflowState {
     val session = editing ?: return this
     if (detail == null) return copy(editing = null)
@@ -345,10 +326,6 @@ class WorkflowModel(
     private val operations = service.operations
     private val mutable = MutableStateFlow(WorkflowState())
     val state = mutable.asStateFlow()
-    private val mutableDraftHandoff = MutableStateFlow<WorkflowDraftHandoff?>(null)
-    val draftHandoff = mutableDraftHandoff.asStateFlow()
-    private var draftHandoffJob: Job? = null
-    private var nextDraftHandoffId = 0L
     private val scopeUpdates = MutableStateFlow(0L)
     private val readClock = monotonicTimeSource(monotonicMillis)
     private var visible = false
@@ -427,59 +404,8 @@ class WorkflowModel(
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
-    fun startDraftHandoff(
-        workflowId: String?,
-        origin: WorkflowDraftOrigin,
-        useOriginTab: WorkflowTab?,
-        draftReturn: WorkflowDraftAction?,
-        prefill: suspend () -> Boolean,
-    ): Boolean {
-        if (!authorized() || draftHandoff.value != null) return false
-        val request =
-            WorkflowDraftHandoff(
-                ++nextDraftHandoffId,
-                workflowId,
-                origin,
-                useOriginTab,
-                draftReturn,
-            )
-        mutableDraftHandoff.value = request
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val outcome =
-                        if (prefill()) WorkflowDraftOutcome.Ready else WorkflowDraftOutcome.Failed
-                    currentCoroutineContext().ensureActive()
-                    if (authorized()) {
-                        mutableDraftHandoff.compareAndSet(request, request.copy(outcome = outcome))
-                    }
-                } finally {
-                    mutableDraftHandoff.compareAndSet(request, null)
-                    if (draftHandoffJob === currentCoroutineContext()[Job]) draftHandoffJob = null
-                }
-            }
-        draftHandoffJob = job
-        job.start()
-        return true
-    }
-
-    fun consumeDraftHandoff(requestId: Long): WorkflowDraftHandoff? {
-        val result = draftHandoff.value ?: return null
-        if (result.requestId != requestId || result.outcome == WorkflowDraftOutcome.Pending)
-            return null
-        return result.takeIf { authorized() && mutableDraftHandoff.compareAndSet(it, null) }
-    }
-
-    fun cancelDraftHandoff(): WorkflowDraftHandoff? {
-        val cancelled = mutableDraftHandoff.getAndUpdate { null }
-        draftHandoffJob?.cancel()
-        draftHandoffJob = null
-        return cancelled
-    }
-
     override fun onCleared() {
         imports.close()
-        cancelDraftHandoff()
     }
 
     fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {

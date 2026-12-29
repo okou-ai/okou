@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.WorkspaceWorkflowDrafts
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.ChatArtifactCache
 import ai.okou.android.chat.ChatCacheStore
@@ -38,6 +39,7 @@ internal constructor(
     val chatArtifacts: ArtifactCatalogModel,
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
+    internal val workflowDrafts: WorkspaceWorkflowDrafts?,
     val connectors: ConnectorModel?,
     internal val connectorPermissions: WorkspaceConnectorPermissions,
     val computers: RemoteDeviceDirectoryModel?,
@@ -235,6 +237,7 @@ internal fun ViewModelStore.workspaceEntries(
         chatArtifacts,
         search,
         workflows,
+        workflows?.let { workspaceModel { WorkspaceWorkflowDrafts(authorized) } },
         connectors,
         connectorPermissions,
         computers,

@@ -81,7 +81,6 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
-import ai.okou.android.workflows.WorkflowDraftHandoff
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
@@ -794,7 +793,7 @@ internal fun rememberWorkspaceState(
     // Window configuration changes on resize. IME insets only change the space inside the panes.
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
-    val draftHandoff = models.workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val draftHandoff = models.workflowDrafts?.handoff?.collectAsStateWithLifecycle()?.value
     val customConnectorHubFlow =
         remember(models.connectors) {
             models.connectors

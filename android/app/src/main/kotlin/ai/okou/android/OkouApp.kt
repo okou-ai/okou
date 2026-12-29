@@ -95,6 +95,9 @@ internal data class OkouAppModels(
 ) {
     val listOwner: ChatListModel?
         get() = chats ?: cachedStartupChats
+
+    val workflowDrafts
+        get() = entries?.workflowDrafts
 }
 
 @Stable
