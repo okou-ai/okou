@@ -6,7 +6,7 @@ public struct DesktopChatRequest: Decodable, Sendable {
     case permissions, chrome, logs, settings, updates, online, offline, desktop, terminal, agent
     case keepAwake, allowSleep, accessMenu, enableAccessibility, enableScreenRecording
     case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
-    case confirmWorkspace, confirmSignOut, confirmSync
+    case confirmWorkspace, confirmSignOut
     case switchWorkspace, signOut
   }
 

@@ -50,7 +50,6 @@ public struct DesktopSessionState: Sendable {
   public var organizationName: String?
   fileprivate var enabledFeatures: Set<String> = []
   public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
-  public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
   public var webChatIdentity: DesktopSessionIdentity? {
     guard enabledFeatures.contains("desktopWebChat"), canAuthenticateHost,
