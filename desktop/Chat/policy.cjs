@@ -197,6 +197,9 @@ function computerRequest(action, connectionId, sessionId) {
       return null;
     return { action, connectionId, sessionId };
   }
+  if (action === "renameProfile" || action === "stopProfile") {
+    return validId(connectionId) ? { action, profileId: connectionId } : null;
+  }
   if (action === "desktop" || action === "terminal") {
     if (!validId(connectionId)) return null;
     return { action, connectionId };
@@ -211,13 +214,30 @@ function computerRequest(action, connectionId, sessionId) {
       "updates",
       "online",
       "offline",
+      "keepAwake",
+      "allowSleep",
+      "accessMenu",
+      "enableAccessibility",
+      "enableScreenRecording",
+      "accessibilitySettings",
+      "recordingSettings",
+      "installChrome",
+      "stopAllProfiles",
+      "confirmWorkspace",
+      "confirmSignOut",
+      "confirmSync",
     ].includes(action)
   )
     return null;
   return { action };
 }
 
+function settingsMenuItem(click) {
+  return { label: "Settings…", accelerator: "Command+,", click };
+}
+
 module.exports = {
+  settingsMenuItem,
   configureNavigation,
   computerRequest,
   canOpenExternal,

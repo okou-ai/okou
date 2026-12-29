@@ -4,9 +4,13 @@ import Foundation
 public struct DesktopChatRequest: Decodable, Sendable {
   public enum Action: String, Decodable, Sendable {
     case permissions, chrome, logs, settings, updates, online, offline, desktop, terminal, agent
+    case keepAwake, allowSleep, accessMenu, enableAccessibility, enableScreenRecording
+    case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
+    case confirmWorkspace, confirmSignOut, confirmSync
   }
 
   public let action: Action
+  public let profileId: String?
   public let connectionId: String?
   public let agentName: String?
   public let sessionId: String?
@@ -15,6 +19,11 @@ public struct DesktopChatRequest: Decodable, Sendable {
     guard line.utf8.count <= 256,
       let request = try? JSONDecoder().decode(Self.self, from: Data(line.utf8))
     else { return nil }
+    if request.action == .renameProfile || request.action == .stopProfile {
+      guard let profile = request.profileId, UUID(uuidString: profile) != nil else { return nil }
+    } else if request.profileId != nil {
+      return nil
+    }
     if let session = request.sessionId {
       guard request.action == .terminal, UUID(uuidString: session) != nil else { return nil }
     }

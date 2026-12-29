@@ -236,12 +236,42 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "updates",
     "online",
     "offline",
+    "accessMenu",
+    "installChrome",
+    "stopAllProfiles",
+    "confirmSignOut",
+    "confirmWorkspace",
+    "confirmSync",
+    "keepAwake",
+    "allowSleep",
+    "enableAccessibility",
+    "enableScreenRecording",
+    "accessibilitySettings",
+    "recordingSettings",
   ]) {
     assert.deepEqual(computerRequest(action), { action });
     assert.equal(computerRequest(action, id), null);
   }
-  for (const action of ["show\nfailed", "signOut", "exec", {}, ["chrome"]]) {
+  for (const action of [
+    "show\nfailed",
+    "signOut",
+    "grant",
+    "exec",
+    {},
+    ["chrome"],
+  ]) {
     assert.equal(computerRequest(action), null);
+  }
+});
+
+test("only Chrome profile prompts accept a single profile ID", () => {
+  const profileId = "95460738-d1e0-443c-935b-47bdeedb4926";
+  for (const action of ["renameProfile", "stopProfile"]) {
+    assert.deepEqual(computerRequest(action, profileId), { action, profileId });
+    for (const invalid of [undefined, [profileId], "Work", ""]) {
+      assert.equal(computerRequest(action, invalid), null);
+    }
+    assert.equal(computerRequest(action, profileId, "name"), null);
   }
 });
 
