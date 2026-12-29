@@ -228,6 +228,11 @@ internal class ConnectorPermissionsController(
             permissionWriteJobs[slug]?.isActive != true
     }
 
+    private fun CoalescedRead<*>.replaceAfterWrite() {
+        // While paused, replace() would cancel the wait that resume() can still join.
+        if (canLoad()) replace(keepScheduledRetry = true)
+    }
+
     fun invalidate(confirmedWrite: Boolean) {
         // A member's grants can add personal tools to the catalog or remove them on reset.
         clearRecentPermissions()
@@ -239,8 +244,8 @@ internal class ConnectorPermissionsController(
         }
         permissionGrantsInvalidated = true
         if (confirmedWrite) {
-            grantsRead.replace(keepScheduledRetry = true)
-            catalogRead.replace(keepScheduledRetry = true)
+            grantsRead.replaceAfterWrite()
+            catalogRead.replaceAfterWrite()
         } else {
             grantsRead.refresh()
             catalogRead.refresh()
@@ -277,7 +282,7 @@ internal class ConnectorPermissionsController(
         grantsRead.cancel(keepScheduledRetry = true)
         permissionGrantsInvalidated = true
         if (catalogRead.running || state.permissions.failure != null) {
-            catalogRead.replace(keepScheduledRetry = true)
+            catalogRead.replaceAfterWrite()
         }
     }
 
@@ -467,7 +472,7 @@ internal class ConnectorPermissionsController(
                         else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                     }
                     if (refreshCatalog && mutableState.value.slug == slug) {
-                        catalogRead.replace(keepScheduledRetry = true)
+                        catalogRead.replaceAfterWrite()
                     }
                     val current = mutableState.value
                     val needsInitialGrants =

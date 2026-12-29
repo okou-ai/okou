@@ -32,8 +32,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
     @Test
     fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
         val main = StandardTestDispatcher(testScheduler)
-        withMainModel(main, transportDispatcher = main) { fixture, model ->
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
             model.setOpen(true)
             model.select(calendarTarget)
             model.uiState.first { it.hasSnapshots() && it.customConnectors.data != null }
@@ -49,6 +54,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
             advanceTimeBy(1_000)
             model.pause()
+            // A confirmed write can arrive while both permission reads are waiting in background.
+            changes.emit(ConnectorPermissionInvalidation.CardApplied("calendar"))
             advanceTimeBy(1_000)
             model.resume()
             advanceTimeBy(16_000)
