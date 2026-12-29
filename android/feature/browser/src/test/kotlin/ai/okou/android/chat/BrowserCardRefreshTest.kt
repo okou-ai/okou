@@ -284,6 +284,32 @@ class BrowserCardRefreshTest {
     }
 
     @Test
+    fun receiptsAfterResumeSettleBothCardsBeforeTheRetry() = runTest {
+        val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
+        cards.activate()
+        val browserId = checkNotNull(cards.approval.browserId)
+        val eventId = checkNotNull(cards.entry.followupEventId)
+        cards.beforeRead = {
+            if (it == 2) throw httpError(429, retryAfter = 9)
+            throw httpError(403)
+        }
+        cards.resync()
+        advanceTimeBy(1_000)
+        cards.deactivate()
+        advanceTimeBy(1_000)
+        cards.activate()
+        advanceTimeBy(1_000)
+        cards.continuation.setReceipt(BROWSER_TEST_THREAD, browserId, FollowupDelivery.Revoked)
+        cards.continuation.setReceipt(BROWSER_TEST_THREAD, eventId, FollowupDelivery.Sent)
+        advanceUntilIdle()
+        assertEquals(FollowupState.Sent, cards.entry.followup)
+        assertNull(cards.entry.operation)
+        assertEquals(FollowupState.Revoked, cards.approval.followup)
+        assertFalse(cards.approval.reading)
+        cards.assertReads(0, 0)
+    }
+
+    @Test
     fun onlyLastDetachCancelsDispatchedReads() = runTest {
         val cards = Cards(this, includeSession = true)
         val first = SuspendGate()

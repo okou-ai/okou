@@ -557,7 +557,10 @@ class BrowserUserActionModel(
                 !retired && jobs.isVisible(request) && current(request)?.isSettled == false
             },
             rerunPendingOnFailure = ::rerunWhileRetriesRemain,
-            read = { service.read(request) },
+            read = {
+                // History can settle during backoff. In-flight responses still report session loss.
+                if (currentEntry(request)?.isSettled == false) service.read(request) else null
+            },
             onSuccess = { publishAction(request, it) },
             onFailure = { error, _ ->
                 when (error) {

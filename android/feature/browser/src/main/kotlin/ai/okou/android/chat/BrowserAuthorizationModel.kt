@@ -213,8 +213,9 @@ class BrowserAuthorizationModel(
             rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = { startReading(request) },
             read = {
-                readBrowserEntry(request, mutable.value[request])
-                    ?: Entry(ApprovalState.Unavailable)
+                val previous = currentEntry(request)
+                if (previous.followup.isReceipt) null
+                else readBrowserEntry(request, previous) ?: Entry(ApprovalState.Unavailable)
             },
             onSuccess = { put(request, reconcile(request, it)) },
             onFailure = { error, _ ->
@@ -260,12 +261,12 @@ class BrowserAuthorizationModel(
 
     private suspend fun readBrowserEntry(
         request: BrowserAuthorizationTarget,
-        previous: Entry?,
+        previous: Entry,
     ): Entry? {
         val current =
             service.browserRequest(request.token).takeIf {
                 it.chatThreadId.equals(request.threadId, ignoreCase = true) &&
-                    (previous?.browserId == null || it.id == previous.browserId)
+                    (previous.browserId == null || it.id == previous.browserId)
             } ?: return null
         if (current.completedAt == null) return Entry(ApprovalState.Ready, current.id)
         val recorded = request.prompt?.let { continuation.recorded(request.threadId, current.id) }
@@ -273,8 +274,7 @@ class BrowserAuthorizationModel(
             return Entry(ApprovalState.Authorized, current.id, recorded.toFollowupState())
         }
         if (!current.cloudBrowserEnabled) return null
-        val followup =
-            previous?.followup?.takeIf { it == FollowupState.Failed } ?: FollowupState.Idle
+        val followup = previous.followup.takeIf { it == FollowupState.Failed } ?: FollowupState.Idle
         return Entry(ApprovalState.Authorized, current.id, followup)
     }
 
