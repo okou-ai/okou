@@ -64,7 +64,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -80,7 +79,7 @@ internal fun ModelUsageChart(
     totalTokens: Double,
     buckets: List<ModelUsageBucket>,
     series: List<ModelUsageSeries>,
-    locale: Locale,
+    formats: ModelUsageNumberFormats,
     selectedBucketIndex: Int?,
     highlightedModelKey: String?,
     onSelectBucket: (Int?) -> Unit,
@@ -115,9 +114,9 @@ internal fun ModelUsageChart(
     val maxBucketTokens = remember(buckets) { buckets.maxOf { it.totalTokens } }
     val yAxis = remember(maxBucketTokens) { computeNiceYAxis(maxBucketTokens) }
     val yTickLayouts =
-        remember(yAxis, axisStyle, locale, textMeasurer) {
+        remember(yAxis, axisStyle, formats, textMeasurer) {
             yAxis.ticks.map { tick ->
-                textMeasurer.measure(formatAxisTokenCount(tick, locale), style = axisStyle)
+                textMeasurer.measure(formats.axisTokenCount(tick), style = axisStyle)
             }
         }
     val xLabelLayouts =
@@ -139,13 +138,13 @@ internal fun ModelUsageChart(
 
     val selectedBucket = selectedBucketIndex?.let { buckets.getOrNull(it) }
     val rangeSummaryTokens =
-        stringResource(R.string.settings_model_usage_tokens, formatTokenCount(totalTokens, locale))
+        stringResource(R.string.settings_model_usage_tokens, formats.tokenCount(totalTokens))
     val chartDescription =
         if (selectedBucket != null) {
             val selectedTokens =
                 stringResource(
                     R.string.settings_model_usage_tokens,
-                    formatTokenCount(selectedBucket.totalTokens, locale),
+                    formats.tokenCount(selectedBucket.totalTokens),
                 )
             stringResource(
                 R.string.settings_model_usage_chart_selected,
@@ -446,7 +445,7 @@ internal fun ModelUsageChart(
             BucketDetailStrip(
                 bucket = selectedBucket,
                 series = series,
-                locale = locale,
+                formats = formats,
                 onClose = {
                     chartFocus.restoreFocusIfKeyboard(input)
                     onSelectBucket(null)
@@ -460,7 +459,7 @@ internal fun ModelUsageChart(
 private fun BucketDetailStrip(
     bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
-    locale: Locale,
+    formats: ModelUsageNumberFormats,
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -469,14 +468,14 @@ private fun BucketDetailStrip(
     val tokenSummary =
         stringResource(
             R.string.settings_model_usage_tokens,
-            formatTokenCount(bucket.totalTokens, locale),
+            formats.tokenCount(bucket.totalTokens),
         )
     val summaryLine =
         if (cacheRate != null) {
             val cacheShort =
                 stringResource(
                     R.string.settings_model_usage_cache_short,
-                    formatCacheHitRate(cacheRate, locale),
+                    formats.cacheHitRate(cacheRate),
                 )
             "$tokenSummary · $cacheShort"
         } else tokenSummary
@@ -539,7 +538,7 @@ private fun BucketDetailStrip(
                         BucketModelBreakdownRow(
                             dotColor = row.color,
                             label = row.label,
-                            tokens = formatTokenCount(row.totalTokens, locale),
+                            tokens = formats.tokenCount(row.totalTokens),
                         )
                     }
                     if (breakdown.overflowCount > 0) {
@@ -550,7 +549,7 @@ private fun BucketDetailStrip(
                                     R.string.settings_model_usage_other_models,
                                     breakdown.overflowCount,
                                 ),
-                            tokens = formatTokenCount(breakdown.overflowTokens, locale),
+                            tokens = formats.tokenCount(breakdown.overflowTokens),
                         )
                     }
                 }
