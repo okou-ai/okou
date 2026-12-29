@@ -2,7 +2,7 @@ import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
   panelOwnerKeys,
-  panelStartThreadId$,
+  panelStartOpen$,
   isPanel,
   panelSession$,
   setPanelSession$,
@@ -69,7 +69,7 @@ const currentPanel$ = computed((get) => {
   if (!isPanel(id)) {
     return null;
   }
-  if (id === "start" && !get(panelStartThreadId$)) {
+  if (id === "start" && !get(panelStartOpen$)) {
     return null;
   }
   if (id === "image" && !get(imageLocation$)) {

@@ -71,7 +71,9 @@
   },
   "appShell": {
     "panelStart": {
-      "openChat": "Tahan {{modifier}} dan klik obrolan lain untuk membukanya di sini.",
+      "allArtifacts": "Semua artefak",
+      "gitChanges": "Perubahan Git",
+      "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
       "title": "Buka di panel kanan"
     },
     "pwaNavigation": {

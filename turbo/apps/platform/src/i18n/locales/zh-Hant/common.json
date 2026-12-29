@@ -71,7 +71,9 @@
   },
   "appShell": {
     "panelStart": {
-      "openChat": "按住 {{modifier}} 點選其他對話，即可在這裡開啟。",
+      "allArtifacts": "全部成果",
+      "gitChanges": "Git 變更",
+      "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
       "title": "在右側開啟"
     },
     "pwaNavigation": {

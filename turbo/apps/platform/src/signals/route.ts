@@ -293,11 +293,19 @@ export const pathParams$ = computed((get) => {
   return result ? result.params : undefined;
 });
 
+export function sideChatId(params: URLSearchParams) {
+  return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
+}
+
 // In-place edits keep the current panel. Only the beta carries it to another
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
+  // Opening the side chat in the main pane must not mount it in both panes.
+  const threadId = panel && sideChatId(panel);
+  const sideChatPath =
+    threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(keepPanelOnNavigation$);
@@ -318,6 +326,7 @@ export const routeHref$ = computed((get) => {
     }
     const inherit =
       panel &&
+      path !== sideChatPath &&
       (path === current || mode === "in-place" || keepPanel) &&
       config?.some((route) => {
         return route.path === template && !!route.syncPanel$;

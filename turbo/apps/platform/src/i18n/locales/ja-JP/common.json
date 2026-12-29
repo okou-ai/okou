@@ -71,7 +71,9 @@
   },
   "appShell": {
     "panelStart": {
-      "openChat": "{{modifier}} キーを押しながら別のチャットをクリックすると、ここに開きます。",
+      "allArtifacts": "すべてのアーティファクト",
+      "gitChanges": "Git の変更",
+      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
       "title": "右パネルで開く"
     },
     "pwaNavigation": {

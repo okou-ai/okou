@@ -72,7 +72,9 @@
   },
   "appShell": {
     "panelStart": {
-      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en otro chat para abrirlo aquí.",
+      "allArtifacts": "Todos los artefactos",
+      "gitChanges": "Cambios de Git",
+      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en un chat de la barra lateral para abrirlo aquí.",
       "title": "Abrir en el panel derecho"
     },
     "pwaNavigation": {

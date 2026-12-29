@@ -1,6 +1,7 @@
 import { computed, command } from "ccstate";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
+import { selectedProjectId$ } from "./project-navigation.ts";
 import { projects$ } from "./projects.ts";
 
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
@@ -14,6 +15,12 @@ const projectsById$ = computed((get) => {
     }),
   );
 });
+export const localProjectPageId$ = computed((get) => {
+  const id = get(selectedProjectId$);
+  const project = id && get(projectsById$).get(id);
+  return project && project.connectionId && project.path ? project.id : null;
+});
+
 const hasLocalProjects$ = computed((get) => {
   return get(projects$).some((p) => {
     return p.connectionId && p.path;

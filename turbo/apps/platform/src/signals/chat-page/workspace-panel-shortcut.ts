@@ -1,6 +1,5 @@
 import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import {
   panelSearchParams$,
@@ -17,6 +16,7 @@ import {
 } from "./panel-coordinator.ts";
 import {
   panelCollapsed$,
+  panelGuideAvailable$,
   panelParams,
   panelSession$,
 } from "./panel-location.ts";
@@ -25,17 +25,16 @@ import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 export const canToggleWorkspacePanel$ = computed((get) => {
   return (
     !get(mobileChatViewport$) &&
-    Boolean(get(panelSession$) || get(currentChatThreadId$))
+    Boolean(
+      get(panelSession$) ||
+      get(currentChatThreadId$) ||
+      get(panelGuideAvailable$),
+    )
   );
 });
 
-// Only a desktop chat has a header where the user can restore the panel.
 export const chatPanelToggle$ = computed((get) => {
-  if (
-    !get(workspacePanelToggleEnabled$) ||
-    !get(currentChatThreadId$) ||
-    !get(canToggleWorkspacePanel$)
-  ) {
+  if (!get(panelGuideAvailable$) || get(mobileChatViewport$)) {
     return null;
   }
   return get(panelSession$) && !get(panelCollapsed$) ? "hide" : "show";
@@ -47,14 +46,11 @@ export const toggleWorkspacePanel$ = command(
       return;
     }
     if (!get(panelSession$)) {
-      const threadId = get(currentChatThreadId$);
-      if (threadId) {
-        set(prepareNarrowPanelScroll$);
-        if (get(workspacePanelToggleEnabled$)) {
-          set(updatePanelParams$, panelParams({ type: "start" }));
-        } else {
-          set(openThreadArtifacts$, threadId);
-        }
+      set(prepareNarrowPanelScroll$);
+      if (get(panelGuideAvailable$)) {
+        set(updatePanelParams$, panelParams({ type: "start" }));
+      } else {
+        set(openThreadArtifacts$, get(currentChatThreadId$));
       }
       return;
     }

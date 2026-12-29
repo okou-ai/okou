@@ -1,5 +1,11 @@
-import { useSet } from "ccstate-react";
-import { Globe, Monitor, Package } from "lucide-react";
+import { useGet, useSet } from "ccstate-react";
+import {
+  GitBranch,
+  Globe,
+  Monitor,
+  Package,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -11,19 +17,104 @@ import {
   PanelHeader,
 } from "@okouai/ui";
 import {
+  openProjectGit$,
   openThreadArtifacts$,
   openThreadBrowserSession$,
   openThreadComputers$,
 } from "../../signals/chat-page/panel-coordinator.ts";
+import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
+import { localProjectPageId$ } from "../../signals/projects/project-git-workspace.ts";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 
 const MODIFIER_SLOT = "\u{E000}";
 
+function GuideAction({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="quiet"
+      iconSize="lg"
+      className="h-auto min-w-0 max-w-32 flex-1 flex-col justify-start gap-2 rounded-xl px-2 py-3 text-[13px] font-normal whitespace-normal text-foreground"
+      onClick={onClick}
+    >
+      <span className="grid size-11 place-items-center rounded-2xl bg-secondary">
+        <Icon />
+      </span>
+      {label}
+    </Button>
+  );
+}
+
+function GuideActions() {
+  const { t } = useTranslation();
+  const threadId = useGet(currentChatThreadId$);
+  const projectId = useGet(localProjectPageId$);
+  const openArtifacts = useSet(openThreadArtifacts$);
+  const openBrowser = useSet(openThreadBrowserSession$);
+  const openGit = useSet(openProjectGit$);
+  const openDevices = useSet(openThreadComputers$);
+  return (
+    <div className="mt-4 flex w-full max-w-sm justify-center gap-1">
+      <GuideAction
+        icon={Package}
+        label={
+          threadId
+            ? t(($) => {
+                return $.artifacts.sidebar.panelTitle;
+              })
+            : t(($) => {
+                return $.appShell.panelStart.allArtifacts;
+              })
+        }
+        onClick={() => {
+          openArtifacts(threadId);
+        }}
+      />
+      {threadId && (
+        <GuideAction
+          icon={Globe}
+          label={t(($) => {
+            return $.browserSession.title;
+          })}
+          onClick={() => {
+            openBrowser(threadId);
+          }}
+        />
+      )}
+      {projectId && (
+        <GuideAction
+          icon={GitBranch}
+          label={t(($) => {
+            return $.appShell.panelStart.gitChanges;
+          })}
+          onClick={() => {
+            openGit(projectId);
+          }}
+        />
+      )}
+      <GuideAction
+        icon={Monitor}
+        label={t(($) => {
+          return $.remoteDevices.title;
+        })}
+        onClick={() => {
+          openDevices(threadId);
+        }}
+      />
+    </div>
+  );
+}
+
 export function WorkspacePanelStart({
-  threadId,
   onClose,
 }: {
-  readonly threadId: string;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -36,30 +127,6 @@ export function WorkspacePanelStart({
     },
     { modifier: MODIFIER_SLOT },
   ).split(MODIFIER_SLOT);
-  const actions = [
-    {
-      icon: Package,
-      label: t(($) => {
-        return $.artifacts.sidebar.panelTitle;
-      }),
-      open: useSet(openThreadArtifacts$),
-    },
-    {
-      icon: Globe,
-      label: t(($) => {
-        return $.browserSession.title;
-      }),
-      open: useSet(openThreadBrowserSession$),
-    },
-    {
-      icon: Monitor,
-      label: t(($) => {
-        return $.remoteDevices.title;
-      }),
-      open: useSet(openThreadComputers$),
-    },
-  ];
-
   return (
     <Panel aria-label={title}>
       <PanelHeader className="justify-end border-b-0">
@@ -76,26 +143,7 @@ export function WorkspacePanelStart({
       </PanelHeader>
       <PanelBody contentClassName="flex flex-col items-center justify-center px-5 pt-6 pb-20 text-center">
         <h2 className="text-base font-medium">{title}</h2>
-        <div className="mt-4 grid w-full max-w-sm grid-cols-3 gap-1">
-          {actions.map(({ icon: Icon, label, open }) => {
-            return (
-              <Button
-                key={label}
-                variant="quiet"
-                iconSize="lg"
-                className="h-auto flex-col justify-start gap-2 rounded-xl px-2 py-3 text-[13px] font-normal whitespace-normal text-foreground"
-                onClick={() => {
-                  open(threadId);
-                }}
-              >
-                <span className="grid size-11 place-items-center rounded-2xl bg-secondary">
-                  <Icon />
-                </span>
-                {label}
-              </Button>
-            );
-          })}
-        </div>
+        <GuideActions />
         <p className="mt-4 max-w-sm text-sm text-muted-foreground">
           {beforeKey}
           <Kbd className="align-bottom">{getShortcutParts("alt")}</Kbd>

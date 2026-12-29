@@ -28,6 +28,7 @@ import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-comp
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
@@ -652,6 +653,7 @@ export function CapabilityHomePage({
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
           <ChristmasOfferEntry />
           <GetStartedEntry />
+          <WorkspacePanelToggle pressed={false} />
         </ChatPageHeader>
       }
       footer={

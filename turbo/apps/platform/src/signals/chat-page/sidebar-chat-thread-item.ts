@@ -8,6 +8,7 @@ import { sidebarActiveThreadIds$ } from "./chat-thread-indicators.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { currentLeftThread$, unloadRightThread$ } from "./chat-thread-panes.ts";
 import {
+  canOpenSideChat$,
   loadLeftThread$,
   loadRightThread$,
 } from "./chat-thread-pane-navigation.ts";
@@ -138,12 +139,10 @@ interface SidebarChatThreadItemSignalsRegistry {
 
 function createThreadSelectionCommand(threadId: string) {
   return command(({ get, set }, pane: SidebarChatThreadTargetPane) => {
-    const mainThreadId = get(pathParams$)?.threadId;
-    if (typeof mainThreadId !== "string") {
-      return false;
-    }
-
     if (pane === "panel") {
+      if (!get(canOpenSideChat$)) {
+        return false;
+      }
       const currentLeftId = get(currentLeftThread$)?.threadId ?? null;
       const currentRightId = get(sideChatId$);
       if (threadId === currentLeftId) {
@@ -158,6 +157,8 @@ function createThreadSelectionCommand(threadId: string) {
       } else {
         set(loadRightThread$, threadId);
       }
+    } else if (typeof get(pathParams$)?.threadId !== "string") {
+      return false;
     } else if (get(currentLeftThread$)?.threadId !== threadId) {
       set(loadLeftThread$, threadId);
     }

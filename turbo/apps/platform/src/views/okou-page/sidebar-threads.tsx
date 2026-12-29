@@ -104,6 +104,7 @@ import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sideb
 import { HoverScrollTitle } from "./hover-scroll-title.tsx";
 import { ForYouChatListRow, OkouChatListRow } from "./sidebar-okou-row.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
+import { canOpenSideChat$ } from "../../signals/chat-page/chat-thread-pane-navigation.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
 import {
   chatThreadFilter$,
@@ -166,10 +167,10 @@ function ChatThreadSidePanelMenuItem({
   signals,
 }: Pick<ChatThreadMenuProps, "signals">) {
   const { t } = useTranslation();
-  const currentThreadId = useGet(currentChatThreadId$);
+  const canOpen = useGet(canOpenSideChat$);
   const highlighted = useGet(signals.highlighted$);
   const select = useSet(signals.select$);
-  if (!currentThreadId || highlighted) {
+  if (!canOpen || highlighted) {
     return null;
   }
   return (
