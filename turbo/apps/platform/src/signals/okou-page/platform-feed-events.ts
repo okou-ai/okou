@@ -6,6 +6,11 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { reloadWorkflowData$ } from "../workflows-page/workflow-reload.ts";
 
+interface EventAction {
+  readonly type: "enable" | "dismiss";
+  readonly request: Promise<void>;
+}
+
 export function createPlatformEventEntry(
   item: PlatformEvent,
   processedItemIds$: State<readonly string[]>,
@@ -14,7 +19,8 @@ export function createPlatformEventEntry(
     return get(processedItemIds$).includes(item.id);
   });
   const automationEnabled$ = state(false);
-  const dismissal$ = state<Promise<void> | undefined>(undefined);
+  // Feed refreshes can unmount the card while its page-scoped write is pending.
+  const action$ = state<EventAction | undefined>(undefined);
   const dismissEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(dismissed$)) {
       return;
@@ -38,10 +44,10 @@ export function createPlatformEventEntry(
   });
   const dismiss$ = command(({ set }, signal: AbortSignal) => {
     const request = set(dismissEvent$, signal);
-    set(dismissal$, request);
+    set(action$, { type: "dismiss", request });
     return request;
   });
-  const enable$ = command(
+  const enableAutomation$ = command(
     async ({ get, set }, automationId: string, signal: AbortSignal) => {
       const client = get(apiClient$)(workflowAutomationsContract);
       const request = {
@@ -61,14 +67,24 @@ export function createPlatformEventEntry(
       await set(dismiss$, signal);
     },
   );
+  const enable$ = command(
+    ({ set }, automationId: string, signal: AbortSignal) => {
+      const request = set(enableAutomation$, automationId, signal);
+      set(action$, { type: "enable", request });
+      return request;
+    },
+  );
   return {
     item,
     dismissed$,
     automationEnabled$: computed((get) => {
       return get(automationEnabled$);
     }),
-    dismissal$: computed((get) => {
-      return get(dismissal$);
+    actionType$: computed((get) => {
+      return get(action$)?.type;
+    }),
+    result$: computed((get) => {
+      return get(action$)?.request;
     }),
     dismiss$,
     enable$,

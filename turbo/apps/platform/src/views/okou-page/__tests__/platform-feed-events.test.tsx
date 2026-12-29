@@ -75,6 +75,21 @@ function showEvents(items: PlatformEvent[]) {
   });
 }
 
+async function redeliverEvents(
+  items: PlatformEvent[],
+  ...events: PlatformEvent[]
+) {
+  items.splice(0);
+  act(() => {
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+  });
+  await screen.findByText("All caught up");
+  items.push(...events);
+  act(() => {
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+  });
+}
+
 function workflow(
   item: AutomationDisabledEvent,
   lifecycle?: "active" | "retired",
@@ -200,15 +215,10 @@ test("a confirmed enable leaves only the reminder to dismiss after a feed refres
   expect(dismiss).toBeEnabled();
   expect(dismiss).toHaveFocus();
 
-  // Remove the card from the foreground before the next delivery restores it.
-  items.splice(0);
-  act(() => {
-    context.mocks.ably.trigger("agentSuggestionsChanged");
-  });
-  await screen.findByText("All caught up");
   const later = "2026-11-06T03:00:00Z";
   schedule.enabled = false;
-  items.push(
+  await redeliverEvents(
+    items,
     {
       ...item,
       updatedAt: "2026-11-05T04:00:00Z",
@@ -222,9 +232,6 @@ test("a confirmed enable leaves only the reminder to dismiss after a feed refres
       content: { ...item.content, disabledAt: later },
     },
   );
-  act(() => {
-    context.mocks.ably.trigger("agentSuggestionsChanged");
-  });
   const refreshed = await screen.findByRole("article", {
     name: "Automation enabled",
   });
@@ -244,13 +251,18 @@ test("a confirmed enable leaves only the reminder to dismiss after a feed refres
   expect(queryFastControl("button", "Dismiss", paused)).toBeEnabled();
 });
 
-test("a failed enable leaves both actions available on the paused automation", async () => {
+test("a redelivered reminder keeps enable pending and offers both actions if it fails", async () => {
   const item = pausedEvent();
+  const items = [item];
   const schedule = workflow(item);
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
     return respond(200, schedule);
   });
-  context.mocks.api(workflowAutomationsContract.enable, ({ respond }) => {
+  context.mocks.api(workflowAutomationsContract.enable, async ({ respond }) => {
+    started.resolve();
+    await release.promise;
     return respond(409, {
       error: { code: "CONFLICT", message: "Schedule changed" },
     });
@@ -258,13 +270,29 @@ test("a failed enable leaves both actions available on the paused automation", a
   context.mocks.api(feedContract.dismiss, ({ respond }) => {
     return respond(204);
   });
-  await showEvents([item]);
+  await showEvents(items);
   click(await findFastControl("button", "Enable"));
+  try {
+    await started.promise;
+    await redeliverEvents(items, item);
+    const pending = await screen.findByRole("article", {
+      name: "Automation paused",
+    });
+    expect(queryFastControl("button", "Enable", pending)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(queryFastControl("button", "Dismiss", pending)).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
   await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
     "We couldn’t complete that action. Try again.",
   );
   const card = screen.getByRole("article", { name: "Automation paused" });
-  expect(queryFastControl("button", "Enable", card)).toBeEnabled();
+  const enable = queryFastControl("button", "Enable", card);
+  expect(enable).toBeEnabled();
+  expect(enable).not.toHaveAttribute("aria-disabled", "true");
   click(await findFastControl("button", "Dismiss", card));
   await screen.findByText("All caught up");
 });

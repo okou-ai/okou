@@ -8,7 +8,6 @@ import {
   useLoadableState,
   useSet,
 } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
@@ -38,18 +37,15 @@ export function PlatformFeedEvent({
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const enabled = useGet(entry.automationEnabled$);
-  const dismissal = useLoadableState(entry.dismissal$);
+  const action = useGet(entry.actionType$);
+  const result = useLoadableState(entry.result$);
   const dismiss = useSet(entry.dismiss$);
-  const [activation, enable] = useLoadableSet(entry.enable$);
+  const enable = useSet(entry.enable$);
   const { content } = entry.item;
-  // Once enabled, only the dismissal result matters, including on retries.
-  const enabling = !enabled && activation.state === "loading";
-  const busy = enabling || dismissal === "loading";
-  const failed =
-    dismissal === "hasError" || (!enabled && activation.state === "hasError");
+  const busy = result === "loading";
   const dismissProps = {
     disabled: busy,
-    pending: dismissal === "loading",
+    pending: busy && action === "dismiss",
     onClick: () => {
       detach(dismiss(signal), Reason.DomCallback);
     },
@@ -102,7 +98,7 @@ export function PlatformFeedEvent({
                 <Button
                   variant="default"
                   disabled={busy}
-                  pending={enabling}
+                  pending={busy && action === "enable"}
                   onClick={() => {
                     detach(
                       enable(content.automationId, signal),
@@ -120,7 +116,7 @@ export function PlatformFeedEvent({
           </footer>
         </>
       )}
-      {!busy && failed && (
+      {result === "hasError" && (
         <p role="alert" className="mt-3 text-sm text-destructive">
           {t(($) => {
             return enabled || content.eventType === "purchased-credit-expiry"
