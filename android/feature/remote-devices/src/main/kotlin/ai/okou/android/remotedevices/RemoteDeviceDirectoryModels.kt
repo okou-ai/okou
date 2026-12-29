@@ -86,8 +86,6 @@ sealed interface RemoteDeviceControlPolicy {
 data class RemoteDeviceItem(
     val id: String,
     val displayName: String,
-    val accessAllowed: Boolean,
-    val accessExpiresAt: String? = null,
     val connections: List<RemoteDeviceConnectionInfo> = emptyList(),
     val accessDurations: List<String>? = null,
     val sharing: RemoteDeviceSharingAudience? = null,
@@ -169,17 +167,6 @@ data class RemoteDeviceItem(
         }
     }
 
-    fun hasActiveAccess(now: Instant): Boolean =
-        when (val policy = controlPolicy(now)) {
-            is RemoteDeviceControlPolicy.Allow -> true
-            is RemoteDeviceControlPolicy.Partial -> true
-            null ->
-                accessAllowed &&
-                    (accessExpiresAt == null ||
-                        (parseRemoteDeviceInstant(accessExpiresAt)?.let { it > now } == true))
-            else -> false
-        } || isForwardAccessAllowed(now)
-
     fun matchesSearch(keyword: String): Boolean {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return true
@@ -202,9 +189,6 @@ data class RemoteDeviceItem(
         }
         if (resourcePolicy?.action == RemoteDevicePolicyAction.ALLOW) {
             parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.let(::add)
-        }
-        if (services == null && accessAllowed) {
-            parseRemoteDeviceInstant(accessExpiresAt)?.let(::add)
         }
     }
 }

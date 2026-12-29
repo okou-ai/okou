@@ -27,6 +27,7 @@ import {
   connectionFields,
   ownedConnection,
 } from "../services/remote-device-directory";
+import { registeredEndpointSql } from "../services/computer-use-host-auth.service";
 import { remoteConnectionAuditSql } from "../services/audit-event-sql";
 import { command, computed } from "ccstate";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
@@ -324,6 +325,7 @@ const notifyDesktopHostsAccessChanged$ = command(
       .select({
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
+        endpointId: registeredEndpointSql,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -343,6 +345,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         orgId: input.owner.orgId,
         connectionId: host.id,
         hostKind: host.hostKind,
+        endpointId: host.endpointId,
         connectionGeneration: host.connectionGeneration,
       };
       set(publishComputerUseAccessChangedSafely$, target);
@@ -690,6 +693,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .returning({
       id: computerUseHosts.id,
       hostKind: computerUseHosts.hostKind,
+      endpointId: registeredEndpointSql,
       generation: computerUseHosts.connectionGeneration,
       auditEventId: remoteConnectionAuditSql(
         "connection.node_removed",
@@ -705,6 +709,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: owner.userId,
     connectionId: deleted.id,
     hostKind: deleted.hostKind,
+    endpointId: deleted.endpointId,
     connectionGeneration: deleted.generation,
   });
   await set(publishMemberSignal$, owner, "computerUseHostsChanged");

@@ -391,7 +391,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertTrue(resources.single().closed)
             grantResponse.complete(Unit)
-            backend.accessAllowed = true
+            backend.policy = RemoteDevicePolicyAction.ALLOW
             step { model.retry() }
 
             val ready = model.readyWorkspace()
@@ -414,7 +414,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             _ ->
             val original = confirmGrantAndLoseSession(model)
             backend.recoverAuthorization()
-            backend.accessAllowed = false
+            backend.policy = RemoteDevicePolicyAction.ASK
             step { auth.setAccess(memberAccess()) }
 
             val ready = model.readyWorkspace()
@@ -442,37 +442,28 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val grants = mutableListOf<String>()
         val sends = mutableListOf<String>()
         var beforeGrantResponse: suspend () -> Unit = {}
-        var accessAllowed = false
+        var policy = RemoteDevicePolicyAction.ASK
         private var acceptsFollowup = false
 
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectorySnapshot(
-                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed)),
+                listOf(testControlDevice(deviceId, action = policy)),
             )
 
         override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
 
-        override suspend fun approveRemoteConnection(
-            threadId: String,
-            deviceId: String,
-            requireCurrent: () -> Unit,
-        ): ApprovedRemoteDevice {
-            requireCurrent()
-            grants += deviceId
-            beforeGrantResponse()
-            accessAllowed = true
-            return ApprovedRemoteDevice(deviceId, "Desktop", true)
-        }
-
-        override suspend fun approveRemoteDeviceService(
-            deviceId: String,
+        override suspend fun approveAccess(
+            request: RemoteDeviceRequest,
             target: RemoteDeviceAccessTarget,
-            threadId: String,
             duration: RemoteDeviceDuration,
-            batch: RemoteDeviceRequest?,
             requireCurrent: () -> Unit,
         ) {
-            error("Unexpected service grant")
+            requireCurrent()
+            assertEquals(RemoteDeviceAccessTarget.CONTROL, target)
+            assertNull(request.batch)
+            grants += request.deviceId
+            beforeGrantResponse()
+            policy = RemoteDevicePolicyAction.ALLOW
         }
 
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {

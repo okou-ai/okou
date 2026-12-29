@@ -1360,13 +1360,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.setSharing,
   },
   {
-    name: "approveRemoteConnection",
-    domain: "remote-devices",
-    request: "ApproveRemoteConnectionRequest",
-    response: "RemoteDevice",
-    route: remoteDevicesContract.approveConnection,
-  },
-  {
     name: "approveRemoteBatch",
     domain: "remote-devices",
     request: "ApproveRemoteBatchRequest",
@@ -3392,12 +3385,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "ApproveRemoteConnectionRequest",
-    domain: "remote-devices",
-    schema: remoteDevicesContract.approveConnection.body,
-    direction: "input",
-  },
-  {
     name: "ApproveRemoteBatchRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveBatch.body,
@@ -3412,7 +3399,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RemoteDevice",
     domain: "remote-devices",
-    schema: remoteDevicesContract.approveConnection.responses[200],
+    schema: remoteDevicesContract.rename.responses[200],
     direction: "output",
   },
   {
@@ -3445,6 +3432,9 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostRegistration",
     domain: "remote-devices",
     schema: deviceNodeContract.register.responses[200],
+    readSchema: deviceNodeContract.register.responses[200].partial({
+      connectionGeneration: true,
+    }),
     direction: "output",
   },
   {
@@ -3481,6 +3471,9 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostV3Access",
     domain: "remote-devices",
     schema: computerUseSessionHostsContract.v3Access.responses[200],
+    readSchema: computerUseSessionHostsContract.v3Access.responses[200].partial(
+      { generation: true },
+    ),
     direction: "output",
   },
   {

@@ -60,7 +60,6 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
             RemoteDeviceDirectoryEntry(
                 card.deviceId,
                 "Build",
-                false,
                 accessDurations = listOf("1h"),
             )
         readDirectory = { directorySnapshot(device.copy(services = servicePolicies)) }
@@ -195,12 +194,13 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun connectionAndUnifiedMacChoicesCannotReplaceEachOther() = runFixture { fixture ->
+    fun controlAndUnifiedMacChoicesCannotReplaceEachOther() = runFixture { fixture ->
         fixture.activate(request)
-        val connection = fixture.state(request).choice
+        val control = fixture.state(request).choice
+        assertEquals(RemoteDeviceAccessTarget.CONTROL, control.target)
         fixture.enableUnified()
         fixture.emitDirectoryChange()
-        runStep { fixture.model.allow(connection) }
+        runStep { fixture.model.allow(control) }
         assertNoWrites(fixture)
 
         val verification = fixture.startApproval(request)
@@ -242,7 +242,6 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
                 RemoteDeviceDirectoryEntry(
                     request.deviceId,
                     "Build",
-                    accessAllowed = false,
                     services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK)),
                     accessDurations = listOf("1h", "always"),
                 )
@@ -270,7 +269,7 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         }
 
     @Test
-    fun offlinePresenceStopsAnUnsentConnectionGrant() = runFixture { fixture ->
+    fun offlinePresenceStopsAnUnsentGrant() = runFixture { fixture ->
         val verification = fixture.goOfflineDuringVerification()
         runStep { verification.release.complete(Unit) }
         assertNoWrites(fixture)
@@ -289,7 +288,8 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         fixture.activate(request)
         assertTrue(fixture.state(request).canAllow)
         fixture.allow(request)
-        assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+        assertEquals(RemoteDeviceAccessTarget.CONTROL, fixture.serviceGrants.single().second)
+        assertEquals(FollowupState.Sent, fixture.followup(request))
     }
 
     @Test
@@ -388,11 +388,11 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
             RemoteDeviceDirectoryEntry(
                 request.deviceId,
                 "Build",
-                false,
+                batchAccess = true,
                 ownedDesktopHostIds = listOf("host"),
             )
         val presence = CompletableDeferred<RemoteDeviceHostLiveState>()
-        readDirectory = { directorySnapshot(device) }
+        readDirectory = { directorySnapshot(device.copy(services = servicePolicies)) }
         readPresence = { presence.await() }
         activate(request)
         val verification = startApproval(request)

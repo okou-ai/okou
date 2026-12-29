@@ -36,6 +36,7 @@ impl IrohIdentity {
         let proof_timestamp = crate::node::ticket::now_unix();
         IrohTransportRegistration {
             endpoint_id: self.endpoint_id_hex(),
+            endpoint_registration: false,
             endpoint_proof: self.sign_endpoint_proof(installation_id, proof_timestamp),
             proof_timestamp,
             relay_urls: Vec::new(),
@@ -110,6 +111,8 @@ pub(crate) fn remove_legacy_file(path: &Path) {
 #[serde(rename_all = "camelCase")]
 pub struct IrohTransportRegistration {
     pub endpoint_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub endpoint_registration: bool,
     pub endpoint_proof: String,
     pub proof_timestamp: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

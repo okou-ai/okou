@@ -7,7 +7,7 @@ and `node.v3.presence.v1`. Grouped sessions additionally require
 `node.service.v1` and `node.resources.v1`. A V3 host joins the authenticated
 Ably channel returned by registration. The API verifies endpoint ownership,
 issues endpoint-bound tickets and authorizes individual interactive streams.
-Each registration has a fresh generation. The browser and CLI dial with
+The browser and CLI dial with
 ALPN `okou/tunnel/3`, directly or via an authenticated iroh
 relay. Each operation uses a QUIC bidirectional stream. The control handshake
 requires version 3 and the expected endpoint ID. A missing capability, failed
@@ -81,31 +81,42 @@ registration response and subsequent `state`, `realtime-token` and
 `unregister` requests carry that UUID as `hostId`. The device ticket's
 `aud` and the device's `welcome.nodeId` carry the same UUID.
 
-Each registration has a `connectionGeneration`. The same device credential
-or signed-in session must authorize that generation. Thread endpoints require the Run
-assignment and endpoint proof described below. A device cannot use a Run
-credential, and a Run cannot use a device credential.
+A device opts into endpoint registration by sending
+`irohTransport.endpointRegistration: true` with its signed transport. The API
+echoes the verified `endpointId`. The host sends this ID with the same device
+credential or signed-in session on subsequent requests. A change of addresses
+can use `state`. A new endpoint must register again before joining presence.
+A late state update or unregister from the previous endpoint cannot change
+the new registration.
 
-Registration returns a generation-specific `v3Channel`. The host authenticates
-with the API to attach and publish presence. A standalone node uses
-`computer-use-node:<connectionId>:<connectionGeneration>` and its connection
-ID as the Ably client ID. The server checks the owning account and organization
+Older clients and APIs omit the opt-in or its acknowledgment. Those hosts
+send `connectionGeneration` until they register again. An authenticated
+request must supply exactly one of these identifiers and match the mode
+chosen at registration. Thread endpoints require the Run assignment and
+endpoint proof described below. A device cannot use a Run credential, and
+a Run cannot use a device credential.
+
+Registration returns a `v3Channel`. The host authenticates with the API to
+attach and publish presence. A standalone node uses
+`computer-use-node:<connectionId>:<endpointId>` (the numeric generation
+in the last segment for older registrations) and its connection ID as the
+Ably client ID. The server checks the owning account and organization
 before issuing credentials. For standalone nodes, both required identity fields
 in the v1 relay token contain `connection:<connectionId>`. Relay selection and
 scope checks still use the actual organization.
 
 Only a user session can list assigned workspace paths or sync personal and
 workspace skills. The standalone credential can read access versions for its
-own generation. Shared members are identified by a connection-specific UUID.
+own registration. Shared members are identified by a connection-specific UUID.
 
 Ably owns online status and reconnects. Notifications carry no grants,
 credentials or operation payloads. Each new device session requires an attached
-host and a fresh generation-bound access check with the API.
+host and a fresh registration check with the API.
 
 The API excludes hosts below their product's minimum version from new
 connections. Registration and state sync return HTTP 426. A host that
 advertises `node.update.v1` can also receive `updateRequested` when renewing
-its presence token. Only the current generation receives that notification.
+its presence token. Only the current registration receives that notification.
 The host selects and verifies the release through its own updater.
 
 While sessions are active, the host reads access versions on `accessChanged`,
@@ -114,7 +125,7 @@ Ably disconnect blocks admission while existing sessions continue under
 API checks. A failed read cannot extend the last successful check past
 60 seconds. A changed grant ends affected sessions immediately when read.
 Loss of host authority or termination of the subscription ends all sessions
-for that generation.
+for that registration.
 
 The API signs `access_version` into V3 host tickets before handing them to the
 caller. It includes the registration generation, Control and Network counters

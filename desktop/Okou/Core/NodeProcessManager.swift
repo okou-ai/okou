@@ -551,12 +551,15 @@ public actor NodeProcessManager {
     startChromeIfNeeded()
   }
 
-  func startPresence(_ channel: String) -> AsyncStream<JSONValue> {
+  func startPresence(_ channel: String, endpointId: String?) -> AsyncStream<JSONValue> {
     let stream = AsyncStream<JSONValue>.makeStream()
     v3Requests?.finish()
     v3Requests = stream.continuation
-    v3Channel = channel
-    if isReady { _ = send(.v3Presence(channel)) }
+    // A replacement child must never inherit the previous endpoint's channel.
+    v3Channel = endpointId == nil ? channel : nil
+    if isReady, endpointId == nil || endpointId == irohTransport?["endpointId"].string {
+      _ = send(.v3Presence(channel))
+    }
     return stream.stream
   }
 

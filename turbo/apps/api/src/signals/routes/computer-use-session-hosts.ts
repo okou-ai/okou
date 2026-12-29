@@ -48,6 +48,7 @@ import {
 import {
   isNodeHostCredential,
   resolveComputerUseHost$,
+  registeredEndpoint,
   resolveNodeHostByCredential$,
   type ComputerUseSessionIdentity,
   type NodeHostIdentity,
@@ -336,7 +337,7 @@ function hostBodyHandler<
 
 // Installed clients put the connection ID in the path. The shared v3 routes
 // carry it in the validated body, with exactly the same authority checks.
-function generationHandlers<TBody, TResult>(
+function registrationHandlers<TBody, TResult>(
   params$: Computed<{ hostId: string }>,
   body$: Computed<Promise<BodyResult<TBody>>>,
   v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
@@ -516,6 +517,7 @@ const register$ = command(
       status: 200 as const,
       body: {
         hostId: result.connectionId,
+        endpointId: registeredEndpoint(registration.irohTransport),
         connectionGeneration: result.connectionGeneration,
         rendezvous: false as const,
         v3Channel: computerUseHostRealtime({
@@ -523,6 +525,7 @@ const register$ = command(
           userId: auth.identity.userId,
           orgId: auth.identity.orgId,
           connectionId: result.connectionId,
+          endpointId: registeredEndpoint(registration.irohTransport),
           connectionGeneration: result.connectionGeneration,
         }).channelName,
         ...relay,
@@ -531,7 +534,7 @@ const register$ = command(
   },
 );
 
-const stateHandlers = generationHandlers(
+const stateHandlers = registrationHandlers(
   pathParamsOf(contract.state),
   bodyResultOf(contract.state),
   bodyResultOf(deviceNodeContract.state),
@@ -615,6 +618,7 @@ const v3Access$ = hostBodyHandler(
         control: host.controlRevocation,
         network: host.networkRevocation,
         generation: host.connectionGeneration,
+        endpointId: body.endpointId,
         ...(host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)
           ? { members: await set(nodeMemberVersions$, host.id, signal) }
           : {}),
@@ -622,7 +626,7 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const realtimeTokenHandlers = generationHandlers(
+const realtimeTokenHandlers = registrationHandlers(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
   bodyResultOf(deviceNodeContract.realtimeToken),
@@ -632,7 +636,11 @@ const realtimeTokenHandlers = generationHandlers(
     if (!host) {
       return invalidConnection;
     }
-    const target = { ...authority, hostKind: host.hostKind };
+    const target = {
+      ...authority,
+      hostKind: host.hostKind,
+      connectionGeneration: host.connectionGeneration,
+    };
     const { channelName, clientId } = computerUseHostRealtime(target);
     const token = await set(
       createNodePresenceToken$,
@@ -652,7 +660,7 @@ const realtimeTokenHandlers = generationHandlers(
   },
 );
 
-const unregisterHandlers = generationHandlers(
+const unregisterHandlers = registrationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
   bodyResultOf(deviceNodeContract.unregister),
@@ -740,15 +748,13 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
     pathParamsOf(route),
     bodyResultOf(route),
     async ({ set }, { auth, params, body }, signal) => {
-      const host = await set(
-        resolveComputerUseHost$,
-        {
-          connectionId: params.connectionId,
-          connectionGeneration: body.connectionGeneration,
-          ...auth.identity,
-        },
-        signal,
-      );
+      const authority = {
+        connectionId: params.connectionId,
+        connectionGeneration: body.connectionGeneration,
+        endpointId: body.endpointId,
+        ...auth.identity,
+      };
+      const host = await set(resolveComputerUseHost$, authority, signal);
       signal.throwIfAborted();
       if (!host || host.hostKind === "android") {
         return invalidConnection;
@@ -757,14 +763,16 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         syncOwnedSkills$,
         {
           ...params,
-          orgId: auth.identity.orgId,
-          userId: auth.identity.userId,
+          ...authority,
           skillsHash: body.skillsHash,
           skills: body.skills,
         },
         signal,
       );
       signal.throwIfAborted();
+      if (result.status === "invalid_connection") {
+        return invalidConnection;
+      }
       if (result.status === "not_found") {
         return notFound(
           kind === "personal"

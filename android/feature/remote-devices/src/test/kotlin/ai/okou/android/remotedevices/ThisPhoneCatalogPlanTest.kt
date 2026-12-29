@@ -66,7 +66,6 @@ internal class ThisPhoneCatalogPlanTest {
         RemoteDeviceItem(
             id = id,
             displayName = name,
-            accessAllowed = granted,
             isAndroidHost = true,
             connections = listOf(RemoteDeviceConnectionInfo(id, name, null)),
             services =
@@ -83,7 +82,6 @@ internal class ThisPhoneCatalogPlanTest {
         RemoteDeviceItem(
             id = id,
             displayName = name,
-            accessAllowed = false,
             connections = listOf(RemoteDeviceConnectionInfo("host-$id", name, null)),
             software =
                 RemoteDeviceSoftwareInfo(

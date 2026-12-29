@@ -564,9 +564,7 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(remoteApi).toContain("interface RemoteDevicesApi {");
     expect(remoteApi).toContain('@GET("/api/remote-devices/directory")');
-    expect(remoteApi).toContain(
-      '@POST("/api/chat-threads/{threadId}/remote-connection-approval")',
-    );
+    expect(remoteApi).toContain('@POST("/api/remote-devices/batch-approval")');
     expect(remoteApi).toContain(
       '@PUT("/api/remote-devices/{deviceId}/service-access")',
     );
@@ -724,7 +722,6 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
-    expect(coreApi).not.toContain("/remote-connection-approval");
     expect(coreModels).not.toContain("ComposerWorkflow");
     expect(coreModels).toContain("data class ChatUploadedFile(");
     expect(coreModels).not.toContain("data class ConnectedConnectors(");

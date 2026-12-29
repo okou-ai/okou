@@ -134,7 +134,6 @@ internal fun ownedDevice() =
     RemoteDeviceItem(
         id = "dev-owned",
         displayName = "Mac Studio",
-        accessAllowed = true,
         connections =
             listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
         accessDurations = listOf("1h", "24h", "always"),

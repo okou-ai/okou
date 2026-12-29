@@ -17,14 +17,17 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         RemoteDeviceDirectoryEntry(
             request.deviceId,
             "Build Mac",
-            accessAllowed = false,
+            batchAccess = true,
+            services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK)),
             ownedDesktopHostIds = listOf("host-a"),
         )
 
     @Test
     fun onlyExplicitOfflineForEveryConnectionBlocksAPendingGrant() = runFixture { fixture ->
         val device = desktop.copy(ownedDesktopHostIds = listOf("host-a", "host-b"))
-        fixture.readDirectory = { directorySnapshot(device) }
+        fixture.readDirectory = {
+            directorySnapshot(device.copy(services = fixture.servicePolicies))
+        }
         val second = CompletableDeferred<RemoteDeviceHostLiveState>()
         fixture.readPresence = { host ->
             if (host == "host-a") RemoteDeviceHostLiveState.Offline else second.await()
@@ -35,7 +38,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         runStep { second.complete(RemoteDeviceHostLiveState.Offline) }
         assertFalse(fixture.state(request).canAllow)
         fixture.allow(request)
-        assertTrue(fixture.grants.isEmpty())
+        assertNoWrites(fixture)
 
         fixture.readPresence = { host ->
             if (host == "host-b") throw ApiFailure.Http(503, "PROVIDER_UNAVAILABLE", null, null)
@@ -50,7 +53,10 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         }
         fixture.emitDirectoryChange()
         fixture.allow(request)
-        assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+        assertEquals(
+            listOf(Triple(request.deviceId, RemoteDeviceAccessTarget.CONTROL, request.threadId)),
+            fixture.serviceGrants,
+        )
         assertEquals(FollowupState.Sent, fixture.followup(request))
     }
 
@@ -131,19 +137,28 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         assertTrue(fixture.state(other).canAllow)
 
         val grant = CompletableDeferred<Unit>()
-        fixture.beforeGrant = { grant.await() }
+        fixture.beforeServiceGrant = { grant.await() }
         fixture.allow(request)
         val refresh = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         fixture.readDirectory = { refresh.await() }
         fixture.readPresence = { RemoteDeviceHostLiveState.Offline }
         fixture.emitDirectoryChange()
+        fixture.readDirectory = {
+            directorySnapshot(
+                directory.devices.first().copy(services = fixture.servicePolicies),
+                directory.devices.last(),
+            )
+        }
         runStep { grant.complete(Unit) }
         runStep { refresh.complete(directory) }
 
         assertEquals(FollowupState.Sent, fixture.followup(request))
         assertEquals(setOf(other.deviceId), fixture.state(other).offlineDeviceIds)
         fixture.allow(other)
-        assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+        assertEquals(
+            listOf(Triple(request.deviceId, RemoteDeviceAccessTarget.CONTROL, request.threadId)),
+            fixture.serviceGrants,
+        )
     }
 
     @Test

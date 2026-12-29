@@ -201,7 +201,6 @@ internal open class RemoteDeviceDirectoryFixture {
         RemoteDeviceItem(
             id = id,
             displayName = displayName,
-            accessAllowed = false,
             connections =
                 hostIds.mapIndexed { idx, hostId ->
                     RemoteDeviceConnectionInfo(

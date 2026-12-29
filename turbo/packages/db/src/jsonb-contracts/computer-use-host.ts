@@ -5,6 +5,7 @@ export type ComputerUseHostPersonalSkills = WorkspaceSkill[];
 
 export interface ComputerUseIrohTransport {
   readonly endpointId: string;
+  readonly endpointRegistration?: boolean;
   readonly relayUrls: readonly string[];
   readonly directAddrs: readonly string[];
 }

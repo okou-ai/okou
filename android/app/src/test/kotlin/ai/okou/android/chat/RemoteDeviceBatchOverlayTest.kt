@@ -42,9 +42,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         completeOnExit(approveGate, firstSendGate, retrySendGate) {
             val request = batchRequest(followup = "Continue")
             val service =
-                remoteDeviceService(
+                testRemoteDeviceService(
                     directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
-                ) { _, _, _, duration ->
+                ) { approval, _, duration ->
+                    assertEquals(request, approval)
                     recordedDurations += duration
                     approveGate.await()
                     execAction = RemoteDevicePolicyAction.ALLOW
@@ -94,12 +95,12 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
         val request = batchRequest(followup = "Continue")
         val service =
-            remoteDeviceService(
+            testRemoteDeviceService(
                 directory = {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
                     DirectorySnapshot(listOf(batchHost(execAction)))
                 },
-                approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
+                approve = { _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
             )
         val composer = TestComposer { throw ApiFailure.Network(ConnectException("Offline")) }
         setHostedContent(service, composer, changes) { RemoteDeviceConversationCard(request) }
@@ -154,29 +155,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     private fun batchHost(execAction: RemoteDevicePolicyAction = RemoteDevicePolicyAction.ASK) =
-        RemoteDeviceDirectoryEntry(
-            id = deviceId,
-            displayName = "Build Mac",
-            accessAllowed = false,
-            batchAccess = true,
-            services =
-                listOf(RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, execAction)),
-        )
-
-    private fun remoteDeviceService(
-        directory: suspend () -> DirectorySnapshot,
-        approveService:
-            suspend (String, RemoteDeviceAccessTarget, String, RemoteDeviceDuration) -> Unit =
-            { _, _, _, _ ->
-                error("Unexpected approval")
-            },
-    ): RemoteDeviceActionService =
-        testRemoteDeviceService(
-            directory,
-            approveService = { deviceId, target, threadId, duration, _ ->
-                approveService(deviceId, target, threadId, duration)
-            },
-        )
+        testControlDevice(deviceId, "Build Mac", execAction)
 
     private fun setHostedContent(
         service: RemoteDeviceActionService,

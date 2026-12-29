@@ -273,7 +273,7 @@ class AndroidNodeHostController(
     private data class ActiveHost(
         val hostHandle: Long,
         val hostId: String,
-        val connectionGeneration: Long,
+        val authority: AndroidHostAuthority,
         val installationId: String,
         val deviceInfo: AndroidHostDeviceInfo,
         val networkWatcher: AutoCloseable,
@@ -525,14 +525,14 @@ class AndroidNodeHostController(
         }
         if (removed != null) {
             withContext(NonCancellable) {
-                bestEffortUnregister(removed.hostId, removed.connectionGeneration)
+                bestEffortUnregister(removed.hostId, removed.authority)
             }
         }
     }
 
     private suspend fun runSession(currentGeneration: Long, relayOnly: Boolean) {
         var ownedIdentityHandle = 0L
-        var pendingUnregister: Pair<String, Long>? = null
+        var pendingUnregister: Pair<String, AndroidHostAuthority>? = null
         try {
             val stored = withContext(dispatcher) { identityStore.getOrCreateInstallationId() }
             if (stored.hostId != null && lastKnownHostId == null) {
@@ -557,7 +557,7 @@ class AndroidNodeHostController(
                     osVersion = info.osVersion,
                     transport = identity.registration,
                 )
-            pendingUnregister = registered.hostId to registered.connectionGeneration
+            pendingUnregister = registered.hostId to registered.authority
             // Registration linked the phone even if Stop won the race. Stop and Unlink
             // join this job before publishing or clearing the link. Neither can revive it.
             withContext(NonCancellable + dispatcher) {
@@ -619,7 +619,7 @@ class AndroidNodeHostController(
                 ActiveHost(
                     hostHandle = started.handle,
                     hostId = registered.hostId,
-                    connectionGeneration = registered.connectionGeneration,
+                    authority = registered.authority,
                     installationId = stored.installationId,
                     deviceInfo = info,
                     networkWatcher = watcher,
@@ -800,7 +800,7 @@ class AndroidNodeHostController(
             val synced =
                 api.syncState(
                     hostId = host.hostId,
-                    connectionGeneration = host.connectionGeneration,
+                    authority = host.authority,
                     installationId = host.installationId,
                     hostName = host.deviceInfo.hostName,
                     appVersion = host.deviceInfo.appVersion,
@@ -816,7 +816,7 @@ class AndroidNodeHostController(
                     if (!isSessionRunning(currentGeneration)) return true
                     api.syncState(
                         hostId = host.hostId,
-                        connectionGeneration = host.connectionGeneration,
+                        authority = host.authority,
                         installationId = host.installationId,
                         hostName = host.deviceInfo.hostName,
                         appVersion = host.deviceInfo.appVersion,
@@ -845,7 +845,7 @@ class AndroidNodeHostController(
     ) {
         var replied = false
         try {
-            val payload = api.realtimeToken(host.hostId, host.connectionGeneration)
+            val payload = api.realtimeToken(host.hostId, host.authority)
             if (isSessionRunning(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, payload)
                 replied = true
@@ -870,7 +870,7 @@ class AndroidNodeHostController(
     private suspend fun handleV3Access(currentGeneration: Long, host: ActiveHost, replyId: Long) {
         var replied = false
         try {
-            val payload = api.v3Access(host.hostId, host.connectionGeneration)
+            val payload = api.v3Access(host.hostId, host.authority)
             if (isSessionRunning(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, payload)
                 replied = true
@@ -969,15 +969,15 @@ class AndroidNodeHostController(
             }
             val unregistered = hostToUnregister
             if (unregistered != null) {
-                bestEffortUnregister(unregistered.hostId, unregistered.connectionGeneration)
+                bestEffortUnregister(unregistered.hostId, unregistered.authority)
             }
         }
     }
 
-    private suspend fun bestEffortUnregister(hostId: String, connectionGeneration: Long) {
+    private suspend fun bestEffortUnregister(hostId: String, authority: AndroidHostAuthority) {
         withTimeoutOrNull(UNREGISTER_TIMEOUT_MS) {
             try {
-                api.unregister(hostId, connectionGeneration)
+                api.unregister(hostId, authority)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

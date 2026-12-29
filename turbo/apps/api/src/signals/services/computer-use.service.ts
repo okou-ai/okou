@@ -45,6 +45,10 @@ import { compareAndroidVersions } from "@okouai/api-contracts/validators/android
 import { validAndroidHost } from "./android-node-host";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { providerUnavailable } from "../../lib/error";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
@@ -63,6 +67,7 @@ import { settle, settleIncludingAbort } from "../utils";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
 import {
   computerUseHostAuthorityCondition,
+  registeredEndpoint,
   nodeHostSessionId,
   NODE_HOST_SESSION_PREFIX,
   generateNodeHostCredential,
@@ -184,8 +189,12 @@ function sameIrohTransport(
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
+type DeviceTransport = IrohHostTransport & {
+  readonly endpointRegistration?: boolean;
+};
+
 function verifyHostIrohTransport(
-  irohTransport: IrohHostTransport | null | undefined,
+  irohTransport: DeviceTransport | null | undefined,
   installationId: string | null,
   now: Date,
 ):
@@ -208,7 +217,15 @@ function verifyHostIrohTransport(
     installationId,
     Math.floor(now.getTime() / 1000),
   );
-  return verified ? { ok: true, value: verified } : { ok: false };
+  if (!verified) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    value: irohTransport.endpointRegistration
+      ? { ...verified, endpointRegistration: true }
+      : verified,
+  };
 }
 
 function normalizeHostPermissions(
@@ -231,6 +248,7 @@ function normalizeHostPermissions(
 }
 
 export const hostAvailabilityFields = Object.freeze({
+  irohTransport: computerUseHosts.irohTransport,
   supportedCapabilities: computerUseHosts.supportedCapabilities,
   hostKind: computerUseHosts.hostKind,
   id: computerUseHosts.id,
@@ -284,12 +302,15 @@ function presenceAuthority(
   ) {
     return undefined;
   }
+  const endpointId = registeredEndpoint(host.irohTransport);
   return {
     connectionId: host.id,
     orgId: host.orgId,
     userId: host.userId,
     sessionId: host.sessionId,
-    connectionGeneration: host.connectionGeneration,
+    ...(endpointId
+      ? { endpointId }
+      : { connectionGeneration: host.connectionGeneration }),
   };
 }
 
@@ -344,7 +365,11 @@ export const computerUseHostAvailability$ = command(
       const presence = await settle(
         set(
           computerUseHostPresence$,
-          { ...authority, hostKind: host.hostKind },
+          {
+            ...authority,
+            hostKind: host.hostKind,
+            connectionGeneration: host.connectionGeneration,
+          },
           signal,
         ),
         signal,
@@ -432,7 +457,7 @@ interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly osVersion: string;
   readonly supportedCapabilities: readonly string[];
   readonly permissions: ComputerUseHostRow["permissions"];
-  readonly irohTransport?: IrohHostTransport | null;
+  readonly irohTransport?: DeviceTransport | null;
 }
 
 function checkMinimumHostVersion(
@@ -489,9 +514,7 @@ const registerInstallation$ = command(
       osVersion,
       supportedCapabilities,
       permissions: params.permissions,
-      ...(params.verifiedIrohTransport !== undefined
-        ? { irohTransport: params.verifiedIrohTransport }
-        : {}),
+      irohTransport: params.verifiedIrohTransport ?? null,
       sessionValidatedAt: now,
       nodeCredentialHash: node ? params.credentialHash : undefined,
       status,
@@ -699,7 +722,7 @@ export const startNodeComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
-      readonly irohTransport?: IrohHostTransport | null;
+      readonly irohTransport?: DeviceTransport | null;
     },
     signal: AbortSignal,
   ): Promise<
@@ -772,9 +795,7 @@ export const startNodeComputerUseHost$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
-        ...(verifiedIrohValue !== undefined
-          ? { irohTransport: verifiedIrohValue }
-          : {}),
+        irohTransport: verifiedIrohValue ?? null,
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
@@ -860,6 +881,13 @@ export const revokeNodeComputerUseHost$ = command(
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
         hostKind: computerUseHosts.hostKind,
+        // UPDATE clears the transport. The statement snapshot still identifies
+        // the channel to notify, including on PostgreSQL 17.
+        endpointId: sql`(SELECT previous.iroh_transport->>'endpointId'
+            FROM ${computerUseHosts} previous
+            WHERE previous.id = ${computerUseHosts}.id AND previous.iroh_transport->>'endpointRegistration' = 'true')`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
         connectionGeneration: computerUseHosts.connectionGeneration,
       });
     signal.throwIfAborted();
@@ -872,6 +900,7 @@ export const revokeNodeComputerUseHost$ = command(
       orgId: revoked.orgId,
       connectionId: revoked.id,
       hostKind: revoked.hostKind,
+      endpointId: revoked.endpointId,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
     await set(publishComputerUseHostsChanged$, revoked);
@@ -1133,9 +1162,29 @@ export const syncComputerUseHostState$ = command(
     if (host.hostKind !== params.hostKind) {
       return { status: "invalid_host_profile" };
     }
-    const verifiedIroh = verifyRuntime(params, host.installationId);
+    // Only register negotiates the channel. A new client may still be using a
+    // generation issued by an older API, even when it advertises support.
+    const verifiedIroh = verifyRuntime(
+      {
+        ...params,
+        irohTransport: params.irohTransport
+          ? {
+              ...params.irohTransport,
+              endpointRegistration: params.endpointId !== undefined,
+            }
+          : params.irohTransport,
+      },
+      host.installationId,
+    );
     if (verifiedIroh.status !== "verified") {
       return verifiedIroh;
+    }
+    // A route update may change addresses, never the authenticated endpoint.
+    if (
+      verifiedIroh.value !== undefined &&
+      params.endpointId !== registeredEndpoint(verifiedIroh.value)
+    ) {
+      return { status: "invalid_iroh_transport" };
     }
     const now = nowDate();
     const irohChanged =
@@ -1182,7 +1231,7 @@ export const syncComputerUseHostState$ = command(
   },
 );
 
-/** End exactly the authenticated generation; stale connections cannot stop its replacement. */
+/** End exactly the authenticated registration; stale connections cannot stop its replacement. */
 export const stopComputerUseHost$ = command(
   async (
     { set },

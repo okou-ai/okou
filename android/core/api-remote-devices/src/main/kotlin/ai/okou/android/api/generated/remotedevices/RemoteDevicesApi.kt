@@ -67,13 +67,6 @@ interface RemoteDevicesApi {
         @Body body: SetRemoteDeviceSharingRequest,
     ): Response<Unit>
 
-    @POST("/api/chat-threads/{threadId}/remote-connection-approval")
-    suspend fun `approveRemoteConnection`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Body body: ApproveRemoteConnectionRequest,
-    ): Response<RemoteDevice>
-
     @POST("/api/remote-devices/batch-approval")
     suspend fun `approveRemoteBatch`(
         @Header("Authorization") token: String,
