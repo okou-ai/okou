@@ -63,6 +63,13 @@ declare global {
   interface Window {
     readonly okouDesktop?: {
       readonly usePreviewGateway?: boolean;
+      readonly connector?: {
+        readonly open: (
+          attemptId: string,
+          url: string,
+        ) => Promise<string | null>;
+        readonly cancel: (attemptId: string) => void;
+      };
       readonly computer?: DesktopComputerBridge;
       readonly contextMenu?: DesktopMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
