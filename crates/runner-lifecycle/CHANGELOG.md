@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.14...runner-lifecycle-v0.24.15) (2026-12-29)
+
+
+### Bug Fixes
+
+* **okou-node:** launch interactive agents without injecting hooks ([#60881](https://github.com/okou-ai/okou/issues/60881)) ([e977a81](https://github.com/okou-ai/okou/commit/e977a81cac6d8a77536395105bdb3a2c229aba61))
+
 ## [0.24.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.13...runner-lifecycle-v0.24.14) (2026-12-29)
 
 

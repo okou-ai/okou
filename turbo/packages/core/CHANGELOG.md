@@ -17,6 +17,24 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1054.0](https://github.com/okou-ai/okou/compare/core-v8.1053.1...core-v8.1054.0) (2026-12-29)
+
+
+### Features
+
+* **core:** enable smooth mail draft expansion for everyone ([#60903](https://github.com/okou-ai/okou/issues/60903)) ([6b14bc5](https://github.com/okou-ai/okou/commit/6b14bc5e6b698776f7ab7443bea96822ab87df7b))
+
+
+### Bug Fixes
+
+* **core:** distinguish node shutdown during tunnel handshake and renewal ([#60873](https://github.com/okou-ai/okou/issues/60873)) ([8459dc5](https://github.com/okou-ai/okou/commit/8459dc5a1c428c3edbb84fd63f01795a5cadd57c))
+* **platform:** preserve the cause of interrupted node subscription reads ([#60878](https://github.com/okou-ai/okou/issues/60878)) ([4c71c70](https://github.com/okou-ai/okou/commit/4c71c70b70aed35472e1ca071ea2b43a5c6d743d))
+
+
+### Refactoring
+
+* **app:** use one switch for image model guidance and native image tool copy ([#60901](https://github.com/okou-ai/okou/issues/60901)) ([065e592](https://github.com/okou-ai/okou/commit/065e592e94114ac76a74abadad04ae9166edbdfb))
+
 ## [8.1053.1](https://github.com/okou-ai/okou/compare/core-v8.1053.0...core-v8.1053.1) (2026-12-29)
 
 

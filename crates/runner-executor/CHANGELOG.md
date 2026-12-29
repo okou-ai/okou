@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.8...runner-executor-v0.39.9) (2026-12-29)
+
+
+### Performance Improvements
+
+* **runner:** measure host cleanup before home handoff ([#60888](https://github.com/okou-ai/okou/issues/60888)) ([75edc46](https://github.com/okou-ai/okou/commit/75edc46db5b56fafe5e9afa45a760af02427f1cc))
+
 ## [0.39.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.7...runner-executor-v0.39.8) (2026-12-29)
 
 ## [0.39.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.6...runner-executor-v0.39.7) (2026-12-29)

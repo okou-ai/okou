@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.2](https://github.com/okou-ai/okou/compare/okou-node-v1.54.1...okou-node-v1.54.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **okou-node:** launch interactive agents without injecting hooks ([#60881](https://github.com/okou-ai/okou/issues/60881)) ([e977a81](https://github.com/okou-ai/okou/commit/e977a81cac6d8a77536395105bdb3a2c229aba61))
+
 ## [1.54.1](https://github.com/okou-ai/okou/compare/okou-node-v1.54.0...okou-node-v1.54.1) (2026-12-29)
 
 
