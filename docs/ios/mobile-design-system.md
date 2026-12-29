@@ -120,7 +120,7 @@ rules to iOS tokens in `DesignSystem/Foundations/`:
 | Controls & layout | `OkouControl` (`minimumTarget` 44, `largeHeight` 52, `groupedRow` 52, `pageInset` 24, readable single-column width 440; dictation waveform 28 pt tall with 3 pt bars and 2 pt gaps); respect safe areas and keyboard avoidance |
 | Icons | Compiled Lucide vectors (`icons.json`) at 20 pt intrinsic size for system menu hosts; explicit SwiftUI sizing via `OkouIconSize` (see [Iconography](#iconography)) |
 | Motion | `OkouMotion` (`OkouMetrics.swift`) for shared tokens and Web-ported rhythms (greeting words, running cycle, working spinner, fold spring, 50 ms waveform sample, 30 fps Okou avatar); navigation transitions remain system-owned; honor Reduce Motion |
-| Elevation | No shadows on ordinary in-flow content; `OkouElevation.floating*` (suggestion panels), `OkouElevation.segment*` (selected segment lift), and the whole-stack [For You deck](../../mobile/design/shared/foundations.md#platform-differences-spacing-shape-and-accessibility) shadow are the only shadows |
+| Elevation | No shadows on ordinary in-flow content; `OkouElevation.floating*` (suggestion panels), `OkouElevation.segment*` (selected segment lift), and the whole-stack [For You deck](../../mobile/design/features/for-you.md#detail-deck-and-dock) shadow are the only shadows |
 | Haptics | `sensoryFeedback` for committed moments only (never while scrolling or typing) |
 
 An icon inside a `Label` is decorative: its text names the action. Icon-only
