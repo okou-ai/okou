@@ -130,18 +130,39 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn a_rejected_presence_grant_stops_the_state_publisher_without_exiting() {
-    superseded_device("realtime-token").await;
+    denied_device(DeniedAt::Presence).await;
 }
 
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn an_address_update_can_detect_a_superseded_device_before_renewal() {
-    superseded_device("state").await;
+    denied_device(DeniedAt::State).await;
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn withdrawal_can_reveal_a_replacement_after_state_publication_failed() {
+    denied_device(DeniedAt::Withdrawal(409)).await;
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn withdrawal_can_reveal_a_revoked_credential_after_state_publication_failed() {
+    for status in [401, 403] {
+        denied_device(DeniedAt::Withdrawal(status)).await;
+    }
+}
+
+#[cfg(all(test, feature = "dev-relay", target_os = "linux"))]
+enum DeniedAt {
+    Presence,
+    State,
+    Withdrawal(u16),
 }
 
 #[cfg(test)]
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
-async fn superseded_device(rejected: &str) {
+async fn denied_device(denied: DeniedAt) {
     use okou_node::node::iroh::relay_server::LocalIrohRelay;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use std::time::Duration;
@@ -171,17 +192,31 @@ async fn superseded_device(rejected: &str) {
             });
         })
         .await;
-    // Allow only one path to discover the replacement. The other path
-    // must not keep the old registration running or force the process out.
-    let denial = api
-        .mock_async(|when, then| {
+    // Only one request confirms the loss of authority. A 503 on the
+    // other path must neither hide that result nor cause it on its own.
+    let (route, failure_status, withdrawal_status) = match denied {
+        DeniedAt::Presence => ("realtime-token", 409, 503),
+        DeniedAt::State => ("state", 409, 503),
+        DeniedAt::Withdrawal(status) => ("state", 503, status),
+    };
+    let error = |status| {
+        let response = HttpMockResponse::builder().status(status);
+        if status == 409 {
+            response
+                .body(json!({"error":{"code":"HOST_CONNECTION_INVALID"}}).to_string())
+                .build()
+        } else {
+            response.build()
+        }
+    };
+    let failure = api
+        .mock_async(move |when, then| {
             when.method(POST)
-                .path(format!("/api/node-tunnel/v3/{rejected}"));
-            then.status(409)
-                .json_body(json!({"error":{"code":"HOST_CONNECTION_INVALID"}}));
+                .path(format!("/api/node-tunnel/v3/{route}"));
+            then.respond_with(move |_: &HttpMockRequest| error(failure_status));
         })
         .await;
-    if rejected == "state" {
+    if route == "state" {
         api.mock_async(|when, then| {
             when.method(POST).path("/api/node-tunnel/v3/realtime-token");
             then.status(503);
@@ -201,7 +236,7 @@ async fn superseded_device(rejected: &str) {
             when.method(POST).path("/api/node-tunnel/v3/unregister");
             then.respond_with(move |_: &HttpMockRequest| {
                 signal.notify_one();
-                HttpMockResponse::builder().status(409).build()
+                error(withdrawal_status)
             });
         })
         .await;
@@ -234,7 +269,7 @@ async fn superseded_device(rejected: &str) {
     .await
     .unwrap();
     registration.assert_async().await;
-    denial.assert_async().await;
+    failure.assert_async().await;
     withdraw.assert_async().await;
     relay.shutdown().await;
 }

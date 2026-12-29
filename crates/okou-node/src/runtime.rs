@@ -429,17 +429,23 @@ impl Host for Device {
         }
     }
 
-    async fn unregister(&self, grant: Option<&DeviceGrant>, _: Option<&DeviceFailure>) {
+    async fn unregister(&self, grant: Option<&DeviceGrant>, failure: Option<&mut DeviceFailure>) {
         let Some(grant) = grant else {
             return;
         };
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
-        if let Err(err) = self
+        match self
             .api
             .stop_host(&grant.connection_id, &grant.endpoint_id)
             .await
         {
-            tracing::warn!(error = %err, "Failed to report host stop");
+            Ok(()) => {}
+            Err(ApiError::Unauthorized | ApiError::Forbidden | ApiError::ConnectionInvalid) => {
+                if let Some(error @ DeviceFailure::Failed(_)) = failure {
+                    *error = DeviceFailure::authority_lost(&self.node);
+                }
+            }
+            Err(err) => tracing::warn!(error = %err, "Failed to report host stop"),
         }
     }
 }

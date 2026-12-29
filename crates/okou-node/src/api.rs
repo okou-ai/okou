@@ -516,7 +516,7 @@ impl ApiClient {
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
             .await?;
-        if status.is_success() || status == StatusCode::UNAUTHORIZED {
+        if status.is_success() {
             return Ok(());
         }
         Err(classify_error(status, &bytes))

@@ -117,10 +117,11 @@ subscription or an unexpectedly terminated listener retries with jittered
 exponential backoff capped at five minutes. Repeated target changes share this
 limit. Ordinary disconnections stay within the subscriber's reconnect loop.
 
-If presence loses host authority or a state update reports a superseded
-registration, the node retires both the subscription and the state publisher.
-The process stays offline until explicitly stopped. This prevents the service
-manager from restarting the old instance and displacing the new endpoint.
+If presence or a state update reports lost host authority, the node retires
+both the subscription and the state publisher. The process stays offline
+until explicitly stopped. This also applies if withdrawal after a transport
+failure first reveals the loss of authority. It prevents the service manager
+from restarting the old instance and displacing the new endpoint.
 
 The API excludes hosts below their product's minimum version from new
 connections. Registration and state sync return HTTP 426. A host that
