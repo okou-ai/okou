@@ -602,8 +602,10 @@ async function setupNativeRunMember(
   };
 }
 
-function buildSchoolhouseMessage(args: {
+function buildPresentationTemplateMessage(args: {
   readonly text: string;
+  readonly templateId: string;
+  readonly titleSnapshot: string;
   readonly outputFormat: "html" | "pptx";
 }): UserMessageInputDocument {
   return {
@@ -611,11 +613,11 @@ function buildSchoolhouseMessage(args: {
     parts: [
       {
         type: "template",
-        titleSnapshot: "Schoolhouse Presentation",
+        titleSnapshot: args.titleSnapshot,
         template: {
           type: "presentation",
           selection: {
-            templateId: SCHOOLHOUSE_TEMPLATE_ID,
+            templateId: args.templateId,
             outputFormat: args.outputFormat,
           },
         },
@@ -623,6 +625,17 @@ function buildSchoolhouseMessage(args: {
       { type: "text", text: args.text },
     ],
   };
+}
+
+function buildSchoolhouseMessage(args: {
+  readonly text: string;
+  readonly outputFormat: "html" | "pptx";
+}): UserMessageInputDocument {
+  return buildPresentationTemplateMessage({
+    ...args,
+    templateId: SCHOOLHOUSE_TEMPLATE_ID,
+    titleSnapshot: "Schoolhouse Presentation",
+  });
 }
 
 const STAFF_ORG_ID_012 = createUniqueStaffOrgIdFixture();
@@ -1483,6 +1496,67 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
+
+      for (const outputFormat of ["pptx", "html"] as const) {
+        const chalkboardEventId = randomUUID();
+        const chalkboardText = `Switch to Chalkboard in ${outputFormat.toUpperCase()}.`;
+        signIn(setup.actor);
+        await accept(
+          chatEventsApi.send({
+            headers: SESSION_HEADERS,
+            body: {
+              threadId: launched.threadId,
+              prompt: chalkboardText,
+              hasTextContent: true,
+              clientEventId: chalkboardEventId,
+              model: CLAUDE_MODEL,
+              userMessage: buildPresentationTemplateMessage({
+                text: chalkboardText,
+                templateId: "template:html-ppt-chalkboard",
+                titleSnapshot: "Chalkboard Presentation",
+                outputFormat,
+              }),
+            },
+          }),
+          [201],
+        );
+        const chalkboardSteered = await accept(
+          runnersSteerApi.next({
+            headers: sandboxHeaders,
+            params: { runId: launched.runId },
+          }),
+          [200],
+        );
+        const chalkboardInput = chalkboardSteered.body.input;
+        if (!chalkboardInput) {
+          throw new Error(
+            `Expected active steerable input for Chalkboard (${outputFormat})`,
+          );
+        }
+        expect(chalkboardInput.eventId).toBe(chalkboardEventId);
+        await accept(
+          runnersSteerApi.steered({
+            headers: sandboxHeaders,
+            params: { runId: launched.runId, eventId: chalkboardEventId },
+            body: {},
+          }),
+          [200],
+        );
+
+        expect(chalkboardInput.prompt).toContain("okou host");
+        if (outputFormat === "pptx") {
+          expect(chalkboardInput.prompt).toContain(
+            "asking whether the user would like to convert it to PPTX",
+          );
+          expect(chalkboardInput.prompt).toContain(
+            "okou presentation screenshot --input deck.pptx --out <preview-dir>",
+          );
+        } else {
+          expect(chalkboardInput.prompt).not.toContain(
+            "asking whether the user would like to convert it to PPTX",
+          );
+        }
+      }
     },
   );
 

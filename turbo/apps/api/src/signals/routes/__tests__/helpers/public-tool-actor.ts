@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { billingCreditCheckoutContract } from "@okouai/api-contracts/contracts/billing";
+import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
 import {
   array,
@@ -12,12 +13,17 @@ import {
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { env, mockEnv } from "../../../../lib/env";
+import { createAppWithRoutes } from "../../../../app-factory-core";
+import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
+import { server } from "../../../../mocks/server";
+import { mockStripeClient } from "../../../external/stripe-client";
 import { billingCreditCheckoutRoutes } from "../../billing-credit-checkout";
+import { webhooksStripeRoutes } from "../../webhooks-stripe";
 import type { ApiTestUser } from "./api-bdd";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { createRouteMocks } from "./route-test";
+import { useStripeHttp } from "./stripe-http";
 
 const checkoutSchema = object({
   customer: string(),
@@ -27,6 +33,30 @@ const checkoutSchema = object({
   line_items: array(object({ quantity: number() })),
 });
 
+const SIGNED_WEBHOOK_SECRET = "whsec_signed_stripe_http";
+
+function parseStripeCheckoutForm(
+  body: URLSearchParams,
+): zInfer<typeof checkoutSchema> {
+  const invoiceMetadata: Record<string, string> = {};
+  for (const [key, value] of body) {
+    const name =
+      /^invoice_creation\[invoice_data\]\[metadata\]\[([^\]]+)\]$/u.exec(
+        key,
+      )?.[1];
+    if (name) {
+      invoiceMetadata[name] = value;
+    }
+  }
+  return checkoutSchema.parse({
+    customer: body.get("customer"),
+    invoice_creation: {
+      invoice_data: { metadata: invoiceMetadata },
+    },
+    line_items: [{ quantity: Number(body.get("line_items[0][quantity]")) }],
+  });
+}
+
 export async function purchaseToolCredits(
   context: TestContext,
   actor: ApiTestUser,
@@ -34,11 +64,10 @@ export async function purchaseToolCredits(
     readonly credits: number;
     readonly customerId: string;
     readonly invoiceId: string;
+    readonly stripeTransport?: "http";
     readonly onExternalStateReady?: (restore: () => void) => void;
   },
 ): Promise<void> {
-  const webhooks = createWebhookCallbackApi(context);
-  webhooks.configureStripeBillingEnv();
   mockEnv("OKOU_PRICE_CUSTOM_CREDIT_UNIT", "price_public_tool_credit_unit");
   createRouteMocks(context).clerk.session(
     actor.userId,
@@ -48,23 +77,62 @@ export async function purchaseToolCredits(
   let observed: zInfer<typeof checkoutSchema> | undefined;
   const url = `https://checkout.stripe.test/${randomUUID()}`;
   const session = { id: `cs_${randomUUID()}`, url };
-  const acceptCheckout = (input: unknown) => {
-    const parsed = checkoutSchema.parse(input);
+  const recordCheckout = (parsed: zInfer<typeof checkoutSchema>) => {
     if (observed && JSON.stringify(parsed) !== JSON.stringify(observed)) {
       throw new Error("Unexpected checkout while draining the credit purchase");
     }
     observed = parsed;
-    return Promise.resolve(session);
+    return session;
   };
-  const restoreCheckout = () => {
-    context.mocks.stripe.checkout.sessions.create.mockReset();
-    context.mocks.stripe.checkout.sessions.create.mockImplementation(
+  const stripeHttp =
+    purchase.stripeTransport === "http"
+      ? await useStripeHttp(context.signal)
+      : undefined;
+  const webhooks = stripeHttp ? undefined : createWebhookCallbackApi(context);
+  let restoreCheckout: () => void;
+  if (stripeHttp) {
+    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", SIGNED_WEBHOOK_SECRET);
+    const handlers = [
+      http.get(
+        `https://api.stripe.com/v1/customers/${purchase.customerId}`,
+        () => {
+          return HttpResponse.json({
+            id: purchase.customerId,
+            metadata: { orgId: actor.orgId },
+          });
+        },
+      ),
+      http.post(
+        "https://api.stripe.com/v1/checkout/sessions",
+        async ({ request }) => {
+          const parsed = parseStripeCheckoutForm(
+            new URLSearchParams(await request.text()),
+          );
+          return HttpResponse.json(recordCheckout(parsed));
+        },
+      ),
+    ];
+    restoreCheckout = () => {
+      mockStripeClient(stripeHttp);
+      mockOptionalEnv("STRIPE_WEBHOOK_SECRET", SIGNED_WEBHOOK_SECRET);
+      server.use(...handlers);
+    };
+    restoreCheckout();
+  } else {
+    webhooks?.configureStripeBillingEnv();
+    const acceptCheckout = (input: unknown) => {
+      return Promise.resolve(recordCheckout(checkoutSchema.parse(input)));
+    };
+    restoreCheckout = () => {
+      context.mocks.stripe.checkout.sessions.create.mockReset();
+      context.mocks.stripe.checkout.sessions.create.mockImplementation(
+        acceptCheckout,
+      );
+    };
+    context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
       acceptCheckout,
     );
-  };
-  context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
-    acceptCheckout,
-  );
+  }
   purchase.onExternalStateReady?.(restoreCheckout);
   const origin = new URL(env("APP_URL")).origin;
   const checkout = await accept(
@@ -104,6 +172,30 @@ export async function purchaseToolCredits(
       },
     },
   };
+  if (stripeHttp) {
+    const payload = JSON.stringify(invoicePaid);
+    purchase.onExternalStateReady?.(restoreCheckout);
+    const response = await createAppWithRoutes({
+      signal: context.signal,
+      routes: webhooksStripeRoutes,
+    }).request("/api/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "stripe-signature": stripeHttp.webhooks.generateTestHeaderString({
+          payload,
+          secret: SIGNED_WEBHOOK_SECRET,
+        }),
+      },
+      body: payload,
+    });
+    context.signal.throwIfAborted();
+    if (response.status !== 200) {
+      throw new Error(
+        `Expected Stripe webhook 200, got ${response.status}: ${await response.text()}`,
+      );
+    }
+    return;
+  }
   purchase.onExternalStateReady?.(() => {
     restoreCheckout();
     context.mocks.stripe.webhooks.constructEventAsync.mockReset();
@@ -118,5 +210,5 @@ export async function purchaseToolCredits(
       },
     );
   });
-  await webhooks.postStripeEvent(invoicePaid, [200]);
+  await webhooks?.postStripeEvent(invoicePaid, [200]);
 }

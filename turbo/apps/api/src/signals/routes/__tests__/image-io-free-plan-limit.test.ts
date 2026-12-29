@@ -13,7 +13,6 @@ import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createPublicImageMember } from "./helpers/public-image-member";
 import {
@@ -23,6 +22,8 @@ import {
   tokenRequest,
 } from "./helpers/public-image-run";
 import { createRouteMocks } from "./helpers/route-test";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
+import { stripeGet } from "./helpers/stripe-requests";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -99,8 +100,12 @@ async function cancelPlan(
   fixture: Awaited<ReturnType<typeof createImageRun>>,
   subscriptionId: string,
 ): Promise<void> {
-  await createWebhookCallbackApi(context).postStripeEvent(
-    {
+  stripeGet(`customers/${fixture.customerId}`, {
+    id: fixture.customerId,
+    metadata: { orgId: fixture.orgId },
+  });
+  await fixture.run(() => {
+    return deliverSignedStripeEvent(context.signal, {
       id: `evt_free_image_plan_deleted_${randomUUID()}`,
       type: "customer.subscription.deleted",
       created: Math.floor(now() / 1000),
@@ -113,10 +118,8 @@ async function cancelPlan(
           items: { data: [{ price: { id: env("OKOU_PRICE_PRO")?.[0] } }] },
         },
       },
-    },
-    [200],
-    fixture.run,
-  );
+    });
+  });
   mocks.clerk.session(fixture.userId, fixture.orgId);
   const status = await accept(
     setupApp({ context, routes: billingStatusRoutes })(
@@ -273,7 +276,7 @@ describe("free-plan built-in image limits", () => {
 
       const plan = await createRunsApi(context).grantProEntitlement(
         fixture.actor,
-        { customerId: fixture.customerId },
+        { customerId: fixture.customerId, stripeTransport: "http" },
       );
       await generateCompletedImage();
 
