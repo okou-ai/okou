@@ -415,7 +415,7 @@ export const readDirectRunCandidateSnapshot$ = command(
 export type DirectRunCandidate = PositiveRunnerPreference["runnerIdentity"] & {
   readonly hostname: string;
   readonly reuse: RunnerPreference;
-  readonly completedPredecessorRunId: string | undefined;
+  readonly isPredecessorProcess: boolean;
 };
 
 // Rank the evidence still valid at selection time. A finalizing process can
@@ -461,15 +461,11 @@ export function selectDirectRunCandidate(
       input.predecessorRunId,
       windows,
     );
-    // Only the original process can hand off a live VM. A replacement on
-    // the same host needs the wire budget for its source-bound disk hint.
     const candidate: DirectRunCandidate = {
       ...runnerIdentity,
       hostname: row.hostname,
       reuse,
-      completedPredecessorRunId: row.isPredecessorProcess
-        ? (input.predecessorRunId ?? undefined)
-        : undefined,
+      isPredecessorProcess: row.isPredecessorProcess,
     };
     // SQL orders equal preferences by runner ID. Only cold candidates use
     // capacity and the snapshot's random tie-break.

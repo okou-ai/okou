@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 
-mod preferred_home;
-pub(crate) use preferred_home::PreferredHomeProbe;
+use crate::activation::HomeCheckout;
+
+const MAX_HOME_WAIT_MS: u64 = 1_000;
 
 pub(super) const MAX_BODY: usize =
     api_contracts::generated::constants::runners::DISPATCH_MAX_BODY_BYTES as usize;
@@ -120,7 +121,7 @@ struct Envelope {
 #[serde(rename_all = "camelCase")]
 struct PreferredHomeCheckout {
     predecessor_run_id: RunId,
-    // Bounds deferral before custody. A late retry still selects this source.
+    // A late retry still selects this source, without renewing the wait.
     wait_until: u64,
 }
 
@@ -135,7 +136,6 @@ pub(crate) struct DispatchIntake {
     sender: mpsc::Sender<DispatchWork>,
     slots: Arc<Semaphore>,
     latest_time_ms: AtomicU64,
-    preferred_home_probe: Option<PreferredHomeProbe>,
     #[cfg(test)]
     pub(crate) work_queued: Option<Arc<tokio::sync::Notify>>,
 }
@@ -144,7 +144,7 @@ pub(crate) struct DispatchWork {
     pub context: Option<ExecutionContext>,
     pub profile: String,
     pub completed_predecessor_run_id: Option<RunId>,
-    pub preferred_home_source: Option<RunId>,
+    pub home_checkout: Option<HomeCheckout>,
     pub deadline: tokio::time::Instant,
     pub permit: Option<OwnedSemaphorePermit>,
     verdict: watch::Sender<Disposition>,
@@ -185,10 +185,7 @@ pub(crate) fn now_ms() -> u64 {
 }
 
 impl DispatchIntake {
-    pub fn new(
-        slots: Arc<Semaphore>,
-        preferred_home_probe: Option<PreferredHomeProbe>,
-    ) -> (Self, mpsc::Receiver<DispatchWork>) {
+    pub fn new(slots: Arc<Semaphore>) -> (Self, mpsc::Receiver<DispatchWork>) {
         // Constructed before intake is enabled, with the fresh shared transaction slots.
         let (sender, receiver) = mpsc::channel(slots.available_permits());
         (
@@ -197,7 +194,6 @@ impl DispatchIntake {
                 sender,
                 slots,
                 latest_time_ms: AtomicU64::new(0),
-                preferred_home_probe,
                 #[cfg(test)]
                 work_queued: None,
             },
@@ -292,28 +288,20 @@ impl DispatchIntake {
                 && hint.wait_until <= envelope.not_after
                 && context.reuse_key().is_some_and(|key| !key.is_empty())
         });
-        let probe = self.preferred_home_probe.as_ref().and_then(|probe| {
-            let hint = preferred_home.as_ref()?;
-            let remaining = hint.wait_until.checked_sub(now)?;
-            if remaining > preferred_home::MAX_WAIT_MS {
-                return None;
+        // /complete can be waiting for this acceptance before the old Guest
+        // can exit. Only the accepted executor may wait on its Home lock.
+        let home_checkout = match preferred_home {
+            Some(hint) => {
+                let remaining = hint.wait_until.saturating_sub(now).min(MAX_HOME_WAIT_MS);
+                Some(HomeCheckout {
+                    source: hint.predecessor_run_id,
+                    wait_until: Some(received_at + Duration::from_millis(remaining)),
+                })
             }
-            probe.start(
-                &context,
-                &envelope.profile,
-                hint.predecessor_run_id,
-                received_at + Duration::from_millis(remaining),
-            )
-        });
-        let mut contended = false;
-        if let Some(probe) = probe {
-            // The dedicated hint probe cannot reserve ordinary admission capacity.
-            drop(permit.take());
-            contended = probe.await;
-            if !contended {
-                permit = self.try_reserve();
-            }
-        }
+            None => envelope
+                .completed_predecessor_run_id
+                .map(HomeCheckout::from_source),
+        };
         let mut context = Some(context);
         let mut to_submit = None;
         let receiver = {
@@ -332,22 +320,14 @@ impl DispatchIntake {
                 }
                 record.verdict.subscribe()
             } else {
-                let Some(admission_permit) = permit.take() else {
-                    // No custody was published. The caller can retry these bytes.
-                    drop(records);
-                    if contended {
-                        tracing::info!(%run_id, "preferred dispatch deferred on Home checkout contention");
-                    }
-                    return Disposition::Busy;
-                };
                 let (verdict, receiver) = watch::channel(Disposition::Pending);
                 to_submit = Some(DispatchWork {
                     context: context.take(),
                     profile: envelope.profile,
                     completed_predecessor_run_id: envelope.completed_predecessor_run_id,
-                    preferred_home_source: preferred_home.map(|hint| hint.predecessor_run_id),
+                    home_checkout,
                     deadline,
-                    permit: Some(admission_permit),
+                    permit: permit.take(),
                     verdict: verdict.clone(),
                 });
                 records.insert(

@@ -75,7 +75,7 @@ pub(crate) enum SuppliedAcceptance {
     Unknown,
 }
 
-pub(crate) fn supplied_handoff_source<'a>(
+fn supplied_handoff_source<'a>(
     context: &'a ExecutionContext,
     profile_name: &str,
     active_runs: &ActiveRuns,

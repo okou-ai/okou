@@ -16,7 +16,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const IMAGE_BYTES: u64 = 1024 * 1024;
 
 #[tokio::test]
-async fn preferred_dispatch_retries_after_cross_process_home_publication() {
+async fn accepted_dispatch_unblocks_cross_process_home_publication_before_fresh_start() {
     let execution = MockLifecycleGate::new();
     let overrides = Arc::new(MockSandboxOverrides::new());
     overrides.set_wait_process_lifecycle_gate(execution.clone());
@@ -28,7 +28,10 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     let paths = RunnerPaths::new(config.paths.base_dir.clone());
     let cache = HomeImageCache::shared(paths.clone(), &config.paths.home, &config.runner.group);
     let publisher = HomeImageCache::shared(paths.clone(), &config.paths.home, &config.runner.group);
-    Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(cache);
+    let waiting = runner_lifecycle::home_image_cache::HomeImagePrepareLockTestGate::default();
+    Arc::get_mut(&mut config.exec_config).unwrap().home_cache =
+        Some(cache.with_prepare_lock_test_gate(waiting.clone()));
+    let admission = config.exec_config.pre_spawn_admission.clone();
     let key = "thread:preferred-cross-process";
     let predecessor = RunId::new_v4();
     let publication = stage_home(&publisher, &paths, key, predecessor).await;
@@ -45,33 +48,6 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     peer.wait_connected().await;
     peer.allow_health();
     wait_status_mode(&env._temp_dir.path().join("status.json"), "running", WAIT).await;
-
-    let run_id = RunId::new_v4();
-    let mut preferred = envelope(&env, identity, run_id);
-    preferred["executionContext"]["reuseKey"] = json!(key);
-    preferred["preferredHomeCheckout"] = json!({
-        "predecessorRunId": predecessor,
-        "waitUntil": crate::ingress::dispatch::now_ms() + 1_000,
-    });
-    let body = preferred.to_string();
-    let busy = client(&socket, identity, run_id, &body).await;
-    assert_eq!(busy.0, 429);
-    assert_eq!(busy.2["disposition"], "busy");
-    assert!(env.run_registry.handle(run_id).await.is_none());
-
-    // Ambiguous local producers cannot bypass the cross-process lock probe,
-    // even when one matches the preferred disk generation.
-    let local_predecessor =
-        env.active_runs
-            .register(predecessor, Some(key.into()), "vm0/default".into());
-    let other = env
-        .active_runs
-        .register(RunId::new_v4(), Some(key.into()), "vm0/default".into());
-    let busy = client(&socket, identity, run_id, &body).await;
-    assert_eq!(busy.0, 429);
-    assert_eq!(busy.2["disposition"], "busy");
-    drop(other);
-    drop(local_predecessor);
 
     // Neither an ordinary offer nor an expired preference defers on this lock.
     for (start_count, other_key, expired) in
@@ -108,17 +84,30 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
         drop(other_publication);
     }
 
-    // Invalidate the receiver's directory watch before the independent publisher
-    // commits. Inventory takes the checkout lock too, so its heartbeat cannot
-    // establish that the successor's nonblocking checkout will acquire it.
+    // Hold the fresh-start capacity for unrelated work. The replacement
+    // must acknowledge custody and detect contention without needing it.
+    let foreground = admission.acquire(2, &env.cancel).await.unwrap();
+    let run_id = RunId::new_v4();
+    let mut preferred = envelope(&env, identity, run_id);
+    preferred["executionContext"]["reuseKey"] = json!(key);
+    preferred["preferredHomeCheckout"] = json!({
+        "predecessorRunId": predecessor,
+        "waitUntil": crate::ingress::dispatch::now_ms() + 1_000,
+    });
+    let body = preferred.to_string();
+    let accepted = client(&socket, identity, run_id, &body).await;
+    assert_eq!(accepted.0, 200);
+    assert_eq!(accepted.2["disposition"], "accepted");
+    waiting.wait_entered(WAIT).await;
+    assert!(env.run_registry.handle(run_id).await.is_some());
+    // The old Guest can exit only after this response. Publish without
+    // relying on an inventory refresh to tell the successor where to look.
     let moved = cache_dir.with_extension("moved");
     tokio::fs::rename(&cache_dir, &moved).await.unwrap();
     tokio::fs::rename(&moved, &cache_dir).await.unwrap();
+    waiting.release();
     publish_staged_home(publication, predecessor).await;
-    assert_eq!(
-        client(&socket, identity, run_id, &body).await.2["disposition"],
-        "accepted"
-    );
+    drop(foreground);
     execution.wait_entered(3, WAIT).await.unwrap();
     assert_eq!(
         client(&socket, identity, run_id, &body).await.2["disposition"],
@@ -176,6 +165,8 @@ enum Available {
     UnadvertisedHomeOnFresh,
     DifferentPreferredHomeSource,
     DifferentPreferredHomeSourceAfterHandoff,
+    StaleHome,
+    StaleHomeAfterHandoff,
     ReplacedHome,
     Blank,
     Home,
@@ -218,6 +209,16 @@ async fn supplied_preference_fences_blank_home_after_local_handoff_falls_back() 
 }
 
 #[tokio::test]
+async fn ordinary_dispatch_cannot_skip_a_completed_run_without_a_home_publication() {
+    assert_fallback(Available::StaleHome).await;
+}
+
+#[tokio::test]
+async fn ordinary_handoff_fallback_rejects_an_older_advertised_home() {
+    assert_fallback(Available::StaleHomeAfterHandoff).await;
+}
+
+#[tokio::test]
 async fn supplied_fallback_keeps_selected_home_source_through_blank_activation() {
     assert_fallback(Available::ReplacedHome).await;
 }
@@ -248,6 +249,11 @@ async fn assert_fallback(available: Available) {
         Available::UnadvertisedHomeOnBlank
             | Available::UnadvertisedHomeOnFresh
             | Available::DifferentPreferredHomeSource
+            | Available::StaleHome
+    );
+    let stale_home = matches!(
+        available,
+        Available::StaleHome | Available::StaleHomeAfterHandoff
     );
     let different_preferred_home_source = matches!(
         available,
@@ -281,6 +287,7 @@ async fn assert_fallback(available: Available) {
             | Available::DifferentPreferredHomeSourceAfterHandoff
             | Available::ReplacedHome
             | Available::Home
+            | Available::StaleHomeAfterHandoff
     );
     // Publish real home bytes and control the finalizing producer transition
     // while the successor enters by HTTP.
@@ -316,6 +323,7 @@ async fn assert_fallback(available: Available) {
             | Available::LateHome
             | Available::UnadvertisedHomeOnBlank
             | Available::DifferentPreferredHomeSourceAfterHandoff
+            | Available::StaleHomeAfterHandoff
             | Available::ReplacedHome
             | Available::Blank
     ) {
@@ -371,6 +379,10 @@ async fn assert_fallback(available: Available) {
             "predecessorRunId": RunId::new_v4(),
             "waitUntil": 0,
         });
+    } else if stale_home {
+        body["completedPredecessorRunId"] = json!(RunId::new_v4());
+    } else if matches!(available, Available::UnadvertisedHomeOnFresh) {
+        body["completedPredecessorRunId"] = json!(source);
     }
     assert_eq!(
         client(&socket, identity, run_id, &body.to_string()).await.2["disposition"],
@@ -456,7 +468,7 @@ async fn assert_fallback(available: Available) {
         unpark.release_many(usize::MAX);
     }
     execution.wait_entered(1, WAIT).await.unwrap();
-    if different_preferred_home_source {
+    if different_preferred_home_source || stale_home {
         let other_source_unused = if blank.is_some() {
             overrides.home_drive_replacements().is_empty()
         } else {

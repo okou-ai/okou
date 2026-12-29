@@ -631,7 +631,6 @@ async fn execute_inner_proxy_unregister_failure_marks_successful_run_failed() {
         assert_telemetry_action(&telemetry, action, false, None);
     }
     assert_no_telemetry_action(&telemetry, "runner_proxy_unregister_publish");
-    assert_no_telemetry_action(&telemetry, "runner_host_cleanup_addon_observation");
 
     assert_eq!(outcome.exit_code(), 1);
     let error = outcome.error().unwrap();

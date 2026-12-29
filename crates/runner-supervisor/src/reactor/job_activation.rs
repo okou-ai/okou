@@ -17,8 +17,8 @@ use super::job_spawn::{JobProfile, JobResult, SpawnContext, SpawnJobRequest, spa
 use super::{OuterJobPanicPoint, maybe_panic_outer_job};
 use crate::SharedFactory;
 use crate::activation::{
-    JobActivationError, JobActivationGuard, JobActivationResources, JobActivationSetup,
-    ReadyExecutionResource, blank_pool_selection_telemetry,
+    HomeCheckout, JobActivationError, JobActivationGuard, JobActivationResources,
+    JobActivationSetup, ReadyExecutionResource, blank_pool_selection_telemetry,
 };
 use crate::executor::{
     BlankPoolSelection, RunnerPreSpawnPhase, RunnerPreSpawnTiming, validate_resume_session_id,
@@ -40,6 +40,7 @@ use crate::status::StatusTracker;
 use crate::telemetry::JobTelemetry;
 use runner_provider::{ExecutionJob, JobCandidate};
 use runner_provider::{RunControlRegistry, RunRegistration};
+#[cfg(test)]
 use runner_types::ids::RunId;
 
 pub(super) struct LocalJob {
@@ -63,7 +64,7 @@ pub(super) struct PreparedLocalJob {
 
 /// Ordinary job custody, excluding the specialized finalizing successor.
 pub(super) struct SandboxAcceptedJob {
-    pub(super) preferred_home_source: Option<RunId>,
+    pub(super) home_checkout: Option<HomeCheckout>,
     pub(super) job: ExecutionJob,
     pub(super) resource: SandboxAcceptedResource,
     pub(super) cancellation: RunRegistration,
@@ -231,7 +232,7 @@ pub(super) async fn prepare_accepted_job(
     let factory = &factory;
     let device_rate_limits = ctx.spawn_ctx.device_rate_limits.clone();
     let SandboxAcceptedJob {
-        preferred_home_source,
+        home_checkout,
         job,
         resource,
         cancellation,
@@ -410,7 +411,7 @@ pub(super) async fn prepare_accepted_job(
 
     let mut activation = JobActivationGuard::new(
         JobActivationSetup {
-            required_home_source_run_id: preferred_home_source,
+            home_checkout,
             job,
             rootfs_hash: job_rootfs_hash,
             cancellation,
@@ -501,7 +502,7 @@ pub(super) fn home_prepare_policy_for_job(
 ) -> HomeImagePreparePolicy {
     select_home_prepare_policy(
         &setup.job,
-        setup.required_home_source_run_id,
+        setup.home_checkout.and_then(|home| home.wait_until),
         &setup.profile_name,
         ctx.exec_config
             .home_cache
@@ -512,12 +513,12 @@ pub(super) fn home_prepare_policy_for_job(
 
 fn select_home_prepare_policy(
     job: &ExecutionJob,
-    required_source: Option<RunId>,
+    home_wait_until: Option<tokio::time::Instant>,
     profile: &str,
     snapshot: Option<&HomeCacheStateSnapshot>,
 ) -> HomeImagePreparePolicy {
-    if required_source.is_some() {
-        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+    if let Some(deadline) = home_wait_until {
+        HomeImagePreparePolicy::TryCacheUntil(deadline)
     } else if snapshot.is_some_and(|snapshot| {
         job.context()
             .reuse_key()
@@ -538,7 +539,7 @@ pub(super) fn finish_spawn_job_request(
 ) -> Result<SpawnJobRequest, JobActivationError> {
     let sandbox_id = activation.sandbox_id();
     let JobActivationSetup {
-        required_home_source_run_id,
+        home_checkout,
         job,
         rootfs_hash,
         cancellation,
@@ -565,7 +566,7 @@ pub(super) fn finish_spawn_job_request(
         job,
         sandbox_id,
         job_profile: JobProfile {
-            required_home_source_run_id,
+            required_home_source_run_id: home_checkout.map(|home| home.source),
             profile_name,
             rootfs_hash,
             vcpu,
@@ -677,7 +678,7 @@ mod tests {
     use runner_types::types::{HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability};
 
     #[test]
-    fn checkout_policy_selects_local_reclamation_for_supplied_and_source_bound_runs() {
+    fn checkout_policy_distinguishes_a_timed_handoff_from_ordinary_inventory() {
         let run_id = RunId::new_v4();
         let source = RunId::new_v4();
         let profile = "vm0/default";
@@ -713,9 +714,10 @@ mod tests {
             select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
             HomeImagePreparePolicy::TryCacheWithLockWait
         );
+        let deadline = tokio::time::Instant::now();
         assert_eq!(
-            select_home_prepare_policy(&supplied, Some(source), profile, Some(&snapshot)),
-            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+            select_home_prepare_policy(&supplied, Some(deadline), profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheUntil(deadline)
         );
     }
 }

@@ -111,7 +111,7 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
         .await
         .unwrap();
     let (intake, mut receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)));
     runtime.enable_dispatch(intake);
     let socket = directory.join(format!("{}.sock", id.runner_id()));
     let run_id = runner_types::ids::RunId::new_v4();
@@ -225,7 +225,7 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
         .await
         .unwrap();
     let (intake, mut receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)));
     runtime.enable_dispatch(intake);
     let response = request(
         &socket,
@@ -254,7 +254,7 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
             .await
             .unwrap();
     let (intake, mut receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)));
     runtime.enable_dispatch(intake);
     let (release, gate) = tokio::sync::oneshot::channel();
     let receipt = json_response("200 OK", r#"{"ingested":1,"failed":0}"#);
@@ -426,7 +426,7 @@ async fn dispatch_bounds_chunked_bodies_even_without_content_length() {
         .await
         .unwrap();
     let (intake, mut receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)));
     runtime.enable_dispatch(intake);
     let socket = directory.join(format!("{}.sock", id.runner_id()));
     let run_id = runner_types::ids::RunId::new_v4();
@@ -462,7 +462,7 @@ async fn dispatch_body_timing_distinguishes_one_and_multiple_data_frames() {
             .await
             .unwrap();
     let (intake, _receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)));
     runtime.enable_dispatch(intake);
     let mut server = capture_dispatches(&mut runtime, 2).await;
     let socket = directory.join(format!("{}.sock", id.runner_id()));
@@ -506,7 +506,7 @@ async fn incomplete_dispatch_body_times_out_and_releases_its_transaction_slot() 
             .await
             .unwrap();
     let (intake, _receiver) =
-        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)), None);
+        dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)));
     runtime.enable_dispatch(intake);
     let mut server = capture_dispatches(&mut runtime, 2).await;
     let socket = directory.join(format!("{}.sock", id.runner_id()));

@@ -142,33 +142,29 @@ async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
         "spawn must not depend on the receipt exchange timing out"
     );
 
-    // Cleanup keeps its existing synchronous observation; finish it independently.
-    drop(registration);
+    // A stuck registration exchange must not block registry removal or Home handoff.
     wait.release_one();
-    drop(accept_application(&listener).await);
     let (outcome, telemetry) = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
+    assert_proxy_registry_empty(dir.path()).await;
+    drop(registration);
+    drop(accept_application(&listener).await);
     assert_eq!(outcome.exit_code(), 0);
-    assert_telemetry_action(
-        &telemetry,
-        "runner_host_cleanup_addon_observation",
-        false,
-        None,
-    );
     assert_telemetry_action(&telemetry, "runner_host_cleanup", true, None);
     if kind.is_none() {
         assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
     }
-    assert_proxy_registry_empty(dir.path()).await;
 }
 
 #[tokio::test]
-async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
+async fn host_cleanup_completes_after_publication_while_addon_receipt_is_pending() {
     let dir = tempfile::tempdir().unwrap();
     let (control_dir, listener) = control_listener();
     let (config, _startup_api) = test_executor_config_with_startup_api(dir.path()).await;
     config
         .registry
         .set_control_target_for_test(control_dir.path().to_path_buf(), "generation-1".into());
+    let config = Arc::new(config);
+    let executor_config = config.clone();
     let copies = MockLifecycleGate::new();
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.set_copy_file_lifecycle_gate(copies.clone());
@@ -183,7 +179,7 @@ async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
                 id: SandboxId::new_v4(),
                 reuse_result: SandboxReuseResult::PoolMiss,
             },
-            &config,
+            &executor_config,
             &default_params(),
             CancellationToken::new(),
         )
@@ -196,8 +192,9 @@ async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
 
     let (mut peer, request) = read_application(&listener).await;
     assert_proxy_registry_empty(dir.path()).await;
-    advance_timer_phase(Duration::from_millis(800)).await;
-    assert!(!task.is_finished(), "cleanup still awaits the addon");
+    let (outcome, telemetry) = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
+    assert_eq!(outcome.exit_code(), 0);
+    assert!(peer.read(&mut [0]).now_or_never().is_none());
     let digest = &request["params"]["digest"];
     let reply = serde_json::to_vec(&json!({
         "type": "result", "generation": request["generation"], "requestId": request["requestId"],
@@ -217,8 +214,6 @@ async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
     peer.write_all(&reply).await.unwrap();
     peer.shutdown().await.unwrap();
 
-    let (outcome, telemetry) = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
-    assert_eq!(outcome.exit_code(), 0);
     let rows = telemetry.pending_rows();
     let operations = rows.as_array().unwrap();
     let op = |action: &str| {
@@ -230,10 +225,9 @@ async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
     };
     let ms = |action: &str| op(action)["duration_ms"].as_u64().unwrap();
     let logs = ms("runner_host_cleanup_guest_logs");
-    let addon = ms("runner_host_cleanup_addon_observation");
     let registry = ms("runner_proxy_unregister");
-    assert!(logs >= 350 && addon >= 800);
-    assert!(ms("runner_host_cleanup") >= logs + registry + addon);
+    assert!(logs >= 350);
+    assert!(ms("runner_host_cleanup") >= logs + registry);
     let publish = ms("runner_proxy_unregister_publish");
     assert!(
         publish
