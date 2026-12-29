@@ -33,7 +33,10 @@ import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
 import {
   composerTemplatePreviews,
+  DOCUMENT_CARD_PREVIEW_SIZE,
   illustrationPreview,
+  POSTER_CARD_PREVIEW_SIZE,
+  TECHNICAL_CARD_PREVIEW_SIZE,
   type ComposerTemplatePreview,
   toDocumentGenerationTemplate,
   type ComposerTemplatePreviewCategory,
@@ -398,7 +401,7 @@ function socialImagePreviews() {
     return illustrationPreview({
       ...design,
       illustrationStyleId: selection.id,
-      cardPreviewImage: selection.url,
+      previewImage: selection.url,
     });
   });
 }
@@ -414,7 +417,7 @@ function useBrandGuidePreviews() {
         slug: guide.id,
         title,
         illustrationStyleId: guide.id,
-        cardPreviewImage: guide.cover,
+        previewImage: guide.cover,
       }),
       pages: guide.pages,
     };
@@ -458,11 +461,19 @@ function useImageTemplatePanels(signals: ComposerSignals) {
     return template.canManage;
   });
   const social = socialImagePreviews();
-  const posters = catalog?.posters.map(illustrationPreview) ?? [];
+  const posters =
+    catalog?.posters.map((item) => {
+      return illustrationPreview(item, POSTER_CARD_PREVIEW_SIZE);
+    }) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
-  const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
+  const technical =
+    catalog?.technicalImages.map((item) => {
+      return illustrationPreview(item, TECHNICAL_CARD_PREVIEW_SIZE);
+    }) ?? [];
   const productMaterial =
-    catalog?.productMaterialImages.map(illustrationPreview) ?? [];
+    catalog?.productMaterialImages.map((item) => {
+      return illustrationPreview(item);
+    }) ?? [];
   const guides = useBrandGuidePreviews();
   const panels = [
     {
@@ -717,9 +728,10 @@ function ComposerDocumentTemplateRail({
                   page={page}
                   key={item.id}
                   title={item.title}
-                  coverUrl={r2ImageTransformUrl(item.previewImageUrl, {
-                    width: 284,
-                  })}
+                  coverUrl={r2ImageTransformUrl(
+                    item.previewImageUrl,
+                    DOCUMENT_CARD_PREVIEW_SIZE,
+                  )}
                   ratio="aspect-[4/3]"
                   documentPage={{ hasMorePages: item.previewPages.length > 1 }}
                   onPreview={() => {

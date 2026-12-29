@@ -72,4 +72,21 @@ describe("illustration template items", () => {
       }
     }
   });
+
+  it("aligns previewImage with the curated cover artwork for styles whose cover matches their primary reference", () => {
+    const bySlug = new Map(
+      ILLUSTRATION_TEMPLATE_ITEMS.map((item) => {
+        return [item.slug, item];
+      }),
+    );
+    expect(bySlug.get("cozy-parlor")?.previewImage).toContain(
+      "ref-frog-letters.jpg",
+    );
+    expect(bySlug.get("shadow-pop")?.previewImage).toContain(
+      "ref-berry-record-l1.png",
+    );
+    expect(bySlug.get("jade-blockprint")?.previewImage).toContain(
+      "ref-cobalt-ship-l2.png",
+    );
+  });
 });
