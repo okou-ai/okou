@@ -144,9 +144,9 @@ function ArtifactDiagramHeader({
           }}
         >
           {downloadState.state === "loading" ? (
-            <Loader2 size={18} className="animate-spin" />
+            <Loader2 className="animate-spin" />
           ) : (
-            <Download size={18} />
+            <Download />
           )}
         </Button>
         <Button
@@ -155,7 +155,7 @@ function ArtifactDiagramHeader({
           aria-label={expandLabel}
           onClick={toggleExpanded}
         >
-          {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
+          {expanded ? <Minimize /> : <Maximize />}
         </Button>
         <Button
           variant="quiet"
@@ -163,7 +163,7 @@ function ArtifactDiagramHeader({
           aria-label={closeLabel}
           onClick={close}
         >
-          <X size={18} />
+          <X />
         </Button>
       </div>
       {downloadState.state === "hasError" && (

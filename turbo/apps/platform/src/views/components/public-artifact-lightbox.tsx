@@ -185,7 +185,7 @@ function PublicArtifactActions({
             detach(copyLink(pageSignal), Reason.DomCallback);
           }}
         >
-          <Share2 size={18} />
+          <Share2 />
         </PanelAction>
         <PanelAction
           disabled={downloading || !downloadAvailable}
@@ -194,11 +194,7 @@ function PublicArtifactActions({
           })}
           onClick={onDownload}
         >
-          {downloading ? (
-            <Loader2 size={18} className="animate-spin" />
-          ) : (
-            <Download size={18} />
-          )}
+          {downloading ? <Loader2 className="animate-spin" /> : <Download />}
         </PanelAction>
         <PanelSeparator />
       </PanelActions>

@@ -67,7 +67,6 @@ import {
 interface ShareButtonProps {
   readonly ariaLabel: string;
   readonly className?: string;
-  readonly iconSize?: number;
 }
 
 function HostedSiteBannerSetting({
@@ -966,7 +965,6 @@ function HostedSiteSharePopover({
   session,
   ariaLabel,
   className,
-  iconSize = 16,
   onOpenChange,
   saving,
   children,
@@ -983,7 +981,6 @@ function HostedSiteSharePopover({
     return (
       <ShareLinkButton
         ariaLabel={ariaLabel}
-        iconSize={iconSize}
         className={className}
         url={direct.data}
       />
@@ -1014,7 +1011,7 @@ function HostedSiteSharePopover({
           />
         }
       >
-        <Share2 size={iconSize} />
+        <Share2 />
       </PopoverTrigger>
 
       {children}

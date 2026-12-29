@@ -273,10 +273,7 @@ export function ServicePermissionButton({
                   )}
                   aria-description={summary}
                 >
-                  <SlidersHorizontal
-                    size={size === "icon-sm" ? 16 : 15}
-                    aria-hidden
-                  />
+                  <SlidersHorizontal aria-hidden />
                 </Button>
               }
             />

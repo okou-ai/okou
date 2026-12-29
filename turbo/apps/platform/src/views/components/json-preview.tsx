@@ -104,11 +104,7 @@ function JsonRow({
             return toggle(node.offset, row.expanded);
           }}
         >
-          {row.expanded ? (
-            <ChevronDown size={16} />
-          ) : (
-            <ChevronRight size={16} />
-          )}
+          {row.expanded ? <ChevronDown /> : <ChevronRight />}
         </Button>
       ) : (
         <span className="w-8 shrink-0" />

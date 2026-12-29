@@ -47,13 +47,11 @@ export function ArtifactMoreMenu({
   target,
   origin = "row",
   onOpenChange,
-  iconSize = 16,
   children,
 }: {
   readonly target?: ArtifactSummary;
   readonly origin?: ArtifactDeletionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
-  readonly iconSize?: number;
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -73,11 +71,12 @@ export function ArtifactMoreMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
+              iconSize={origin === "page" ? "md" : "sm"}
               highlightWhenOpen
             />
           }
         >
-          <Ellipsis size={iconSize} />
+          <Ellipsis />
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>
       <DropdownMenuContent align="end" sideOffset={6}>
@@ -127,7 +126,7 @@ export function ArtifactLightboxFavoriteMenu({
 }) {
   const favorite = usePreviewFavorite("dialog", undefined, url);
   return favorite ? (
-    <ArtifactMoreMenu iconSize={18}>
+    <ArtifactMoreMenu>
       <ArtifactFavoriteMenuItem {...favorite} />
     </ArtifactMoreMenu>
   ) : null;
@@ -166,7 +165,6 @@ export function ArtifactDeleteButton({
   if (!target && !favorite) {
     return null;
   }
-  const iconSize = origin === "page" ? 18 : 16;
   return (
     <span className="inline-flex">
       {origin === "page" && target && !favorite ? (
@@ -176,7 +174,8 @@ export function ArtifactDeleteButton({
           type="button"
           variant="quiet"
           size="icon-sm"
-          className="shrink-0 text-muted-foreground hover:text-destructive"
+          iconSize="md"
+          className="shrink-0 hover:text-destructive"
           aria-label={t(($) => {
             return $.artifacts.deletion.delete;
           })}
@@ -184,10 +183,10 @@ export function ArtifactDeleteButton({
             request(target, origin, signal);
           }}
         >
-          <Trash2 size={iconSize} />
+          <Trash2 />
         </Button>
       ) : (
-        <ArtifactMoreMenu target={target} origin={origin} iconSize={iconSize}>
+        <ArtifactMoreMenu target={target} origin={origin}>
           {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
         </ArtifactMoreMenu>
       )}

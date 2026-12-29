@@ -377,7 +377,7 @@ function PeopleList({
                   onRemove(remove);
                 }}
               >
-                <X size={14} />
+                <X />
               </Button>
             )}
           </li>

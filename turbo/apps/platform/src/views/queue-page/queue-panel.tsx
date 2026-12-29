@@ -256,7 +256,7 @@ function ConcurrencyQuantityControl({
               }
             }}
           >
-            <Minus size={14} />
+            <Minus />
           </Button>
           <Input
             type="text"
@@ -306,7 +306,7 @@ function ConcurrencyQuantityControl({
               );
             }}
           >
-            <Plus size={14} />
+            <Plus />
           </Button>
         </div>
       </div>
