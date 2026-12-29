@@ -18,7 +18,6 @@ import ai.okou.android.artifacts.ChatUploadGrant
 import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalChatComposerService
 import ai.okou.android.chat.CanonicalChatListService
 import ai.okou.android.chat.CanonicalConversationService
@@ -73,8 +72,7 @@ interface WorkspaceSession :
     MemberPreferencesService,
     WorkspaceSettingsService,
     RealtimeService,
-    WorkspaceSearchService,
-    AssistantRecoveryService {
+    WorkspaceSearchService {
     val chatList: ChatListService
     val artifacts: ArtifactService
     val composer: ChatComposerService

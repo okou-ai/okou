@@ -102,10 +102,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             val active = f.recoveryData
             assertEquals(FailureKind.Usage, active.classification.kind)
             assertEquals(RecoveryFramework.Antigravity, active.classification.framework)
-            assertEquals("google@example.test", active.account?.accountEmail)
-            assertEquals(listOf(resetAt), active.resetTimes)
+            assertEquals("google@example.test", active.usage.account?.accountEmail)
+            assertEquals(listOf(resetAt), active.usage.resetTimes)
             assertTrue(active.classification.canContinue)
-            assertNull(active.resetAccount)
+            assertNull(active.usage.resetAccount)
             assertEquals(0, f.remote.featureSwitchReads.get())
 
             // Nullable isActive (omitted / null) matches like ChatGPT and Claude while false is
@@ -121,9 +121,9 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     ),
                 )
             val nullActive = checkNotNull(f.refreshRecovery())
-            assertEquals("google-null@example.test", nullActive.account?.accountEmail)
-            assertEquals(listOf(resetAt), nullActive.resetTimes)
-            assertNull(nullActive.resetAccount)
+            assertEquals("google-null@example.test", nullActive.usage.account?.accountEmail)
+            assertEquals(listOf(resetAt), nullActive.usage.resetTimes)
+            assertNull(nullActive.usage.resetAccount)
 
             // AssistantFailure.Output on an Antigravity route classifies as
             // FailureKind.Subscription.
@@ -144,7 +144,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             assertEquals(FailureKind.Subscription, outputRecovery.classification.kind)
             assertEquals(RecoveryFramework.Antigravity, outputRecovery.classification.framework)
             assertTrue(outputRecovery.classification.canContinue)
-            assertNull(outputRecovery.resetAccount)
+            assertNull(outputRecovery.usage.resetAccount)
             assertEquals(0, f.remote.featureSwitchReads.get())
         }
     }
@@ -227,9 +227,16 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
 
     @Test
     fun uncertainResetRequiresExplicitSameKeyRetryEvenWhenCreditsDisappear() = recoveryTest { f ->
+        val displayed = f.recoveryData.usage
+        val reviewed = checkNotNull(displayed.resetAccount).reviewedRecoveryAccount()
         f.remote.reset = { errorResponse("UNKNOWN", "Lost outcome", 503) }
-        f.recoverAndWait(reset = true)
+        f.composer.confirmRecoveryReset(target, FAILURE, reviewed)
+        f.idle()
         val frozen = f.entry.recovery!!
+        val request = checkNotNull(frozen.reset)
+        assertEquals(reviewed.accountId, f.remote.resets.single().first)
+        assertEquals(request.idempotencyKey, f.remote.resets.single().second.str("idempotencyKey"))
+        assertEquals(displayed.resetTimes, request.windows)
         assertNull(frozen.outcome)
         assertEquals(frozen.selection, f.composer.uiState.value.recoveryFailures[target.key])
         assertTrue(f.remote.inputs.isEmpty())
@@ -243,13 +250,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 """{"id":"${f.remote.account}","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"renamed@example.test","subscriptionResetCredits":0,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}""",
             )
         runStep { f.refreshRecovery() }
+        assertNull(f.recoveryData.usage.resetAccount)
         assertEquals(1, f.remote.resets.size)
         f.recoverAndWait()
         assertEquals(1, f.remote.resets.size)
         f.remote.reset = { outcomeResponse("alreadyRedeemed") }
         f.checkResetAndWait("stale-key")
         assertEquals(1, f.remote.resets.size)
-        f.checkResetAndWait(checkNotNull(frozen.reset).idempotencyKey)
+        f.checkResetAndWait(request.idempotencyKey)
         assertEquals(2, f.remote.resets.size)
         assertEquals(f.remote.resets[0], f.remote.resets[1])
         assertEquals(checkNotNull(frozen.send).clientEventId, f.singleInputId)
@@ -261,14 +269,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         val replacementAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         withRecovery { f ->
             val displayedAccount =
-                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
+                checkNotNull(f.recoveryData.usage.resetAccount).reviewedRecoveryAccount()
             f.remote.account = replacementAccount
             f.refreshRecovery()
             f.composer.confirmRecoveryReset(target, FAILURE, displayedAccount)
             f.idle()
             f.assertNoWrites()
             val refreshedAccount =
-                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
+                checkNotNull(f.recoveryData.usage.resetAccount).reviewedRecoveryAccount()
             f.composer.confirmRecoveryReset(
                 target,
                 FAILURE,
@@ -295,7 +303,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 assertEquals(label, ResetOutcome.RESET, first.outcome)
                 assertEquals(label, 1, f.remote.resets.size)
                 f.refreshRecovery()
-                assertEquals(label, f.remote.account, f.recoveryData.account!!.id)
+                assertEquals(label, f.remote.account, f.recoveryData.usage.account!!.id)
                 f.recoverAndWait(reset = resetAgain)
                 assertEquals(label, 1, f.remote.inputs.size)
                 assertNotEquals(label, checkNotNull(first.send).clientEventId, f.singleInputId)
@@ -789,9 +797,9 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             assertEquals(RecoveryFramework.Claude, opusOnly.classification.framework)
             assertEquals(RecoveryLimit.Model, opusOnly.classification.limit)
             assertEquals("opus", opusOnly.classification.limitModel)
-            assertEquals(listOf(opusReset), opusOnly.resetTimes)
+            assertEquals(listOf(opusReset), opusOnly.usage.resetTimes)
             assertTrue(opusOnly.canSend)
-            assertNull(opusOnly.resetAccount)
+            assertNull(opusOnly.usage.resetAccount)
 
             // Opus and Sonnet together with distinct times.
             f.remote.subscriptions =
@@ -805,12 +813,12 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     ),
                 )
             val opusMatched = checkNotNull(f.refreshRecovery())
-            assertEquals(listOf(opusReset), opusMatched.resetTimes)
+            assertEquals(listOf(opusReset), opusMatched.usage.resetTimes)
 
             val sonnetMatched = f.appendOutputError(3, "You've hit your Sonnet 4 limit")
             assertEquals(RecoveryLimit.Model, sonnetMatched.classification.limit)
             assertEquals("sonnet", sonnetMatched.classification.limitModel)
-            assertEquals(listOf(sonnetReset), sonnetMatched.resetTimes)
+            assertEquals(listOf(sonnetReset), sonnetMatched.usage.resetTimes)
 
             // Reversed window order still resolves Opus to its own reset time.
             f.remote.subscriptions =
@@ -824,7 +832,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     ),
                 )
             val reversedOpus = f.appendOutputError(5, "You’ve hit your Opus limit")
-            assertEquals(listOf(opusReset), reversedOpus.resetTimes)
+            assertEquals(listOf(opusReset), reversedOpus.usage.resetTimes)
 
             // Missing match never substitutes another model or general window.
             f.remote.subscriptions =
@@ -836,7 +844,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                             listOf(claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset)),
                     ),
                 )
-            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).usage.resetTimes)
 
             // Missing or invalid time on the matching family yields no renewal time.
             f.remote.subscriptions =
@@ -850,7 +858,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                             ),
                     ),
                 )
-            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).usage.resetTimes)
 
             f.remote.subscriptions =
                 subscriptionsBody(
@@ -862,7 +870,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                             ),
                     ),
                 )
-            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).usage.resetTimes)
 
             // Ambiguous multi-family message omits renewal times even when all windows are timed.
             f.remote.subscriptions =
@@ -879,8 +887,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             val ambiguous = f.appendOutputError(7, "Claude usage limit reached for Opus and Sonnet")
             assertEquals(RecoveryLimit.Model, ambiguous.classification.limit)
             assertNull(ambiguous.classification.limitModel)
-            assertEquals(emptyList<String>(), ambiguous.resetTimes)
-            assertNull(ambiguous.resetAccount)
+            assertEquals(emptyList<String>(), ambiguous.usage.resetTimes)
+            assertNull(ambiguous.usage.resetAccount)
 
             // Continuation stays available and never invokes a subscription reset.
             f.recoverAndWait(failure = ambiguous.failure.id)
@@ -923,7 +931,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             )
         }) { f ->
             // Explicit Opus limit keeps Opus's own time even when overall weekly is exhausted.
-            assertEquals(listOf(opusReset), f.recoveryData.resetTimes)
+            assertEquals(listOf(opusReset), f.recoveryData.usage.resetTimes)
 
             // When Opus lacks a reset time, exhausted overall weekly is never substituted.
             f.remote.subscriptions =
@@ -938,24 +946,24 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                             ),
                     ),
                 )
-            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).usage.resetTimes)
 
             // Explicit general limits and unknown limits keep their existing behavior.
             val weekly = f.appendOutputError(3, "You’ve hit your weekly limit")
             assertEquals(RecoveryLimit.Weekly, weekly.classification.limit)
             assertNull(weekly.classification.limitModel)
-            assertEquals(listOf(weeklyReset), weekly.resetTimes)
+            assertEquals(listOf(weeklyReset), weekly.usage.resetTimes)
 
             val fiveHour = f.appendOutputError(5, "You’ve hit your 5-hour limit")
             assertEquals(RecoveryLimit.FiveHour, fiveHour.classification.limit)
             assertNull(fiveHour.classification.limitModel)
-            assertEquals(listOf(fiveHourReset), fiveHour.resetTimes)
+            assertEquals(listOf(fiveHourReset), fiveHour.usage.resetTimes)
 
             // Exhausted weekly must not clamp unexhausted 5-hour or leak model windows on Unknown.
             val unknownOutput = f.appendOutputError(7, "Claude Code rate limit reached")
             assertEquals(RecoveryLimit.Unknown, unknownOutput.classification.limit)
             assertNull(unknownOutput.classification.limitModel)
-            assertEquals(listOf(weeklyReset), unknownOutput.resetTimes)
+            assertEquals(listOf(weeklyReset), unknownOutput.usage.resetTimes)
 
             val runFailureId = UUID.randomUUID().toString()
             val runFailureRunId = UUID.randomUUID().toString()
@@ -967,7 +975,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             val unknownRun = f.awaitReadyFailure(runFailureId)
             assertEquals(RecoveryLimit.Unknown, unknownRun.classification.limit)
             assertNull(unknownRun.classification.limitModel)
-            assertEquals(listOf(weeklyReset), unknownRun.resetTimes)
+            assertEquals(listOf(weeklyReset), unknownRun.usage.resetTimes)
         }
     }
 
