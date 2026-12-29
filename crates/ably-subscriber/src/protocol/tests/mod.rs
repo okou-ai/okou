@@ -74,12 +74,12 @@ fn encode_decode_connected() {
 fn encode_decode_message_with_data() {
     let msg = ProtocolMessage {
         action: action::MESSAGE,
-        channel: Some("runner-group:test".to_string()),
+        channel: Some("events:updates".to_string()),
         connection_serial: Some(5),
         messages: Some(vec![AblyMessage {
             id: Some("msg-001".to_string()),
-            name: Some("job".to_string()),
-            data: Some(serde_json::json!({"runId": "uuid-123"})),
+            name: Some("update".to_string()),
+            data: Some(serde_json::json!({"itemId": "uuid-123"})),
             client_id: Some("publisher".to_string()),
             timestamp: Some(1700000000000),
             encoding: None,
@@ -89,15 +89,15 @@ fn encode_decode_message_with_data() {
     let data = encode_msg(&msg).unwrap();
     let decoded = decode_msg(&data).unwrap();
     assert_eq!(decoded.action, action::MESSAGE);
-    assert_eq!(decoded.channel.as_deref(), Some("runner-group:test"));
+    assert_eq!(decoded.channel.as_deref(), Some("events:updates"));
     let messages = decoded.messages.as_ref().unwrap();
     assert_eq!(messages.len(), 1);
     if let Some(m) = messages.first() {
-        assert_eq!(m.name.as_deref(), Some("job"));
+        assert_eq!(m.name.as_deref(), Some("update"));
         assert_eq!(
             m.data
                 .as_ref()
-                .and_then(|d| d.get("runId"))
+                .and_then(|d| d.get("itemId"))
                 .and_then(|v| v.as_str()),
             Some("uuid-123")
         );

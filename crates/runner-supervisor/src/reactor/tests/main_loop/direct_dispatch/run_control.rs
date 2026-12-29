@@ -38,7 +38,7 @@ async fn control(
 }
 
 #[tokio::test]
-async fn fresh_api_runner_keeps_http_controls_during_drain() {
+async fn draining_runner_handles_http_controls_for_an_active_run() {
     let gate = sandbox_mock::MockLifecycleGate::new();
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.set_wait_process_lifecycle_gate(gate.clone());

@@ -16,9 +16,9 @@ fn decode_data_empty_encoding() {
 
 #[test]
 fn decode_data_json_encoding() {
-    let data = serde_json::json!(r#"{"runId":"uuid-123"}"#);
+    let data = serde_json::json!(r#"{"itemId":"uuid-123"}"#);
     let result = decode_data(data, Some("json"));
-    assert_eq!(result, serde_json::json!({"runId": "uuid-123"}));
+    assert_eq!(result, serde_json::json!({"itemId": "uuid-123"}));
 }
 
 #[test]

@@ -248,9 +248,9 @@ async fn batched_messages_in_single_frame() {
     mock_token_endpoint(&http, "testKey.testId");
 
     let payloads = vec![
-        serde_json::json!({"runId": "run-1", "target": {"kind": "builtin", "connectorSlug": "slack"}}),
-        serde_json::json!({"runId": "run-1", "target": {"kind": "custom", "customConnectorId": "custom-1"}}),
-        serde_json::json!({"runId": "run-2", "target": {"kind": "custom", "customConnectorId": "custom-1"}}),
+        serde_json::json!({"itemId": "a", "change": {"title": "First"}}),
+        serde_json::json!({"itemId": "a", "change": {"archived": true}}),
+        serde_json::json!({"itemId": "b", "change": {"archived": true}}),
     ];
     let expected = payloads.clone();
 
@@ -265,7 +265,7 @@ async fn batched_messages_in_single_frame() {
                 payloads
                     .into_iter()
                     .map(|payload| AblyMessage {
-                        name: Some("connector-runtime-sync".into()),
+                        name: Some("update".into()),
                         data: Some(serde_json::Value::String(payload.to_string())),
                         encoding: Some("json".into()),
                         ..Default::default()
@@ -290,7 +290,7 @@ async fn batched_messages_in_single_frame() {
     for payload in expected {
         match expect_event(&mut sub, "batched message").await.unwrap() {
             Event::Message(m) => {
-                assert_eq!(m.name.as_deref(), Some("connector-runtime-sync"));
+                assert_eq!(m.name.as_deref(), Some("update"));
                 assert_eq!(m.data, payload);
             }
             other => panic!("expected Message, got {other:?}"),
@@ -315,7 +315,7 @@ async fn message_with_json_encoding() {
             channel_serial: Some("serial-1".into()),
             messages: Some(vec![AblyMessage {
                 name: Some("evt".into()),
-                data: Some(serde_json::json!(r#"{"runId":"uuid-123"}"#)),
+                data: Some(serde_json::json!(r#"{"itemId":"uuid-123"}"#)),
                 encoding: Some("json".into()),
                 ..Default::default()
             }]),
@@ -339,7 +339,7 @@ async fn message_with_json_encoding() {
         .unwrap()
     {
         Event::Message(msg) => {
-            assert_eq!(msg.data, serde_json::json!({"runId": "uuid-123"}));
+            assert_eq!(msg.data, serde_json::json!({"itemId": "uuid-123"}));
         }
         other => panic!("expected Message, got {other:?}"),
     }

@@ -13,8 +13,7 @@ and `runner start --help`.
 Official remote Runners receive complete execution publications through direct
 HTTP dispatch. The API sends cancellation, active input, Browser invalidation
 and connector sync requests to the assigned process over HTTP, including while
-it drains. Session output and client realtime subscriptions use Ably
-independently of Runner control.
+it drains. Session output and client realtime subscriptions use Ably.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -189,14 +188,12 @@ HTTP admission does not confirm execution.
   failures count toward reconciliation errors without preventing provider
   cleanup. A binding may persist until reopen or teardown.
 
-Rollback requires a [Runner using only HTTP for control](../../.github/rollback-floors/runner-batched-control)
-and an [API that sends all four actions over HTTP](../../.github/rollback-floors/runner-http-control-api).
 The [production rollback workflow](../../.github/workflows/rollback-production.yml)
-can roll back Runner and API in parallel. Either can switch first.
-Before lowering the Runner floor to start a group subscriber, restore and
-verify the group token issuer on the serving HTTP API. Before restoring an
-older API publisher, verify that all HTTP-only owners have exited and every
-running and draining owner can receive its messages.
+can roll back Runner and API in parallel. The
+[Runner target](../../.github/rollback-floors/runner-batched-control) must
+handle all four actions using only the serving API's HTTP requests. The
+[API target](../../.github/rollback-floors/runner-http-control-api) must
+deliver them to both running and draining Runners.
 
 ## Recover an incomplete mount in a retained Home
 

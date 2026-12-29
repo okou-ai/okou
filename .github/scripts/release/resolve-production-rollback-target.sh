@@ -282,7 +282,7 @@ if [ -z "$release_tags" ]; then
   fail "Target commit has no release tags: ${TARGET_COMMIT}"
 fi
 
-# Draining HTTP-only Runners can still own Runs when the API rolls back.
+# Draining Runners still need HTTP controls for their active Runs after API rollback.
 if ! runner_control_floor=$(git show origin/main:.github/rollback-floors/runner-http-control-api) ||
   [[ ! "$runner_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$runner_control_floor" origin/main; then
@@ -2139,15 +2139,14 @@ fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
-# Runner may roll back while the serving API still sends batched HTTP
-# controls without issuing group subscription tokens.
+# Runner can roll back first, so the tag must support the serving API's HTTP controls.
 if ! batched_control_floor=$(git show "origin/main:.github/rollback-floors/runner-batched-control") ||
   [[ ! "$batched_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$batched_control_floor" origin/main; then
   fail "Invalid Runner batched control rollback floor on main."
 fi
 if ! git merge-base --is-ancestor "$batched_control_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates HTTP-only control: ${batched_control_floor}."
+  fail "Runner release ${runner_tag} is below the HTTP control rollback floor: ${batched_control_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')
