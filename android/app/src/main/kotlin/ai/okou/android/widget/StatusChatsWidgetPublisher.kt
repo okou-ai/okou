@@ -11,6 +11,7 @@ import ai.okou.android.push.AndroidPushPayload
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -144,6 +145,8 @@ class StatusChatsWidgetPublisher(
     private sealed interface Display {
         data object Cleared : Display
 
+        data object PendingClear : Display
+
         data class TimeContext(val localDate: LocalDate, val zone: ZoneId, val is24Hour: Boolean) :
             Display
     }
@@ -154,6 +157,9 @@ class StatusChatsWidgetPublisher(
     // Unknown after process recreation, interrupted publication or a partial redraw with different
     // labels.
     private var sharedDisplay: Display? = null
+
+    private val clearPending: Boolean
+        get() = persistence == Persistence.PendingClear || sharedDisplay == Display.PendingClear
 
     private suspend fun lastPublishedLocked(): StatusChatsWidgetSnapshot? =
         when (val state = persistence) {
@@ -223,8 +229,7 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 val current = lastPublishedLocked()
                 if (current == null) {
-                    if (persistence == Persistence.Synced && store.hasCachedValue)
-                        return@withLock true
+                    if (!clearPending && store.hasCachedValue) return@withLock true
                     return@withLock clearLocked()
                 }
                 if (
@@ -235,7 +240,7 @@ class StatusChatsWidgetPublisher(
                     return@withLock clearLocked()
                 }
                 if (persistence is Persistence.PendingSave) publishLocked(current, current)
-                persistence == Persistence.Synced
+                persistence == Persistence.Synced && sharedDisplay != Display.PendingClear
             }
         }
 
@@ -264,7 +269,7 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 val snapshot = readAuthorizedLocked()
                 // Resizing one widget or reloading a legacy list can change just those labels.
-                if (sharedDisplay != displayFor(snapshot)) sharedDisplay = null
+                if (!clearPending && sharedDisplay != displayFor(snapshot)) sharedDisplay = null
                 render(snapshot)
             }
         }
@@ -343,17 +348,29 @@ class StatusChatsWidgetPublisher(
     private fun refreshLocked(snapshot: StatusChatsWidgetSnapshot?) {
         val display = displayFor(snapshot)
         if (display == sharedDisplay) return
-        onChanged(snapshot)
-        sharedDisplay = display
+        // A failed update may have reached some widgets. Neither time context is reliable.
+        sharedDisplay = if (snapshot == null) Display.PendingClear else null
+        try {
+            onChanged(snapshot)
+            sharedDisplay = display
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            // Retry on the next confirmation or clear without disrupting the workspace.
+        }
     }
 
     private suspend fun clearLocked(): Boolean =
         withContext(NonCancellable) {
-            // A retry only needs to finish the disk wipe if the launcher is already clear.
-            if (persistence != Persistence.PendingClear) sharedDisplay = null
-            val persisted = store.clear()
-            persistence = if (persisted) Persistence.Synced else Persistence.PendingClear
+            // The disk wipe and the launcher update can fail independently.
+            if (!clearPending) {
+                persistence = Persistence.PendingClear
+                sharedDisplay = Display.PendingClear
+            }
+            if (persistence == Persistence.PendingClear && store.clear()) {
+                persistence = Persistence.Synced
+            }
             refreshLocked(null)
-            persisted
+            !clearPending
         }
 }

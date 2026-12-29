@@ -405,17 +405,12 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         }
 
         fun refreshAll(context: Context, snapshot: StatusChatsWidgetSnapshot?) {
-            try {
-                val manager = AppWidgetManager.getInstance(context) ?: return
-                val ids =
-                    manager.getAppWidgetIds(
-                        ComponentName(context, StatusChatsWidgetProvider::class.java),
-                    )
-                if (ids.isEmpty()) return
-                updateWidgets(context, manager, ids, snapshot)
-            } catch (_: RuntimeException) {
-                // Best-effort launcher IPC must never disrupt workspace work or sign-out.
-            }
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val ids =
+                manager.getAppWidgetIds(
+                    ComponentName(context, StatusChatsWidgetProvider::class.java),
+                )
+            if (ids.isNotEmpty()) updateWidgets(context, manager, ids, snapshot)
         }
     }
 }

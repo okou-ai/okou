@@ -1530,6 +1530,84 @@ class StatusChatsWidgetDisplayRefreshTest {
     }
 
     @Test
+    fun partialLauncherUpdateRetriesEvenIfTheClockFormatSwitchesBack() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        var use24Hour = true
+        val first = mutableListOf<Boolean>()
+        val second = mutableListOf<Boolean>()
+        var failSecond = false
+        val subject =
+            StatusChatsWidgetPublisher(
+                store = store,
+                untitledLabel = { "New chat" },
+                onChanged = {
+                    first += use24Hour
+                    if (failSecond) error("Second widget update failed")
+                    second += use24Hour
+                },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                is24HourFormat = { use24Hour },
+            )
+
+        subject.publish(homeSurfaceIdentity, confirmed(1))
+        use24Hour = false
+        failSecond = true
+        subject.publish(homeSurfaceIdentity, confirmed(2))
+        subject.publish(homeSurfaceIdentity, confirmed(3))
+        assertEquals(listOf(true, false, false), first)
+        assertEquals(listOf(true), second)
+
+        use24Hour = true
+        failSecond = false
+        subject.publish(homeSurfaceIdentity, confirmed(4))
+        subject.publish(homeSurfaceIdentity, confirmed(5))
+        assertEquals(listOf(true, false, false, true), first)
+        assertEquals(listOf(true, true), second)
+        assertEquals(1, store.writeCount)
+    }
+
+    @Test
+    fun repeatedSignOutRetriesOnlyTheIncompleteLauncherClear() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first = mutableListOf<String?>()
+        val second = mutableListOf<String?>()
+        var failSecond = false
+        val subject =
+            publisher(
+                store,
+                onChanged = {
+                    val title = it?.chats?.single()?.title
+                    first += title
+                    if (failSecond) error("Second widget update failed")
+                    second += title
+                },
+                ioDispatcher = dispatcher,
+            )
+        val sync = HomeScreenSync(backgroundScope, { null }, { subject }, dispatcher)
+        val owner = Any()
+        try {
+            subject.publish(homeSurfaceIdentity, confirmed(1))
+            failSecond = true
+            sync.clearAndAwait(owner)
+            assertNull(store.read())
+            assertNull(subject.readCurrent())
+            assertNull(first.last())
+            assertEquals("Alpha", second.last())
+
+            failSecond = false
+            sync.clearAndAwait(owner)
+            sync.clearAndAwait(owner)
+            assertEquals(listOf("Alpha", null, null), first)
+            assertEquals(listOf("Alpha", null), second)
+            assertEquals(1, store.clearCount)
+        } finally {
+            sync.close()
+        }
+    }
+
+    @Test
     fun retryAfterMidnightPersistsTheTimeAlreadyShownForTheSameContent() = runTest {
         val file = temp.newFolder().resolve("widget-write-fail.preferences_pb")
         val firstUpdate = 1_000L
