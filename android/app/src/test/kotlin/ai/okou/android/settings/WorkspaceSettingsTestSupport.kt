@@ -41,7 +41,7 @@ internal suspend fun TestScope.withSettingsOwner(
 
 internal abstract class WorkspaceSettingsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
-    internal val presentationJobs = mutableListOf<Job>()
+    private val presentationJobs = mutableListOf<Job>()
     private val stores = mutableListOf<ViewModelStore>()
 
     internal fun newStore(): ViewModelStore = ViewModelStore().also { stores += it }
@@ -116,17 +116,14 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         api: ChatListApiFixture,
         service: WorkspaceSession,
         invalidations: Flow<WorkspaceSettingsRealtimeInvalidation>,
-        admin: Boolean = false,
-    ) = settings(api, admin = admin, service = service, realtimeInvalidations = invalidations)
+    ) = settings(api, service = service, realtimeInvalidations = invalidations)
 
     internal fun TestScope.settings(
         api: ChatListApiFixture,
         store: ViewModelStore = newStore(),
-        admin: Boolean = false,
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSession = api.service,
         identity: WorkspaceIdentity = api.identity,
-        readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
         realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
@@ -140,8 +137,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
                     service,
                     identity,
                     defaultModelStore ?: defaultModelStore(),
-                    admin,
-                    readWorkspaceAdmin,
+                    initialWorkspaceAdmin = false,
+                    readWorkspaceAdmin = { false },
                     authorized,
                     onSessionFailure,
                     cache,
