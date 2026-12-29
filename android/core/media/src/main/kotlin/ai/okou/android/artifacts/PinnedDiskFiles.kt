@@ -6,6 +6,7 @@ import coil3.disk.DiskCache
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,22 +38,60 @@ typealias ArtifactPdfFile = PinnedDiskFile
 
 typealias ArtifactZipFile = PinnedDiskFile
 
-fun retainDiskCacheFile(cache: DiskCache, key: String, file: File): DiskCache.Snapshot? =
+private fun DiskCache.Editor.linkWorkingFile(file: File): Boolean =
     try {
-        val editor = cache.openEditor(key)
-        if (editor == null) cache.openSnapshot(key)
-        else {
-            try {
-                file.copyTo(editor.data.toFile(), overwrite = true)
-            } catch (error: Throwable) {
-                editor.abort()
-                throw error
-            }
-            editor.commitAndOpenSnapshot()
-        }
+        // Only replace our disposable name. Coil owns the editor path through commit or eviction.
+        val source = data.toFile().toPath()
+        Files.deleteIfExists(file.toPath())
+        Files.createLink(file.toPath(), source)
+        true
     } catch (_: IOException) {
+        false
+    } catch (_: UnsupportedOperationException) {
+        false
+    }
+
+private fun DiskCache.Editor.abortQuietly() {
+    try {
+        abort()
+    } catch (_: IOException) {
+        // Cleanup must not hide a transfer failure or block a working-file read.
+    }
+}
+
+internal suspend fun retainDiskCacheFile(
+    cache: DiskCache,
+    key: String,
+    file: File,
+    download: (suspend () -> Unit)? = null,
+): DiskCache.Snapshot? {
+    val editor =
+        try {
+            cache.openEditor(key)
+        } catch (_: IOException) {
+            null
+        }
+    val linked =
+        try {
+            // Caller-owned uploads can still change. Only link a fresh download.
+            val shared = download != null && editor != null && editor.linkWorkingFile(file)
+            download?.invoke()
+            shared
+        } catch (error: Throwable) {
+            editor?.abortQuietly()
+            throw error
+        }
+    return try {
+        if (editor == null) return cache.openSnapshot(key)
+        if (!linked) {
+            editor.data.toFile().outputStream().use { Files.copy(file.toPath(), it) }
+        }
+        editor.commitAndOpenSnapshot()
+    } catch (_: IOException) {
+        editor?.abortQuietly()
         null // Cache writes are optional; the working file still serves the viewer.
     }
+}
 
 /** Session-owned transfers and pins; the underlying application disk cache outlives this owner. */
 class PinnedDiskFiles(
@@ -163,11 +202,14 @@ class PinnedDiskFiles(
         // A working file remains available even if disk pressure evicts the cache editor.
         val file = createReadFile()
         try {
-            file.outputStream().use { output ->
-                transfers.download(url, maxFileBytes) { input -> input.copyTo(output) }
-            }
-            currentCoroutineContext().ensureActive()
-            retainDiskCacheFile(cache, key, file)?.use {
+            val snapshot =
+                retainDiskCacheFile(cache, key, file) {
+                    file.outputStream().use { output ->
+                        transfers.download(url, maxFileBytes) { input -> input.copyTo(output) }
+                    }
+                    currentCoroutineContext().ensureActive()
+                }
+            snapshot?.use {
                 file.delete()
                 hold(read, key, it.data.toFile(), fallbackCacheKey = null)
             }

@@ -79,6 +79,20 @@ class ArtifactImageFilesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retainingAnUploadKeepsItsBytesIndependentOfTheOriginal() = withImageFiles { files ->
+        val local = tempFile("original.png", Images.staticPng)
+        val key = uploadedAttachmentImageKey("editable")
+        assertTrue(files.retainLocalFile(key, local))
+        assertArrayEquals(Images.staticPng, local.readBytes())
+        local.writeText("changed")
+        val disk = checkNotNull(mediaTestContext().imageLoader.diskCache)
+        checkNotNull(disk.openSnapshot(key)).use {
+            assertArrayEquals(Images.staticPng, it.data.toFile().readBytes())
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun oversizedUploadedImageWarmsMemoryPreviewWithoutRetainingDiskBytes() =
         withImageFiles { files ->
             val png = landscapePng(Color.BLUE)
