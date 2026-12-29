@@ -16,6 +16,7 @@ import androidx.core.view.*
 import androidx.lifecycle.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.onElementOrNull
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,8 +46,9 @@ class NativeInstructionsTest {
                 reveal(id)
                 checkNotNull(device.waitObject(app.pkgText(id).enabled(true))).click()
             }
-            fun imeVisible() =
-                instrumentation.uiAutomation.windows.any {
+            val automation = instrumentation.uiAutomation
+            fun imeVisible(windows: List<AccessibilityWindowInfo> = automation.windows) =
+                windows.any {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
             fun tapEditor(): UiObject2 {
@@ -55,13 +57,22 @@ class NativeInstructionsTest {
                 val tap = Point(bounds.centerX(), bounds.centerY())
                 target.click(tap)
 
-                // The sheet owns a separate window. Reacquire the field after the IME appears.
-                val focused = editText(enabled = true).focused(true)
                 var imeWindow = false
                 return checkNotNull(
                     device.waitFor {
-                        imeWindow = imeVisible()
-                        if (imeWindow) findObject(focused) else null
+                        val windows = automation.windows
+                        imeWindow = imeVisible(windows)
+                        if (!imeWindow) return@waitFor null
+                        // UiDevice.findObject waits for idle and searches every window.
+                        // Check only the focused sheet from this IME observation.
+                        val root = windows.firstOrNull { it.isFocused }?.root
+                        root?.onElementOrNull(timeoutMs = 0) {
+                            isFocused &&
+                                isEnabled &&
+                                isEditable &&
+                                isVisibleToUser &&
+                                packageName == app.packageName
+                        }
                     },
                 ) {
                     val window =
