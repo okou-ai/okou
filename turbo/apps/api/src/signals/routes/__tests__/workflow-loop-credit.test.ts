@@ -956,6 +956,7 @@ test(
 
     scene.at(12);
     const manual = await scene.startManual();
+    scene.at(13);
     await scene.edit(loop);
     scene.at(15);
     await expect(manual.finish()).resolves.toMatchObject({
