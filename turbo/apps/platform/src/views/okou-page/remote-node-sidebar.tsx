@@ -22,6 +22,7 @@ import {
   TabsList,
   TabsTrigger,
   TabsContent,
+  TooltipHint,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
@@ -58,7 +59,7 @@ function TerminalTab({
   active,
   iconClass,
 }: {
-  readonly iconClass?: string;
+  readonly iconClass: string;
   readonly active: boolean;
 }) {
   const { t } = useTranslation();
@@ -82,35 +83,37 @@ function TerminalTab({
     : t(($) => {
         return $.webTerminal.title;
       });
-  const content = (
-    <>
+  // Keep the menu slot when inactive so switching tabs doesn't move Desktop.
+  const trigger = (
+    <TabsTrigger
+      value="terminal"
+      className="min-w-16 max-w-24 shrink gap-1 data-active:hover:bg-state-hover @sm:max-w-56 @xl:min-w-24"
+    >
       <SquareTerminal size={15} className={iconClass} />
-      <span className="truncate" dir="auto">
-        {label}
-      </span>
-    </>
+      <TooltipHint
+        disabled={!current}
+        delay={300}
+        className="wrap-anywhere"
+        render={
+          <span className="truncate" dir="auto">
+            {label}
+          </span>
+        }
+      >
+        <span dir="auto">{label}</span>
+      </TooltipHint>
+      <ChevronDown size={14} className={cn("-mr-1", !active && "invisible")} />
+    </TabsTrigger>
   );
   if (!active) {
-    return (
-      <TabsTrigger value="terminal" className="min-w-20 shrink">
-        {content}
-      </TabsTrigger>
-    );
+    return trigger;
   }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <TabsTrigger
-            value="terminal"
-            className="min-w-20 shrink data-active:hover:bg-state-hover"
-          />
-        }
+        render={trigger}
         disabled={phase !== "ready" && phase !== "unavailable"}
-      >
-        {content}
-        <ChevronDown size={14} />
-      </DropdownMenuTrigger>
+      />
       <DropdownMenuContent align="start" localPortal className="w-60">
         {ids.map((key, i) => {
           return (
@@ -339,18 +342,18 @@ function NodeControls({
 }) {
   const { t } = useTranslation();
   const { title, terminal, desktop, agent } = node;
-  const iconClass = agent ? "hidden @lg:block" : undefined;
+  const iconClass = agent ? "hidden @xl:block" : "hidden @sm:block";
   return (
     <div className="relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4">
       <TabsList
         aria-label={title}
         variant="plain"
         className={cn(
-          "max-w-full justify-start overflow-x-auto [scrollbar-width:none]",
-          agent && "w-full justify-between @max-lg:[&>[role=tab]]:px-1.5",
+          "max-w-full justify-start overflow-x-auto [scrollbar-width:none] @max-xl:[&>[role=tab]]:px-1.5",
+          agent && "@max-md:[&>[role=tab]]:text-xs",
         )}
       >
-        <TabsTrigger value="dashboard">
+        <TabsTrigger value="dashboard" className="min-w-0 @max-sm:shrink">
           <Activity size={15} className={iconClass} />
           <span className="truncate">
             {t(($) => {
@@ -362,11 +365,13 @@ function NodeControls({
           <TerminalTab active={tab === "terminal"} iconClass={iconClass} />
         )}
         {desktop && (
-          <TabsTrigger value="desktop">
+          <TabsTrigger value="desktop" className="min-w-0 @max-sm:shrink">
             <Monitor size={15} className={iconClass} />
-            {t(($) => {
-              return $.remoteDesktop.title;
-            })}
+            <span className="truncate">
+              {t(($) => {
+                return $.remoteDesktop.title;
+              })}
+            </span>
           </TabsTrigger>
         )}
         {agent && <AgentTab active={tab === "agent"} />}
