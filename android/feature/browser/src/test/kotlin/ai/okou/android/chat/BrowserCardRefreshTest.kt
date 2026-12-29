@@ -264,6 +264,26 @@ class BrowserCardRefreshTest {
     }
 
     @Test
+    fun inputSettledWhileHiddenDoesNotRetryOnResume() = runTest {
+        val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
+        val request = cards.request
+        cards.actions.activate(request)
+        runCurrent()
+        assertTrue(cards.entry.canContinue)
+        val eventId = checkNotNull(cards.entry.followupEventId)
+        cards.beforeRead = { throw httpError(429, retryAfter = 9) }
+        cards.actions.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        cards.actions.deactivate(request)
+        cards.continuation.setReceipt(request.threadId, eventId, FollowupDelivery.Sent)
+        cards.beforeRead = { error("Unexpected read after the follow-up was delivered") }
+        cards.actions.activate(request)
+        advanceUntilIdle()
+        assertEquals(FollowupState.Sent, cards.entry.followup)
+        assertNull(cards.entry.operation)
+    }
+
+    @Test
     fun onlyLastDetachCancelsDispatchedReads() = runTest {
         val cards = Cards(this, includeSession = true)
         val first = SuspendGate()

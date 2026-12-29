@@ -528,6 +528,7 @@ class BrowserUserActionModel(
             }
             entries.update { it + (request.token to BrowserActionEntry(request)) }
         } else if (reconcile(current)?.isSettled == true) {
+            reads[request]?.cancel()
             return
         }
         if (jobs.hasJob(request)) {
