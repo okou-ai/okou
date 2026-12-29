@@ -270,9 +270,17 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                 println!(
                     "{}",
                     serde_json::json!({
-                        "elapsedMs": elapsed.as_millis(), "bytes": result.bytes,
-                        "files":result.files, "skipped":result.skipped,"batches":result.batches,
-                        "bytesPerSecond":result.bytes as f64 / elapsed.as_secs_f64(),
+                        "elapsedMs": elapsed.as_millis(),
+                        "bytes": result.bytes,
+                        "files": result.files,
+                        "skipped": result.skipped,
+                        "batches": result.batches,
+                        "payloadBytes": result.payload_bytes,
+                        "manifestFrames": result.manifest_frames,
+                        "manifestWindows": result.manifest_windows,
+                        "comparisonBatches": result.comparison_batches,
+                        "controlBytes": result.control_bytes,
+                        "bytesPerSecond": result.bytes as f64 / elapsed.as_secs_f64(),
                     })
                 );
             }

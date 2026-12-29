@@ -288,10 +288,7 @@ const TARGET_OPEN_FILES: libc::rlim_t = 10_240;
 #[cfg(not(target_os = "macos"))]
 const TARGET_OPEN_FILES: libc::rlim_t = 65_536;
 
-/// Raise this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, cap)`
-/// (`OPEN_MAX` = 10,240 on macOS, 65,536 on other Unix platforms) so concurrent
-/// pipe streams and subprocesses do not exhaust a low default soft descriptor limit.
-pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
+pub(crate) fn open_file_limit() -> Option<libc::rlimit> {
     let mut rl = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -300,6 +297,14 @@ pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl) } != 0 {
         return None;
     }
+    Some(rl)
+}
+
+/// Raise this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, cap)`
+/// (`OPEN_MAX` = 10,240 on macOS, 65,536 on other Unix platforms) so concurrent
+/// pipe streams and subprocesses do not exhaust a low default soft descriptor limit.
+pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
+    let mut rl = open_file_limit()?;
     let target = rl.rlim_max.min(TARGET_OPEN_FILES);
     if rl.rlim_cur >= target {
         return Some(rl.rlim_cur);
