@@ -68,6 +68,9 @@ import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
+import ai.okou.android.settings.SettingsFocusAction
+import ai.okou.android.settings.SettingsPageAvailability
+import ai.okou.android.settings.SettingsReturnFocus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
@@ -112,7 +115,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -243,7 +245,7 @@ internal fun SessionRoot(
                     models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
-                        WorkspaceSettingsReturn(
+                        SettingsReturnFocus(
                             rememberSavedNullableEnum<SettingsDestination>(),
                             rememberSavedBoolean(),
                             rememberSavedBoolean(),
@@ -513,54 +515,6 @@ internal fun SessionRoot(
     }
 }
 
-private enum class ReturnTargetReadiness {
-    Ready,
-    Waiting,
-    Retired,
-}
-
-private class WorkspaceSettingsReturn(
-    pageState: MutableState<SettingsDestination?>,
-    emailState: MutableState<Boolean>,
-    featureSwitchesState: MutableState<Boolean>,
-    memberBalancesState: MutableState<Boolean>,
-) {
-    var page by pageState
-    var email by emailState
-    var featureSwitches by featureSwitchesState
-    var memberBalances by memberBalancesState
-
-    fun reconcile(destination: SettingsDestination?) {
-        if (destination == null) {
-            page = null
-            email = false
-            featureSwitches = false
-            memberBalances = false
-            return
-        }
-        if (!destination.belongsToOverviewOrigin(SettingsDestination.DeveloperOptions)) {
-            featureSwitches = false
-        }
-        if (!destination.belongsToOverviewOrigin(SettingsDestination.CreditBalance)) {
-            memberBalances = false
-        }
-        if (
-            destination != SettingsDestination.Overview &&
-                destination != SettingsDestination.Account
-        ) {
-            email = false
-        }
-        val target = page
-        if (
-            target != null &&
-                destination != SettingsDestination.Overview &&
-                !destination.belongsToOverviewOrigin(target)
-        ) {
-            page = null
-        }
-    }
-}
-
 @Composable
 private fun ColumnScope.WorkspaceSettingsContent(
     destination: SettingsDestination,
@@ -584,40 +538,32 @@ private fun ColumnScope.WorkspaceSettingsContent(
     pushDiagnostics: (@Composable ColumnScope.() -> Unit)?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
-    returnFocus: WorkspaceSettingsReturn,
+    returnFocus: SettingsReturnFocus,
 ) {
     val ready = state.ready
     val entries = models.entries
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
     val creditState = settings?.creditBalance?.state?.collectAsStateWithLifecycle()?.value
-    val showDeveloperOptions = settingsState?.conversationOptions?.value?.debug == true
-    val developerOptionsUnavailable =
-        settingsState != null &&
-            (settingsState.conversationOptions.value?.debug == false ||
-                settingsState.conversationOptions.initialFailure)
-    val showModelUsage = settingsState?.conversationOptions?.value?.usageSubscriptionTokens == true
-    val modelUsageUnavailable =
-        settingsState != null &&
-            (settingsState.conversationOptions.value?.usageSubscriptionTokens == false ||
-                settingsState.conversationOptions.initialFailure)
-    val memberBalancesUnavailable =
-        creditState != null &&
-            (!creditState.showWorkspaceCredits ||
-                creditState.orgMembers.value?.let { it.size <= 1 } == true)
     val tools = settings?.builtInTools
-    val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
-    val showProactiveServices = settings == null || proactive != null
     val workspaceName =
         ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
     val actionsEnabled = ready != null
-    val waitingForSettings = settings == null && state.working
     val interactive = LocalDestinationInteractive.current
     val startupReadFailed =
         state.stage == SessionStage.Unavailable &&
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
+    val pages =
+        SettingsPageAvailability(
+            settings = settingsState,
+            credits = creditState,
+            hasBuiltInTools = tools != null,
+            hasProactiveServices = proactive != null,
+            workspaceLoading = state.working,
+            startupReadFailed = startupReadFailed,
+        )
     if (interactive && settings != null) {
         WorkspaceSettingsFeedback(settings, models.memberPreferences, snackbar, destination)
     }
@@ -633,189 +579,36 @@ private fun ColumnScope.WorkspaceSettingsContent(
         }
     fun openPage(page: SettingsDestination) {
         if (focused == page) focusManager.clearFocus()
-        when (page) {
-            SettingsDestination.FeatureSwitches -> returnFocus.featureSwitches = true
-            SettingsDestination.MemberCreditBalances -> returnFocus.memberBalances = true
-            else -> {
-                returnFocus.email = false
-                returnFocus.page = page
-            }
-        }
+        returnFocus.opened(page)
         open(page)
     }
-    LaunchedWhenInteractive(
-        destination,
-        settings,
-        waitingForSettings,
-        developerOptionsUnavailable,
-        modelUsageUnavailable,
-        memberBalancesUnavailable,
-    ) {
-        if (
-            destination in
-                setOf(SettingsDestination.DeveloperOptions, SettingsDestination.FeatureSwitches) &&
-                (developerOptionsUnavailable || (settings == null && !waitingForSettings))
-        ) {
-            returnFocus.featureSwitches = false
-            returnFocus.email = false
-            returnFocus.page = SettingsDestination.Account
-            open(SettingsDestination.Overview)
-        } else if (
-            destination == SettingsDestination.ModelUsage &&
-                (modelUsageUnavailable || (settings == null && !waitingForSettings))
-        ) {
-            returnFocus.email = false
-            returnFocus.page = SettingsDestination.ModelAccounts
-            open(SettingsDestination.Overview)
-        } else if (
-            destination == SettingsDestination.MemberCreditBalances &&
-                (memberBalancesUnavailable || (settings == null && !waitingForSettings))
-        ) {
-            returnFocus.memberBalances = false
-            open(SettingsDestination.CreditBalance)
+    val redirect = pages.redirectFrom(destination)
+    LaunchedWhenInteractive(destination, redirect) {
+        if (redirect != null) {
+            returnFocus.redirected(redirect)
+            open(redirect.destination)
         }
     }
-    val hasPageContent =
-        when (destination) {
-            SettingsDestination.ModelAccounts,
-            SettingsDestination.ModelUsage,
-            SettingsDestination.CreditBalance,
-            SettingsDestination.MemberCreditBalances,
-            SettingsDestination.CreditUsage -> settings != null
-            SettingsDestination.BuiltInTools -> tools != null
-            SettingsDestination.ProactiveServices -> proactive != null
-            SettingsDestination.FeatureSwitches -> settings != null
-            else -> true
-        }
-    val memberBalancesRowReady =
-        hasPageContent &&
-            creditState?.usagePack?.value != null &&
-            creditState.showMemberCreditBalances
-    val memberBalancesRowRetired =
-        (!hasPageContent && !waitingForSettings) ||
-            startupReadFailed ||
-            memberBalancesUnavailable ||
-            (creditState != null &&
-                (creditState.usagePack.initialFailure ||
-                    creditState.memberCredits.initialFailure ||
-                    creditState.orgMembers.initialFailure))
-    val returnReadiness =
-        when {
-            destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches ->
-                when {
-                    showDeveloperOptions -> ReturnTargetReadiness.Ready
-                    startupReadFailed ||
-                        developerOptionsUnavailable ||
-                        (settings == null && !waitingForSettings) -> ReturnTargetReadiness.Retired
-                    else -> ReturnTargetReadiness.Waiting
-                }
-            destination == SettingsDestination.CreditBalance && returnFocus.memberBalances ->
-                when {
-                    memberBalancesRowReady -> ReturnTargetReadiness.Ready
-                    memberBalancesRowRetired -> ReturnTargetReadiness.Retired
-                    else -> ReturnTargetReadiness.Waiting
-                }
-            destination == SettingsDestination.Overview && returnFocus.email ->
-                ReturnTargetReadiness.Ready
-            destination == SettingsDestination.Overview && returnFocus.page != null ->
-                when (returnFocus.page) {
-                    SettingsDestination.BuiltInTools ->
-                        if (showBuiltInTools) ReturnTargetReadiness.Ready
-                        else ReturnTargetReadiness.Retired
-                    SettingsDestination.ProactiveServices ->
-                        if (showProactiveServices) ReturnTargetReadiness.Ready
-                        else ReturnTargetReadiness.Retired
-                    SettingsDestination.DeveloperOptions ->
-                        when {
-                            showDeveloperOptions -> ReturnTargetReadiness.Ready
-                            startupReadFailed ||
-                                developerOptionsUnavailable ||
-                                (settings == null && !waitingForSettings) ->
-                                ReturnTargetReadiness.Retired
-                            else -> ReturnTargetReadiness.Waiting
-                        }
-                    SettingsDestination.ModelUsage ->
-                        when {
-                            showModelUsage -> ReturnTargetReadiness.Ready
-                            startupReadFailed ||
-                                modelUsageUnavailable ||
-                                (settings == null && !waitingForSettings) ->
-                                ReturnTargetReadiness.Retired
-                            else -> ReturnTargetReadiness.Waiting
-                        }
-                    SettingsDestination.CreditBalance,
-                    SettingsDestination.CreditUsage,
-                    SettingsDestination.ModelAccounts,
-                    SettingsDestination.Instructions,
-                    SettingsDestination.Account,
-                    SettingsDestination.OpenSourceLicenses -> ReturnTargetReadiness.Ready
-                    else -> ReturnTargetReadiness.Retired
-                }
-            else -> null
-        }
     val inputMode = LocalInputModeManager.current
-    val waitingFocusedElsewhere =
-        returnReadiness == ReturnTargetReadiness.Waiting &&
-            (pageHasFocus || focused != null || emailFocused)
-    // Back can reactivate the same settings page before its exit finishes.
-    LaunchedWhileInteractive(destination, returnReadiness, waitingFocusedElsewhere) {
-        if (waitingFocusedElsewhere || returnReadiness == ReturnTargetReadiness.Retired) {
-            when (destination) {
-                SettingsDestination.DeveloperOptions -> returnFocus.featureSwitches = false
-                SettingsDestination.CreditBalance -> returnFocus.memberBalances = false
-                SettingsDestination.Overview -> {
-                    returnFocus.email = false
-                    returnFocus.page = null
-                }
-                else -> Unit
-            }
-            return@LaunchedWhileInteractive
+    val focusAction =
+        returnFocus.actionFor(destination, pages) {
+            pageHasFocus || focused != null || emailFocused
         }
-        if (returnReadiness != ReturnTargetReadiness.Ready) return@LaunchedWhileInteractive
-        when (destination) {
-            SettingsDestination.DeveloperOptions -> {
-                if (returnFocus.featureSwitches) {
-                    returnFocus.featureSwitches = false
-                    rowFocus
-                        .getValue(SettingsDestination.FeatureSwitches)
-                        .restoreOrClearFocus(
-                            inputMode,
-                            focusManager,
-                            focused == SettingsDestination.FeatureSwitches,
-                        )
-                }
-            }
-            SettingsDestination.CreditBalance -> {
-                if (returnFocus.memberBalances) {
-                    returnFocus.memberBalances = false
-                    rowFocus
-                        .getValue(SettingsDestination.MemberCreditBalances)
-                        .restoreOrClearFocus(
-                            inputMode,
-                            focusManager,
-                            focused == SettingsDestination.MemberCreditBalances,
-                        )
-                }
-            }
-            SettingsDestination.Overview -> {
-                if (returnFocus.email) {
-                    returnFocus.email = false
-                    returnFocus.page = null
-                    emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
-                } else {
-                    val page = returnFocus.page
-                    returnFocus.page = null
-                    if (page != null) {
-                        rowFocus
-                            .getValue(page)
-                            .restoreOrClearFocus(inputMode, focusManager, focused == page)
-                    }
-                }
-            }
-            else -> Unit
+    // Back can reactivate the same settings page before its exit finishes.
+    LaunchedWhileInteractive(destination, focusAction) {
+        if (focusAction == null) return@LaunchedWhileInteractive
+        returnFocus.consume(destination)
+        when (focusAction) {
+            SettingsFocusAction.Discard -> Unit
+            SettingsFocusAction.Email ->
+                emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
+            is SettingsFocusAction.Row ->
+                rowFocus
+                    .getValue(focusAction.page)
+                    .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
         }
     }
-    if (!hasPageContent && !waitingForSettings) {
+    if (pages.showReadFailure(destination)) {
         ContentReadFailure(
             UiR.string.chat_list_first_load_failed,
             Modifier.fillMaxWidth().heightIn(min = viewportHeight),
@@ -861,7 +654,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             )
         }
         SettingsDestination.ModelUsage -> {
-            if (showModelUsage) {
+            if (settings != null && pages.showModelUsage) {
                 ModelUsagePage(
                     workspaceName = workspaceName,
                     model = settings.modelUsage,
@@ -871,7 +664,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             }
         }
         SettingsDestination.DeveloperOptions -> {
-            if (showDeveloperOptions) {
+            if (pages.showDeveloperOptions) {
                 DeveloperOptionsPage(
                     snackbar,
                     preferences = models.memberPreferences,
@@ -890,7 +683,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             }
         }
         SettingsDestination.FeatureSwitches -> {
-            if (showDeveloperOptions) {
+            if (settings != null && pages.showDeveloperOptions) {
                 ai.okou.android.settings.FeatureSwitchPage(
                     settings.featureSwitches,
                     actionsEnabled,
@@ -975,7 +768,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                             modifier = focusFor(SettingsDestination.ModelAccounts),
                             onClick = { openPage(SettingsDestination.ModelAccounts) },
                         )
-                        if (showModelUsage) {
+                        if (pages.showModelUsage) {
                             SettingsDivider()
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_model_usage),
@@ -986,7 +779,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                         }
                     },
                     tools =
-                        if (showBuiltInTools) {
+                        if (pages.showBuiltInTools) {
                             {
                                 SettingsRow(
                                     stringResource(SettingsR.string.settings_built_in_tools),
@@ -1003,7 +796,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                             modifier = focusFor(SettingsDestination.Instructions),
                             onClick = { openPage(SettingsDestination.Instructions) },
                         )
-                        if (showProactiveServices) {
+                        if (pages.showProactiveServices) {
                             SettingsDivider()
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_proactive_services),
@@ -1034,8 +827,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                                     startupReadFailed = startupReadFailed,
                                 ) {
                                     if (emailFocused) focusManager.clearFocus()
-                                    returnFocus.page = null
-                                    returnFocus.email = true
+                                    returnFocus.openedAccountFromEmail()
                                     open(SettingsDestination.Account)
                                 }
                                 SettingsDivider()
@@ -1057,7 +849,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                         }
                     },
                     developerOptions =
-                        if (showDeveloperOptions) {
+                        if (pages.showDeveloperOptions) {
                             {
                                 SettingsRow(
                                     stringResource(SettingsR.string.settings_developer_options),
