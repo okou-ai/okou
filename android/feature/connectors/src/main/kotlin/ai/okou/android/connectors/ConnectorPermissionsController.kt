@@ -279,8 +279,13 @@ internal class ConnectorPermissionsController(
         val state = mutableState.value
         val slug = state.slug ?: return
         when (state.permissionAccess) {
-            ConnectorPermissionAccess.Editable ->
-                if (!state.permissionGrants.confirmedAt.isFreshMemorySnapshot()) grantsRead.join()
+            ConnectorPermissionAccess.Editable -> {
+                // A late account reply can unlock the first read, but cannot retry a failed one.
+                val grants = state.permissionGrants
+                if (grants.failure == null && !grants.confirmedAt.isFreshMemorySnapshot()) {
+                    grantsRead.join()
+                }
+            }
             ConnectorPermissionAccess.Unconnected,
             ConnectorPermissionAccess.Pending -> forgetGrants(slug)
             ConnectorPermissionAccess.Denied ->

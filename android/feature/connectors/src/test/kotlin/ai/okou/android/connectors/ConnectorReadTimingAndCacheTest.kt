@@ -740,6 +740,45 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun lateAccountRepliesFromTheSameResyncDoNotRetryFailedGrants() = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.openCalendarPermissions()
+            // A workspace resync refreshes both accounts and permissions. Hold the account reads.
+            val accounts = CompletableDeferred<Unit>()
+            fixture.onToken = { accounts.await() }
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            runCurrent()
+            fixture.onToken = null
+            fixture.firewallGrantReadStatus = 503
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val failed = model.uiState.first { it.permissionGrants.failure != null }
+            assertNotNull(failed.connected.startedAt)
+            assertNotNull(failed.accounts.startedAt)
+            assertEquals(4, fixture.firewallReads.size) // Warm-up and three failed attempts.
+
+            fixture.firewallGrantReadStatus = null
+            accounts.complete(Unit)
+            model.uiState.first { it.connected.startedAt == null && it.accounts.startedAt == null }
+            runCurrent()
+            val settled = model.uiState.first { it.permissionGrants.startedAt == null }
+            assertAllNull(settled.connected.failure, settled.accounts.failure)
+            assertTrue(settled.canEditPermissions)
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+            assertEquals(4, fixture.firewallReads.size)
+
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            model.uiState.first { it.permissionGrants.confirmedAt != null }
+            assertEquals(5, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
     fun successfulResetKeepsTheCatalogDeadlineAndConfirmedGrants() =
         resetDuringCatalogBackoff(rejected = false)
 
