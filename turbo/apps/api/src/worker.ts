@@ -307,3 +307,4 @@ async function tail(
 }
 
 export default { fetch: workerFetch, scheduled, tail };
+// Preview QA marker 2026-12-29.
