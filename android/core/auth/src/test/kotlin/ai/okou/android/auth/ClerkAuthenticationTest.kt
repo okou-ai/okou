@@ -369,15 +369,20 @@ class ClerkAuthenticationTest {
     }
 
     @Test
-    fun workspaceStorageKeyNormalizesOriginAndIgnoresSessionChanges() {
+    fun workspaceStorageKeyIsReusedPerIdentityAndStableAcrossSessions() {
         val first =
             WorkspaceIdentity("https://api.okou.ai", "user-a", "session-1", "org-a", "scope-1")
         val second =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-2", "org-a", "scope-2")
-        val differentWorkspace = first.copy(workspaceId = "org-b")
+        val key = first.workspaceStorageKey()
 
-        assertEquals(first.workspaceStorageKey(), second.workspaceStorageKey())
-        assertNotEquals(first.workspaceStorageKey(), differentWorkspace.workspaceStorageKey())
+        // Existing journals use this key as their file name.
+        assertEquals("53fd36a588b01d6a38441a57568d165634bbeea2877f6fc9dda790ba85b9ee16", key)
+        assertSame(key, first.workspaceStorageKey())
+        assertEquals(key, second.workspaceStorageKey())
+        assertNotEquals(key, first.copy(apiOrigin = "https://other.test").workspaceStorageKey())
+        assertNotEquals(key, first.copy(userId = "user-b").workspaceStorageKey())
+        assertNotEquals(key, first.copy(workspaceId = "org-b").workspaceStorageKey())
     }
 
     @Test
