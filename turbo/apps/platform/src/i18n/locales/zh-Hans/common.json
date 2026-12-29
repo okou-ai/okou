@@ -4093,7 +4093,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "加载失败",
-      "refreshToContinue": "请刷新页面后继续。",
+      "refreshToContinue": "请检查网络连接，然后刷新页面。",
       "requestFailed": "请求失败"
     },
     "sessionChanged": {

@@ -4093,7 +4093,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "読み込みに失敗しました",
-      "refreshToContinue": "ページを更新して続行してください。",
+      "refreshToContinue": "ネットワーク接続を確認してから、ページを再読み込みしてください。",
       "requestFailed": "リクエストが失敗しました"
     },
     "sessionChanged": {

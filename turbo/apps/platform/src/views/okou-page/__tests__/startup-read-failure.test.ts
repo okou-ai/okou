@@ -102,8 +102,12 @@ test.each([preferences, onboarding])(
     const page = await startPage({ context: attempt, path: promptPath });
     await expect(page.ready).rejects.toThrow("Failed to fetch");
     await page.content;
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Refresh the page to continue.",
+    const notice = screen.getByRole("alert");
+    expect(notice).toContainElement(
+      screen.getByRole("heading", { name: "Loading failed" }),
+    );
+    expect(notice).toHaveTextContent(
+      "Check your connection, then refresh the page.",
     );
     const refresh = await findButton("Refresh");
     expect(bootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");

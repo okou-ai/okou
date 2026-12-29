@@ -4093,7 +4093,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "Gagal memuat",
-      "refreshToContinue": "Muat ulang halaman untuk melanjutkan.",
+      "refreshToContinue": "Periksa koneksi internet Anda, lalu muat ulang halaman.",
       "requestFailed": "Permintaan gagal"
     },
     "sessionChanged": {

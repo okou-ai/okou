@@ -4115,7 +4115,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "Laden fehlgeschlagen",
-      "refreshToContinue": "Aktualisiere die Seite, um fortzufahren.",
+      "refreshToContinue": "Prüfe deine Internetverbindung und aktualisiere die Seite.",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
     },
     "sessionChanged": {

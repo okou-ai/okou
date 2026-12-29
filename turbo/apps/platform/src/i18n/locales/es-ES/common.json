@@ -4162,7 +4162,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "Error al cargar",
-      "refreshToContinue": "Actualiza la página para continuar.",
+      "refreshToContinue": "Comprueba tu conexión y actualiza la página.",
       "requestFailed": "Solicitud fallida"
     },
     "sessionChanged": {

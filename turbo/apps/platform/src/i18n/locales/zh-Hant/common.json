@@ -4093,7 +4093,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "載入失敗",
-      "refreshToContinue": "請重新整理頁面後繼續。",
+      "refreshToContinue": "請檢查網路連線，然後重新整理頁面。",
       "requestFailed": "請求失敗"
     },
     "sessionChanged": {

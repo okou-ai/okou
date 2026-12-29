@@ -4093,7 +4093,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "불러오지 못했습니다",
-      "refreshToContinue": "계속하려면 페이지를 새로고침하세요.",
+      "refreshToContinue": "네트워크 연결을 확인한 후 페이지를 새로고침하세요.",
       "requestFailed": "요청 실패"
     },
     "sessionChanged": {

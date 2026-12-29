@@ -4115,7 +4115,7 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "loadFailed": "Loading failed",
-      "refreshToContinue": "Refresh the page to continue.",
+      "refreshToContinue": "Check your connection, then refresh the page.",
       "requestFailed": "Request failed"
     },
     "sessionChanged": {
