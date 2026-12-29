@@ -171,6 +171,29 @@ final class NativeEntryTests: XCTestCase {
     XCTAssertTrue(try fixture.sentMessages().isEmpty)
   }
 
+  func testTypingAfterFailedSendSyncStillEditsTheSelectedLocalText() async throws {
+    let fixture = AttachmentFlowFixture(failSend: true)
+    let storage = ChatDraftStorage(
+      scope: fixture.http.memberScope, directory: CacheTestDirectory(owner: self).url)
+    let original = try liveDraft("Submit PR, verify on device", revision: 1)
+    fixture.state.value.withLock { $0.draft = original }
+    let chat = fixture.conversation(storage: storage)
+    defer { chat.close() }
+    await chat.composer.synchronize()
+    await chat.send()
+    XCTAssertTrue(try XCTUnwrap(chat.pending.first).needsRetry)
+
+    let input = try await focus(chat)
+    input.insertText("verify on device")
+    input.selectedRange = (input.text as NSString).range(of: "device")
+    let web = try liveDraft("Submit PR 🚀", revision: 2, marker: "b")
+    fixture.state.value.withLock { $0.draft = web }
+    await chat.composer.synchronize()
+    try await eventually { input.text == "Submit PR 🚀\n\nverify on device" }
+    input.insertText("iPhone")
+    XCTAssertEqual(chat.draft, "Submit PR 🚀\n\nverify on iPhone")
+  }
+
   func testCutCopiesOnlyTheSelectedReferenceAndPreservesTheUnselectedOne() async throws {
     preserveNativePasteboard(for: self)
     let server = DraftServer(
