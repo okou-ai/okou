@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1051.0](https://github.com/okou-ai/okou/compare/core-v8.1050.0...core-v8.1051.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add challenge templates to create behind a feature switch ([#60505](https://github.com/okou-ai/okou/issues/60505)) ([7223b79](https://github.com/okou-ai/okou/commit/7223b7937a568f746ae71807d681bdd6f6195a78))
+
 ## [8.1050.0](https://github.com/okou-ai/okou/compare/core-v8.1049.1...core-v8.1050.0) (2026-12-28)
 
 

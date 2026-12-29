@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1383.0](https://github.com/okou-ai/okou/compare/app-v0.1382.1...app-v0.1383.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add challenge templates to create behind a feature switch ([#60505](https://github.com/okou-ai/okou/issues/60505)) ([7223b79](https://github.com/okou-ai/okou/commit/7223b7937a568f746ae71807d681bdd6f6195a78))
+* **app:** share the folder picker and default agent session names to the working folder ([#60752](https://github.com/okou-ai/okou/issues/60752)) ([20b14c1](https://github.com/okou-ai/okou/commit/20b14c1db2e4df9be0518d0e2aca3a38aa76e981))
+* **desktop:** open the active coding agent in a native window ([#60760](https://github.com/okou-ai/okou/issues/60760)) ([a721222](https://github.com/okou-ai/okou/commit/a721222906820ab454ec0b2930bac1afd7194982))
+
+
+### Bug Fixes
+
+* **app:** open terminal and desktop in the electron device panel ([#60755](https://github.com/okou-ai/okou/issues/60755)) ([e866633](https://github.com/okou-ai/okou/commit/e866633fd5d943d0664b03bc86224e1de34c64bb))
+* **app:** separate in-window fullscreen from opening a new window ([#60759](https://github.com/okou-ai/okou/issues/60759)) ([894405d](https://github.com/okou-ai/okou/commit/894405d995e5e22fb07b74a1720a491bb954c122))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/ui bumped to 1.38.21
+
 ## [0.1382.1](https://github.com/okou-ai/okou/compare/app-v0.1382.0...app-v0.1382.1) (2026-12-28)
 
 

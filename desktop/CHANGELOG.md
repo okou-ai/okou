@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.62.0](https://github.com/okou-ai/okou/compare/desktop-v1.61.1...desktop-v1.62.0) (2026-12-29)
+
+
+### Features
+
+* **desktop:** open the active coding agent in a native window ([#60760](https://github.com/okou-ai/okou/issues/60760)) ([a721222](https://github.com/okou-ai/okou/commit/a721222906820ab454ec0b2930bac1afd7194982))
+
+
+### Bug Fixes
+
+* **app:** open terminal and desktop in the electron device panel ([#60755](https://github.com/okou-ai/okou/issues/60755)) ([e866633](https://github.com/okou-ai/okou/commit/e866633fd5d943d0664b03bc86224e1de34c64bb))
+* **app:** separate in-window fullscreen from opening a new window ([#60759](https://github.com/okou-ai/okou/issues/60759)) ([894405d](https://github.com/okou-ai/okou/commit/894405d995e5e22fb07b74a1720a491bb954c122))
+
 ## [1.61.1](https://github.com/okou-ai/okou/compare/desktop-v1.61.0...desktop-v1.61.1) (2026-12-28)
 
 

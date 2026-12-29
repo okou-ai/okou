@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.1...runner-remote-v0.39.2) (2026-12-29)
+
+
+### Refactoring
+
+* **runner:** retire the ably group control subscription ([#60758](https://github.com/okou-ai/okou/issues/60758)) ([c2ed21c](https://github.com/okou-ai/okou/commit/c2ed21cc4fcab3875706513ccea7ac8d51b03e3e))
+
 ## [0.39.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.0...runner-remote-v0.39.1) (2026-12-28)
 
 ## [0.39.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.38.4...runner-remote-v0.39.0) (2026-12-28)

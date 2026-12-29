@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.1](https://github.com/okou-ai/okou/compare/api-v3.125.0...api-v3.125.1) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** remove expired sandbox token compatibility ([#60798](https://github.com/okou-ai/okou/issues/60798)) ([bfd14f9](https://github.com/okou-ai/okou/commit/bfd14f94056dc03724b3f32a8ca0ccc88f7656dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/db bumped to 3.55.1
+    * @okouai/pi-agent-runtime bumped to 1.59.84
+
 ## [3.125.0](https://github.com/okou-ai/okou/compare/api-v3.124.0...api-v3.125.0) (2026-12-28)
 
 
