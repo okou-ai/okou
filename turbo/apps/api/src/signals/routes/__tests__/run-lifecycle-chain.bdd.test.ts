@@ -896,6 +896,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(prompt).toContain(
         "Default to Markdown for text, HTML for interaction",
       );
+      expect(prompt).toContain(
+        "Use tables only when readers need to compare or look up information and cells contain short values or phrases.",
+      );
       const runContext =
         launched.execution.platformEnvironment.OKOU_RUN_CONTEXT;
       expect(prompt).toContain("html-preview");

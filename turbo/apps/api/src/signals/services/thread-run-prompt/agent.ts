@@ -26,11 +26,15 @@ export function agentInstructions(
   limited: boolean,
   contextType: PickedThreadInputEvent["contextType"],
 ) {
+  const tableGuidance =
+    (contextType === "web" || contextType === "agent_run") &&
+    "Use tables only when readers need to compare or look up information and cells contain short values or phrases.";
   return {
     agentIdentity: OKOU_IDENTITY_PROMPT,
     executionLimit: buildExecutionTimeLimitPrompt(),
     tools: [
       buildAgentToolsPrompt(tools),
+      tableGuidance,
       (contextType === "web" || contextType === "agent_run") &&
         "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       PERSONAL_SCOPE_PROMPT,
