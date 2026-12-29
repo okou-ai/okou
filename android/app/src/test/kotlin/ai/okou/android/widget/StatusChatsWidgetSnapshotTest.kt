@@ -244,6 +244,36 @@ class StatusChatsWidgetSnapshotTest {
     }
 
     @Test
+    fun dateRolloverClearsUnauthorizedRowsAndAllowsRepublishAfterSignIn() = runTest {
+        val auth = TestAuthentication(testAuthenticationState())
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        val subject =
+            publisher(
+                store,
+                onChanged = { refreshes += it },
+                clock = { now },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                authentication = auth,
+            )
+        val confirmed = confirmedThread()
+        subject.publish(identity, confirmed)
+        assertEquals("Alpha", refreshes.single()?.chats?.single()?.title)
+
+        auth.state.value = AuthenticationState(initialized = true)
+        now += TimeUnit.DAYS.toMillis(1)
+        subject.publish(identity, confirmed)
+        assertNull(refreshes.last())
+        assertNull(store.read())
+        assertEquals(1, store.writeCount)
+
+        auth.state.value = testAuthenticationState()
+        subject.publish(identity, confirmed)
+        assertEquals("Alpha", refreshes.last()?.chats?.single()?.title)
+        assertEquals(now, store.read()?.updatedAtMillis)
+    }
+
+    @Test
     fun clearIfMismatchPreservesMatchingWorkspaceAndClearsStaleWorkspaceOrUser() = runTest {
         val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher = publisher(store, onChanged = { refreshed += it })

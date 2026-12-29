@@ -8,6 +8,9 @@ import ai.okou.android.entry.PriorityChatProjection
 import ai.okou.android.entry.PriorityChatState
 import ai.okou.android.entry.projectPriorityChats
 import ai.okou.android.push.AndroidPushPayload
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -27,6 +30,13 @@ private data class SnapshotContentKey(
     val chats: List<WidgetChatRow>,
     val unreadThreadIds: Set<String>,
     val workingThreadIds: Set<String>,
+)
+
+private data class WidgetPublication(
+    val content: SnapshotContentKey,
+    val localDate: LocalDate,
+    val zone: ZoneId,
+    val is24Hour: Boolean,
 )
 
 private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
@@ -147,11 +157,17 @@ class StatusChatsWidgetPublisher(
     private val clock: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val authentication: Authentication? = null,
+    private val is24HourFormat: () -> Boolean = { false },
 ) {
     private val access = Mutex()
-    private var lastPublishedKey: SnapshotContentKey? = null
+    private var lastPublication: WidgetPublication? = null
     private var cleared = false
     private var pendingClear = false
+
+    private fun publication(content: SnapshotContentKey): WidgetPublication {
+        val now = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault())
+        return WidgetPublication(content, now.toLocalDate(), now.zone, is24HourFormat())
+    }
 
     suspend fun publish(
         identity: WorkspaceIdentity,
@@ -189,8 +205,18 @@ class StatusChatsWidgetPublisher(
             val key = snapshot.contentKey()
             access.withLock {
                 currentCoroutineContext().ensureActive()
-                if (!cleared && !pendingClear && lastPublishedKey == key) return@withLock
-                writeLocked(snapshot, key)
+                val previous = lastPublication
+                if (previous?.content != key) {
+                    writeLocked(snapshot, key)
+                    return@withLock
+                }
+
+                // Refresh static RemoteViews labels without changing the content timestamp.
+                val next = publication(previous.content)
+                if (next == previous) return@withLock
+                val current = readAuthorizedLocked() ?: return@withLock
+                onChanged(current)
+                lastPublication = next
             }
         }
     }
@@ -198,7 +224,7 @@ class StatusChatsWidgetPublisher(
     suspend fun clear(): Boolean =
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
-                if (cleared && !pendingClear && lastPublishedKey == null) return@withLock true
+                if (cleared) return@withLock true
                 clearLocked()
             }
         }
@@ -289,18 +315,20 @@ class StatusChatsWidgetPublisher(
         key: SnapshotContentKey = snapshot.contentKey(),
     ) {
         currentCoroutineContext().ensureActive()
-        lastPublishedKey = null
+        lastPublication = null
         cleared = false
         val persisted = store.write(snapshot)
-        lastPublishedKey = if (persisted) key else null
-        if (persisted) pendingClear = false
+        if (persisted) {
+            pendingClear = false
+            lastPublication = publication(key)
+        }
         onChanged(snapshot)
     }
 
     private suspend fun clearLocked(notify: Boolean = true): Boolean =
         withContext(NonCancellable) {
             val persisted = store.clear()
-            lastPublishedKey = null
+            lastPublication = null
             cleared = persisted
             pendingClear = !persisted
             if (notify) onChanged(null)

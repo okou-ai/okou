@@ -2,6 +2,7 @@ package ai.okou.android.widget
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.entry.*
 import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.*
@@ -12,6 +13,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Spanned
+import android.text.format.DateFormat
 import android.text.style.StyleSpan
 import android.view.*
 import android.widget.*
@@ -20,6 +22,8 @@ import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -545,14 +549,74 @@ class StatusChatsWidgetProviderTest {
             assertEquals("1 unread · 1 working", statusText)
         }
 
-    @Test
-    fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() {
+    private inline fun with24HourClock(zone: String, block: () -> Unit) {
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(app.contentResolver, setting)
         val previousZone = TimeZone.getDefault()
         try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            TimeZone.setDefault(TimeZone.getTimeZone(zone))
             Settings.System.putString(app.contentResolver, setting, "24")
+            block()
+        } finally {
+            Settings.System.putString(app.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test
+    fun identicalConfirmationsReformatIdleRowWithoutAdvancingUpdateTime() = runTest {
+        with24HourClock("Asia/Shanghai") {
+            val confirmed =
+                ChatListUiState(
+                    threads = listOf(homeSurfaceChat("t1", "15:15:00")),
+                    confirmedAt = 1_000L,
+                )
+            val firstUpdate = Instant.parse("2026-12-17T15:59:00Z").toEpochMilli()
+            var now = firstUpdate
+            val store = InMemoryWidgetSnapshotStore()
+            val labels = mutableListOf<String>()
+            val publisher =
+                StatusChatsWidgetPublisher(
+                    store = store,
+                    untitledLabel = { "New chat" },
+                    onChanged = { snapshot ->
+                        val saved = checkNotNull(snapshot)
+                        assertEquals(firstUpdate, saved.updatedAtMillis)
+                        val row =
+                            buildStatusChatsRowRemoteViews(app, saved, saved.chats.single(), now)
+                                .apply(app, FrameLayout(app))
+                        labels += row.textOf(R.id.widget_sc_item_time)
+                    },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    is24HourFormat = { DateFormat.is24HourFormat(app) },
+                )
+
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("23:15", labels.single())
+
+            now = Instant.parse("2026-12-17T16:05:00Z").toEpochMilli()
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("Dec 17", labels.last())
+
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals("00:15", labels.last())
+
+            Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "12")
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertTrue(labels.last().startsWith("12:15") && labels.last().contains("AM"))
+            now += 60_000L
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals(4, labels.size)
+            assertEquals(1, store.writeCount)
+            assertEquals(firstUpdate, store.read()?.updatedAtMillis)
+        }
+    }
+
+    @Test
+    fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() =
+        with24HourClock("UTC") {
             val now = Instant.parse("2025-12-17T12:00:00Z").toEpochMilli()
             val today = Instant.parse("2025-12-17T09:15:00Z").toEpochMilli()
             val sameYear = Instant.parse("2025-11-05T12:00:00Z").toEpochMilli()
@@ -566,11 +630,7 @@ class StatusChatsWidgetProviderTest {
             val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
             val message = "Expected month/day and year in $priorYearLabel"
             assertTrue(message, priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"))
-        } finally {
-            Settings.System.putString(app.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
         }
-    }
 
     private fun readWidgetCategory(xmlRes: Int): Int {
         val parser = app.resources.getXml(xmlRes)
