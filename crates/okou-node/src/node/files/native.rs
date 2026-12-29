@@ -465,7 +465,7 @@ impl Backend for Native<'_> {
         let path = resolve(&self.ctx.directories, &path)?;
         let host = HostUpload::from(self);
         tokio::task::spawn_blocking(move || {
-            Upload::create(pin_destination(&path)?, path, mode, Some(host))
+            Upload::create(WriteDirectory::pin(&path)?, path, mode, Some(host))
         })
         .await
         .map_err(io::Error::from)?
@@ -527,22 +527,61 @@ impl Reader for LocalFile {
     }
 }
 
+// A blocking upload can outlive a cancelled receiver. Keep the directory
+// writable until its last stage has been published or unlinked.
+pub(super) struct WriteDirectory {
+    pub handle: fs::File,
+    pub pending_mode: Option<Mode>,
+}
+
+impl WriteDirectory {
+    pub fn pin(path: &Path) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            handle: pin_destination(path)?,
+            pending_mode: None,
+        }))
+    }
+
+    pub fn finish(self: Arc<Self>, modified: std::time::SystemTime) -> Result<()> {
+        let mut dir = Arc::into_inner(self)
+            .ok_or_else(|| Error::Internal("Directory still has pending writes".into()))?;
+        dir.handle.set_modified(modified)?;
+        dir.apply_mode()
+    }
+
+    fn apply_mode(&mut self) -> Result<()> {
+        if let Some(mode) = self.pending_mode.take() {
+            // Retain the receiver's umask when removing temporary owner access.
+            let allowed = Mode::from_raw_mode(self.handle.metadata()?.mode() as _);
+            rustix::fs::fchmod(&self.handle, mode & allowed)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WriteDirectory {
+    fn drop(&mut self) {
+        // Interrupted transfers can leave new directories behind.
+        let _ = self.apply_mode();
+    }
+}
+
 // Another request can rename the parent while bytes are still arriving.
 // Create and discard the temporary name in the same directory, even then.
 struct StagedFile {
-    directory: fs::File,
+    directory: Arc<WriteDirectory>,
     name: String,
     published: bool,
 }
 
 impl StagedFile {
-    fn create(directory: fs::File, mode: Mode) -> io::Result<(Self, fs::File)> {
+    fn create(directory: Arc<WriteDirectory>, mode: Mode) -> io::Result<(Self, fs::File)> {
         use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
         let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
         active_uploads().insert(name.clone());
         let file = openat(
-            &directory,
+            &directory.handle,
             &name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
             mode,
@@ -564,7 +603,7 @@ impl StagedFile {
         // Let the kernel apply the receiving directory's defaults and umask
         // to an empty sibling. The data stage stays private during transfer,
         // and we never change the process-wide umask on a worker thread.
-        let (_probe, empty) = Self::create(self.directory.try_clone()?, requested)?;
+        let (_probe, empty) = Self::create(self.directory.clone(), requested)?;
         let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
         rustix::fs::fchmod(file, requested & allowed)?;
         Ok(())
@@ -579,7 +618,7 @@ impl StagedFile {
     ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
-        check_parent(target, &self.directory)?;
+        check_parent(target, &self.directory.handle)?;
         // As with PUT replacements, only grant access after syncing the bytes
         // and checking that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
@@ -589,7 +628,7 @@ impl StagedFile {
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         let version = local::publish_in(
-            Some(self.directory.as_fd()),
+            Some(self.directory.handle.as_fd()),
             Path::new(&self.name),
             file,
             target,
@@ -603,7 +642,11 @@ impl StagedFile {
 impl Drop for StagedFile {
     fn drop(&mut self) {
         if !self.published {
-            let _ = rustix::fs::unlinkat(&self.directory, &self.name, rustix::fs::AtFlags::empty());
+            let _ = rustix::fs::unlinkat(
+                &self.directory.handle,
+                &self.name,
+                rustix::fs::AtFlags::empty(),
+            );
         }
         active_uploads().remove(&self.name);
     }
@@ -682,20 +725,20 @@ pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
 pub(super) struct Destination {
     pub path: PathBuf,
     pub existing: Option<fs::Metadata>,
-    pub directory: fs::File,
+    pub directory: Arc<WriteDirectory>,
 }
 
 impl Destination {
     pub async fn inspect(path: PathBuf) -> Result<Self> {
         tokio::task::spawn_blocking(move || {
-            let directory = pin_destination(&path)?;
+            let directory = WriteDirectory::pin(&path)?;
             Self::inspect_in(path, directory)?.regular_file()
         })
         .await
         .map_err(io::Error::from)?
     }
 
-    pub fn inspect_in(path: PathBuf, directory: fs::File) -> Result<Self> {
+    pub fn inspect_in(path: PathBuf, directory: Arc<WriteDirectory>) -> Result<Self> {
         let existing = match fs::symlink_metadata(&path) {
             Ok(meta) => Some(meta),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -731,7 +774,7 @@ impl Destination {
 
 impl Upload {
     fn create(
-        directory: fs::File,
+        directory: Arc<WriteDirectory>,
         path: PathBuf,
         mode: WriteMode,
         host: Option<HostUpload>,

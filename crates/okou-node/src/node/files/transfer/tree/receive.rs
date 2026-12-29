@@ -2,13 +2,14 @@ use super::{
     Conflict, Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, ResponseFrame, Stats,
     TransferError, check_location, check_name, files, frame, native, stream,
 };
+use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
     Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat, symlinkat};
 use serde::Deserialize;
-use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{collections::HashSet, fs, io, path::PathBuf, sync::Arc};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
@@ -24,22 +25,15 @@ enum Batch {
 
 struct Directory {
     path: PathBuf,
-    handle: fs::File,
-    attrs: FileAttributes,
-    created: bool,
+    destination: Arc<WriteDirectory>,
+    modified: std::time::SystemTime,
     names: HashSet<String>,
 }
 
 impl Directory {
     fn finish(self) -> files::Result<()> {
-        check_location(&self.path, &self.handle)?;
-        self.handle.set_modified(self.attrs.modified)?;
-        if self.created {
-            // Narrow the temporary owner access after the last child, retaining umask.
-            let allowed = Mode::from_raw_mode(self.handle.metadata()?.mode() as _);
-            rustix::fs::fchmod(&self.handle, self.attrs.mode & allowed)?;
-        }
-        Ok(())
+        check_location(&self.path, &self.destination.handle)?;
+        self.destination.finish(self.modified)
     }
 }
 
@@ -53,7 +47,7 @@ pub(super) struct Target {
 fn open_directory(entry: &Destination) -> files::Result<fs::File> {
     let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
     Ok(openat(
-        &entry.directory,
+        &entry.directory.handle,
         leaf,
         OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
         Mode::empty(),
@@ -64,14 +58,14 @@ fn open_directory(entry: &Destination) -> files::Result<fs::File> {
 impl Target {
     pub(super) async fn pin(path: PathBuf) -> files::Result<Self> {
         tokio::task::spawn_blocking(move || {
-            let parent = native::pin_destination(&path)?;
+            let parent = WriteDirectory::pin(&path)?;
             Self::inspect(path, parent)
         })
         .await
         .map_err(io::Error::from)?
     }
 
-    fn inspect(path: PathBuf, parent: fs::File) -> files::Result<Self> {
+    fn inspect(path: PathBuf, parent: Arc<WriteDirectory>) -> files::Result<Self> {
         let entry = Destination::inspect_in(path, parent)?;
         let directory = if entry.existing.as_ref().is_some_and(fs::Metadata::is_dir) {
             Some(open_directory(&entry)?)
@@ -93,7 +87,7 @@ impl Target {
             None if created => {
                 let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
                 native::check_active(cancelled)?;
-                mkdirat(&entry.directory, leaf, attrs.mode | Mode::RWXU)?;
+                mkdirat(&entry.directory.handle, leaf, attrs.mode | Mode::RWXU)?;
                 open_directory(&entry)?
             }
             None => return Err(Error::NotDirectory),
@@ -101,9 +95,11 @@ impl Target {
         check_location(&entry.path, &handle)?;
         Ok(Directory {
             path: entry.path,
-            handle,
-            attrs,
-            created,
+            destination: Arc::new(WriteDirectory {
+                handle,
+                pending_mode: created.then_some(attrs.mode),
+            }),
+            modified: attrs.modified,
             names: HashSet::new(),
         })
     }
@@ -128,7 +124,8 @@ impl Target {
         if let Some(old) = &dest.existing {
             let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
             if !old.is_symlink()
-                || readlinkat(&dest.directory, name, Vec::new())?.as_bytes() != target.as_bytes()
+                || readlinkat(&dest.directory.handle, name, Vec::new())?.as_bytes()
+                    != target.as_bytes()
             {
                 return Err(Error::Conflict(Conflict::AlreadyExists));
             }
@@ -158,13 +155,13 @@ struct Link {
 impl Link {
     fn publish(self) -> files::Result<()> {
         let dest = self.dest;
-        native::check_parent(&dest.path, &dest.directory)?;
+        native::check_parent(&dest.path, &dest.directory.handle)?;
         if let Some(old) = dest.existing {
             // The literal target matched during preparation. Only the original link can be skipped.
             return verify_version(&old, &fs::symlink_metadata(dest.path)?);
         }
         let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
-        symlinkat(self.target.as_str(), &dest.directory, name)?;
+        symlinkat(self.target.as_str(), &dest.directory.handle, name)?;
         Ok(())
     }
 }
@@ -182,7 +179,7 @@ impl Tree {
             if !name.is_empty() {
                 return Err(Error::BadRequest("Expected the transfer root"));
             }
-            native::check_parent(&root.entry.path, &root.entry.directory)?;
+            native::check_parent(&root.entry.path, &root.entry.directory.handle)?;
             return Ok(root);
         }
         let dir = self
@@ -190,7 +187,7 @@ impl Tree {
             .last_mut()
             .ok_or(Error::BadRequest("Unexpected second root"))?;
         check_name(&name)?;
-        check_location(&dir.path, &dir.handle)?;
+        check_location(&dir.path, &dir.destination.handle)?;
         let path = dir.path.join(&name);
         if path.as_os_str().len() >= libc::PATH_MAX as usize {
             return Err(Error::BadRequest("Tree path is too long"));
@@ -210,7 +207,7 @@ impl Tree {
         if !dir.names.insert(name) {
             return Err(Error::Conflict(Conflict::AmbiguousName));
         }
-        Target::inspect(path, dir.handle.try_clone()?)
+        Target::inspect(path, dir.destination.clone())
     }
 
     fn prepare(

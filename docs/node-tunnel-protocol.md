@@ -1118,6 +1118,8 @@ permissions to new directories. Invalidate host caches before acknowledging.
 The final receipt covers the root file, link or closing directory entry.
 The receiver can report `{"failed":{"code":"transfer_failed","message":"…","partial":true}}`.
 Created directories and committed children can remain after interruption.
+The receiver also removes temporary owner access from new directories on
+failure or cancellation. It leaves existing directory permissions unchanged.
 A failed write of the next offer does not supersede the current receipt.
 A missing commit receipt leaves the sender uncertain. Never replay writes.
 The receiver knows the local result even if it cannot deliver the final

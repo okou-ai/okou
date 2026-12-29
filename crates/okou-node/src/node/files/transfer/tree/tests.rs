@@ -123,6 +123,33 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
 }
 
 #[tokio::test]
+async fn an_interrupted_batch_releases_temporary_directory_permissions() {
+    for closing in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("target");
+        let mut root = dir();
+        root["directory"]["mode"] = json!(0o555);
+        let mut entries = vec![root, file("fresh")];
+        if closing {
+            entries.push(json!({"type":"leave"}));
+        }
+
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.write_all(b"one").await.unwrap();
+        peer.shutdown().await.unwrap();
+        let dest = Target::pin(path.clone()).await.unwrap();
+        assert!(receive::tree(io, dest, None).await.is_err());
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"decisions":["copy"]})
+        );
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+        assert!(fs::metadata(&path).unwrap().permissions().readonly());
+    }
+}
+
+#[tokio::test]
 async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
     for complete in [true, false] {
         let temp = tempfile::tempdir().unwrap();
@@ -226,26 +253,66 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     assert!(result.is_err());
 }
 
+fn with_one_blocking_worker(test: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(test);
+}
+
+async fn cancel_queued(mut transfer: impl Future + Unpin) {
+    // Keep the only blocking worker busy until the receiver is dropped.
+    let (release, gate) = std::sync::mpsc::channel();
+    let worker = tokio::task::spawn_blocking(move || gate.recv());
+    assert!(futures_util::poll!(&mut transfer).is_pending());
+    drop(transfer);
+    release.send(()).unwrap();
+    worker.await.unwrap().unwrap();
+}
+
+#[test]
+fn cancelling_a_queued_publish_discards_the_stage_before_revoking_write_access() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("target");
+    with_one_blocking_worker(async {
+        let mut root = dir();
+        root["directory"]["mode"] = json!(0o555);
+        let mut empty = file("empty");
+        empty["file"]["stamp"]["size"] = json!(0);
+
+        // A commit cannot fit in the pipe until the receiver has created the stage.
+        let (mut peer, io) = duplex(8);
+        let send = async {
+            frame::write_json(&mut peer, &[root, empty, json!({"type":"leave"})])
+                .await
+                .unwrap();
+            let _: Value = frame::read_json(&mut peer).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        };
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let mut transfer = Box::pin(receive::tree(io, dest, None));
+        tokio::select! {
+            () = send => {}
+            result = &mut transfer => panic!("unexpected result: {result:?}"),
+        }
+
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+        cancel_queued(transfer).await;
+    });
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+    assert!(fs::metadata(&path).unwrap().permissions().readonly());
+}
+
 #[test]
 fn cancelling_a_queued_batch_prevents_directory_creation() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("root");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .max_blocking_threads(1)
-        .build()
-        .unwrap();
-    runtime.block_on(async {
+    with_one_blocking_worker(async {
         let (mut peer, io) = duplex(1024);
         frame::write_json(&mut peer, &vec![dir()]).await.unwrap();
         let dest = Target::pin(path.clone()).await.unwrap();
-        // Keep the only blocking worker busy until the transfer is cancelled.
-        let (release, gate) = std::sync::mpsc::channel();
-        let worker = tokio::task::spawn_blocking(move || gate.recv());
-        let transfer = receive::tree(io, dest, None);
-        assert!(futures_util::poll!(Box::pin(transfer)).is_pending());
-        release.send(()).unwrap();
-        worker.await.unwrap().unwrap();
-        tokio::task::spawn_blocking(|| ()).await.unwrap();
+        cancel_queued(Box::pin(receive::tree(io, dest, None))).await;
     });
     assert!(!path.exists());
 }
