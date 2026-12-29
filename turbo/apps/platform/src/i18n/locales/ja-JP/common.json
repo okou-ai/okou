@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "Google での変換結果を確認できませんでした。再試行する前にドライブを確認してください。",
       "largeFileAccess": "このファイルのアップロードには、別途 Google ドライブへの接続が必要です。上記と同じ Google アカウントを使用してください。",
       "openDocs": "Google ドキュメントで開く",
+      "openDrive": "Google Drive で開く",
       "openSheets": "Google スプレッドシートで開く",
       "openSlides": "Google スライドで開く",
       "pickerAccess": "このアカウントのファイルを選ぶには Google ドライブに接続してください。",

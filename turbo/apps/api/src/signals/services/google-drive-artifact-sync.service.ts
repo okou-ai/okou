@@ -2,6 +2,7 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
   googleWorkspaceConversion,
+  isGoogleWorkspaceMimeType,
   type GoogleDriveUploadMode,
   type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
@@ -190,6 +191,7 @@ interface DriveArtifactStatusSource {
 
 interface DriveSyncStatusResult extends DriveSyncResult {
   readonly originalUploaded: boolean;
+  readonly originalWebViewLink?: string | null;
 }
 
 type DriveStatusLookup =
@@ -227,12 +229,6 @@ function artifactKey(runId: string, fileId: string): string {
 
 function escapeQuery(value: string): string {
   return value.replace(/\\/g, String.raw`\\`).replace(/'/g, String.raw`\'`);
-}
-
-function isGoogleWorkspaceMimeType(mimeType: string | undefined): boolean {
-  return Object.values(GOOGLE_WORKSPACE_MIME_TYPES).some((mime) => {
-    return mime === mimeType;
-  });
 }
 
 function googleWorkspaceEditorUrl(
@@ -521,14 +517,21 @@ function buildStatusMap(
     };
     for (const key of keys) {
       const existing = map.get(key);
-      const originalUploaded =
-        existing?.originalUploaded === true || !isNativeWorkspace;
-      // Retain both actions' completion while preferring the native editor link.
-      if (existing && isGoogleWorkspaceMimeType(existing.mimeType)) {
-        map.set(key, { ...existing, originalUploaded });
-        continue;
+      if (
+        existing &&
+        isNativeWorkspace !== isGoogleWorkspaceMimeType(existing.mimeType)
+      ) {
+        // Keep the editor as the primary result in either listing order.
+        const editor = isNativeWorkspace ? entry : existing;
+        const original = isNativeWorkspace ? existing : entry;
+        map.set(key, {
+          ...editor,
+          originalUploaded: true,
+          originalWebViewLink: original.webViewLink,
+        });
+      } else if (!existing || !isNativeWorkspace) {
+        map.set(key, entry);
       }
-      map.set(key, { ...entry, originalUploaded });
     }
   }
   return map;

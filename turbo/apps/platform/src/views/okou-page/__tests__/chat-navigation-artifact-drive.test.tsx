@@ -81,6 +81,7 @@ async function options(dialog: HTMLElement) {
 }
 const slidesUrl = "https://docs.google.com/presentation/d/cargo-route/edit";
 const docsUrl = "https://docs.google.com/document/d/cargo-note/edit";
+const originalUrl = "https://drive.google.com/file/d/shipping-original/view";
 const providerUrl = "https://accounts.example.test/authorize/cargo";
 const noScope = {
   error: {
@@ -217,6 +218,52 @@ function googleNoteUpload() {
   );
 }
 
+test("a previously uploaded original opens in Drive from the download menu", async () => {
+  installArtifactConversation("shipping.pdf", {
+    status: "synced",
+    id: "shipping-original",
+    name: "shipping.pdf",
+    originalUploaded: true,
+    webViewLink: originalUrl,
+  });
+  const menu = await options(await preview());
+  const open = await findNamedMenuItem("Open in Google Drive", menu);
+  expect(open).toHaveAttribute("href", originalUrl);
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(open).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a saved document opens its editable copy and original separately", async () => {
+  installArtifactConversation("shipping.txt", {
+    status: "synced",
+    ...documentResult,
+    originalUploaded: true,
+    originalWebViewLink: originalUrl,
+  });
+  const menu = await options(await preview());
+  await expect(
+    findNamedMenuItem("Open in Google Docs", menu),
+  ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Open in Google Drive", menu),
+  ).resolves.toHaveAttribute("href", originalUrl);
+});
+
+test("a Docs link alone only opens the editable copy when both files are saved", async () => {
+  installArtifactConversation("shipping.txt", {
+    status: "synced",
+    ...documentResult,
+    originalUploaded: true,
+  });
+  const menu = await options(await preview());
+  await expect(
+    findNamedMenuItem("Open in Google Docs", menu),
+  ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", menu),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
+});
+
 test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a plain confirmation", async () => {
   const file = installArtifactConversation("receipt.pdf", {
     status: "not_synced",
@@ -241,12 +288,16 @@ test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a 
           });
     },
   );
-  const menu = await options(await preview());
+  const panel = await preview();
+  const menu = await options(panel);
   click(await findNamedMenuItem("Upload to Google Drive", menu));
   const success = await screen.findByText("Synced to Google Drive");
   const toast = success.closest<HTMLElement>("[data-sonner-toast]")!;
   expect(toast).toBeInTheDocument();
   expect(within(toast).queryByText("View it")).toBeNull();
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", await options(panel)),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
 });
 
 test("a full Drive keeps the newly authorized account available for retry without reporting an exception", async () => {
@@ -515,9 +566,9 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
     ({ body, respond }) => {
       return body.connectionId === account && body.mode === "original"
         ? respond(200, {
-            id: "package",
+            id: "shipping-original",
             name: file.filename,
-            webViewLink: null,
+            webViewLink: originalUrl,
           })
         : respond(403, {
             error: {
@@ -536,8 +587,8 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
   await screen.findByText("Synced to Google Drive");
   const menu = await options(dialog);
   await expect(
-    findNamedMenuItem("Upload to Google Drive", menu),
-  ).resolves.not.toHaveAttribute("aria-disabled", "true");
+    findNamedMenuItem("Open in Google Drive", menu),
+  ).resolves.toHaveAttribute("href", originalUrl);
   click(await findNamedMenuItem("Download", menu));
   await waitFor(() => {
     expect(browser.downloads.at(-1)?.filename).toBe(file.filename);
@@ -737,7 +788,7 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
         id: "shipping-original",
         name: file.filename,
         mimeType: "text/plain",
-        webViewLink: "https://drive.google.com/open?id=shipping-original",
+        webViewLink: originalUrl,
       });
     },
   );
@@ -761,6 +812,9 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
   await expect(
     findNamedMenuItem("Open in Google Docs", afterUpload),
   ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Open in Google Drive", afterUpload),
+  ).resolves.toHaveAttribute("href", originalUrl);
 });
 
 const reviewError = Object.freeze({

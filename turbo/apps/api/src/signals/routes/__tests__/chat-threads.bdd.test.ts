@@ -1922,35 +1922,40 @@ describe("Chat artifact fidelity and Drive recovery", () => {
         "text/plain",
         Buffer.from("Report"),
       );
-      mockGoogleDriveFilesList(() => {
-        return {
-          status: 200,
-          files: [
-            previousDriveCopy(artifact, {
+      const editable = previousDriveCopy(artifact, {
+        id: "editable-report",
+        mimeType: docsMime,
+      });
+      const original = {
+        ...previousDriveCopy(artifact, {
+          id: "original-report",
+          mimeType: "text/plain",
+        }),
+        webViewLink: "https://drive.google.com/file/d/original-report/view",
+      };
+      for (const files of [
+        [editable, original],
+        [original, editable],
+      ]) {
+        mockGoogleDriveFilesList(() => {
+          return { status: 200, files };
+        });
+        await expect(
+          driveArtifactDetail(session, artifact),
+        ).resolves.toMatchObject({
+          body: {
+            googleDriveSync: {
+              status: "synced",
               id: "editable-report",
+              originalUploaded: true,
+              originalWebViewLink: original.webViewLink,
               mimeType: docsMime,
-            }),
-            previousDriveCopy(artifact, {
-              id: "original-report",
-              mimeType: "text/plain",
-            }),
-          ],
-        };
-      });
-      await expect(
-        driveArtifactDetail(session, artifact),
-      ).resolves.toMatchObject({
-        body: {
-          googleDriveSync: {
-            status: "synced",
-            id: "editable-report",
-            originalUploaded: true,
-            mimeType: docsMime,
-            webViewLink:
-              "https://docs.google.com/document/d/editable-report/edit",
+              webViewLink:
+                "https://docs.google.com/document/d/editable-report/edit",
+            },
           },
-        },
-      });
+        });
+      }
     },
   );
 });
