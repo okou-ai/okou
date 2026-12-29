@@ -79,7 +79,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
@@ -102,14 +101,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
-
-// Temporary device-only counters for the capture commit.
-object UsageRowProbe {
-    lateinit var list: LazyListState
-    val active = mutableSetOf<Any>()
-    val measured = mutableSetOf<Any>()
-    var measures = 0
-}
 
 private val CreditUsageTailThreshold = 240.dp
 private val CreditUsageRowMinHeight = 72.dp
@@ -196,7 +187,6 @@ internal fun CreditUsageContent(
             CreditUsageTab.Team -> state.teamRange
         }
     val list = key(activeTab, activeRange, state.timezone) { rememberLazyListState() }
-    SideEffect { UsageRowProbe.list = list }
     var selectedKey by
         remember(activeTab, activeRange, state.timezone) {
             mutableStateOf<String?>(null)
@@ -774,21 +764,10 @@ private fun CreditUsageRow(
     val typography = MaterialTheme.typography
     val stacked = settingsDetailsStacked()
     val creditsText = formatBalance(credits)
-    val instance = remember(title) { Any() }
-    DisposableEffect(instance) {
-        UsageRowProbe.active.add(instance)
-        onDispose { UsageRowProbe.active.remove(instance) }
-    }
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .layout { measurable, constraints ->
-                    UsageRowProbe.measured.add(instance)
-                    UsageRowProbe.measures++
-                    val placeable = measurable.measure(constraints)
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
                 .heightIn(min = CreditUsageRowMinHeight)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
