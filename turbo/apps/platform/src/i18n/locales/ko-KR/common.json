@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "컬러 플레이",
+      "imageModel": "이미지 모델",
       "inMotion": "움직이는 빛",
       "motionBadge": "모션",
       "presentationTemplates": "프레젠테이션 템플릿",
@@ -2640,7 +2641,9 @@
         "previousPage": "이전 페이지",
         "website": "웹사이트 템플릿"
       },
+      "shortPresentation": "슬라이드",
       "signatureStyles": "엄선한 스타일",
+      "switchTask": "작업 전환",
       "tasks": {
         "document": "문서",
         "image": "이미지",
@@ -2649,6 +2652,7 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "taskSettings": "{{task}} 설정",
       "visualization": {
         "allCharts": "모든 차트",
         "back": "차트 옵션으로 돌아가기",
@@ -4412,6 +4416,7 @@
       "backToWorkflows": "워크플로로 돌아가기",
       "disabledAt": "{{time}}에 일시 중지",
       "enable": "활성화",
+      "enabledTitle": "자동화가 활성화되었어요",
       "loadFailed": "이 자동화를 불러올 수 없습니다",
       "loadingAutomation": "자동화 불러오는 중",
       "otherWorkspace": "이 자동화는 {{workspace}}에 있습니다. 워크스페이스를 전환하여 확인하세요.",
@@ -4429,12 +4434,12 @@
     },
     "creditExpiry": {
       "acknowledge": "확인",
-      "dismissFailed": "알림을 닫을 수 없습니다. 다시 시도해 주세요.",
       "expiresAt": "만료 일시",
       "expiringCredits": "만료 예정 크레딧",
       "lastDay": "구매한 크레딧이 24시간 이내에 만료됩니다",
       "week": "구매한 크레딧이 7일 이내에 만료됩니다"
     },
+    "dismissFailed": "알림을 닫을 수 없습니다. 다시 시도해 주세요.",
     "retry": "다시 시도"
   },
   "friendReferrals": {
@@ -4985,8 +4990,8 @@
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
-        "developerCopy": "기존 구독을 연결하면 해당 요금제로 작업을 실행할 수 있어요. 나중에 연결해도 됩니다.",
-        "developerTitle": "어떤 코딩 에이전트를 사용하시나요?",
+        "credits": "Okou 크레딧",
+        "creditsCopy": "구독 없이 시작할 수 있어요.",
         "no": "Okou로 시작하기",
         "noCopy": "첫 작업을 Okou의 도움으로 시작하세요.",
         "title": "Okou를 어떻게 시작하고 싶으신가요?",

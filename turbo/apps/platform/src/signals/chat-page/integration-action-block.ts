@@ -1,3 +1,4 @@
+import { timeout } from "signal-timers";
 import { command, computed, state, type Computed } from "ccstate";
 import {
   INTEGRATION_CHANNELS,
@@ -14,6 +15,7 @@ import {
   agentPhoneLinkStatus$,
   createAgentPhoneLinkCode$,
 } from "../okou-page/agentphone.ts";
+import { resetSignal } from "../utils.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   chatActionCallbackFromUrl,
@@ -107,6 +109,7 @@ function createPhoneSetup(active$: Computed<boolean>) {
     owner: AbortSignal;
   } | null>(null);
   const expired$ = state(false);
+  const resetExpiry$ = resetSignal();
   const prepare$ = command(
     async (
       { get, set },
@@ -135,25 +138,26 @@ function createPhoneSetup(active$: Computed<boolean>) {
       if (cached?.code === code && !cached.owner.aborted) {
         return { code, phoneNumber: status.agentPhoneNumber };
       }
-      set(current$, { code, owner: signal });
+      const expiry = set(resetExpiry$, signal);
+      set(current$, { code, owner: expiry });
       set(expired$, false);
-      const expiry = AbortSignal.timeout(lifetime);
-      expiry.addEventListener(
-        "abort",
+      timeout(
         () => {
-          if (get(current$)?.code === code) {
-            set(expired$, true);
-          }
+          set(expired$, true);
         },
-        { signal, once: true },
+        lifetime,
+        { signal: expiry },
       );
       return { code, phoneNumber: status.agentPhoneNumber };
     },
   );
   return {
     prepare$,
-    attemptId$: computed((get) => {
-      return get(current$)?.code.linkAttemptId;
+    finish$: command(({ get, set }, linkAttemptId: string | undefined) => {
+      set(resetExpiry$);
+      return (
+        !!linkAttemptId && linkAttemptId === get(current$)?.code.linkAttemptId
+      );
     }),
     expired$: computed((get) => {
       return get(expired$);
@@ -218,8 +222,7 @@ function createIntegrationSignals(
       }
       if (linked) {
         const matches =
-          channel !== "agentphone" ||
-          (linkAttemptId && linkAttemptId === get(phone.attemptId$));
+          channel !== "agentphone" || set(phone.finish$, linkAttemptId);
         if (reason !== "continue" && (!get(waiting$) || !matches)) {
           set(waiting$, false);
           return "connected";

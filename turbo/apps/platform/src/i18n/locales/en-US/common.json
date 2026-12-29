@@ -2649,6 +2649,7 @@
     },
     "taskChips": {
       "colorPlay": "Color Play",
+      "imageModel": "Image model",
       "inMotion": "In Motion",
       "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
@@ -2660,7 +2661,9 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "shortPresentation": "Slides",
       "signatureStyles": "Signature Styles",
+      "switchTask": "Switch task",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2669,6 +2672,7 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "taskSettings": "{{task}} settings",
       "visualization": {
         "allCharts": "All charts",
         "back": "Back to chart options",
@@ -4434,6 +4438,7 @@
       "backToWorkflows": "Back to workflows",
       "disabledAt": "Paused on {{time}}",
       "enable": "Enable",
+      "enabledTitle": "Automation enabled",
       "loadFailed": "Couldn’t load this automation",
       "loadingAutomation": "Loading automation",
       "otherWorkspace": "This automation is in {{workspace}}. Switch workspace to view it.",
@@ -4451,12 +4456,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Got it",
-      "dismissFailed": "Couldn’t dismiss this reminder. Try again.",
       "expiresAt": "Expires at",
       "expiringCredits": "Expiring credits",
       "lastDay": "Purchased credits expire within 24 hours",
       "week": "Purchased credits expire within 7 days"
     },
+    "dismissFailed": "Couldn’t dismiss this reminder. Try again.",
     "retry": "Try again"
   },
   "friendReferrals": {
@@ -5009,8 +5014,8 @@
       },
       "experience": {
         "copy": "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
-        "developerCopy": "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
-        "developerTitle": "Which coding agent do you use?",
+        "credits": "Okou credits",
+        "creditsCopy": "No subscription needed.",
         "no": "Start with Okou",
         "noCopy": "Get help with your first task.",
         "title": "How would you like to start with Okou?",

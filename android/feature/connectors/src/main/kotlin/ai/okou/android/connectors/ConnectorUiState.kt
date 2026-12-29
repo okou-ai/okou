@@ -246,12 +246,16 @@ data class ConnectorUiState(
     val canChangeDefinition: Boolean
         get() = action?.blocksOtherActions != true && customEditor?.saving != true
 
+    internal val canReadPermissionCatalog: Boolean
+        get() =
+            target is ConnectorTarget.Builtin &&
+                detail.failure != ConnectorReadFailure.Unavailable &&
+                detail.data?.hasPermissions != false
+
     val permissionAccess: ConnectorPermissionAccess
         get() {
             if (
-                target !is ConnectorTarget.Builtin ||
-                    detail.failure == ConnectorReadFailure.Unavailable ||
-                    detail.data?.hasPermissions == false ||
+                !canReadPermissionCatalog ||
                     permissionGrants.failure == ConnectorReadFailure.Unavailable
             ) {
                 return ConnectorPermissionAccess.Denied

@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "Permainan Warna",
+      "imageModel": "Model gambar",
       "inMotion": "Dalam Gerak",
       "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
@@ -2640,7 +2641,9 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "shortPresentation": "Slide",
       "signatureStyles": "Gaya Pilihan",
+      "switchTask": "Ganti tugas",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",
@@ -2649,6 +2652,7 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "taskSettings": "Pengaturan {{task}}",
       "visualization": {
         "allCharts": "Semua grafik",
         "back": "Kembali ke opsi grafik",
@@ -4412,6 +4416,7 @@
       "backToWorkflows": "Kembali ke alur kerja",
       "disabledAt": "Dijeda pada {{time}}",
       "enable": "Aktifkan",
+      "enabledTitle": "Otomatisasi diaktifkan",
       "loadFailed": "Tidak dapat memuat otomatisasi ini",
       "loadingAutomation": "Memuat otomatisasi",
       "otherWorkspace": "Otomatisasi ini berada di {{workspace}}. Ganti ruang kerja untuk melihatnya.",
@@ -4429,12 +4434,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Mengerti",
-      "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
       "expiresAt": "Waktu kedaluwarsa",
       "expiringCredits": "Kredit yang akan kedaluwarsa",
       "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",
       "week": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari"
     },
+    "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
     "retry": "Coba lagi"
   },
   "friendReferrals": {
@@ -4985,8 +4990,8 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
-        "developerCopy": "Hubungkan langganan Anda untuk menjalankan tugas dengan paket yang ada. Anda juga bisa melakukannya nanti.",
-        "developerTitle": "Agen pemrograman apa yang Anda gunakan?",
+        "credits": "Kredit Okou",
+        "creditsCopy": "Tidak perlu berlangganan.",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",
         "title": "Bagaimana Anda ingin memulai dengan Okou?",

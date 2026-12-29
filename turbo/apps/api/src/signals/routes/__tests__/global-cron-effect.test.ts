@@ -163,6 +163,7 @@ import {
   executionEnvironment,
   requireOrgId,
 } from "./helpers/chat-events-fixture";
+import { serveClerkInvitations } from "./helpers/clerk-http";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import {
   configureDiscordApp,
@@ -2197,16 +2198,17 @@ describe("Connector tool catalog promotion", () => {
       catalogDigest: setup.baselineHash,
     });
     setup.restoreCandidate();
-    // The publisher can withdraw a release without touching the serving row.
+    // A rollback during preparation takes effect on the next sync.
     const held = setup.holdCandidate();
-    const withdrawn = setup.sync();
+    const inFlight = setup.sync();
     await held.started;
     setup.restoreBaseline();
     held.release();
-    expect((await withdrawn).body).toStrictEqual({
-      outcome: "rejected",
-      failureCode: "invalid-reference",
+    expect((await inFlight).body.outcome).toBe("accepted");
+    await expect(release()).resolves.toMatchObject({
+      catalogDigest: setup.catalogHash,
     });
+    expect((await setup.sync()).body.outcome).toBe("accepted");
     await expect(release()).resolves.toMatchObject({
       catalogDigest: setup.baselineHash,
     });
@@ -4755,6 +4757,12 @@ describe("invoice grant reconciliation", () => {
     });
 
     mockNow(Date.parse(ends) + 1000);
+    const clerkOrgs = [legacy, current, purchased].map(({ admin }) => {
+      return serveClerkInvitations(admin, {
+        trackLimit: true,
+        initialLimit: 3,
+      });
+    });
     server.use(
       http.get(
         ({ request }) => {
@@ -4794,6 +4802,9 @@ describe("invoice grant reconciliation", () => {
       [200],
     );
     expect(response.body.downgraded).toBe(2);
+    for (const { limits } of clerkOrgs) {
+      expect(limits.at(-1)).toBe(0);
+    }
     for (const holder of [legacy, current]) {
       await expect(holder.status()).resolves.toMatchObject({
         tier: "limited-free-1",

@@ -107,6 +107,36 @@ class MessageArtifactCoversTest {
     }
 
     @Test
+    fun directoryDenialDropsSharedChatCoverMetadataUntilARevisit() =
+        withArtifactCatalogModel { api, chat, owners ->
+            val directory = chat.directory().also { owners.put("directory", it) }
+            val ref = "sizedfile1.pdf"
+            val request = MessageCoverRequest("thread-1", "/artifacts/$ref", hasPicture = false)
+            val fileUrl = api.server.url("/downloads/report.pdf").toString()
+            api.onPath("/api/artifact-references/$ref") {
+                fileResponse(fileUrl, "art-report", "report.pdf", 512L)
+            }
+            val covers = chat.inlineImages.covers
+            covers.observe(request).first { it.filename == "report.pdf" }
+            assertEquals("report.pdf", directory.inlineImages.covers.get(request).filename)
+
+            api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(403) }
+            directory.setActive(true)
+            directory.observeCatalog(ArtifactQuery()).first {
+                it.failedRead == ArtifactCatalogFailure.Denied
+            }
+            assertNull(covers.get(request).filename)
+            assertNull(covers.get(request).sizeBytes)
+
+            api.onPath("/api/artifact-references/$ref") {
+                fileResponse(fileUrl, "art-report", "updated.pdf", 1024L)
+            }
+            val fresh = covers.observe(request).first { it.status != MessageCoverStatus.Loading }
+            assertEquals("updated.pdf", fresh.filename)
+            assertEquals(1024L, fresh.sizeBytes)
+        }
+
+    @Test
     fun referenceCoverResolvesSizeInSingleInfoRequestWithoutCatalogLookup() = withApi { api ->
         val refWithSize = "sizedfile1.csv"
         val refLegacy = "legacyfil1.csv"
@@ -906,16 +936,7 @@ class MessageArtifactCoversTest {
 
         val invalidate: suspend () -> Unit
         if (delete) {
-            val directory =
-                ArtifactCatalogModel(
-                        api.artifacts,
-                        sharedInlineImages = chat.inlineImages,
-                        sharedLinkEditors = chat.linkEditors,
-                        sharedActions = chat.actions,
-                    ) {
-                        throw AssertionError("Unexpected session failure", it)
-                    }
-                    .also { owners.put("directory", it) }
+            val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true)
             val catalog = directory.observeCatalog(ArtifactQuery())
             val item = checkNotNull(catalog.first { it.page != null }.page).items.single()

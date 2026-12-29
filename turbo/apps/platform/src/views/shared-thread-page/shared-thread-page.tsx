@@ -155,7 +155,7 @@ function SharedAssistantAvatar({
       size={36}
       alt={assistantName}
       data-shared-assistant-avatar=""
-      className="size-7 @[900px]:size-9"
+      className="size-7 transcript-wide:size-9"
     />
   ) : (
     <div
@@ -267,7 +267,7 @@ function SharedUserGroup({ group }: { readonly group: SharedMessageGroup }) {
               }
             >
               {nameLine ? null : (
-                <div className="hidden @[900px]:block @[900px]:h-9 @[900px]:w-9 @[900px]:shrink-0" />
+                <div className="hidden transcript-wide:block transcript-wide:h-9 transcript-wide:w-9 transcript-wide:shrink-0" />
               )}
               <div className="flex w-full flex-col items-end">
                 <ChatUserMessageBubble>
@@ -354,7 +354,7 @@ function SharedAssistantGroup({
                 className={
                   nameLine
                     ? CHAT_THREAD_RESPONSE_LINE_CLASS
-                    : "@[900px]:h-auto @[900px]:min-h-9 @[900px]:py-[calc((2.25rem-1lh)/2)] @[900px]:leading-[1.59375rem]"
+                    : "transcript-wide:h-auto transcript-wide:min-h-9 transcript-wide:py-[calc((2.25rem-1lh)/2)] transcript-wide:leading-[1.59375rem]"
                 }
               >
                 {message.tree === undefined && richContent !== undefined ? (
@@ -379,7 +379,7 @@ function SharedAssistantGroup({
           nameLine ? undefined : CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS
         }
       >
-        {nameLine ? null : <div className="hidden @[900px]:block" />}
+        {nameLine ? null : <div className="hidden transcript-wide:block" />}
         <div
           data-shared-message-actions="assistant"
           className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS}

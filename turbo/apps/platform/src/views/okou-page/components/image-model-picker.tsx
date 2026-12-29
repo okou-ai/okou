@@ -1,8 +1,11 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
-import { Check, PowerOff, Sparkles } from "lucide-react";
+import { Check, Image, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, PopoverItem } from "@okouai/ui";
-import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
+import {
+  ComposerOptionsDrawer,
+  type ComposerOptionLayout,
+} from "../composer-options-drawer.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   IMAGE_MODEL_PRICE_TIER,
@@ -265,11 +268,8 @@ function ImageModelDrawer({
   readonly onSelect: (value: ImageModel | "off") => void;
 }) {
   const valueLabel = off ? offLabel : current && imageModelLabel(current);
-  const vendor = options.find((option) => {
-    return option.value === current;
-  })?.vendor;
   return (
-    <ComposerImageDrawer
+    <ComposerOptionsDrawer
       label={label}
       trigger={
         <button
@@ -277,21 +277,14 @@ function ImageModelDrawer({
           disabled={unavailable}
           aria-label={label}
           aria-description={valueLabel ?? undefined}
-          className="@container/model flex h-8 min-w-8 max-w-40 flex-1 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
+          className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-sm hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
         >
-          {!off && vendor && (
-            <span className="@min-[4rem]/model:hidden">
-              <ImageModelLogo vendor={vendor} />
-            </span>
-          )}
-          <span
-            className={cn(
-              "truncate",
-              !off && vendor && "hidden @min-[4rem]/model:block",
-            )}
-          >
-            {valueLabel}
-          </span>
+          <Image
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="mr-auto shrink-0">{label}</span>
+          <span className="truncate text-muted-foreground">{valueLabel}</span>
           <DropdownChevron />
         </button>
       }
@@ -341,13 +334,13 @@ function ImageModelDrawer({
           </DrawerPrimitive.Close>
         </div>
       </div>
-    </ComposerImageDrawer>
+    </ComposerOptionsDrawer>
   );
 }
 
 interface ImageModelPickerProps {
   readonly composer?: {
-    readonly mobile: boolean;
+    readonly layout: ComposerOptionLayout;
     readonly off: boolean;
     readonly nativeFallback?: boolean;
     readonly onTurnOff: () => void;
@@ -495,6 +488,8 @@ function ImageModelSelect({
     details?: SelectPrimitive.Root.ChangeEventDetails,
   ) => void;
 }) {
+  const layout = composer?.layout;
+  const inPopover = layout === "popover";
   const valueLabel = composer?.off
     ? offCopy.label
     : current && imageModelLabel(current);
@@ -511,26 +506,28 @@ function ImageModelSelect({
     >
       <SelectTrigger
         aria-label={label}
-        compactIcon={Boolean(composer)}
+        compactIcon={layout === "inline"}
         variant={composer ? "default" : "neutral"}
+        aria-description={composer ? (valueLabel ?? undefined) : undefined}
         className={
-          // A narrow composer gives the task's line to its parameters, so the
-          // name truncates only when that line runs out; inline at the width
-          // rule it keeps its 160px cap.
           composer
-            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover composer-wide:max-w-40 composer-wide:gap-1.5 composer-wide:px-2"
+            ? cn(
+                "min-w-0 border-transparent bg-transparent text-muted-foreground hover:bg-state-hover",
+                layout === "inline"
+                  ? "h-8 w-auto max-w-40 gap-1.5 px-2 text-xs"
+                  : "h-auto min-h-11 gap-3 px-2",
+              )
             : undefined
         }
       >
-        <SelectValue>
-          {composer ? (
-            // Give long names their own ellipsis in the narrow footer.
-            <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-              {valueLabel}
-            </span>
-          ) : (
-            valueLabel
-          )}
+        {inPopover && (
+          <>
+            <Image aria-hidden className="size-4 shrink-0" />
+            <span className="shrink-0 text-foreground">{label}</span>
+          </>
+        )}
+        <SelectValue className={inPopover ? "text-right" : undefined}>
+          {valueLabel}
         </SelectValue>
       </SelectTrigger>
       {/* Select keeps hidden options for typeahead. Unmount the list while
@@ -579,7 +576,7 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
   const options = useImageModelOptions(current, showGuidance);
   return (
     <>
-      {composer?.mobile ? (
+      {composer?.layout === "drawer" ? (
         <ImageModelDrawer
           label={label}
           offLabel={offCopy.label}
@@ -607,7 +604,10 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           onSelect={handleChange}
         />
       )}
-      <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
+      {/* On desktop the inline picker already owns the shared upgrade dialog. */}
+      {composer?.layout !== "popover" && (
+        <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
+      )}
     </>
   );
 }

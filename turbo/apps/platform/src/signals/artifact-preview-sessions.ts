@@ -2,6 +2,7 @@ import { timeout } from "signal-timers";
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { command, state } from "ccstate";
+import { resetSignal } from "./utils.ts";
 import {
   getArtifactShareScope,
   isShareableArtifactReference,
@@ -14,6 +15,7 @@ import {
   type ArtifactFavoriteSource,
 } from "./artifact-favorites.ts";
 
+const resetDesktopShare$ = resetSignal();
 const desktopShareRequest$ = state<{ url: string; signal: AbortSignal } | null>(
   null,
 );
@@ -37,7 +39,7 @@ function sameSharedFile(url: string, source: string) {
 export const showDesktopSharing$ = command(
   ({ get, set }, url: string, signal: AbortSignal) => {
     const sidebar = getArtifactShareScope("sidebar");
-    set(desktopShareRequest$, null);
+    const pending = set(resetDesktopShare$, signal);
     for (const scope of [getArtifactShareScope("dialog"), sidebar]) {
       const source = get(scope.view$)?.source;
       if (source && sameSharedFile(url, source.url)) {
@@ -52,14 +54,13 @@ export const showDesktopSharing$ = command(
         set(desktopShareRequest$, null);
       }
     };
-    signal.addEventListener("abort", clear, { once: true });
+    pending.addEventListener("abort", clear, { once: true });
     timeout(
       () => {
-        signal.removeEventListener("abort", clear);
-        clear();
+        set(resetDesktopShare$);
       },
       10_000,
-      { signal },
+      { signal: pending },
     );
   },
 );
@@ -159,7 +160,7 @@ export const selectArtifactPreviewSessions$ = command(
     if (surface === "sidebar") {
       const requested = get(desktopShareRequest$);
       if (requested) {
-        set(desktopShareRequest$, null);
+        set(resetDesktopShare$);
         if (
           shareable &&
           !requested.signal.aborted &&

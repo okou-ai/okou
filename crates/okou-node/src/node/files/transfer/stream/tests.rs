@@ -313,7 +313,12 @@ async fn a_broken_next_offer_cannot_mask_the_current_receipt() {
     async fn broken_offer(reply: Option<Value>, delayed: bool) -> TransferError {
         let (reader, mut receipts) = duplex(256);
         let (writer, mut peer) = duplex(256);
-        let mut send = Box::pin(commit(reader, async { Ok(writer) }, Some("x".repeat(512))));
+        let mut send = Box::pin(commit_then(
+            reader,
+            async { Ok(writer) },
+            |mut writer| async move { Ok(frame::write_json(&mut writer, &"x".repeat(512)).await?) },
+            |_| async { Ok(()) },
+        ));
         // Stop accepting data midway through the next offer.
         assert!(futures_util::poll!(&mut send).is_pending());
         assert_eq!(frame::read_json::<String>(&mut peer).await.unwrap(), COMMIT);
@@ -379,7 +384,7 @@ async fn every_commit_boundary_including_flush_handles_early_replies() {
         for success in [true, false] {
             let (reader, mut peer) = duplex(512);
             let mut writer = Blocked(prefix);
-            let mut send = Box::pin(commit(reader, async { Ok(&mut writer) }, None::<()>));
+            let mut send = Box::pin(commit(reader, async { Ok(&mut writer) }));
             assert!(futures_util::poll!(&mut send).is_pending());
             let reply = if success {
                 json!(COMMITTED)

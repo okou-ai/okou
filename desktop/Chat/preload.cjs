@@ -109,11 +109,32 @@ if (
     }
   });
 
+  let menuCommand;
+  let chatList = null;
+  const menuState = () =>
+    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList);
+  ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
+
   contextBridge.exposeInMainWorld("okouDesktop", {
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);
       return () => visibilityListeners.delete(listener);
+    },
+    applicationMenu: {
+      subscribe: (run) => {
+        menuCommand = run;
+        menuState();
+        return () => {
+          if (menuCommand !== run) return;
+          menuCommand = undefined;
+          menuState();
+        };
+      },
+      setChatList: (state) => {
+        chatList = state;
+        menuState();
+      },
     },
     contextMenu: async (actions, file) => {
       if (!contextClick?.deref()?.eventPhase) return;

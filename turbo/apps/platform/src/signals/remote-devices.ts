@@ -212,7 +212,7 @@ export const subscribeRemoteDeviceStatus$ = command(
 
 /** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
-  hostId: string,
+  connectionId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
@@ -225,7 +225,9 @@ export function createRemoteHostDetail(
       return null;
     }
     const response = await accept(
-      get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
+      get(apiClient$)(computerUseHostsContract).get({
+        params: { hostId: connectionId },
+      }),
       [200, 404],
       undefined,
       // The row displays unavailable presence without a global toast.
