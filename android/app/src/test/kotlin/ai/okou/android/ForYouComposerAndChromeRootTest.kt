@@ -1,11 +1,13 @@
 package ai.okou.android
 
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
+import ai.okou.android.chat.findAndroidComposeView
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -75,6 +78,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         enable.scrollAndClick()
         awaitText(str(ForYouR.string.for_you_action_failed))
         tag("for_you_card_title").assertTextContains(str(ForYouR.string.for_you_automation_paused))
+        assertHaptic(HapticFeedbackConstants.REJECT)
         assertTrue(feed.dismissals.isEmpty())
         enable.assertIsEnabled()
         text(str(ForYouR.string.for_you_dismiss)).assertIsEnabled().scrollAndClick()
@@ -103,6 +107,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         val confirmation = str(ForYouR.string.for_you_automation_enabled)
         awaitCardTitle(confirmation)
         awaitText(str(ForYouR.string.for_you_automation_dismiss_failed))
+        assertHaptic(HapticFeedbackConstants.CONFIRM)
         assertNoSnackbar()
         enable.assertDoesNotExist()
         dismiss.assertIsEnabled()
@@ -122,6 +127,11 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         enable.assertIsEnabled()
         assertEquals(listOf("read", "enable"), scheduleRequests)
         assertEquals(listOf(pauseEvent, pauseEvent), feed.dismissals)
+    }
+
+    private fun assertHaptic(expected: Int) = onIdle {
+        val view = findAndroidComposeView(compose.activity.window.decorView)
+        assertEquals(expected, shadowOf(view).lastHapticFeedbackPerformed())
     }
 
     private fun openPausedAutomation(failEnable: Boolean = false): List<String> {

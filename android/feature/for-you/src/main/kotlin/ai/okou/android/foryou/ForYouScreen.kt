@@ -298,7 +298,7 @@ fun ForYouScreen(
         if (completed && resumed) model.loadReflection()
     }
     ForYouShown(model, card?.id, resumed)
-    ForYouHaptics(state)
+    key(model) { ForYouHaptics(state) }
     val cardNotice = state.notice
     val readError =
         state.refreshFailure?.let { failure ->
@@ -527,28 +527,14 @@ private fun ForYouShown(model: ForYouModel, cardId: String?, resumed: Boolean) {
     }
 }
 
-private class ActedCard(var card: ForYouCard? = null)
-
-/** Confirm a handled card or a successful enable, even when the reminder still needs dismissal. */
+/** The action can finish between frames, before the UI ever draws its progress. */
 @Composable
 private fun ForYouHaptics(state: ForYouState) {
     val haptics = LocalHapticFeedback.current
-    val acted = remember { ActedCard() }
-    LaunchedEffect(state.busy) {
-        if (state.busy) {
-            acted.card = state.current
-        } else {
-            val previous = acted.card ?: return@LaunchedEffect
-            acted.card = null
-            val remaining = state.cards?.firstOrNull { it.id == previous.id }
-            val enabled =
-                previous is ForYouCard.Automation &&
-                    !previous.enableConfirmed &&
-                    remaining is ForYouCard.Automation &&
-                    remaining.enableConfirmed
-            if (remaining == null || enabled)
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
+    val initialConfirmation = remember { state.confirmationRevision }
+    LaunchedEffect(state.confirmationRevision) {
+        if (state.confirmationRevision != initialConfirmation)
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
     }
     val failure = state.notice?.takeIf { it.value.isFailure }
     LaunchedEffect(failure) {

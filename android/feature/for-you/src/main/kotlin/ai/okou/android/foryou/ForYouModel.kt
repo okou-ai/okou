@@ -71,6 +71,7 @@ internal constructor(
     internal val feedbackOpen: Boolean = false,
     internal val unavailableSources: Set<String> = emptySet(),
     internal val sourceTitles: Map<String, String> = emptyMap(),
+    internal val confirmationRevision: Long = 0,
     internal val notice: FeedbackReceipt<ForYouNotice>? = null,
     internal val refreshFailure: FeedbackReceipt<Int>? = null,
     val openChat: String? = null,
@@ -643,6 +644,7 @@ class ForYouModel(
                                         state.cards?.map {
                                             if (it.id == card.id) enabledAutomation else it
                                         },
+                                    confirmationRevision = state.confirmationRevision + 1,
                                 )
                             }
                             return@launch
@@ -853,11 +855,12 @@ class ForYouModel(
     ) {
         requireCurrent()
         responsesReady.await().finish(card.id, retainReceipt)
+        val next = pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
         mutable.value =
-            pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
-                .copy(
-                    notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
-                )
+            next.copy(
+                confirmationRevision = next.confirmationRevision + 1,
+                notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
+            )
         refreshSummary()
         currentCoroutineContext().ensureActive()
         deckDirty = true
