@@ -219,12 +219,13 @@ pub(in crate::node) async fn handle(
             .response();
     }
     let on_upgrade = hyper::upgrade::on(&mut req);
-    let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
+    let (parts, body) = req.into_parts();
+    let bytes = match http::read_body_limited(body, MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
     if tree {
-        return tree::accept(host, &bytes, upgrade, on_upgrade)
+        return tree::accept(host, &parts.headers, &bytes, upgrade, on_upgrade)
             .await
             .unwrap_or_else(Error::response);
     }

@@ -35,7 +35,7 @@ import {
 } from "./paths";
 
 export type DaemonService = "control" | "shared-control" | "network" | "fs";
-const TREE_PROTOCOL = "okou-tree/1";
+const TREE_PROTOCOL = "okou-tree/2";
 export type DaemonRequest =
   | { readonly type: "resources"; readonly reason: string }
   | {

@@ -1,6 +1,6 @@
 use super::{
-    Conflict, Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, ResponseFrame, Stats,
-    TransferError, check_location, check_name, files, frame, native, stream,
+    Conflict, Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, ResponseFrame, Stats, TransferError,
+    check_location, check_name, files, frame, native, stream,
 };
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
@@ -120,6 +120,7 @@ impl Target {
 }
 
 struct Tree {
+    max_entries: usize,
     root: Option<Target>,
     stack: Vec<Directory>,
     names_size: usize,
@@ -201,7 +202,7 @@ impl Tree {
         cancelled: &CancellationToken,
     ) -> files::Result<Prepared> {
         if entries.is_empty()
-            || entries.len() > MAX_ENTRIES
+            || entries.len() > self.max_entries
             || (entries.len() > 1
                 && entries
                     .iter()
@@ -213,7 +214,7 @@ impl Tree {
         let mut batch = Prepared::default();
         for entry in entries {
             match entry {
-                Entry::Directory { name, directory } => {
+                Entry::Directory(name, directory) => {
                     let attrs = directory.attributes()?;
                     if self.stack.len() >= MAX_DEPTH {
                         return Err(Error::BadRequest("Directory tree exceeds depth limit"));
@@ -231,8 +232,8 @@ impl Tree {
                     }
                     batch.finished.push(dir);
                 }
-                Entry::Link { name, target } => batch.links.push(self.target(name)?.link(target)?),
-                Entry::File { name, file } => batch.files.push(self.target(name)?.file(file)?),
+                Entry::Link(name, target) => batch.links.push(self.target(name)?.link(target)?),
+                Entry::File(name, file) => batch.files.push(self.target(name)?.file(file)?),
             }
         }
         Ok(batch)
@@ -265,6 +266,7 @@ impl Prepared {
     async fn transfer(
         mut self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+        stats: &mut Stats,
     ) -> Result<Commit, TransferError> {
         frame::write_json(io, &self.decisions()?).await?;
         // Read every digest before treating further input as a premature payload.
@@ -277,6 +279,7 @@ impl Prepared {
             }
         }
         if !comparisons.is_empty() {
+            stats.comparison_batches += 1;
             for (file, hash) in comparisons {
                 let local =
                     stream::scan_while_connected(io, stream::destination_digest(&file.dest))
@@ -387,8 +390,10 @@ async fn receive(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     root: Target,
     caches: Option<&super::Caches>,
+    max_entries: usize,
 ) -> Result<Stats, TransferError> {
     let mut tree = Tree {
+        max_entries,
         root: Some(root),
         stack: Vec::new(),
         names_size: 0,
@@ -405,7 +410,7 @@ async fn receive(
         })
         .await?;
         tree = next;
-        let commit = batch.transfer(io).await?;
+        let commit = batch.transfer(io, &mut stats).await?;
         commit.publish(caches, &mut stats).await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
@@ -419,8 +424,9 @@ pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     root: Target,
     caches: Option<&super::Caches>,
+    max_entries: usize,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches).await;
+    let result = receive(&mut io, root, caches, max_entries).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

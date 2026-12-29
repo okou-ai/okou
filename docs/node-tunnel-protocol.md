@@ -1080,7 +1080,7 @@ never changes transport on failure.
 
 Desktop and standalone advertise `tree` independently of `transfer`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1` and a JSON body such as
+with `Connection: Upgrade`, `Upgrade: okou-tree/2` and a JSON body such as
 `{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
 direction. Require the feature and a matching 101 response. The same size,
 label, condition and path rules as single-file transfer apply. Each endpoint
@@ -1091,17 +1091,30 @@ download or accepting an upload. The first offer must not redirect the copy
 to a different parent, merge into a replaced directory or overwrite an edit
 made during negotiation. Inspect child destinations as their batches arrive.
 
-After upgrade the source sends depth-first arrays of up to 64 entries in
-the same 64 KiB length-prefixed JSON format. The total offered file size
-per batch is at most 8 MiB except for a single larger file. Each entry has
-a `type` and the following fields.
+The client may offer `Okou-Tree-Batch: 256` on the HTTP request. A supporting
+host echoes it on the 101 response. Use at most 256 entries per array in
+either direction only when both headers are present and equal to `256`.
+Otherwise the bound stays at 64. This is a fixed choice for the stream.
+The native implementation offers or echoes the larger bound only when
+its soft open-file limit is at least 1,024. This leaves room for directory
+handles and other work while two arrays of source files are pinned.
 
-| Type        | Fields                                                  |
-| ----------- | ------------------------------------------------------- |
-| `directory` | `name`, `directory` with the single-file stamp and mode |
-| `file`      | `name`, `file` with the single-file stamp and mode      |
-| `link`      | `name`, literal UTF-8 `target`                          |
-| `leave`     | Ends the current directory                              |
+After upgrade the source sends depth-first arrays in the same 64 KiB
+length-prefixed JSON format. The total offered file size per batch is at most
+8 MiB except for a single larger file. In version 2 each file or directory
+contains a name and the fixed tuple `[size, mtime, mtimeNs, mode]` with the
+same units, numeric ranges and validation as single-file offers. A link
+contains a name and literal UTF-8 target. The string `"leave"` closes one
+directory. For example, a directory containing a file and a link is one array.
+
+```json
+[
+  { "directory": ["", [0, 1710000000, 0, 493]] },
+  { "file": ["notes", [3, 1710000000, 12, 420]] },
+  { "link": ["alias", "notes"] },
+  "leave"
+]
+```
 
 Use the empty name for the root only. Other names are single UTF-8
 components. Reject dot segments, reserved staging names, duplicates,
@@ -1146,6 +1159,10 @@ The receiver can report `{"failed":{"code":"transfer_failed","message":"…","pa
 Created directories and committed children can remain after interruption.
 The receiver also removes temporary owner access from new directories on
 failure or cancellation. It leaves existing directory permissions unchanged.
+Larger batches move the boundary between completed and pending entries.
+The sender can hold file handles for the current and next arrays plus one
+pending entry. The receiver stages at most one array. Both also retain
+directory handles. The four-file publication limit is independent of batch size.
 A failed write of the next offer does not supersede the current receipt.
 A missing commit receipt leaves the sender uncertain. Never replay writes.
 The receiver knows the local result even if it cannot deliver the final
@@ -1156,14 +1173,17 @@ The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <re
 or `okou remote __fs download <remote> <local>` with `--connection-id` and
 `--reason`. The file daemon uses a separate Control session requesting
 only `svc:fs`, including renewals. The local helper sends one newline-delimited
-`{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
-`{"ok":true,"protocol":"okou-tree/1"}` reply before sending HTTP. The reply
+`{"type":"tree","protocol":"okou-tree/2"}` message and requires a matching
+`{"ok":true,"protocol":"okou-tree/2"}` reply before sending HTTP. The reply
 can include the existing activity thread labels. Keep the local path in the
 helper. A missing feature or failed transfer stops the command without a retry.
 Optional `--stats` reports helper elapsed time in milliseconds, regular file
-and skip counts, batches, copied file bytes and bytes per second. It excludes
-CLI startup, device discovery, tunnel setup and protocol bytes. Public
-`remote upload` and `remote download` continue to use rsync.
+and skip counts, batches, copied file bytes and bytes per second.
+`comparisonBatches` counts batches requiring an extra digest round trip.
+`controlBytes` counts both directions after the HTTP upgrade, including
+framing, digests and receipts, excluding copied file data and tunnel overhead.
+Helper time excludes CLI startup and device discovery. Public `remote upload`
+and `remote download` continue to use rsync.
 
 ### `svc:terminal`
 

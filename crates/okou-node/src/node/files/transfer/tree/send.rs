@@ -1,6 +1,6 @@
 use super::{
-    Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer,
-    ResponseFrame, Stats, TransferError, check_name, files, frame, native, stream,
+    Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_HEADER_BYTES, Offer, ResponseFrame, Stats,
+    TransferError, check_name, files, frame, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, verify_version};
 use rustix::fs::{Dir, Mode, OFlags, openat, readlinkat};
@@ -21,6 +21,7 @@ struct Item {
 }
 
 struct Walk {
+    max_entries: usize,
     root: Option<PathBuf>,
     stack: Vec<Directory>,
     pending: Option<Item>,
@@ -74,7 +75,7 @@ impl Walk {
             let target = readlinkat(parent, leaf, Vec::new())?
                 .into_string()
                 .map_err(|_| Error::BadRequest("Non-UTF-8 link target"))?;
-            Entry::Link { name, target }
+            Entry::Link(name, target)
         } else if meta.is_dir() || meta.is_file() {
             // A child can be swapped after enumeration. Never follow a replacement link.
             let opened: fs::File = openat(
@@ -96,10 +97,7 @@ impl Walk {
                     path: path.clone(),
                     meta: meta.clone(),
                 });
-                Entry::Directory {
-                    name,
-                    directory: offer,
-                }
+                Entry::Directory(name, offer)
             } else {
                 if meta.len() == 0 && std::io::Read::read(&mut &opened, &mut [0])? != 0 {
                     return Err(Error::Unsupported);
@@ -108,7 +106,7 @@ impl Walk {
                     file: tokio::fs::File::from_std(opened),
                     meta: meta.clone(),
                 });
-                Entry::File { name, file: offer }
+                Entry::File(name, offer)
             }
         } else {
             return Err(Error::BadRequest("Unsupported entry in transfer tree"));
@@ -126,7 +124,7 @@ impl Walk {
         let mut items = Vec::new();
         let mut bytes = 0u64;
         let mut control = 2;
-        while items.len() < MAX_ENTRIES && bytes < MAX_BYTES {
+        while items.len() < self.max_entries && bytes < MAX_BYTES {
             let Some(item) = self.next()? else { break };
             let len = serde_json::to_vec(&item.entry)
                 .map_err(io::Error::other)?
@@ -232,6 +230,7 @@ async fn send_batch(
         }
     }
     if !hashes.is_empty() {
+        stats.comparison_batches += 1;
         io.write_all(&hashes).await?;
         io.flush().await?;
         let checked = read_decisions(io).await?;
@@ -270,8 +269,10 @@ async fn send_batch(
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
+    max_entries: usize,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
+        max_entries,
         root: Some(path),
         stack: Vec::new(),
         pending: None,

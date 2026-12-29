@@ -204,7 +204,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
       const [line] = await once(client, "data");
       return { client, reply: JSON.parse(String(line)) as unknown };
     }
-    const protocol = "okou-tree/1";
+    const protocol = "okou-tree/2";
     for (const version of ["old", protocol]) {
       const { client, reply } = await connect(version);
       client.destroy();
@@ -212,6 +212,10 @@ describe("CLI Tunnel v3 native QUIC", () => {
     }
     expect(session.openStream).not.toHaveBeenCalled();
     features.push("tree");
+    const old = await connect("okou-tree/1");
+    old.client.destroy();
+    expect(old.reply).toMatchObject({ ok: false });
+    expect(session.openStream).not.toHaveBeenCalled();
     const received: string[] = [];
     vi.mocked(session.openStream).mockImplementation(
       async (target, options) => {

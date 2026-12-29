@@ -9,12 +9,14 @@ mod tests;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::StatusCode;
+use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+use tokio_util::io::{InspectReader, InspectWriter};
 
 use super::{Error, Native, Offer, TransferError, native, stream};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
@@ -27,10 +29,31 @@ use crate::node::{
 };
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
-pub(super) const PROTOCOL: &str = "okou-tree/1";
-const MAX_ENTRIES: usize = 64;
+pub(super) const PROTOCOL: &str = "okou-tree/2";
+const BATCH_HEADER: HeaderName = HeaderName::from_static("okou-tree-batch");
+const DEFAULT_ENTRIES: usize = 64;
+const MAX_ENTRIES: usize = 256;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
+
+fn supports_large_batches() -> bool {
+    // The sender pins two batches at once. Keep at least half the descriptor
+    // limit for directories, the pending entry and other work in the process.
+    crate::config::open_file_limit()
+        .is_some_and(|limit| limit.rlim_cur >= (4 * MAX_ENTRIES) as libc::rlim_t)
+}
+
+// Only an explicit offer and echo change the bound. Never use a peer-supplied
+// number as an allocation limit.
+fn batch_limit(headers: &HeaderMap) -> usize {
+    if headers.get(BATCH_HEADER) == Some(&HeaderValue::from(MAX_ENTRIES))
+        && supports_large_batches()
+    {
+        MAX_ENTRIES
+    } else {
+        DEFAULT_ENTRIES
+    }
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -47,18 +70,51 @@ struct Open {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
-    File { name: String, file: Offer },
-    Directory { name: String, directory: Offer },
-    Link { name: String, target: String },
+    File(String, #[serde(with = "attributes")] Offer),
+    Directory(String, #[serde(with = "attributes")] Offer),
+    Link(String, String),
     Leave,
+}
+
+// Keep one copy of the validation rules in Offer. Tree frames repeat these
+// fields thousands of times, so only the tree wire format omits their names.
+mod attributes {
+    use super::super::{Offer, Stamp};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        offer: &Offer,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let Stamp {
+            size,
+            mtime,
+            mtime_ns,
+        } = offer.stamp;
+        (size, mtime, mtime_ns, offer.mode).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Offer, D::Error> {
+        let (size, mtime, mtime_ns, mode) = Deserialize::deserialize(deserializer)?;
+        Ok(Offer {
+            stamp: Stamp {
+                size,
+                mtime,
+                mtime_ns,
+            },
+            mode,
+        })
+    }
 }
 
 impl Entry {
     fn bytes(&self) -> u64 {
         match self {
-            Entry::File { file, .. } => file.stamp.size,
+            Entry::File(_, file) => file.stamp.size,
             _ => 0,
         }
     }
@@ -85,6 +141,8 @@ pub struct Stats {
     pub skipped: u64,
     pub bytes: u64,
     pub batches: u64,
+    pub comparison_batches: u64,
+    pub control_bytes: u64,
 }
 
 fn check_name(name: &str) -> files::Result<()> {
@@ -135,11 +193,18 @@ impl Endpoint {
         self,
         io: http::UpgradedIo,
         caches: Option<&Caches>,
+        max_entries: usize,
     ) -> Result<Stats, TransferError> {
-        match self {
-            Self::Send(path) => send::tree(io, path).await,
-            Self::Receive(root) => receive::tree(io, root, caches).await,
-        }
+        // Count the actual upgraded stream, including digests and receipts in both directions.
+        let (mut read, mut written) = (0_u64, 0_u64);
+        let io = InspectReader::new(io, |data| read += data.len() as u64);
+        let io = InspectWriter::new(io, |data| written += data.len() as u64);
+        let mut stats = match self {
+            Self::Send(path) => send::tree(io, path, max_entries).await,
+            Self::Receive(root) => receive::tree(io, root, caches, max_entries).await,
+        }?;
+        stats.control_bytes = read + written - stats.bytes;
+        Ok(stats)
     }
 }
 
@@ -178,6 +243,7 @@ impl Drop for Activity {
 
 pub(super) async fn accept(
     host: Native<'_>,
+    headers: &HeaderMap,
     bytes: &[u8],
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
@@ -209,8 +275,9 @@ pub(super) async fn accept(
         Direction::Upload => Endpoint::Receive(Target::pin(path).await?),
         Direction::Download => Endpoint::Send(path),
     };
+    let limit = batch_limit(headers);
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref(), limit).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -220,7 +287,14 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    Ok(http::upgrade_response(PROTOCOL, &[]))
+    if limit == MAX_ENTRIES {
+        Ok(http::upgrade_response(
+            PROTOCOL,
+            &[(BATCH_HEADER, HeaderValue::from(MAX_ENTRIES))],
+        ))
+    } else {
+        Ok(http::upgrade_response(PROTOCOL, &[]))
+    }
 }
 
 fn request(
@@ -229,11 +303,15 @@ fn request(
 ) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
     let path = files::target_address(remote.to_owned())?;
     let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-    Ok(hyper::Request::post(ROUTE)
+    let mut request = hyper::Request::post(ROUTE)
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    if supports_large_batches() {
+        request = request.header(BATCH_HEADER, MAX_ENTRIES);
+    }
+    Ok(request
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
 }
@@ -255,12 +333,13 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
+    let limit = batch_limit(response.headers());
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None).await
+    local.transfer(io, None, limit).await
 }
 
 impl IrohSession {
