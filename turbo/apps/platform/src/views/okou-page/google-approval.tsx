@@ -25,12 +25,13 @@ interface GoogleChoiceProps {
 }
 
 export function GoogleApprovalActions({
+  inline = false,
   choices,
   action,
   choose,
   busy,
   submitting,
-}: GoogleChoiceProps & { readonly busy: boolean }) {
+}: GoogleChoiceProps & { readonly busy: boolean; readonly inline?: boolean }) {
   const { t } = useTranslation();
   const once =
     choices.allow.label === "Allow once" ||
@@ -43,6 +44,7 @@ export function GoogleApprovalActions({
   const denying = submitting === choices.deny.value;
   return (
     <PermissionDecisionButtons
+      inline={inline}
       disabled={busy}
       pending={submitting ? (denying ? "deny" : "allow") : undefined}
       denyLabel={

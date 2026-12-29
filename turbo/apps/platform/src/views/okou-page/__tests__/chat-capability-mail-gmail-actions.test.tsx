@@ -606,9 +606,15 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   click(approve);
   await screen.findByText(/Couldn’t retrieve these files/u);
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
-  click(await findButton("Cancel"));
-  await screen.findByText("This request is closed.");
-  expect(screen.getByText("Allow once and continue")).toBeDisabled();
+  const group = screen.getByRole("group", { name: "Review permissions" });
+  expect(group).toContainElement(approve);
+  const cancel = await findButton("Cancel");
+  expect(group).toContainElement(cancel);
+  click(cancel);
+  await screen.findByText("Cancelled");
+  expect(screen.getByText("invoice #1.pdf")).toBeVisible();
+  expect(cancel).toBeDisabled();
+  expect(approve).toBeDisabled();
   expect(submitted).toBe(1);
 });
 

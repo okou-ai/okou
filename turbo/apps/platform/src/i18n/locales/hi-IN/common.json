@@ -2387,6 +2387,7 @@
       "alreadyAllowed": "पहले से ही अनुमति है",
       "block": "रोकें",
       "blocked": "रोका गया",
+      "cancelled": "रद्द किया गया",
       "checking": "अनुमति स्थिति की जाँच की जा रही है...",
       "connectorDenyTitle": "क्या {{connectorName}} में यह कार्रवाई रोकें?",
       "connectorTitle": "क्या Okou को {{connectorName}} इस्तेमाल करने दें?",

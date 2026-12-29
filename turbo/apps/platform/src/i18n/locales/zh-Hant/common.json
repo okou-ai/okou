@@ -2371,6 +2371,7 @@
       "alreadyAllowed": "已允許",
       "block": "禁止",
       "blocked": "已禁止",
+      "cancelled": "已取消",
       "checking": "正在檢查權限狀態…",
       "connectorDenyTitle": "禁止這項 {{connectorName}} 操作？",
       "connectorTitle": "允許 Okou 使用 {{connectorName}}？",
