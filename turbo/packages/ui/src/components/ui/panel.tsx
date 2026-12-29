@@ -146,10 +146,12 @@ type ControlProps = Omit<
   "children" | "size" | "variant" | "showTooltip" | "tooltipSide" | "type"
 > & {
   "aria-label": string;
+  showTooltip?: boolean;
 };
 
 export function PanelAction({
   children,
+  showTooltip = true,
   ...props
 }: ControlProps & { children: ReactNode }) {
   return (
@@ -158,7 +160,7 @@ export function PanelAction({
       type="button"
       variant="quiet"
       size="icon-sm"
-      showTooltip
+      showTooltip={showTooltip}
       tooltipSide="bottom"
       {...props}
     >

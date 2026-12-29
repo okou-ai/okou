@@ -24,8 +24,13 @@ export function ChatHeaderPanelHeader({
     <PanelHeader render={<div />} className="mac-window:[app-region:no-drag]">
       <span className="flex shrink-0 text-muted-foreground">{icon}</span>
       <PanelTitle className="flex-1">{title}</PanelTitle>
+      {/* Auto-focus lands on Close. The popover must receive the first Escape. */}
       <PanelControls
-        close={<PopoverClose render={<PanelClose aria-label={closeLabel} />} />}
+        close={
+          <PopoverClose
+            render={<PanelClose showTooltip={false} aria-label={closeLabel} />}
+          />
+        }
       />
     </PanelHeader>
   );
