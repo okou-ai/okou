@@ -365,3 +365,81 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
     },
   );
 });
+
+test("a Slides edit needs no Drive connection and resumes the approved deck, revision and page edits", async () => {
+  const actor = createBddApi(context).user();
+  await connectors.updateFeatureSwitches(actor, {
+    _googleSlidesOAuthRemediation: true,
+    _googleDriveOAuthRemediation: false,
+  });
+  const connectionId = await connectFiles(actor, slides);
+  const { id: threadId } = await createChatFilesBddApi(context).createThread(
+    actor,
+    { model: null },
+  );
+  const grant = { slug: slides, toolName: "update_presentation" };
+  const target = { ...grant, connectionId };
+  const args = {
+    presentationId: "existing-deck",
+    writeControl: { requiredRevisionId: "revision-1" },
+    requests: [{ createSlide: { objectId: "summary", insertionIndex: 1 } }],
+  };
+  await createRunConnectorSelectionHelper(context).withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      const pending = await accept(
+        mcp.tools({
+          headers,
+          body: {
+            ...target,
+            server: "slides",
+            action: "call",
+            arguments: args,
+          },
+        }),
+        [200],
+      );
+      if (pending.body.kind !== "approval" || pending.body.source !== "okou") {
+        throw new Error("Missing Slides tool grant");
+      }
+      const member = { authorization: "Bearer clerk-session" };
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      const query = { requestId: pending.body.requestId, threadId };
+      const form = await accept(
+        mcp.toolForm({ headers: member, query }),
+        [200],
+      );
+      if (!("token" in form.body)) {
+        throw new Error("Missing Slides form");
+      }
+      expect(form.body.payload.message).toContain(
+        "Allow Google Slides to use update_presentation",
+      );
+      await accept(
+        mcp.answerToolForm({
+          headers: member,
+          body: {
+            ...query,
+            token: form.body.token,
+            grant,
+            answer: { action: "accept", content: { duration: "1h" } },
+          },
+        }),
+        [200],
+      );
+      const ready = await accept(
+        mcp.tools({
+          headers,
+          body: { ...target, action: "resume", requestId: query.requestId },
+        }),
+        [200],
+      );
+      expect(ready.body).toMatchObject({ kind: "ready", arguments: args });
+    },
+  );
+});

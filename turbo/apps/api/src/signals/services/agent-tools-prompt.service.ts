@@ -53,7 +53,7 @@ function googleToolsGuidance(args: AgentToolsPromptInputs) {
     args.driveMcpOnly &&
       "For Drive agent tasks use only google-workspace-drive-mcp. Upload with --upload-file and contentMimeType, download with --output-file. Preserve the original format unless asked to convert. Resume once with the same file after approval. Drive may omit files ineligible for AI access. Refer users to Drive for revoking or reducing access, ownership transfers, restoring and permanently deleting files. Keep existing Drive workflow triggers on their original connection.",
     args.slidesMcpOnly &&
-      "For Slides agent tasks use only google-workspace-slides-mcp.",
+      "Use only google-workspace-slides-mcp to read or update a presentation by ID. An existing link needs no Drive search. Finding, creating or exporting a deck requires separate Drive access. If unavailable, ask for an existing link or have the user create the deck. Verify both selected accounts before creating a deck to edit. Do not switch accounts, share a file or create another copy to resolve a permission error.",
     (args.driveMcpOnly || args.slidesMcpOnly) &&
       "For each service requiring these tools, verify its selected account with okou mcp list --json and okou mcp list-tools <slug> --json. Never use REST, scripts or tokens as a fallback. Stop on missing access, refusal, unsupported operations or unknown outcomes.",
     args.driveMcpOnly &&

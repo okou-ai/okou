@@ -10,6 +10,7 @@ import {
 } from "@okouai/core/feature-switch";
 import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
 
+export const DRIVE_MCP_ENDPOINT = "https://drivemcp.googleapis.com/mcp/v1";
 export const DRIVE_MCP = "google-workspace-drive-mcp";
 export const SLIDES_MCP = "google-workspace-slides-mcp";
 
@@ -21,7 +22,7 @@ export function workspaceMcpService(slug: string) {
     case DRIVE_MCP: {
       return {
         label: "Google Drive",
-        endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+        endpoint: DRIVE_MCP_ENDPOINT,
       };
     }
     case SLIDES_MCP: {

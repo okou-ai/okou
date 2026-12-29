@@ -28,7 +28,8 @@ import {
 import { canForwardGmail } from "./google-workspace-access";
 import { encryptPersistentSecretValue } from "./crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
+import { callGmailMcp } from "./gmail-mcp";
+import { decodedResult, workspacePromptSchema } from "./google-workspace-mcp";
 import { gmailForwardAccess$ } from "./mail-draft.service";
 
 type Forward = Extract<ToolRequest, { action: "forward" }>;
@@ -137,7 +138,7 @@ function googleConfirmation(
   server: string,
   account: string,
 ) {
-  const challenge = gmailPromptSchema.safeParse(result);
+  const challenge = workspacePromptSchema.safeParse(result);
   if (!challenge.success) {
     return null;
   }

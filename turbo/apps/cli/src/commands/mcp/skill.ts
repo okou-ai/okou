@@ -1,8 +1,48 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { truncateUtf16Safe } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
+import { isWorkspaceRoute } from "../connector/workspace-guidance";
 import { listConnectorTools } from "./list-tools";
 import { selectMcpAccountRoutes } from "./run-connectors";
+
+function fileServiceGuidance(
+  slug: string,
+  tools: Awaited<ReturnType<typeof listConnectorTools>>,
+) {
+  const names = new Set(
+    tools.map((tool) => {
+      return tool.name;
+    }),
+  );
+  const lines: string[] = [];
+  if (slug === "google-workspace-slides-mcp") {
+    lines.push(
+      "Use the presentation ID from the user's link. Finding, creating and exporting a deck require separate Drive access. Check each account. If search is unavailable, ask for a link. Keep thumbnail URLs private.",
+    );
+    if (names.has("read_presentation"))
+      lines.push(
+        "Read only needed fields with read_presentation. Include revisionId and slides.objectId for edits. Use page IDs from the response.",
+      );
+    if (names.has("update_presentation"))
+      lines.push(
+        "Use update_presentation with presentationId, requests and writeControl.requiredRevisionId when available. Use --input-file for large edits. On version conflict, reread and review the edit before retrying.",
+      );
+  } else if (slug === "google-workspace-drive-mcp") {
+    if (names.has("create_file"))
+      lines.push(
+        'For a new blank Slides deck, verify the intended Drive and Slides accounts. Use create_file with {"title":"<title>","contentMimeType":"application/vnd.google-apps.presentation"} and no upload. Use the returned id as presentationId. If editing fails, keep the original link and avoid duplicates.',
+      );
+    if (names.has("download_file_content"))
+      lines.push(
+        "Use download_file_content with fileId and --output-file to a new path. For a Google editor file specify exportMimeType to avoid a default text export.",
+      );
+  } else return [];
+  lines.push(
+    "For approvals share the exact link and wait. Resume once with --elicitation-id and any original file options. Omit --input and --input-file. Stop on refusal, missing access or uncertain results. Never fall back to REST or another account.",
+    "",
+  );
+  return lines;
+}
 
 export async function generateMcpSkill(slug: string) {
   // Skill lookup accepts only exact slugs, never MCP display names.
@@ -10,7 +50,8 @@ export async function generateMcpSkill(slug: string) {
     return route.slug === slug && route.runtimeAvailable;
   });
   if (!routes.length) return;
-  const tools = await listConnectorTools(selectMcpAccountRoutes(routes, slug));
+  const selected = selectMcpAccountRoutes(routes, slug);
+  const tools = await listConnectorTools(selected);
   const lines = [
     `# MCP tools for ${slug}`,
     "",
@@ -18,6 +59,13 @@ export async function generateMcpSkill(slug: string) {
     `Call a tool with \`okou mcp call ${slug} TOOL --input '{}' --json\`. Replace TOOL and {} with the tool name and its JSON arguments.`,
     "Use `--server ID` to disambiguate tools with the same name.",
     "",
+    ...(selected.every((route) => {
+      return (
+        isWorkspaceRoute(route, slug) && route.toolPermissions !== undefined
+      );
+    })
+      ? fileServiceGuidance(slug, tools)
+      : []),
     ...(isGmailConnector(slug) &&
     tools.some((tool) => {
       return (

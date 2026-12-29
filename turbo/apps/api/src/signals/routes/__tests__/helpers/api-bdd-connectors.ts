@@ -1170,6 +1170,11 @@ export function mockGoogleDriveConnectorOAuth(
 ): GoogleDriveConnectorOAuthRecorder {
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "google-user-client-id");
+  mockOptionalEnv(
+    "GOOGLE_USER_OAUTH_CLIENT_SECRET",
+    "google-user-client-secret",
+  );
   const recorded: GoogleDriveConnectorOAuthRecorder = { refreshBodies: [] };
 
   server.use(

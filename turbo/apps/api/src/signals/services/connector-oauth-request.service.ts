@@ -26,14 +26,17 @@ type OAuthMethod = Pick<
 >;
 
 // Grants and attempts created before client binding used the catalog client.
-export function isOriginalGmailOAuthClient(clientId: string | null) {
+export function isOriginalGoogleOAuthClient(clientId: string | null) {
   return (
     clientId === null || clientId === optionalEnv("GOOGLE_OAUTH_CLIENT_ID")
   );
 }
 
-// Only new consent selects by rollout. Keep the catalog contract intact,
-// including the dedicated Gmail MCP connector and all other Google services.
+export function isGoogleUserConnector(slug: string) {
+  return slug === "gmail" || slug === "google-drive";
+}
+
+// Only new consent selects by rollout. The MCP grants always use the catalog client.
 export function startConnectorOAuthClient(
   runtime: OAuthMethod,
   features: FeatureSwitchContext | undefined,
@@ -42,10 +45,11 @@ export function startConnectorOAuthClient(
   if (!client) {
     return undefined;
   }
-  const gmail =
-    runtime.connectorSlug === "gmail" && runtime.authMethodId === "oauth";
+  const userConnector =
+    isGoogleUserConnector(runtime.connectorSlug) &&
+    runtime.authMethodId === "oauth";
   const useUserClient =
-    gmail &&
+    userConnector &&
     features &&
     isFeatureEnabled(googleRemediationSwitch(runtime.connectorSlug), features);
   const authClient = resolveConnectorAuthClient(
@@ -56,10 +60,10 @@ export function startConnectorOAuthClient(
     return undefined;
   }
   const oauthClientId =
-    gmail && authClient.clientRegistration === "static"
+    userConnector && authClient.clientRegistration === "static"
       ? authClient.clientId
       : null;
-  if (useUserClient && isOriginalGmailOAuthClient(oauthClientId)) {
+  if (useUserClient && isOriginalGoogleOAuthClient(oauthClientId)) {
     return undefined;
   }
   return { authClient, oauthClientId };
@@ -76,9 +80,9 @@ export function resolveConnectorOAuthClient(
     return undefined;
   }
   const useUserClient =
-    runtime.connectorSlug === "gmail" &&
+    isGoogleUserConnector(runtime.connectorSlug) &&
     runtime.authMethodId === "oauth" &&
-    !isOriginalGmailOAuthClient(oauthClientId);
+    !isOriginalGoogleOAuthClient(oauthClientId);
   const resolved = resolveConnectorAuthClient(
     useUserClient ? googleUserClient : client,
     optionalEnv,

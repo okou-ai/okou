@@ -299,9 +299,11 @@
     "googleDrive": {
       "connect": "Verbinden Sie Google Drive",
       "conversionUnconfirmed": "Die Google-Konvertierung konnte nicht bestätigt werden. Prüfe Drive vor einem erneuten Versuch.",
+      "largeFileAccess": "Für diese Datei ist eine separate Verbindung zu Google Drive erforderlich. Verwende für den Upload dasselbe Google-Konto.",
       "openDocs": "In Google Docs öffnen",
       "openSheets": "In Google Sheets öffnen",
       "openSlides": "In Google Slides öffnen",
+      "pickerAccess": "Verbinde Google Drive, um Dateien aus diesem Konto auszuwählen.",
       "reconnect": "Google Drive erneut verbinden",
       "synced": "Mit Google Drive synchronisiert",
       "syncedFiles_one": "Mit Google Drive synchronisiert",

@@ -85,7 +85,7 @@ import {
 import { delay } from "signal-timers";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
+import { isOriginalGoogleOAuthClient } from "./connector-oauth-request.service";
 import {
   pgBooleanDecoder,
   pgTextDecoder,
@@ -260,7 +260,7 @@ function canUseGmailMcp(connection: MailConnection) {
   return (
     connection.connectorSlug === "google-gmail-mcp" ||
     (connection.connectorSlug === "gmail" &&
-      isOriginalGmailOAuthClient(connection.oauthClientId))
+      isOriginalGoogleOAuthClient(connection.oauthClientId))
   );
 }
 
