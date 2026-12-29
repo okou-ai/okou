@@ -44,7 +44,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             assertTrue(state.value.directoryRefreshing)
             assertNull(state.value.setup?.initialHostIds)
             runStep { baseline.complete(listOf(existing, empty)) }
-            assertEquals(1, state.value.linkedComputerCount)
             assertTrue(state.value.newComputers.isEmpty())
             val reordered = existing.copy(connections = existing.connections.reversed())
             h.service.listDevicesHandler = { listOf(sharedDevice(), reordered, empty) }
@@ -56,7 +55,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             h.service.listDevicesHandler = { listOf(expanded, other, sharedDevice(), empty) }
             invalidateDevices(h)
             assertEquals(listOf(expanded, other), state.value.newComputers)
-            assertEquals(2, state.value.linkedComputerCount)
             assertFalse("host-shared" in h.service.hostCalls)
             h.model.foregroundChanged(false)
             h.service.listDevicesHandler = { listOf(existing, other) }

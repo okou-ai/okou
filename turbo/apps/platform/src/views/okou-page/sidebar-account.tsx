@@ -48,6 +48,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import type { AccountAction } from "../../signals/okou-page/nav.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
+  openDefaultSettings$,
   openSettingsDialogAt$,
   type SettingsSection,
 } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -581,6 +582,7 @@ export function useAccountActions(
   onAccountAction?: (action: AccountAction) => void,
 ) {
   const openSettings = useSet(openSettingsDialogAt$);
+  const openDefaultSettings = useSet(openDefaultSettings$);
   const pageSignal = useGet(pageSignal$);
   const openAccountSettings = useSet(openClerkAccountSettings$);
   const openClerkAddAccount = useSet(openClerkAddAccount$);
@@ -637,7 +639,7 @@ export function useAccountActions(
   };
 
   const handleOpenSettings = () => {
-    openSettingsSection("preference");
+    detach(openDefaultSettings(pageSignal), Reason.DomCallback);
   };
 
   const handleOpenCreditBalance = () => {

@@ -23,15 +23,17 @@ export const acceptMembershipRequest$ = command(
     args: MembershipRequestArgs,
     signal: AbortSignal,
   ): Promise<
-    | MembershipRequestResult
-    | { readonly kind: "member_limit_reached"; readonly limit: number | null }
+    MembershipRequestResult | { readonly kind: "member_limit_reached" }
   > => {
     if (args.role !== "admin") {
       return { kind: "forbidden" };
     }
-    const policy = await set(syncOrgMemberLimit$, args.orgId, signal, {
-      invite: "direct",
-    });
+    const policy = await set(
+      syncOrgMemberLimit$,
+      args.orgId,
+      signal,
+      "invitation",
+    );
     signal.throwIfAborted();
     if (!policy) {
       return { kind: "forbidden" };
@@ -43,7 +45,7 @@ export const acceptMembershipRequest$ = command(
     signal.throwIfAborted();
     if (!result.ok) {
       return result.memberLimitReached
-        ? { kind: "member_limit_reached", limit: policy.limit }
+        ? { kind: "member_limit_reached" }
         : { kind: "clerk_failed" };
     }
     return { kind: "ok" };

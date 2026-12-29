@@ -5,7 +5,7 @@
 Run the transcript behind [floating app bars](../shared/layout-and-navigation.md#app-bars)
 and the [composer](composer.md#input-layout). Switch to opaque chrome during
 [share selection](sharing.md#conversation-sharing). Top-align short history.
-Center history within the [conversation width cap](../shared/components.md#tool-directories-and-actions).
+Center history within the [conversation width cap](../shared/layout-and-navigation.md#window-and-pane-rules).
 Use `20` side margins, `24` between turns and `8` between messages from the
 same speaker.
 
@@ -24,8 +24,11 @@ same speaker.
 
 Center the `56`-unit Okou avatar above a single greeting heading with no
 supporting text. Choose anew from seven phrases without a first name or
-sixteen with one. Preserve native spacing, punctuation, mixed scripts and
-bidirectional wrapping through the [greeting animation](../shared/motion.md#shared-rhythmic-timings-and-clocks).
+sixteen with one. Preserve native spacing, punctuation, mixed scripts, and
+bidirectional wrapping while each locale-segmented word unit animates in over
+`720ms` (`(0.22, 1, 0.36, 1)`) starting `70ms` apart (stagger span capped at
+`560ms` above 8 segments) on one shared clock, settling immediately under
+[reduced motion](../shared/motion.md#continuity-and-reduced-motion).
 Keep the editor available independently of history.
 
 **Android** starts history `24dp` below the bar. Hide the whole greeting if
@@ -89,9 +92,9 @@ changes. Use the catalog name or identifier and group built-in defaults as `Okou
 
 ## Structured feedback and inline references
 
-Keep saved names literal and selectable in prose and quote notes. Use
-[inline references](../shared/foundations.md#inline-references) for appearance,
-wrapping and tap targets. Preserve identity even for identical names or offline
+Keep saved names literal and selectable in prose and quote notes. Follow
+[Inline references](#inline-references) below for appearance, wrapping, and tap
+targets. Preserve identity even for identical names or offline
 computers. Reading a snapshot never starts a session, runs a workflow or
 requests access. Unavailable snapshots stay readable. Leave templates,
 paths, skills and unbound lookalikes as text. Return from a linked item to
@@ -127,6 +130,52 @@ text under Find highlights. On iOS use `Quoted from <title>` for forwarded
 chats, `Feedback on email draft` or `Feedback on sent email` for mail and
 `Quoted passage` / `Quoted passages` for replies and artifacts.
 
+### Inline references
+
+In [composer text](composer-tools.md#at-sign-mention-suggestions) and user
+messages, inline references stay inline on the surrounding paragraph baseline
+without breaking selection or Find, and never trigger network calls or
+navigation until tapped. In drafts on both platforms and sent messages on
+Android, join the computer name and saved Chrome profile names with `" · "` in
+selection order.
+
+- **Android (composer and sent messages):** Keep the localized type and name on
+  the surrounding baseline in Medium weight, using a dedicated `16/24sp`
+  user-message body role (`0` tracking, distinct from `17sp` `bodyLarge`)
+  throughout the message editor, send transition, and ordinary user bubble
+  (including comments on quotes) so inserting or removing a reference never
+  resizes the line (preserving smaller roles in compact previews). Center a
+  decorative outlined symbol at `1.125×` the actual scaled local font size
+  (`18dp` at default `16sp`) within the existing line. At default size leave
+  about `3dp` on each side of the symbol and `6dp` on each side of the short
+  `1dp` vertical rule (`32%` `Primary`) between type and name, centered in their
+  respective gaps. Above `1.3×` font scale, use the natural width of the
+  enlarged spaces without extra padding so short labels still fit with
+  punctuation. Keep a thin space after the name in the editor and before
+  following content, omitting it when the reference ends a paragraph in a sent
+  message so it cannot wrap onto an empty colored line (all spacing is visual
+  only). Draw a rounded accent wash behind the occupied text on each line
+  (`PrimaryContainer` with `OnPrimaryContainer` for the symbol, type, and name)
+  with no outer stroke—at default size a `21dp` band within the `24dp` line and
+  `4dp` corners, scaling with text while keeping space between lines clear and
+  drawing native text selection above it. Decorations never increase line height
+  or add an accessibility stop. Move short references to a fresh line together
+  when possible; start a leading reference on the first line even at `200%`;
+  keep the type with the start of a longer name while letting the full name or
+  path wrap; allow a break after the reference; announce type and name once; and
+  keep copy, selection, and Find free of decorative marks. In a sent message or
+  note, taps open addresses and available chats, projects, artifacts, and
+  computers by their bound identity.
+- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
+  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
+  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
+  label or vertical rule). Show workspace files and folders by path without a
+  leading `@`. In sent messages and quote notes, use Medium text on a `muted`
+  fill without an icon, type label, vertical rule, or Chrome profiles. Prefix
+  workspace files and computers with `@` and skills with `/`. Taps open
+  `http`/`https` links, chats, and projects by their bound identity. Display
+  other saved snapshots inline.
+
 ### Voice messages
 
 Play [voice clips](composer.md#voice-clips) in document order. Load private
@@ -156,8 +205,10 @@ marked copy cannot be identified, show the filename alone without actions
 and exclude the message from link sharing. On access loss hide staged images
 in both message and viewer until access returns.
 
-- **Android** places a `GIF` badge `8dp` from bottom-start on animations and
-  announces `Animated image` with the image. Keep a failed standalone tile
+- **Android** places a `GIF` badge (`92%` `SecondaryContainer` /
+  `OnSecondaryContainer`, `4`-unit corners) `8dp` from bottom-start on
+  animations and announces `Animated image` with the image. Keep a failed
+  standalone tile
   with a centered `refresh-cw` labelled `Try again`. The rest still opens the
   [viewer](media-viewers.md#image-viewer). Stacks remain one control. Viewing
   an image, even by swiping, restores its thumbnail on return. Keep healthy
@@ -177,17 +228,35 @@ history and saved position immediately and show the access-lost state.
 Omission of a hidden chat from a list alone does not imply deletion.
 
 Follow arrivals at the end. Hold the reading position while scrolled up,
-selecting or using a menu. Follow [streaming](../shared/motion.md#streaming)
-and [live transcript motion](../shared/motion.md#live-transcript-motion).
-Direct links, notifications and search targets take priority over saved
-positions.
+selecting, or using a menu. Publish streamed text at most every `120ms` on both
+platforms, always finishing and showing any started layout pass while the
+transcript follows growth directly without its own animation. At the end of a
+settled transcript, new sends, replies, triggers, activity, and completion rows
+enter smoothly (on Android, `150ms` decelerating with a `10dp` upward lift;
+`200ms` standard easing for existing rows shifting to make room outside
+streaming; direct placement during streaming, initial open, chat switch, resume,
+resize, or reduced motion). Keep the Okou avatar steady when an activity row
+hands off to the first reply; opening or closing earlier turn work unfolds under
+its summary with `disclosure` motion while the summary stays anchored, snapping
+under reduced motion. Direct links, notifications, and search targets take
+priority over saved positions.
+
+Conversation first-read skeletons follow
+[shared skeleton shimmer](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
+and show two exchanges `24` apart: trailing `40`-tall user bubbles (`60%` /
+`45%` wide, `14` corners) and reply blocks under a `28` avatar block (`8`
+corners) with `16`-tall text bars (`8` corners, `8` gaps).
 
 - **Android** restores the last visible message and offset for recent chats per
   account and workspace. Open at latest when no position remains or after
   reaching the end. Center a fitting target or top-align a tall one. Highlight
   for about `2s` in `SecondaryContainer` with `2dp` outset and `4dp` corners.
-  Move accessibility focus without scrolling again. Use the [conversation skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry).
-  On repeated refresh failure offer `Retry` once in a Snackbar over history.
+  Move accessibility focus without scrolling again. Show the shared top
+  progress bar (`Syncing messages…`) when refreshing stale history (ten minutes
+  or older) or immediately on a third consecutive sync failure, omitting a
+  freshness-only bar when active send, queue, processing, reply, or recovery UI
+  is already displayed. On repeated refresh failure offer `Retry` once in a
+  Snackbar over history.
 - **iOS** restores position during the session. Cold starts open at latest
   unless targeting a message. Show the destination on the first frame and
   keep text below a reloading HTML preview steady at the same width.
@@ -195,9 +264,12 @@ positions.
 ### Reading jump
 
 Place one centered [floating control](../shared/components.md#floating-controls)
-with `arrow-down` above the composer when away from the end. Follow
-[jump motion](../shared/motion.md#in-place-transitions) or return with the
-[sent message](../shared/motion.md#sending-a-message). Hide the control at
+(no edge or amber ring on Android)
+with `arrow-down` above the composer when away from the end. On Android, glide
+to the end over `250ms` (`transition`), starting one screen above the end from
+more than eight rows back so a long chat does not rush past; on iOS, use native
+animated scrolling (jumping immediately under Reduce Motion), or return with the
+[sent message](drafts-and-delivery.md#sending-a-message). Hide the control at
 the bottom and under an open Android [suggestion panel](composer-tools.md#suggestion-panel).
 
 On Android leave `8dp` above the composer or Snackbar. Fade and scale from
@@ -264,8 +336,10 @@ roughly every `15s`. Move activity below a new instruction while leaving the
 previous turn's summary above it. See [Queue and Stop](drafts-and-delivery.md#queue-and-stop)
 for interruption and recovery.
 
-Use `Waiting in queue…` or `Thinking…` when a summary is missing. Keep the
-thinking mark in both states. Pause phrase rotation for VoiceOver. On Android
+Show `Waiting in queue…` while queued and `Thinking…` while running without
+a summary. Localize these labels and preserve the original summary text.
+Use the same text for screen readers. Keep the thinking mark in both states.
+Pause phrase rotation for VoiceOver. On Android
 use a `16dp` icon slot, `8dp` gaps, a single muted `bodyMedium` line at least
 `24dp` high and `24dp` optical clearance between the final row and composer.
 Cycle amber/coral, coral/pink, blue/light blue and teal/lime with a `1.44s`
@@ -343,9 +417,13 @@ Order tonal actions as model switch, retry or continuation, then reset, with
 ## Reply actions
 
 Align one compact row with the prose at the end of each turn with available
-actions. Omit it during share selection. Use `16`-unit icons and the
-[compact touch targets](../shared/foundations.md#spacing-shape-and-accessibility)
-and [toolbar colors](../shared/foundations.md#color-exceptions). After a
+actions. Omit it during share selection. Use `16`-unit icons at a `32`-unit
+horizontal pitch (preserving `48dp` vertical touch-target expansion on Android
+and `36pt` tall × `44pt` wide inline targets on iOS per
+[accessibility targets](../shared/foundations.md#spacing-shape-and-accessibility)).
+Style icons and Credit usage in `Placeholder` (`gray-600`) at rest; checked
+rating toggles use `OnSecondaryContainer` on `SecondaryContainer`, preserving
+color during navigation or reads and dimming when saving or failed. After a
 successful copy, change `copy` to `check` for the [confirmation interval](../shared/motion.md#shared-rhythmic-timings-and-clocks).
 A [share link for a reply](sharing.md#single-reply) includes the saved reply
 and any eligible prompts that led to it.
@@ -446,8 +524,9 @@ Combine built-in defaults and presets under `Okou`.
 - Compare a saved position, a search hit and a live reply. Check jump labels
   and access loss. After `Mark as unread`, view a newer reply before leaving
   the chat and check the unread dot on each platform.
-- Follow an active turn through another instruction, completion, failure or
-  pause. Check avatar visibility settings and reduced motion.
+- In a non-English chat, compare the visible and spoken status from queueing
+  through the first summary. Follow another instruction through completion,
+  failure or pause. Check avatar visibility settings and reduced motion.
 - Check same-name references, annotated files and voice playback through
   interruption and return. Verify original images stay private.
 - Compare a historical failure with the latest one. Keep the user's draft

@@ -44,12 +44,36 @@ pub enum SessionArchiveError {
     Io(#[from] io::Error),
 }
 
+/// The exact check that failed while opening a selected file in ext4.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionOpenReason {
+    InvalidPath,
+    LookupFailed,
+    Missing,
+    NotRegular,
+    Empty,
+    TooLarge,
+    OpenFailed,
+    MetadataChanged,
+}
+
+/// Content-free details of a failed Session file check.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionOpenFailure {
+    /// Static role of the selected file, either `main` or `wal`.
+    pub file_role: &'static str,
+    /// Validation or I/O operation that rejected the file.
+    pub reason: SessionOpenReason,
+}
+
 /// Preserve the operation separately from the potentially sensitive error detail.
 #[derive(Debug, Error)]
 #[error("{step}: {source}")]
 pub struct SessionExtractionError {
     /// Static operation name, independent of the selected Session or image path.
     pub step: &'static str,
+    /// Present only when verifying the main file or its optional sidecar.
+    pub open_failure: Option<SessionOpenFailure>,
     /// Original validation, capacity or I/O failure.
     pub source: SessionArchiveError,
 }

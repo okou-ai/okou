@@ -50,10 +50,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
                         unreadAt = emptyMap(),
                     ),
             )
-        mountHub(model, chatsState = chatsState, computerLimit = { 5 }, isWorkspaceAdmin = true)
+        mountHub(model, chatsState = chatsState, isWorkspaceAdmin = true)
         compose.waitForIdle()
         // iOS order: the person's computers, those shared with them, then the cloud card.
-        text("1 / 5").assertIsDisplayed()
         tag("computers-directory").performScrollToNode(hasTestTag("cloud-active-chat-chat-active"))
         val shared = tag(computerRowKey("dev-shared")).bounds()
         val cloud = tag("cloud-computers-section").bounds()
@@ -93,7 +92,6 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         mountHub(
             computers = model,
             actionsEnabled = { ready.value },
-            computerLimit = { if (ready.value) 1 else null },
         )
         scrollDirectory(hasText("Connect a computer"))
         text("Connect a computer").assertIsNotEnabled()
@@ -105,7 +103,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         text("Connect").assertIsNotEnabled()
         onIdle { ready.value = true }
         text("Connect").assertEnabledAndClick()
-        partialText("You’ve reached the computer limit").assertIsDisplayed()
+        text("Check connection").assertIsDisplayed()
     }
 
     @Test

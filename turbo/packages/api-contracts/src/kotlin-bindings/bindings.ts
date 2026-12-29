@@ -1136,6 +1136,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: feedContract.updateSources,
   },
   {
+    name: "forYouReflection",
+    response: "ForYouReflection",
+    route: feedContract.reflection,
+  },
+  {
     name: "forYouSummary",
     response: "ForYouSummary",
     querySchema: object({}),
@@ -3053,6 +3058,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateForYouSources",
     schema: feedContract.updateSources.body,
     direction: "input",
+  },
+  {
+    name: "ForYouReflection",
+    schema: feedContract.reflection.responses[200],
+    direction: "output",
   },
   {
     name: "ForYouSummary",

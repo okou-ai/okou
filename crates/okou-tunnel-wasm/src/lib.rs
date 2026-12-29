@@ -91,6 +91,16 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
+// Only recognize exact close frames emitted by the Node. Peer text is untrusted.
+#[cfg(any(target_arch = "wasm32", test))]
+fn application_close_cause(code: u64, reason: &[u8]) -> &'static str {
+    match (code, reason) {
+        (0, b"publication_withdrawn") => "publication_withdrawn",
+        (403, b"shutdown") => "node_shutdown",
+        _ => "peer_closed",
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm_client {
     use std::str::FromStr;
@@ -98,7 +108,8 @@ mod wasm_client {
 
     use futures_util::lock::Mutex;
     use iroh::endpoint::{
-        Connection, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
+        Connection, ConnectionError, QuicTransportConfig, ReadError, RecvStream, SendStream,
+        VarInt, presets,
     };
     use iroh::{
         Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr, Watcher,
@@ -115,6 +126,23 @@ mod wasm_client {
 
     fn js_err(message: impl std::fmt::Display) -> JsValue {
         JsValue::from_str(&message.to_string())
+    }
+
+    // Display collapses all ConnectionLost variants to the same string. Keep the
+    // category on this read instead of waiting for the connection to close.
+    fn read_error_cause(error: ReadError) -> &'static str {
+        match error {
+            ReadError::ConnectionLost(ConnectionError::ApplicationClosed(close)) => {
+                super::application_close_cause(close.error_code.into_inner(), &close.reason)
+            }
+            ReadError::ConnectionLost(ConnectionError::TimedOut) => "timeout",
+            ReadError::ConnectionLost(ConnectionError::LocallyClosed) => "local_close",
+            ReadError::ConnectionLost(ConnectionError::Reset) => "connection_reset",
+            ReadError::ConnectionLost(_) => "connection_lost",
+            ReadError::Reset(_) => "stream_reset",
+            ReadError::ClosedStream => "closed_stream",
+            ReadError::ZeroRttRejected => "zero_rtt_rejected",
+        }
     }
 
     /// A native QUIC bidirectional stream opened on a [`WasmIrohConnection`].
@@ -140,7 +168,7 @@ mod wasm_client {
                 .cancel
                 .run_until_cancelled(recv.read(&mut buf))
                 .await
-                .ok_or_else(|| js_err("stream reset"))?
+                .ok_or_else(|| js_err("iroh-wasm stream read error: local_reset"))?
             {
                 Ok(Some(0)) => Ok(Some(Uint8Array::new_with_length(0))),
                 Ok(Some(n)) => {
@@ -153,7 +181,10 @@ mod wasm_client {
                 }
                 Err(err) => {
                     *guard = None;
-                    Err(js_err(format!("iroh-wasm stream read error: {err}")))
+                    let cause = read_error_cause(err);
+                    Err(JsValue::from_str(&format!(
+                        "iroh-wasm stream read error: {cause}"
+                    )))
                 }
             }
         }
@@ -347,6 +378,23 @@ mod wasm_client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_withdrawal_and_shutdown_from_arbitrary_peer_closes() {
+        assert_eq!(
+            application_close_cause(0, b"publication_withdrawn"),
+            "publication_withdrawn"
+        );
+        assert_eq!(application_close_cause(403, b"shutdown"), "node_shutdown");
+        assert_eq!(
+            application_close_cause(403, b"publication_withdrawn"),
+            "peer_closed"
+        );
+        assert_eq!(
+            application_close_cause(0, b"publication_withdrawn: private detail"),
+            "peer_closed"
+        );
+    }
 
     #[test]
     fn validates_https_relays_and_blocks_n0_plaintext_and_userinfo() {

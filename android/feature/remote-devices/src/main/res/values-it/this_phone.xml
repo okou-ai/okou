@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">Questo telefono</string>
     <string name="phone_local_name">%1$s · Questo telefono</string>
-    <string name="phone_quota_included">%1$d / %2$d · include questo telefono</string>
     <string name="phone_entry">Connetti questo telefono</string>
     <string name="phone_start">Connetti</string>
     <string name="phone_stop">Disconnetti</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">Disconnessione alle %1$s</string>
     <string name="phone_count">Connessioni attive</string>
     <string name="phone_start_title">Connetti questo telefono</string>
-    <string name="phone_first">La prima connessione occupa 1 posto per i dispositivi. Gli agenti devono comunque ottenere un’autorizzazione separata per accedere al telefono.</string>
+    <string name="phone_first">Gli agenti devono comunque ottenere un’autorizzazione separata per accedere al telefono.</string>
     <string name="phone_background">Okou rimane attivo in background quando cambi app o blocchi lo schermo.</string>
     <string name="phone_handlers">Solo le cartelle aggiunte sono accessibili. La rete locale non è ancora disponibile.</string>
     <string name="phone_files">Accesso ai file</string>
@@ -57,10 +56,10 @@
     <string name="phone_files_different">Seleziona la cartella originale per ripristinare l’accesso.</string>
     <string name="phone_files_error">Impossibile accedere alla cartella. Riprova.</string>
     <string name="phone_files_read_failed">Impossibile caricare le cartelle</string>
-    <string name="phone_slot">Il dispositivo occupa ancora 1 posto. Tocca “%1$s” per liberarlo.</string>
+    <string name="phone_linked">Questo telefono è ancora collegato. %1$s</string>
     <string name="phone_unlink">Dissocia</string>
     <string name="phone_unlink_title">Dissociare %1$s?</string>
-    <string name="phone_unlink_body">L’accesso remoto verrà interrotto e il telefono verrà rimosso dall’elenco dei computer. Il posto si libererà alla conferma della rimozione.</string>
+    <string name="phone_unlink_body">L’accesso remoto verrà interrotto e il telefono verrà rimosso dall’elenco dei computer.</string>
     <string name="phone_unlink_failed">Impossibile confermare la rimozione. Controlla la connessione e riprova.</string>
     <string name="phone_cleanup_failed">Impossibile cancellare il collegamento salvato su questo telefono. Riprova.</string>
     <string name="phone_no_background">Per l’uso in background è necessaria una notifica visibile. Consenti le notifiche nelle impostazioni o rimani nell’app.</string>
@@ -70,8 +69,7 @@
     <string name="phone_pause_note">L’accesso è in pausa. Alla ripresa l’orario di fine rimarrà invariato.</string>
     <string name="phone_expired">La sessione è terminata automaticamente.</string>
     <string name="phone_storage">Impossibile leggere l’associazione. Riprova.</string>
-    <string name="phone_corrupt">L’associazione è danneggiata. La dissociazione elimina solo il record locale. Rimuovi il vecchio dispositivo dall’elenco dei computer per liberare il posto.</string>
-    <string name="phone_limit">Non ci sono posti disponibili. Rimuovi prima un altro dispositivo.</string>
+    <string name="phone_corrupt">L’associazione è danneggiata. La dissociazione elimina solo il record locale.</string>
     <string name="phone_upgrade">Aggiorna Okou per connetterti.</string>
     <string name="phone_sign_in">Accedi di nuovo per connetterti.</string>
     <string name="phone_denied">Non hai il permesso di connettere questo telefono.</string>

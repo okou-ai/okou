@@ -288,6 +288,21 @@ const handleOrganizationDeletedWebhook$ = command(
   },
 );
 
+const releaseObservedMembershipLimit$ = command(
+  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
+    const orgId = eventDataId(data);
+    const observedClerkLimit = numberPropertyOf(
+      data,
+      "max_allowed_memberships",
+    );
+    if (orgId && observedClerkLimit !== undefined && observedClerkLimit > 0) {
+      await set(syncOrgMemberLimit$, orgId, signal, "observed");
+      signal.throwIfAborted();
+    }
+    return okResponse();
+  },
+);
+
 const handleOrganizationCreatedWebhook$ = command(
   async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
     const orgId = eventDataId(data);
@@ -335,41 +350,15 @@ const handleOrganizationCreatedWebhook$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const membershipLimit = await settle(
-      set(syncOrgMemberLimit$, orgId, signal),
-      signal,
+    const billingError = retryableErrorResponse(
+      customer,
+      "organization.created billing customer provisioning failed",
+      { orgId },
+      "Workspace billing customer could not be provisioned",
     );
-    signal.throwIfAborted();
     return (
-      retryableErrorResponse(
-        customer,
-        "organization.created billing customer provisioning failed",
-        { orgId },
-        "Workspace billing customer could not be provisioned",
-      ) ??
-      retryableErrorResponse(
-        membershipLimit,
-        "organization.created membership limit provisioning failed",
-        { orgId },
-        "Workspace membership limit could not be provisioned",
-      ) ??
-      okResponse()
+      billingError ?? (await set(releaseObservedMembershipLimit$, data, signal))
     );
-  },
-);
-
-const handleOrganizationUpdatedWebhook$ = command(
-  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
-    const orgId = eventDataId(data);
-    const observedClerkLimit = numberPropertyOf(
-      data,
-      "max_allowed_memberships",
-    );
-    if (orgId && observedClerkLimit !== undefined) {
-      await set(syncOrgMemberLimit$, orgId, signal, { observedClerkLimit });
-      signal.throwIfAborted();
-    }
-    return okResponse();
   },
 );
 
@@ -504,7 +493,7 @@ const postClerkWebhook$ = command(
     }
 
     if (event.type === "organization.updated") {
-      return await set(handleOrganizationUpdatedWebhook$, event.data, signal);
+      return await set(releaseObservedMembershipLimit$, event.data, signal);
     }
 
     if (event.type === "organizationInvitation.accepted") {

@@ -43,6 +43,7 @@ import {
   findButton,
   promptEvent,
   publishRunUpdate,
+  revokedInputEvent,
 } from "./chat-run-test-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -612,12 +613,17 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   click(approve);
   await screen.findByText(/Couldn’t retrieve these files/u);
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
-  click(await findButton("Cancel"));
-  const closed = await screen.findByText("This request is closed.");
-  expect(closed).toHaveRole("status");
+  const group = screen.getByRole("group", { name: "Review permissions" });
+  expect(group).toContainElement(approve);
+  const cancel = await findButton("Cancel");
+  expect(group).toContainElement(cancel);
+  click(cancel);
+  const cancelled = await screen.findByText("Cancelled");
+  expect(cancelled).toHaveRole("status");
   expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
-  expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
-  expect(screen.getByText("Allow once and continue")).toBeDisabled();
+  expect(screen.getByText("invoice #1.pdf")).toBeVisible();
+  expect(cancel).toBeDisabled();
+  expect(approve).toBeDisabled();
   expect(submitted).toBe(1);
 });
 
@@ -800,6 +806,35 @@ test("a restored approval receipt does not offer another upload or a permanent p
   await screen.findByText("Files submitted for one run.");
   const filename = await screen.findByText(/private.pdf/u);
   expect(filename.closest("a,button")).toBeNull();
+});
+
+test("a revoked Gmail attachment request shows a closed receipt with its original files", async () => {
+  const sourceEventId = crypto.randomUUID();
+  const events = completedConversation(attachmentRequest);
+  installCapabilityChat({
+    events: [
+      events[0]!,
+      { ...events[1]!, id: sourceEventId },
+      revokedInputEvent(
+        gmailAttachmentInputId(RUN_THREAD_ID, sourceEventId),
+        3,
+      ),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const result = await screen.findByText("This request is closed.");
+  expect(result).toHaveRole("status");
+  expect(screen.getByText("From: billing@example.com")).toBeVisible();
+  expect(screen.getByText("invoice #1.pdf")).toBeVisible();
+  expect(
+    screen.queryByRole("group", { name: "Review permissions" }),
+  ).toBeNull();
 });
 
 test("Gmail approval ignores user, external and other chat links", async () => {

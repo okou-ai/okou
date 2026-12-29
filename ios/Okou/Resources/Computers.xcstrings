@@ -3340,23 +3340,6 @@
         }
       }
     },
-    "Remove a computer before connecting another.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先移除一台电脑，再连接新的电脑。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請先移除一臺電腦，再連線新的電腦。"
-          }
-        }
-      }
-    },
     "Round-trip time": {
       "extractionState": "manual",
       "localizations": {
@@ -3968,23 +3951,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個終端暫不可用。"
-          }
-        }
-      }
-    },
-    "This workspace has reached its computer limit.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此工作区的电脑数量已达上限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此工作區的電腦數量已達上限。"
           }
         }
       }

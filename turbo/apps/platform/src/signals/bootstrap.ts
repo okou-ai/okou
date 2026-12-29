@@ -145,7 +145,10 @@ import { setupProjectFoldShortcuts$ } from "./projects/project-fold-shortcuts.ts
 import { setupProjectOrderShortcuts$ } from "./projects/project-order-shortcuts.ts";
 import { loadFeatureSwitches$ } from "./external/feature-switch.ts";
 import { bootstrapOnboardingGuard$ } from "./okou-page/onboard-guard.ts";
-import { checkUnifiedSettingsParam$ } from "./okou-page/settings/settings-dialog.ts";
+import {
+  checkUnifiedSettingsParam$,
+  openDefaultSettings$,
+} from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
 import {
@@ -824,7 +827,12 @@ export const bootstrap$ = command(
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
     set(setupChatThreadIndicators$);
-    set(setupDesktopComputer$, nodePanel.checkMacAccess$, signal);
+    set(
+      setupDesktopComputer$,
+      nodePanel.checkMacAccess$,
+      openDefaultSettings$,
+      signal,
+    );
     set(setupComposerWorkflows$, signal);
     set(setupLoggers$);
 

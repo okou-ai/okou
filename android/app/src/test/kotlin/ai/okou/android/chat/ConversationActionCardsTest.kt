@@ -253,17 +253,17 @@ class ConversationActionCardsTest {
             )
 
             remote.selectDuration(batchRequest, DurationChoice.HOURS_24)
-            val actualSelectedDuration = remote.currentState(batchRequest).selectedDuration
+            val actualSelectedDuration = remote.currentState(batchRequest).choice.duration
             assertEquals(DurationChoice.HOURS_24, actualSelectedDuration)
 
             assertTrue(cards.closeOverlay(target))
-            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).selectedDuration)
+            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).choice.duration)
 
             assertTrue(cards.showOverlay(target))
             remote.selectDuration(batchRequest, DurationChoice.DAYS_7)
             cards.dismissOverlays()
             assertNull(cards.activeOverlay)
-            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).selectedDuration)
+            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).choice.duration)
         }
 
     @Test

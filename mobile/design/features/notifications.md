@@ -23,8 +23,8 @@ Identify the completed or failed chat run. Suppress redundant notifications
 while viewing its workspace in the foreground. Alert normally for another
 workspace of the same signed-in account.
 
-Android uses the monochrome Okou mark and
-[brand accent](../shared/foundations.md#color-exceptions) on the `Chat runs`
+Android uses the monochrome Okou mark and brand `#FFA500` accent (even with
+Dynamic Color) on the `Chat runs`
 channel. The system controls final tint. iOS uses the app icon, native banner,
 sound and badge.
 

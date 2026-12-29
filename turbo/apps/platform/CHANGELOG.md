@@ -14,6 +14,72 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1386.0](https://github.com/okou-ai/okou/compare/app-v0.1385.0...app-v0.1386.0) (2026-12-29)
+
+
+### Features
+
+* **app:** follow the composer model in the new chat greeting ([#60964](https://github.com/okou-ai/okou/issues/60964)) ([e62cf60](https://github.com/okou-ai/okou/commit/e62cf6025b927e8eb9d18123cde8727a899d52ef))
+* **app:** gate the unified build home behind a lab switch ([#60860](https://github.com/okou-ai/okou/issues/60860)) ([98f3a59](https://github.com/okou-ai/okou/commit/98f3a5957b1aaa74fe2a00a141ee8f5f21de3b53))
+* **desktop:** unify mac settings in the chat window ([#60894](https://github.com/okou-ai/okou/issues/60894)) ([d112837](https://github.com/okou-ai/okou/commit/d1128372af35a70c4fa1d8d1e2568ea37ae0e50d))
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.120.0
+    * @okouai/core bumped to 8.1055.0
+    * @okouai/ui bumped to 1.38.27
+
+## [0.1385.0](https://github.com/okou-ai/okou/compare/app-v0.1384.2...app-v0.1385.0) (2026-12-29)
+
+
+### Features
+
+* **app:** group chat permission actions and keep cancelled requests visible ([#60907](https://github.com/okou-ai/okou/issues/60907)) ([d20650b](https://github.com/okou-ai/okou/commit/d20650bc1fca077281a24f3e739e9db34e012a59))
+
+
+### Bug Fixes
+
+* **app:** add tooltip to media quote button ([#60892](https://github.com/okou-ai/okou/issues/60892)) ([60a4cb6](https://github.com/okou-ai/okou/commit/60a4cb682dd2345e1ee97d8066de2a8e7c660adf))
+* **app:** keep mail preview errors inline with a retry action ([#60877](https://github.com/okou-ai/okou/issues/60877)) ([f0c46a4](https://github.com/okou-ai/okou/commit/f0c46a4d9ef588f3ecbdad6f49f30b8c60037de2))
+* **app:** match response feedback icons to toolbar button tone ([#60908](https://github.com/okou-ai/okou/issues/60908)) ([ccbc6fc](https://github.com/okou-ai/okou/commit/ccbc6fc00a7fee6e6fe544ebe2c5024c9217ea1f))
+* **core:** distinguish node shutdown during tunnel handshake and renewal ([#60873](https://github.com/okou-ai/okou/issues/60873)) ([8459dc5](https://github.com/okou-ai/okou/commit/8459dc5a1c428c3edbb84fd63f01795a5cadd57c))
+* **platform:** preserve the cause of interrupted node subscription reads ([#60878](https://github.com/okou-ai/okou/issues/60878)) ([4c71c70](https://github.com/okou-ai/okou/commit/4c71c70b70aed35472e1ca071ea2b43a5c6d743d))
+
+
+### Refactoring
+
+* **app:** unify workspace panel layout and controls ([#60885](https://github.com/okou-ai/okou/issues/60885)) ([9023b7d](https://github.com/okou-ai/okou/commit/9023b7d1ca409a2b579340eda35d3642a83c2860))
+* **app:** use one switch for image model guidance and native image tool copy ([#60901](https://github.com/okou-ai/okou/issues/60901)) ([065e592](https://github.com/okou-ai/okou/commit/065e592e94114ac76a74abadad04ae9166edbdfb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/ui bumped to 1.38.26
+
+## [0.1384.2](https://github.com/okou-ai/okou/compare/app-v0.1384.1...app-v0.1384.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** reuse the sidebar chat menu on right-click ([#60866](https://github.com/okou-ai/okou/issues/60866)) ([dc988c5](https://github.com/okou-ai/okou/commit/dc988c5dd577e48f19e5afed0ee342da06a419f2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/ui bumped to 1.38.25
+
 ## [0.1384.1](https://github.com/okou-ai/okou/compare/app-v0.1384.0...app-v0.1384.1) (2026-12-29)
 
 

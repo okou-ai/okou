@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -199,7 +200,12 @@ test("a quick click in an empty conversation carries its own impression without 
   const events = captureCards();
   const threadId = crypto.randomUUID();
   mockChatLifecycle(context, { threadId, chatEvents: [] });
-  await setupPage({ context, path: "/chats/" + threadId, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: "/chats/" + threadId,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.UnifiedBuildHome]: true },
+  });
   await openCard("Workflow", "Scheduled");
   expect(events("shown")).toStrictEqual([
     {

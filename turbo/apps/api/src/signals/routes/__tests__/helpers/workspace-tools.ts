@@ -1,26 +1,27 @@
-import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
-import { createFirewallApi, secretTemplate } from "./api-bdd-firewall";
 import {
   mcpConnectorsContract,
   type ToolRequest,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
+import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
 import { randomUUID } from "node:crypto";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { joinAll } from "../../../utils";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
+import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
+import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import {
   createConnectorBddApi,
   mockDatadogConnectorOAuth,
   mockGmailConnectorOAuth,
 } from "./api-bdd-connectors";
-import { createChatFilesBddApi } from "./api-bdd-chat-files";
-import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
+import { createFirewallApi, secretTemplate } from "./api-bdd-firewall";
 import { createRunsApi } from "./api-bdd-runs";
+import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -31,17 +32,20 @@ import {
   okouTokenFromExecution,
 } from "./chat-events-fixture";
 import { createFixtureOperationOwner } from "./fixture-operation-owner";
-import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 
-export function createWorkspaceToolsFixture(context: TestContext) {
+export function createWorkspaceToolsFixture(
+  context: TestContext,
+  slug: "gmail" | "google-gmail-mcp" = "gmail",
+) {
+  const standalone = slug === "google-gmail-mcp";
+  const tokenName = standalone ? "GOOGLE_GMAIL_MCP_TOKEN" : "GMAIL_TOKEN";
   const headers = { authorization: "Bearer clerk-session" } as const;
-  const target = { kind: "builtin", connectorSlug: "gmail" } as const;
+  const target = { kind: "builtin", connectorSlug: slug } as const;
   const sharedBySignal = new WeakMap<
     AbortSignal,
     {
       runs: ReturnType<typeof createRunsApi>;
       runnerGroup: Promise<string>;
-      verifiedReplaySources: Set<string>;
     }
   >();
 
@@ -56,7 +60,6 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       state = {
         runs,
         runnerGroup: runs.configureRunnerGroup({ maxConcurrent: 8 }),
-        verifiedReplaySources: new Set(),
       };
       sharedBySignal.set(signal, state);
     }
@@ -113,41 +116,43 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   }
 
   async function prepareWorkspace(
-    scenario?: "mixed" | "team" | "legacy-accounts",
+    scenario?: "mixed" | "team" | "legacy-accounts" | "notion",
   ) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
-    // The Runner is an HTTP fixture. Drain its work before the isolated
-    // database is discarded. No shared queue needs to reclaim these Runs.
+    if (standalone) {
+      createChatCallbacksApi(context).acceptChatObjectStorage();
+      await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: true,
+      });
+    }
     const owner = createFixtureOperationOwner();
     const { runs, runnerGroup: runnerGroupPromise } = sharedState();
     mockGmailConnectorOAuth({
       subject: actor.userId,
       email: actor.userId + "@example.test",
     });
-    const connectGmail = () => {
-      return createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    };
+    const workflows = createWorkflowsBddApi(context);
     const [runnerGroup] = await joinAll([
       runnerGroupPromise,
       owner.run(async () => {
-        if (scenario === "team") {
-          mockEnv("ENV", "development");
-          await purchaseUsagePacks(
-            context,
-            actor,
-            [{ userId: actor.userId, usd: 20 }],
-            { tier: "team", stripeTransport: "http" },
-          );
-          await bdd.requestReadOrg(actor, [200]);
-          await connectGmail();
-          return;
+        if (scenario === "notion") {
+          mockNotionConnectorOAuth({
+            ownerId: actor.userId,
+            botId: randomUUID(),
+          });
         }
         // These requests use the same member and independent providers.
         await joinAll([
-          bdd.provisionWorkspace(actor),
-          connectGmail(),
+          scenario === "team"
+            ? runs.grantProEntitlement(actor, {
+                tier: "team",
+                stripeTransport: "http",
+              })
+            : bdd.provisionWorkspace(actor),
+          workflows.connectConnector(actor, slug),
           scenario === "legacy-accounts" && connectLegacyAccounts(actor),
+          scenario === "notion" && workflows.connectConnector(actor, "notion"),
         ]);
       }),
     ]);
@@ -168,10 +173,8 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     if (mixedConnectors) {
       const workflows = createWorkflowsBddApi(context);
       mockGoogleCalendarConnectorOAuth();
-      mockNotionConnectorOAuth();
       await joinAll([
         workflows.connectConnector(actor, "google-calendar"),
-        workflows.connectConnector(actor, "notion"),
         connectDatadog(actor, "us3.datadoghq.com"),
       ]);
     }
@@ -192,8 +195,18 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     }
     const execution = await runs.nextReceivedExecution(runnerGroup);
     const run = { runId: execution.runId, threadId: sent.body.threadId };
-    expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
-    if (mixedConnectors) {
+    // Shared catalog tests finish the Run. Promotion tests own their entire database.
+    if (standalone) {
+      onTestFinished(async () => {
+        await createWebhookCallbackApi(context).requestAgentComplete(
+          { runId: run.runId, exitCode: 0, completion: {} },
+          { authorization: "Bearer " + execution.sandboxToken },
+          [200],
+        );
+      });
+    }
+    expect(executionEnvironment(execution)).not.toHaveProperty(tokenName);
+    if (scenario === "notion") {
       expect(executionEnvironment(execution)).toHaveProperty("NOTION_TOKEN");
       expect(executionEnvironment(execution).NOTION_TOKEN).not.toBe(
         "notion-access-token",
@@ -201,6 +214,8 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       expect(execution.connectorRuntimeTargets).toContainEqual(
         expect.objectContaining({ kind: "builtin", connectorSlug: "notion" }),
       );
+    }
+    if (mixedConnectors) {
       expect(execution.connectorRuntimeTargets).toContainEqual(
         expect.objectContaining({
           kind: "builtin",
@@ -216,13 +231,17 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     );
     const list = await accept(api.list({ headers: agent }), [200]);
     const connection = list.body.connectors.find((item) => {
-      return item.slug === "gmail";
+      return item.slug === slug;
     });
     if (!connection) {
       throw new Error("Missing Gmail MCP server");
     }
-    const account = { slug: "gmail", connectionId: connection.connectionId };
-    const invoke = { ...account, toolName: "create_filter" };
+    const account = { slug, connectionId: connection.connectionId };
+    // Exercise a personal tool that is absent from each catalog's presets.
+    const invoke = {
+      ...account,
+      toolName: standalone ? "create_label" : "create_filter",
+    };
     const firewallGmail = (
       confirmation:
         | Omit<NonNullable<FirewallMcpRequest["confirmation"]>, "name">
@@ -233,13 +252,13 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         { authorization: "Bearer " + execution.firewallToken },
         {
           authHeaders: {
-            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+            Authorization: "Bearer " + secretTemplate(tokenName),
           },
           matchedFirewall: {
-            name: "gmail",
-            connectorSlug: "gmail",
+            name: slug,
+            connectorSlug: slug,
             sourceId: connection.connectionId,
-            apiId: "gmail:0",
+            apiId: slug + ":0",
             base: connection.endpoint,
             routingVariables: {},
           },
@@ -263,14 +282,14 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         ...account,
         action: "confirm",
         toolName,
-        server: "gmail",
+        server: standalone ? "primary" : "gmail",
         arguments: input,
         prompt: {
           key: "decision",
           state: "provider-state",
           payload: {
             v: 1,
-            source: "gmail",
+            source: slug,
             message,
             requestedSchema: {
               type: "object",
@@ -297,6 +316,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const saveAnswer = async (
       requestId: string,
       content: Record<string, string>,
+      options?: { verifyReplay: true },
     ) => {
       const query = { threadId: run.threadId, requestId };
       const form = await accept(api.toolForm({ headers, query }), [200]);
@@ -311,9 +331,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       };
       const saved = await accept(api.answerToolForm({ headers, body }), [200]);
       expect(saved.body.refused).toBe(content.approval_choice === "DENY_ONCE");
-      const { verifiedReplaySources } = sharedState();
-      if (!verifiedReplaySources.has(form.body.source)) {
-        verifiedReplaySources.add(form.body.source);
+      if (options?.verifyReplay) {
         await accept(api.answerToolForm({ headers, body }), [404]);
         // A lost reply or an interrupted Chat callback must not require a new answer.
         const reopened = await accept(api.toolForm({ headers, query }), [200]);

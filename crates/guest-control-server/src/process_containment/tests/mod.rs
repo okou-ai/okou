@@ -402,6 +402,8 @@ fn placement_bootstrap_drop_wakes_all_idle_accept_workers() {
     let tool_endpoint = format!("{endpoint_base}-tool");
     let workload_listener = process_control_ipc::bind_abstract_listener(&endpoint).unwrap();
     let tool_listener = process_control_ipc::bind_abstract_listener(&tool_endpoint).unwrap();
+    let task_endpoint = process_control_ipc::managed_task::endpoint(&tool_endpoint);
+    let task_listener = process_control_ipc::bind_abstract_listener(&task_endpoint).unwrap();
     let (cancel_reader, cancel_writer) = placement_cancel_pipe().unwrap();
     let cancel_reader = Arc::new(cancel_reader);
     let workload_cancel_reader = Arc::clone(&cancel_reader);
@@ -428,11 +430,12 @@ fn placement_bootstrap_drop_wakes_all_idle_accept_workers() {
             workload_done.fetch_add(1, Ordering::Release);
         })
         .unwrap();
+    let tool_ready_tx = ready_tx.clone();
     let tool_done = Arc::clone(&worker_done);
     let tool_worker = thread::Builder::new()
         .name("test-tool-placement-cancel".to_owned())
         .spawn(move || {
-            ready_tx.send(()).unwrap();
+            tool_ready_tx.send(()).unwrap();
             match wait_for_placement_or_cancelled(&tool_listener, tool_cancel_reader.as_raw_fd())
                 .unwrap()
             {
@@ -444,6 +447,22 @@ fn placement_bootstrap_drop_wakes_all_idle_accept_workers() {
             tool_done.fetch_add(1, Ordering::Release);
         })
         .unwrap();
+    let active_task_placement = Arc::new(ActiveToolPlacement::default());
+    let task_active = Arc::clone(&active_task_placement);
+    let task_done = Arc::clone(&worker_done);
+    let task_worker = thread::spawn(move || {
+        let tasks = ManagedTasks::new(1000, PathBuf::from("/runtime"), PathBuf::from("/tools"));
+        // Keep this flag clear so only closing the pipe can end the idle wait.
+        let task_cancel = AtomicBool::new(false);
+        ready_tx.send(()).unwrap();
+        tasks.serve(
+            task_listener,
+            &task_active,
+            &task_cancel,
+            cancel_reader.as_raw_fd(),
+        );
+        task_done.fetch_add(1, Ordering::Release);
+    });
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_after_drop = Arc::clone(&cancel);
     let (_bootstrap_ready_tx, bootstrap_ready_rx) = mpsc::channel();
@@ -455,11 +474,11 @@ fn placement_bootstrap_drop_wakes_all_idle_accept_workers() {
         cancel,
         cancel_wake_writer: Some(cancel_writer),
         active_tool_placement: Arc::new(ActiveToolPlacement::default()),
-        active_task_placement: Arc::new(ActiveToolPlacement::default()),
-        workers: vec![workload_worker, tool_worker],
+        active_task_placement,
+        workers: vec![workload_worker, tool_worker, task_worker],
     };
 
-    for _ in 0..2 {
+    for _ in 0..3 {
         ready_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("placement worker should enter its idle wait");
@@ -472,10 +491,10 @@ fn placement_bootstrap_drop_wakes_all_idle_accept_workers() {
 
     drop_done_rx
         .recv_timeout(Duration::from_secs(5))
-        .expect("bootstrap drop should actively wake and join the idle worker");
+        .expect("bootstrap drop should actively wake and join all idle workers");
     drop_worker.join().unwrap();
     assert!(cancel_after_drop.load(Ordering::Acquire));
-    assert_eq!(worker_done.load(Ordering::Acquire), 2);
+    assert_eq!(worker_done.load(Ordering::Acquire), 3);
 }
 
 #[test]
@@ -847,6 +866,54 @@ fn partial_creation_failure_removes_operation_cgroup() {
     assert_eq!(error.stage, "open workload cgroup.procs");
     assert_eq!(error.source.kind(), io::ErrorKind::NotFound);
     assert!(fs::read_dir(base.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn failed_agent_spawn_joins_task_listener_before_containment_cleanup() {
+    let base = tempfile::tempdir().unwrap();
+    let group_path = base.path().join("exec-agent-spawn-failure");
+    fs::create_dir(&group_path).unwrap();
+    let containment = ExecProcessContainment {
+        backend: ContainmentBackend::TestDirectory(group_path.clone()),
+    };
+    // The test backend can only remove an empty directory. Keep it occupied
+    // until the real task listener has returned from its idle wait.
+    let socket = group_path.join("task.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (reader, writer) = placement_cancel_pipe().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let task_cancel = Arc::clone(&cancel);
+    let active = Arc::new(ActiveToolPlacement::default());
+    let task_active = Arc::clone(&active);
+    let worker = thread::spawn(move || {
+        let tasks = ManagedTasks::new(1000, PathBuf::from("/runtime"), PathBuf::from("/tools"));
+        tasks.serve(listener, &task_active, &task_cancel, reader.as_raw_fd());
+        fs::remove_file(socket).unwrap();
+    });
+    let bootstrap = WorkloadPlacementBootstrap {
+        endpoint: String::new(),
+        tool_endpoint: String::new(),
+        setup_elapsed: Duration::ZERO,
+        ready_rx: mpsc::channel().1,
+        cancel,
+        cancel_wake_writer: Some(writer),
+        active_tool_placement: Arc::new(ActiveToolPlacement::default()),
+        active_task_placement: active,
+        workers: vec![worker],
+    };
+    let program = crate::agent_command::GuestAgentProgram::for_test(base.path().join("missing"));
+    let result = crate::shell_command::SpawnedCommand::from_spawn_result(
+        crate::agent_command::spawn_agent_command_with_pipes(&[], &containment, &program)
+            .map(|child| (child, None)),
+        containment,
+        Some(bootstrap),
+    );
+
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::NotFound);
+    assert!(
+        !group_path.exists(),
+        "task listener still owned its socket at cleanup"
+    );
 }
 
 #[test]

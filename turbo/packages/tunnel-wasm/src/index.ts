@@ -1,4 +1,5 @@
 import {
+  NodeShutdownError,
   NodeTunnelError,
   type NativeTunnelLink,
   type IrohNetworkStats,
@@ -447,6 +448,7 @@ export async function tryConnectBrowserSession(
   | NodeTunnelSession
   | "timed-out"
   | "peer-refused"
+  | "node_shutdown"
   | "publication_stale"
   | "publication_unavailable"
 > {
@@ -464,6 +466,7 @@ export async function tryConnectBrowserSession(
     ) {
       return "peer-refused";
     }
+    if (error instanceof NodeShutdownError) return "node_shutdown";
     if (
       error instanceof NodeTunnelError &&
       (error.code === "publication_stale" ||

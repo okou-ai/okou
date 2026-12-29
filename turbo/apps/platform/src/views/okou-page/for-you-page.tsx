@@ -106,7 +106,13 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const compact = isCreditReminder(foreground ?? settled.at(-1));
   const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
-    <div className={cn(STACK_FRAME, compact && "before:hidden")}>
+    <div
+      className={cn(
+        STACK_FRAME,
+        "col-start-1 row-start-1 self-start",
+        (compact || (complete && !settled.length)) && "before:hidden",
+      )}
+    >
       {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
         return (
           <Card
@@ -474,12 +480,12 @@ function ForYouContent({ session }: { readonly session: SuggestionSession }) {
         />
         <ForYouCover />
         {hasStack ? (
-          <>
+          <div className="grid shrink-0 grid-cols-1">
             {remaining?.length === 0 && deck.cards.length === 0 && (
               <SuggestionsComplete celebrate={deck.settled.length > 0} />
             )}
             <ForYouStack deck={deck} />
-          </>
+          </div>
         ) : !failed ? (
           <div
             role="status"

@@ -3,16 +3,33 @@ import { NodeTunnelError } from "./session";
 type SubscriptionService = "svc:agent:context" | "svc:resources";
 type SubscriptionPhase = "opening" | "first_chunk" | "streaming";
 
+// Match only complete readChunk rejections from okou-tunnel-wasm. Other
+// transports can reject with arbitrary messages, including peer-supplied text.
+const readCauses = [
+  "publication_withdrawn",
+  "node_shutdown",
+  "peer_closed",
+  "timeout",
+  "local_close",
+  "connection_reset",
+  "connection_lost",
+  "stream_reset",
+  "closed_stream",
+  "zero_rtt_rejected",
+  "local_reset",
+] as const;
+
 export class NodeSubscriptionError extends Error {
   constructor(
     readonly diagnostics: {
       service: SubscriptionService;
       phase: SubscriptionPhase;
       owner_closed: boolean;
+      read_cause?: (typeof readCauses)[number] | "unknown";
     },
-    cause: unknown,
+    options?: ErrorOptions,
   ) {
-    super("Node subscription failed", { cause });
+    super("Node subscription failed", options);
     this.name = diagnostics.owner_closed
       ? "AbortError"
       : "NodeSubscriptionError";
@@ -32,10 +49,18 @@ export function createNodeSubscription(
     if (!ownerClosed && cause instanceof NodeTunnelError) {
       return cause;
     }
-    return new NodeSubscriptionError(
-      { service, phase, owner_closed: ownerClosed },
-      cause,
-    );
+    const diagnostics = { service, phase, owner_closed: ownerClosed };
+    if (phase === "opening") {
+      return new NodeSubscriptionError(diagnostics, { cause });
+    }
+    // Keep raw read errors out of Sentry's linked Error.cause chain too.
+    const readCause = readCauses.find((kind) => {
+      return cause === `iroh-wasm stream read error: ${kind}`;
+    });
+    return new NodeSubscriptionError({
+      ...diagnostics,
+      read_cause: readCause ?? "unknown",
+    });
   }
 
   return {

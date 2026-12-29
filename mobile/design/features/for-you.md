@@ -16,9 +16,12 @@ the front card read when the page is active. Update the Inbox count then.
 Advance when a card is handled, expires or loses access. Keep cards and
 read state separate for each workspace.
 
-- Use the [For You colors](../shared/foundations.md#color-exceptions) over
-  the grouped ground. Turn the brush texture a quarter turn at each corner,
-  clear of the center. Extend the scene behind the system bars.
+- Wash warm `GroupedBackground` with `brand-subtle` at `55%` at the top,
+  `25%` at `42%` height, and clear at the bottom. Tint the corner brush with
+  `PrimaryAction` at `12%` light / `8%` dark, turn it a quarter turn at each
+  corner clear of the center, use `OnSurface` at `72%` for the subtitle, and
+  cover the scene with the page color at `80%` while editing. Extend the scene
+  behind the system bars.
 - The card fills the space between header and dock, with room for up to two
   layers below it. Each layer sits `8` units lower, `4%` narrower and `14%`
   fainter. Keep at least `60%` of the available room for the card. Reserve
@@ -43,8 +46,9 @@ read state separate for each workspace.
 `16dp` below the app bar. Use a Snackbar for failures and confirmations.
 An error replaces an interrupted confirmation.
 
-**iOS** uses hairlines on cards, layers and buttons and the
-[deck shadow](../shared/foundations.md#platform-differences-spacing-shape-and-accessibility).
+**iOS** uses hairlines on cards, layers and buttons and one shadow under the
+whole stack (`6%` black, radius `10`, y `4`) so the layers separate from the
+page without darkening individual cards.
 Fade the top of a card scrolling under the header. Use a dismissible
 `circle-alert` banner for errors. On iPhone and compact windows disable Back
 while an action is busy. On expanded iPad highlight For you and replace the
@@ -70,8 +74,8 @@ press feedback on a contrasting surface and announce the outcome as the action h
 | `Prepare a draft in the existing chat` | Verify access and add the suggestion to the draft. Preserve text, attachments, references and the draft’s original source. Keep the suggestion’s source as additional context. Let the user send explicitly. |
 | `Send to a new chat` | Submit on tap and advance only on confirmation. On iOS, obtain [AI data sharing consent](../shared/state-and-feedback.md#platform-compliance-and-consent-gates) when required. |
 
-Keep progress on the chosen direction, with the [sending bar](../shared/foundations.md#color-exceptions)
-or a neutral bar for draft preparation. Dim other choices to `50%`. Under
+Keep progress on the chosen direction, with a `2`-unit `PrimaryAction` sending
+bar or a neutral bar for draft preparation. Dim other choices to `50%`. Under
 reduced motion hold the bar at `60%`. Only visible, available controls can
 act. Leaving the page cannot retarget a submitted
 message or trigger another send.
@@ -88,7 +92,8 @@ without attaching audio.
 Back, VoiceOver escape or a tap outside closes an empty editor. With text
 present an outside tap preserves the note and on iOS lowers the keyboard.
 
-- **Android** shows a destination chip for an existing chat. Preserve the
+- **Android** shows a read-only `Send to` destination chip (`FloatingControl`
+  with an `OnSurface` label) for an existing chat. Preserve the
   note and attachments on refresh. If a refresh changes the destination or
   the suggestion’s context before submission, require a new tap on `Send`.
   Dismiss any open confirmation to skip failed uploads and ask again before
@@ -162,10 +167,14 @@ If the first load fails, keep the header and offer `Try again`
 (`Couldn’t load For you` on Android). A failed refresh keeps the current
 card. Android reports `Couldn’t refresh For you. Showing the last loaded cards.`
 
-When empty, show the rest illustration (`104` tall), `All caught up` and
+When the deck is empty, display the member’s available reflection in an open
+envelope headed `How Okou sees you`. Keep the stamp and fold clear of the
+text. Start at the first line and scroll only the body. At accessibility
+sizes the heading can scroll with it to preserve reading space.
+Without a letter, show the rest illustration (`104` tall), `All caught up` and
 `Okou will bring the next thing here when there is something worth your time.`
-Offer `Back to chats` on Android phones and iOS except expanded iPad. Position
-standalone panels at `40%` of available height and allow pull-to-refresh on iOS.
+Keep `Back to chats` outside the scroll area above the bottom safe area on
+Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
 
 ## Verification
 

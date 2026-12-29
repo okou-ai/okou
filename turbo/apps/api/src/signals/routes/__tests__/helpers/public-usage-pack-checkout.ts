@@ -83,7 +83,7 @@ export async function purchaseUsagePacks(
     slug: `pack-${randomUUID()}`,
     createdBy: actor.userId,
     createdAt: now(),
-    maxAllowedMemberships: 3,
+    maxAllowedMemberships: 0,
   });
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     {

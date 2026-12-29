@@ -62,10 +62,14 @@ from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
 
 For `home cache session staging skipped`, group failures by the hashed
-`cache_key`, extraction `step` and `error_kind`. A scratch lock held by
-another collector, occupied snapshot slots and concurrent checkout do
-not emit this warning. An ordinary failure keeps the Home for a later
-attempt after the 60-second producer backoff.
+`cache_key`, `framework`, extraction `step` and `error_kind`. For
+`step=open_session`, inspect `file_role` (`main` or `wal`) and `open_reason`.
+`Missing` and `Empty` apply only to the required file. These and `NotRegular`
+suppress retries for the same producer, image identity and Session source
+while the failure remains in the collector's 128-entry in-memory history.
+Other failures use a 60-second producer backoff. Ordinary GC keeps the
+Home available for checkout. A busy scratch lock, occupied snapshot slots
+and concurrent checkout do not emit this warning.
 
 Count only `result=Committed` as a confirmed backup. `Obsolete` means the
 API confirmed that the Thread disappeared or the producer changed. It ends

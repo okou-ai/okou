@@ -11,6 +11,56 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.126.0](https://github.com/okou-ai/okou/compare/api-v3.125.6...api-v3.126.0) (2026-12-29)
+
+
+### Features
+
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.120.0
+    * @okouai/core bumped to 8.1055.0
+    * @okouai/db bumped to 3.56.0
+    * @okouai/pi-agent-runtime bumped to 1.59.90
+
+## [3.125.6](https://github.com/okou-ai/okou/compare/api-v3.125.5...api-v3.125.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mail:** keep confirmed sends visible during gmail preview failures ([#60890](https://github.com/okou-ai/okou/issues/60890)) ([5a981b0](https://github.com/okou-ai/okou/commit/5a981b0a6f18d331885580326930492d818d5613))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/db bumped to 3.55.6
+    * @okouai/pi-agent-runtime bumped to 1.59.89
+
+## [3.125.5](https://github.com/okou-ai/okou/compare/api-v3.125.4...api-v3.125.5) (2026-12-29)
+
+
+### Performance Improvements
+
+* **api:** move completed chat push delivery off the response path ([#60683](https://github.com/okou-ai/okou/issues/60683)) ([af4a5cb](https://github.com/okou-ai/okou/commit/af4a5cb597828ea819cb45e32efbd96c2459759f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/db bumped to 3.55.5
+    * @okouai/pi-agent-runtime bumped to 1.59.88
+
 ## [3.125.4](https://github.com/okou-ai/okou/compare/api-v3.125.3...api-v3.125.4) (2026-12-29)
 
 

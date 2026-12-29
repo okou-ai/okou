@@ -39,6 +39,22 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         get() = desc("notes.txt")
 
     @Test
+    fun aLongLetterScrollsWithoutMovingTheWayBackToChats() {
+        feed.empty = true
+        feed.reflection = "An observation from your week.\n".repeat(80)
+        openFeed(label(ForYouR.string.for_you_reflection))
+        text(label(ForYouR.string.for_you_empty)).assertDoesNotExist()
+        val done = text(label(ForYouR.string.for_you_back_to_chats))
+        val before = done.assertIsDisplayed().displayedBounds()
+        val body = tag("for_you_letter_body")
+        body.performTouchInput { swipeUp() }
+        val range = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(range.value() > 0f)
+        assertEquals(before, done.assertIsDisplayed().displayedBounds())
+        done.clickAndExpect { tag("for_you_entry").assertIsDisplayed() }
+    }
+
+    @Test
     fun everyFilterLeadsWithForYouAndEndsWithTheWayBack() {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()

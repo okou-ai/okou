@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.6](https://github.com/okou-ai/okou/compare/runner-network-v0.16.5...runner-network-v0.16.6) (2026-12-29)
+
+
+### Performance Improvements
+
+* **runner:** measure host cleanup before home handoff ([#60888](https://github.com/okou-ai/okou/issues/60888)) ([75edc46](https://github.com/okou-ai/okou/commit/75edc46db5b56fafe5e9afa45a760af02427f1cc))
+
 ## [0.16.5](https://github.com/okou-ai/okou/compare/runner-network-v0.16.4...runner-network-v0.16.5) (2026-12-28)
 
 ## [0.16.4](https://github.com/okou-ai/okou/compare/runner-network-v0.16.3...runner-network-v0.16.4) (2026-12-28)

@@ -93,7 +93,10 @@ export const isUserInForeground$ = command(
     const channel = get(ablyClient$).channels.get(
       foregroundChannelName(userId, orgId),
     );
-    const members = await channel.presence.get({ clientId: userId, limit: 1 });
+    const members = await awaitWithSignal(
+      channel.presence.get({ clientId: userId, limit: 1 }),
+      signal,
+    );
     signal.throwIfAborted();
     return members.items.length > 0;
   },

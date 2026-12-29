@@ -22,7 +22,6 @@
     <string name="computers_scope_mine">我的电脑</string>
     <string name="computers_connect">连接</string>
     <string name="computers_setup_title">连接新电脑</string>
-    <string name="computers_setup_limit">你在此工作区可连接的电脑数量已达上限。请先移除一台电脑。</string>
     <string name="computers_setup_install_mac">在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 上，打开 %1$s，在「电脑」中下载 Okou Desktop。</string>
     <string name="computers_setup_copy_link">复制 Mac 下载链接</string>
     <string name="computers_setup_sign_in_mac">打开 Okou Desktop，用与手机相同的账号登录并选择同一工作区。让 Mac 保持唤醒和联网。</string>

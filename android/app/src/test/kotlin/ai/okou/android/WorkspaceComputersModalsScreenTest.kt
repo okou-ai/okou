@@ -43,7 +43,6 @@ private fun ComputersHub(
     model: RemoteDeviceDirectoryModel,
     selected: String? = null,
     dark: Boolean = false,
-    limit: Int? = null,
     listWidth: Int? = null,
     newChat: (suspend (String, String) -> Boolean)? = null,
 ) =
@@ -53,7 +52,6 @@ private fun ComputersHub(
             listWidth = listWidth,
             computers = model,
             initialComputerId = selected,
-            computerLimit = limit,
             onNewComputerChat = newChat,
             currentUserId = "user-1",
         )
@@ -221,7 +219,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             CompositionLocalProvider(
                 LocalDensity provides if (largeText) Density(density.density, 2f) else density,
             ) {
-                ComputersHub(model, dark = largeText, limit = 1)
+                ComputersHub(model, dark = largeText)
             }
         }
         tag("computers-directory").performScrollToNode(hasText(action))
@@ -370,7 +368,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     }
 
     @Test
-    fun firstRegistrationFillingTheLimitOpensOfflineMacHelpAndReturnsToItsRow() {
+    fun firstRegistrationOpensOfflineMacHelpAndReturnsToItsRow() {
         var devices = emptyList<RemoteDeviceItem>()
         val directoryStub = DirectoryStub(listHandler = { devices }, presence = HostState.Offline)
         openSetup(directoryStub, "Connect a computer")
@@ -419,10 +417,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun fullWorkspaceExplainsTheLimitAndRestoresKeyboardFocusToConnect() {
+    fun existingComputerAllowsSetupAndRestoresKeyboardFocusToConnect() {
         openSetup(DirectoryStub(), "Connect")
-        partialText("You’ve reached the computer limit").assertIsDisplayed()
-        assertMissing("Check connection")
+        text("Check connection").assertIsDisplayed()
         text("Close").clickAndExpect { text("Connect").assertIsFocused() }
     }
 
@@ -699,7 +696,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 query = "",
                 hasPendingInput = false,
                 currentUserId = "user-1",
-                computerLimit = 5,
                 isWorkspaceAdmin = false,
                 activeChats = activeChats.value,
                 runningIndicator = {},

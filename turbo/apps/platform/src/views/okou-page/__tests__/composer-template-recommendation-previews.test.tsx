@@ -1,6 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
 import {
   userTemplatesContract,
@@ -281,6 +282,9 @@ test("The Document card opens a report preview that can be dismissed, reopened a
   })!;
   const { editor, submitted } = await openShelfWithDraft("Document");
   const opener = await previewControl(report.title);
+  expect(opener.querySelector("img")?.getAttribute("src")).toBe(
+    r2ImageTransformUrl(report.previewImageUrl, { width: 568 }),
+  );
   await userEvent.click(opener);
   const preview = await screen.findByRole("dialog");
   await userEvent.click(

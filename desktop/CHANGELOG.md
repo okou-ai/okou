@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.63.0](https://github.com/okou-ai/okou/compare/desktop-v1.62.5...desktop-v1.63.0) (2026-12-29)
+
+
+### Features
+
+* **desktop:** unify mac settings in the chat window ([#60894](https://github.com/okou-ai/okou/issues/60894)) ([d112837](https://github.com/okou-ai/okou/commit/d1128372af35a70c4fa1d8d1e2568ea37ae0e50d))
+
+## [1.62.5](https://github.com/okou-ai/okou/compare/desktop-v1.62.4...desktop-v1.62.5) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.62.4](https://github.com/okou-ai/okou/compare/desktop-v1.62.3...desktop-v1.62.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** reuse the sidebar chat menu on right-click ([#60866](https://github.com/okou-ai/okou/issues/60866)) ([dc988c5](https://github.com/okou-ai/okou/commit/dc988c5dd577e48f19e5afed0ee342da06a419f2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.62.3](https://github.com/okou-ai/okou/compare/desktop-v1.62.2...desktop-v1.62.3) (2026-12-29)
 
 

@@ -30,19 +30,6 @@ const labels = {
   reuse: "Insert into Composer",
   copyCode: "Copy Code",
   saveCode: "Save Code As…",
-  side: "Open in Side Panel",
-  pin: "Pin",
-  unpin: "Unpin",
-  markRead: "Mark as Read",
-  markUnread: "Mark as Unread",
-  mute: "Mute",
-  unmute: "Unmute",
-  fork: "Fork Chat",
-  rename: "Rename",
-  move: "Move to Project…",
-  archive: "Archive",
-  unarchive: "Unarchive",
-  delete: "Delete…",
 };
 const separator = { type: "separator" };
 

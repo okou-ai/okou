@@ -7,8 +7,12 @@ import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attac
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatActionCardIcon } from "./components/chat-action-card.tsx";
+import {
+  PermissionButtonGroup,
+  PermissionCancelled,
+  PermissionResult,
+} from "./components/permission-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
-import { PermissionResult } from "./components/permission-card.tsx";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
@@ -25,8 +29,8 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const submitted =
     status === "submitted" ||
     (status === "ready" && account?.kind === "submitted");
-  const closed = status === "closed";
-  const done = submitted || closed;
+  const cancelled = status === "cancelled";
+  const done = submitted || cancelled || status === "closed";
   const unavailable =
     access.state === "hasError" ||
     account?.kind === "unavailable" ||
@@ -38,6 +42,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   return {
     busy,
     done,
+    cancelled,
     submitted,
     unavailable,
     failed,
@@ -146,45 +151,51 @@ export function GmailAttachmentCard({
         })}
       </ul>
       <GmailAttachmentNotice approval={approval} />
-      <div className="grid min-h-10 items-center">
+      <div className="grid min-h-10 min-w-0 grid-cols-1 items-center">
         <div
           aria-hidden={done}
           inert={done}
-          className="col-start-1 row-start-1 flex flex-wrap justify-end gap-2 aria-hidden:invisible"
+          className="col-start-1 row-start-1 min-w-0 aria-hidden:invisible"
         >
-          <Button
-            type="button"
-            variant="neutral"
-            disabled={busy || done}
-            onClick={() => {
-              approval.cancel();
-            }}
-          >
-            {t(($) => {
-              return $.chat.actions.cancel;
-            })}
-          </Button>
-          <Button
-            type="button"
-            pending={busy}
-            disabled={done || approval.checking}
-            className="h-auto min-h-9 max-w-full whitespace-normal py-2"
-            onClick={approval.onApprove}
-          >
-            {t(($) => {
-              return $.chat.gmailAttachment.approve;
-            })}
-          </Button>
+          <PermissionButtonGroup>
+            <Button
+              type="button"
+              variant="neutral"
+              disabled={busy || done}
+              onClick={() => {
+                approval.cancel();
+              }}
+            >
+              {t(($) => {
+                return $.chat.actions.cancel;
+              })}
+            </Button>
+            <Button
+              type="button"
+              pending={busy}
+              disabled={done || approval.checking}
+              className="h-auto min-h-9 min-w-0 px-3 py-2 whitespace-normal wrap-anywhere"
+              onClick={approval.onApprove}
+            >
+              {t(($) => {
+                return $.chat.gmailAttachment.approve;
+              })}
+            </Button>
+          </PermissionButtonGroup>
         </div>
         {done && (
           <div className="col-start-1 row-start-1 grid min-w-0 max-w-full justify-self-end text-right">
-            <PermissionResult allowed={submitted}>
-              {t(($) => {
-                return submitted
-                  ? $.chat.gmailAttachment.submitted
-                  : $.chat.gmailAttachment.closed;
-              })}
-            </PermissionResult>
+            {approval.cancelled ? (
+              <PermissionCancelled />
+            ) : (
+              <PermissionResult allowed={submitted}>
+                {t(($) => {
+                  return submitted
+                    ? $.chat.gmailAttachment.submitted
+                    : $.chat.gmailAttachment.closed;
+                })}
+              </PermissionResult>
+            )}
           </div>
         )}
       </div>

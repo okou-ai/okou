@@ -125,6 +125,13 @@ async fn runtime_account_binding_updates_the_private_guest_context() {
         .unwrap()
         .unwrap();
     assert_eq!(outcome.exit_code(), 0);
+    assert_telemetry_action(
+        &telemetry,
+        "runner_host_cleanup_connector_runtime",
+        true,
+        None,
+    );
+    assert_no_telemetry_action(&telemetry, "runner_host_cleanup_addon_observation");
     let registrations: Vec<_> = telemetry
         .pending_ops_snapshot()
         .into_iter()

@@ -3,6 +3,12 @@ import { currentRequestRuntime } from "../../lib/request-runtime";
 
 export const CHAT_LAUNCH_CHANNEL = "okou.chat.launch.v1";
 
+export const COMPLETION_PUSH_CHANNEL = "okou.chat.completion-push.v1";
+
+export function publishCompletionPush(terminalEventId: string): void {
+  channel(COMPLETION_PUSH_CHANNEL).publish(terminalEventId);
+}
+
 export function hasChatLaunchTail(): boolean {
   return currentRequestRuntime()?.chatLaunchTail === true;
 }

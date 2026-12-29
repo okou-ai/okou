@@ -3,8 +3,10 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { buildRunModel } from "./chat-model-builders.ts";
-import { accountModels } from "./chat-account-model-fixture.ts";
+import {
+  accountModels,
+  accountWithAllModelProviders,
+} from "./chat-account-model-fixture.ts";
 import {
   assistantEvent,
   completedEvent,
@@ -33,15 +35,7 @@ async function openReplies(
   hideAvatar = false,
 ) {
   const threadId = crypto.randomUUID();
-  const { rows } = accountModels(context, [claude, gpt], gpt);
-  context.mocks.data.availableRunModels([
-    ...rows,
-    buildRunModel({
-      model: gemini,
-      modelLabel: "Gemini 4 Neon",
-      providerType: "antigravity",
-    }),
-  ]);
+  accountWithAllModelProviders(context);
   mockChatLifecycle(context, {
     threadId,
     selectedModel: gpt,
@@ -195,7 +189,7 @@ test("Each timer shows its own model logo and the portrait still opens My Okou",
   });
   expect(claudeLogo.querySelector("img")?.src).toContain("/anthropic-");
   expect(gptLogo.querySelector("img")?.src).toContain("/openai-");
-  expect(geminiLogo.querySelector("img")?.src).toContain("/gemini-");
+  expect(geminiLogo.querySelector("img")?.src).toContain("/antigravity-");
   click(first);
   await expect(
     screen.findByRole("dialog", { name: "Settings" }),

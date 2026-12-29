@@ -388,7 +388,7 @@ internal class ComputerToolsUiTest {
                 assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
             }
             compose
-                .onNodeWithText("This device still uses 1 slot.", substring = true)
+                .onNodeWithText("This phone is still linked.", substring = true)
                 .performScrollTo()
                 .performFirstLinkClick()
             compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
@@ -425,9 +425,9 @@ internal class ComputerToolsUiTest {
                     }
                 }
             }
-            val slot =
+            val linkedNote =
                 compose.onNodeWithText(
-                    "This device still uses 1 slot.",
+                    "This phone is still linked.",
                     substring = true,
                     useUnmergedTree = true,
                 )
@@ -435,7 +435,7 @@ internal class ComputerToolsUiTest {
             val menu = compose.onNodeWithTag("computer-manage")
             val search = compose.onNodeWithTag("search")
             fun openLink() {
-                slot.performScrollTo().performFirstLinkClick()
+                linkedNote.performScrollTo().performFirstLinkClick()
             }
             fun openMenu() {
                 menu.performClick()
@@ -448,13 +448,13 @@ internal class ComputerToolsUiTest {
                 compose.runOnIdle { enabled = false }
                 compose.onNodeWithText("Unlink").assertIsNotEnabled()
                 compose.onNodeWithText("Cancel").performClick()
-                slot.assert(!hasAnyDescendant(isFocused()))
+                linkedNote.assert(!hasAnyDescendant(isFocused()))
                 behind.assertIsFocused()
             }
 
             cancelWhileDisabled(::openLink, search)
             compose.runOnIdle { enabled = true }
-            slot.assert(hasAnyDescendant(isFocused()))
+            linkedNote.assert(hasAnyDescendant(isFocused()))
 
             cancelWhileDisabled(::openMenu, search)
             compose.runOnIdle { enabled = true }
@@ -470,7 +470,7 @@ internal class ComputerToolsUiTest {
                 to.assertIsFocused()
                 compose.runOnIdle { enabled = true }
                 menu.assertIsEnabled().assertIsNotFocused()
-                slot.assert(!hasAnyDescendant(isFocused()))
+                linkedNote.assert(!hasAnyDescendant(isFocused()))
                 to.assertIsFocused()
             }
             val back = compose.onNodeWithContentDescription("Back")
@@ -483,7 +483,7 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
-    fun remoteRemovalRequiresANewSlotAndKeepsTheOpenPhoneControlsAfterRegistration() {
+    fun remoteRemovalRequiresConfirmationAndKeepsTheOpenPhoneControlsAfterRegistration() {
         val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "relink")
         val oldId = "removed-phone"
         val installation = store.getOrCreateInstallationId().installationId
@@ -496,12 +496,13 @@ internal class ComputerToolsUiTest {
                 Detail(directory.deviceId)
             }
             compose.runOnIdle { model.setOpen(true, catalogOpen = false) }
-            val slot = compose.onNodeWithText("This device still uses 1 slot.", substring = true)
-            slot.assertExists()
+            val linkedNote = compose.onNodeWithText("This phone is still linked.", substring = true)
+            linkedNote.assertExists()
             val menu = compose.onNodeWithTag("computer-manage")
             menu.performClick()
             compose.onNodeWithText("Unlink").performClick()
-            val confirmation = compose.onNodeWithText("The slot is freed", substring = true)
+            val confirmation =
+                compose.onNodeWithText("This will stop remote access", substring = true)
             confirmation.assertExists()
             compose.runOnIdle {
                 assertEquals(ThisPhoneId, directory.deviceId)
@@ -513,14 +514,14 @@ internal class ComputerToolsUiTest {
                 service.listDevicesHandler = { emptyList() }
                 model.onExternalChange()
             }
-            slot.assertDoesNotExist()
+            linkedNote.assertDoesNotExist()
             confirmation.assertDoesNotExist()
             menu.assertDoesNotExist()
             compose.runOnIdle {
                 service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
                 model.onExternalChange()
             }
-            slot.assertDoesNotExist()
+            linkedNote.assertDoesNotExist()
             menu.assertDoesNotExist()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
@@ -548,7 +549,7 @@ internal class ComputerToolsUiTest {
             compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
             revokeAccess()
             compose.onNodeWithText("Go offline").performScrollTo().performClick()
-            slot.assertExists()
+            linkedNote.assertExists()
             menu.performClick()
             compose.onNodeWithText("Rename phone").performClick()
             compose.onNodeWithTag("computer-rename-input").performTextReplacement("New Pixel")

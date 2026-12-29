@@ -53,6 +53,13 @@ export class NodeTunnelError extends Error {
   }
 }
 
+// A peer error frame with the same code is still a protocol refusal.
+export class NodeShutdownError extends NodeTunnelError {
+  constructor(request: "hello" | "reauth") {
+    super("node_shutdown", `Node shut down during ${request}`);
+  }
+}
+
 export interface NodeTunnelStream {
   readonly readable: ReadableStream<Uint8Array>;
   readonly writable: WritableStream<Uint8Array>;
@@ -310,6 +317,15 @@ class TunnelSessionImpl implements NodeTunnelSession {
     void link.closed.then(
       (reason) => {
         if (this.shutdown) return;
+        // WASM exposes QUIC closes as text. Revocation also uses code 403.
+        if (this.pending && reason === "closed by peer: shutdown (code 403)") {
+          const error = new NodeShutdownError(
+            this.starting ? "hello" : "reauth",
+          );
+          this.close(error.message, "abort", error);
+          this.control.abort(error);
+          return;
+        }
         if (!this.starting) {
           // Keep an interrupted renewal's error. A new stream can race the
           // disconnect even before the caller resumes from connect().

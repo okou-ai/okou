@@ -183,7 +183,6 @@ internal data class ComputersCatalogPlan(
     val showPhone: Boolean,
     val matchedPhone: RemoteDeviceItem?,
     val remoteSections: ComputersCatalogSections?,
-    val quotaIncludesThisPhone: Boolean,
 )
 
 internal fun planComputersCatalog(
@@ -208,7 +207,6 @@ internal fun planComputersCatalog(
         showPhone = showPhone,
         matchedPhone = matchedPhone,
         remoteSections = remoteSections,
-        quotaIncludesThisPhone = showPhone && matchedPhone?.isLinkedComputer == true,
     )
 }
 
@@ -283,7 +281,6 @@ fun ComputersCatalogBody(
     query: String,
     hasPendingInput: Boolean,
     currentUserId: String?,
-    computerLimit: Int?,
     isWorkspaceAdmin: Boolean,
     activeChats: List<ActiveCloudChat>,
     runningIndicator: @Composable (Int) -> Unit,
@@ -600,23 +597,9 @@ fun ComputersCatalogBody(
                         else -> {
                             if (remoteSections.mine.isNotEmpty() || showConnect) {
                                 item(key = SetupEntryKey) {
-                                    val quota =
-                                        computerLimit
-                                            ?.takeIf { query.isEmpty() }
-                                            ?.let { limit ->
-                                                stringResource(
-                                                    if (plan.quotaIncludesThisPhone) {
-                                                        R.string.phone_quota_included
-                                                    } else {
-                                                        R.string.computers_quota_value
-                                                    },
-                                                    directory.linkedComputerCount,
-                                                    limit,
-                                                )
-                                            }
                                     ComputersSectionHeading(
                                         title = stringResource(R.string.computers_scope_mine),
-                                        trailingLabel = quota,
+                                        trailingLabel = null,
                                         topPadding =
                                             if (plan.showPhone) OkouSpace.md else OkouSpace.sm,
                                         action =
@@ -805,7 +788,6 @@ fun ComputersCatalogBody(
             model = model,
             state = state,
             setup = state.setup,
-            computerLimit = computerLimit,
             now = now,
             dates = dates,
             onDismiss = {

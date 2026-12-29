@@ -52,29 +52,17 @@ import {
   mockSlack,
 } from "./connector-integrations-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
-import {
-  action,
-  billing,
-  packages,
-  setBilling,
-} from "./workspace-billing-fixtures.ts";
+import { action } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
 
-async function openComputers(
-  role: "admin" | "member" = "admin",
-  shared = false,
-) {
+async function openComputers(shared = false) {
   context.mocks.data.org({
     tier: "limited-free-1",
-    role,
+    role: "member",
     computerLimit: 1,
     computerUpgrade: { tier: "pro", limit: 5 },
   });
-  setBilling(context, () => {
-    return billing("limited-free-1");
-  });
-  packages(context);
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     const id = crypto.randomUUID();
     const displayName = shared ? "Shared Node" : "Work Mac";
@@ -106,7 +94,6 @@ async function openComputers(
 
 test("owned phones, Macs and standalone Nodes share chat and permissions while only browser-panel hosts link to dashboard", async () => {
   context.mocks.data.org({
-    computerLimit: 3,
     role: "admin",
     tier: "limited-free-1",
   });
@@ -152,8 +139,7 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
     return respond(200, { devices });
   });
   await setupPage({ context, path: "/computers" });
-  await screen.findByText("3 of 3 registered");
-  expect(screen.getByText("Pixel")).toBeVisible();
+  await expect(screen.findByText("Pixel")).resolves.toBeInTheDocument();
   expect(screen.getByLabelText("Manage Pixel permissions")).toBeInTheDocument();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
@@ -165,37 +151,20 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
   ).toHaveLength(3);
 });
 
-test("a Free admin at the computer limit can open the plan chooser", async () => {
+test("a Free member with a registered Mac can connect another device", async () => {
   const connect = await openComputers();
-  await screen.findByText("1 of 1 registered");
+  await screen.findByText("Work Mac");
   click(connect);
-  const notice = await screen.findByRole("dialog", {
-    name: "Device limit reached",
-  });
-  expect(notice).toHaveTextContent("5 devices per person");
-  click(await findFastControl("button", "Upgrade to Pro", notice));
-  await screen.findByRole("dialog", { name: "Choose a plan" });
+  await expect(
+    screen.findByText("Download for macOS"),
+  ).resolves.toBeInTheDocument();
 });
 
-test("members at the Free limit see admin guidance", async () => {
-  click(await openComputers("member"));
-  const notice = await screen.findByRole("dialog", {
-    name: "Device limit reached",
-  });
-  expect(notice).toHaveTextContent("Ask a workspace admin to upgrade.");
-  expect(
-    queryAllByRoleFast("button", notice).map((button) => {
-      return button.textContent;
-    }),
-  ).not.toContain("Upgrade to Pro");
-});
-
-test("a shared standalone Node leaves the Free member's slot available", async () => {
-  const connect = await openComputers("member", true);
+test("a member can connect a device from the shared Node list", async () => {
+  const connect = await openComputers(true);
   click(await findFastControl("tab", /Shared with me/));
   await expect(screen.findByText("Shared Node")).resolves.toBeVisible();
   click(connect);
-  await screen.findByText("0 of 1 registered");
   await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
 });
 

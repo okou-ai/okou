@@ -275,6 +275,33 @@ async fn whole_second_overwrite_does_not_require_read_access() -> TestResult {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
+async fn file_reads_distinguish_empty_files_from_procfs_data() -> TestResult {
+    with_file_grant(vec![], async |session, home| {
+        fs::write(home.join("empty"), b"")?;
+        let empty = session
+            .http_request(SCOPE_FS, "GET", "/v1/fs/read?path=~/empty", None, None)
+            .await?;
+        assert_eq!(empty, (200, Vec::new()));
+
+        let (status, body) = session
+            .http_request(
+                SCOPE_FS,
+                "GET",
+                "/v1/fs/read?path=/proc/version",
+                None,
+                None,
+            )
+            .await?;
+        assert_eq!(status, 501);
+        let error: Value = serde_json::from_slice(&body)?;
+        assert_eq!(error["error"]["code"], "unsupported");
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
 async fn nonempty_sources_reporting_zero_length_cannot_clear_files() -> TestResult {
     with_file_grant(vec![], async |session, home| {
         let source = "/proc/version";
