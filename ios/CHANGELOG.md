@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.143.2](https://github.com/okou-ai/okou/compare/ios-v0.143.1...ios-v0.143.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** keep widget update times tied to published chats ([#61114](https://github.com/okou-ai/okou/issues/61114)) ([2520e11](https://github.com/okou-ai/okou/commit/2520e113d625060288e090a49c4c59be85946f97))
+* **ios:** preserve concurrent drafts after a failed send ([#61102](https://github.com/okou-ai/okou/issues/61102)) ([977f90d](https://github.com/okou-ai/okou/commit/977f90db6ac8524962b4a5b15e32f55f3b245969))
+* **mobile:** show use at the end of expanded follow-up suggestions ([#61081](https://github.com/okou-ai/okou/issues/61081)) ([442c0ab](https://github.com/okou-ai/okou/commit/442c0ab460ea6ff86b66cd44c70b1c0abead4956))
+
+
+### Refactoring
+
+* **api:** retire project-scoped artifact lookups after the ios upgrade ([#61033](https://github.com/okou-ai/okou/issues/61033)) ([dcc3cfe](https://github.com/okou-ai/okou/commit/dcc3cfe3594a3ddaf40fdebeeaf7b2c98ac15fd7))
+
 ## [0.143.1](https://github.com/okou-ai/okou/compare/ios-v0.143.0...ios-v0.143.1) (2026-12-29)
 
 

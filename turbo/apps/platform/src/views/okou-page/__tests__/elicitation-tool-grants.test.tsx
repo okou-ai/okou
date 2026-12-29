@@ -59,36 +59,62 @@ function workspaceApprovalPayload(
     | "google-drive"
     | "google-workspace-drive-mcp"
     | "google-workspace-slides-mcp"
+    | "google-workspace-docs-mcp"
+    | "google-workspace-sheets-mcp"
     | "google-gmail-mcp" = "google-drive",
   defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
-  const slides = source === "google-workspace-slides-mcp";
+  const actions = {
+    "google-drive": [
+      "share",
+      "drive",
+      "Share launch plan with team@example.com?",
+      "Share file?",
+    ],
+    "google-workspace-drive-mcp": [
+      "share_file",
+      "drive",
+      "Share launch plan with team@example.com?",
+      "Share file?",
+    ],
+    "google-workspace-slides-mcp": [
+      "update_presentation",
+      "slides",
+      "Update the launch plan presentation?",
+      "Update presentation?",
+    ],
+    "google-workspace-docs-mcp": [
+      "update_doc",
+      "docs",
+      "Edit the launch document?",
+      "Update document?",
+    ],
+    "google-workspace-sheets-mcp": [
+      "get_values",
+      "sheets",
+      "Read this range?",
+      "Read cells?",
+    ],
+    "google-gmail-mcp": [
+      "search_threads",
+      "primary",
+      "Allow searching your inbox for the launch plan?",
+      "Search your inbox?",
+    ],
+  } as const;
+  const [tool, server, message, title] = actions[source];
   return {
     v: 1,
     source,
-    toolContext: gmail
-      ? "google-gmail-mcp · search_threads · primary · user@example.com"
-      : source === "google-workspace-drive-mcp"
-        ? "google-workspace-drive-mcp · share_file · drive · user@example.com"
-        : slides
-          ? "google-workspace-slides-mcp · update_presentation · slides · user@example.com"
-          : "google-drive · share · drive · user@example.com",
-    message: gmail
-      ? "Allow searching your inbox for the launch plan?"
-      : slides
-        ? "Update the launch plan presentation?"
-        : "Share launch plan with team@example.com?",
+    toolContext: `${source} · ${tool} · ${server} · user@example.com`,
+    message,
     requestedSchema: {
       type: "object",
       properties: {
         approval_choice: {
           type: "string",
-          title: gmail
-            ? "Search your inbox?"
-            : slides
-              ? "Update presentation?"
-              : "Share file?",
+          title,
           default: defaultChoice,
           enum: persistent
             ? [
@@ -973,6 +999,16 @@ test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-drive"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-docs-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-docs-mcp"],
+  [
+    "ALLOW_RESOURCE_ALWAYS",
+    "Always allow this file",
+    true,
+    true,
+    "google-workspace-sheets-mcp",
+  ],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-workspace-drive-mcp"],
@@ -1038,14 +1074,21 @@ test.each([
             : !enabled,
         [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
           source === "google-workspace-slides-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleDocsOAuthRemediation]:
+          source === "google-workspace-docs-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]:
+          source === "google-workspace-sheets-mcp" ? enabled : !enabled,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");
-    if (enabled && source === "google-workspace-slides-mcp") {
-      await within(card).findByText("Google Slides");
-    }
-    if (enabled && source === "google-workspace-drive-mcp") {
-      await within(card).findByText("Google Drive");
+    const productNames = {
+      "google-workspace-slides-mcp": "Google Slides",
+      "google-workspace-drive-mcp": "Google Drive",
+      "google-workspace-docs-mcp": "Google Docs",
+      "google-workspace-sheets-mcp": "Google Sheets",
+    };
+    if (enabled && source !== "google-drive" && source !== "google-gmail-mcp") {
+      await within(card).findByText(productNames[source]);
     }
     if (!enabled) {
       await findEnabledButton("Decline to answer", card);

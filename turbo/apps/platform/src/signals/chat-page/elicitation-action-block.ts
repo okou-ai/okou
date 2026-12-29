@@ -512,7 +512,7 @@ function createElicitationCallbackSignals(
 }
 
 export const WORKSPACE_SOURCE =
-  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
 
 function isChatQuestion(payload: McpElicitationPayload): boolean {
   const { properties } = payload.requestedSchema;

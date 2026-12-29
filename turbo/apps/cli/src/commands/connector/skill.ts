@@ -10,10 +10,11 @@ import { getConnectorSkill } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { downloadArchive } from "../../lib/download-archive";
 import { generateMcpSkill } from "../mcp/skill";
+import { workspaceReplacements } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import { workspaceRequirement } from "./workspace-guidance";
 
 async function skillFiles(slug: string): Promise<readonly ContentBundleFile[]> {
-  if (slug === "gmail" || slug === "google-drive") {
+  if (workspaceReplacements.has(slug)) {
     const required = workspaceRequirement(slug);
     if (required) throw new Error(required.message);
   }

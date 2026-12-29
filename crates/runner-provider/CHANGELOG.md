@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.32.3...runner-provider-v0.32.4) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
 ## [0.32.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.32.2...runner-provider-v0.32.3) (2026-12-29)
 
 ## [0.32.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.32.1...runner-provider-v0.32.2) (2026-12-29)

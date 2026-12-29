@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.228.3](https://github.com/okou-ai/okou/compare/android-v0.228.2...android-v0.228.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** cap queued computer card and connector permission retries ([#60975](https://github.com/okou-ai/okou/issues/60975)) ([459197e](https://github.com/okou-ai/okou/commit/459197eaa5df156c58b0b7eb7982faad5f5b6839))
+* **android:** keep automation enable confirmation when reminder dismissal fails ([#61074](https://github.com/okou-ai/okou/issues/61074)) ([1a3b1db](https://github.com/okou-ai/okou/commit/1a3b1db01b9dd564dd4fa4b7b7a125de97530a80))
+* **android:** resolve debug access when restoring feature switches ([#60998](https://github.com/okou-ai/okou/issues/60998)) ([102ad65](https://github.com/okou-ai/okou/commit/102ad65d7668ec23e446f7cf687aec9324ce2441))
+* **android:** retire project creation receipts after a confirmed deletion ([#61065](https://github.com/okou-ai/okou/issues/61065)) ([f5b79f7](https://github.com/okou-ai/okou/commit/f5b79f776cc71f0108749db8c0dc3ca4f1a69625))
+* **android:** show loading feedback while restoring gated settings pages ([#61105](https://github.com/okou-ai/okou/issues/61105)) ([f57974f](https://github.com/okou-ai/okou/commit/f57974fe85b400f5ecd34493bd6b129387f73dd5))
+* **android:** stop late artifact resyncs from restarting rate-limited reads ([#61071](https://github.com/okou-ai/okou/issues/61071)) ([74c18c2](https://github.com/okou-ai/okou/commit/74c18c2fa56537be25a8beed0f8ada0a968391ec))
+* **android:** wait for the latest gmail mailbox check before approving triggers ([#61075](https://github.com/okou-ai/okou/issues/61075)) ([6bb3e7b](https://github.com/okou-ai/okou/commit/6bb3e7b98fbe7a6164b78b329ef46c3afb3f6b68))
+* **app:** reflect codex quota resets and available subscription actions in models ([#61118](https://github.com/okou-ai/okou/issues/61118)) ([85ab10f](https://github.com/okou-ai/okou/commit/85ab10fbcf2869a4829e8174d19d185dd698d4aa))
+* **mobile:** show use at the end of expanded follow-up suggestions ([#61081](https://github.com/okou-ai/okou/issues/61081)) ([442c0ab](https://github.com/okou-ai/okou/commit/442c0ab460ea6ff86b66cd44c70b1c0abead4956))
+
+
+### Refactoring
+
+* **android:** centralize shared artifact resources and catalog access loss ([#61069](https://github.com/okou-ai/okou/issues/61069)) ([2e3e052](https://github.com/okou-ai/okou/commit/2e3e052ae84522f1d56306622a3beb0cf1743905))
+* **android:** extract shared conversation action cards ([#61072](https://github.com/okou-ai/okou/issues/61072)) ([0cf4cbc](https://github.com/okou-ai/okou/commit/0cf4cbc442d96a88c96f22bea79fa9c3db79f807))
+* **api:** retire project-scoped artifact lookups after the ios upgrade ([#61033](https://github.com/okou-ai/okou/issues/61033)) ([dcc3cfe](https://github.com/okou-ai/okou/commit/dcc3cfe3594a3ddaf40fdebeeaf7b2c98ac15fd7))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.228.2](https://github.com/okou-ai/okou/compare/android-v0.228.1...android-v0.228.2) (2026-12-29)
 
 

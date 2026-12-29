@@ -97,6 +97,26 @@ it.each([
     "google-workspace-slides-mcp",
     "OKOU_GOOGLE_SLIDES_MCP_ONLY",
   ],
+  [
+    "google-docs",
+    "Docs",
+    "https://docs.googleapis.com",
+    "/v1/documents/abc",
+    "GOOGLE_DOCS_TOKEN",
+    "documents.read",
+    "google-workspace-docs-mcp",
+    "OKOU_GOOGLE_DOCS_MCP_ONLY",
+  ],
+  [
+    "google-sheets",
+    "Sheets",
+    "https://sheets.googleapis.com",
+    "/v4/spreadsheets/abc",
+    "GOOGLE_SHEETS_TOKEN",
+    "spreadsheets.read",
+    "google-workspace-sheets-mcp",
+    "OKOU_GOOGLE_SHEETS_MCP_ONLY",
+  ],
 ] as const)(
   "directs %s (%s) diagnostics and grant requests for %s to the matching service",
   async (slug, label, base, path, token, permission, official, flag) => {

@@ -144,6 +144,38 @@ class ConnectorServiceTest {
     }
 
     @Test
+    fun postmasterRequestsNativeGoogleConsentWithTheServerScopes() = runBlocking {
+        withMockApiTransport { server, transport ->
+            val traffic = "https://www.googleapis.com/auth/postmaster.traffic.readonly"
+            val email = "https://www.googleapis.com/auth/userinfo.email"
+            server.enqueueJson(
+                """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                    "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                    "scopes":["$traffic","$email"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}""",
+            )
+            val service = ConnectorService(transport) {}
+            val step =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin("google-postmaster"), null),
+                    ConnectorAuthMethod(
+                        "oauth",
+                        "OAuth",
+                        grantKind = ConnectorAuthGrantKind.AuthCode,
+                    ),
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                )
+            val request =
+                server.requireRequest("POST", "/api/connectors/google-postmaster/oauth/start")
+            assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+            assertEquals(
+                listOf(traffic, email),
+                (step as ConnectorAuthorization.GoogleNative).scopes,
+            )
+        }
+    }
+
+    @Test
     fun externalLaunchAcceptsOnlyHttpsWithoutUserInfo() =
         listOf("myapp://secret", "http://provider.example/path", "https://user@provider.example")
             .forEach {

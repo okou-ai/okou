@@ -120,8 +120,8 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
       .object([
         "enabled": .array(org == "org_a"
           ? [
-            .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"), .string("desktopOnboarding"), .string("desktopWebChat"),
+            .string("_debug"), .string("okouChromeExtension"),
+            .string("desktopComputers"), .string("desktopWebChat"),
           ]
           : []),
       ]))
@@ -251,12 +251,10 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api,
       stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
-    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
     await coordinator.start()
-    XCTAssertTrue(view.state.onboardingAvailable)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
@@ -269,7 +267,6 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       }
     }
     await coordinator.synchronize()
-    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
@@ -358,7 +355,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.signedIn)
     XCTAssertEqual(view.state.organizationName, "Loaded workspace")
     XCTAssertTrue(view.state.developerToolsAvailable)
-    XCTAssertTrue(view.state.antigravityAvailable)
+    XCTAssertTrue(view.state.chromeAvailable)
     let renamed = expectation(description: "SDK profile change is displayed")
     view.conditions = [("renamed", { $0.organizationName == "Renamed workspace" }, renamed)]
     for _ in 0..<100 { source.change(source.snapshot) }
@@ -436,7 +433,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertTrue(
       SessionURLProtocol.boundary.captured.allSatisfy {
@@ -468,13 +465,13 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     XCTAssertTrue(view.state.signedIn)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertNotNil(view.state.error)
     view.conditions = [
       (
         "recovered",
-        { $0.developerToolsAvailable && $0.antigravityAvailable && $0.error == nil },
+        { $0.developerToolsAvailable && $0.chromeAvailable && $0.error == nil },
         recovered
       )
     ]
@@ -621,7 +618,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     coordinator.authorityRejected(.authentication)
     await fulfillment(of: [retired, signedOut], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.stop()
   }
 
@@ -644,7 +641,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.signedIn)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
     view.conditions = [
-      ("verified", { $0.canAuthenticateHost && $0.antigravityAvailable }, verified)
+      ("verified", { $0.canAuthenticateHost && $0.computersAvailable }, verified)
     ]
     source.change(signedInSnapshot())
     await fulfillment(of: [verified], timeout: 1)
@@ -655,7 +652,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [retired], timeout: 1)
     XCTAssertFalse(view.state.signedIn)
     XCTAssertFalse(view.state.canAuthenticateHost)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.stop()
   }
@@ -756,7 +753,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(coordinator.state.signedIn)
     XCTAssertTrue(coordinator.state.canAuthenticateHost)
     XCTAssertFalse(coordinator.state.developerToolsAvailable)
-    XCTAssertFalse(coordinator.state.antigravityAvailable)
+    XCTAssertFalse(coordinator.state.chromeAvailable)
     XCTAssertFalse(coordinator.state.computersAvailable)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
