@@ -150,13 +150,20 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val service =
             singleDeviceService({
                 if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                controlDevice(PolicyAction.ALLOW)
+                device(
+                    services = listOf(serviceItem(PolicyService.EXEC, PolicyAction.ALLOW)),
+                    unifiedAccess = true,
+                )
             })
         setApprovalCard(service, request(followup = "Continue"), composer, changes)
         val checkFailed = str(CardsR.string.conversation_action_check_failed)
         val followupFailed = str(CardsR.string.conversation_action_access_followup_failed)
         val continueLabel = str(CardsR.string.conversation_action_continue)
         openCard()
+        compose.onApprovalText("Control this computer").assertDoesNotExist()
+        compose
+            .onApprovalText(str(RemoteDevicesR.string.chat_remote_mac_access_scope))
+            .assertIsDisplayed()
         compose.onApprovalText(continueLabel).assertEnabledAndClick()
         compose.onApprovalText(followupFailed).assertIsDisplayed()
         compose.onApprovalText(continueLabel).assertIsEnabled()
@@ -192,6 +199,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val allowed = str(RemoteDevicesR.string.chat_remote_allowed)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         openCard()
+        compose.onApprovalText("Control this computer").assertIsDisplayed()
         compose.onApprovalText("Allow for 1 hour").performClick()
         compose.onApprovalText(approvalFailed).assertIsDisplayed()
         compose.emitUnitChange(changes) { failDirectory = true }

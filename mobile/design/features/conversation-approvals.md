@@ -25,10 +25,11 @@ for browser previews and live form filling.
 ## Remote device access
 
 Identify the computer on the `Remote device access` card (`monitor`), or give
-device and permission counts. Show each scope and full reason. Scopes include
-`Run commands`, `Access files`, `Forward any reachable TCP port`, `Remote
-desktop`, `Resources` and unified Mac access. In batches group by device and
-identify permissions already allowed.
+device and permission counts. Show the full reason and each permission the user
+would grant, even when the link names no specific permission. Scopes include
+`Control this computer`, `Run commands`, `Access files`, `Forward any reachable
+TCP port`, `Remote desktop`, `Resources` and unified Mac access. In batches
+group by device and identify permissions already allowed.
 
 - Show only permitted `Access duration` or `Allow for` choices from `1 hour`,
   `24 hours`, `7 days`, `14 days`, `30 days` and `Always`. Use one selector per
@@ -266,9 +267,9 @@ continuation after wallet consent.
 
 - Verify Cloud Browser authorization, missing-continuation `Continue`, and
   source-chat verification.
-- Review a remote-device batch with offline or unavailable devices and expiring
-  permissions; check that retry preserves granted access and narrowed duration
-  choices require fresh confirmation.
+- Check the scope before allowing computer access from a link or a batch.
+  Include offline or unavailable devices and expiring permissions. Verify that
+  retry preserves granted access and narrower durations need fresh confirmation.
 - Change accounts during connector reconnect and verify firewall grant duration,
   revocation, and partial-failure preservation.
 - Grant access to one bank account, verify only that account is shared while the
