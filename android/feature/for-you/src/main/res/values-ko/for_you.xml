@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">자동화가 일시 중지됨</string>
     <string name="for_you_automation_recovery">자동 복구 시도가 예약되었어요.</string>
     <string name="for_you_enable">활성화</string>
+    <string name="for_you_reflection">Okou가 바라본 내 모습</string>
     <string name="for_you_empty">모두 처리했어요</string>
     <string name="for_you_read_failed">추천 내용을 불러오지 못했어요</string>
     <string name="for_you_refresh_failed">추천을 새로고침할 수 없어요. 마지막으로 불러온 카드를 표시해요.</string>

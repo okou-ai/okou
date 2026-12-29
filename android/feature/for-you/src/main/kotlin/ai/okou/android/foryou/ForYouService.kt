@@ -12,6 +12,8 @@ interface ForYouService {
 
     suspend fun cards(): ForYouCards
 
+    suspend fun reflection(): String?
+
     suspend fun markRead(id: String)
 
     suspend fun source(id: String): ChatThreadMetadata?
@@ -32,6 +34,8 @@ class CanonicalForYouService(
     override suspend fun unreadCount() = api.forYouUnreadCount()
 
     override suspend fun cards() = api.forYouCards()
+
+    override suspend fun reflection() = api.forYouReflection()?.takeIf { it.isNotBlank() }
 
     override suspend fun markRead(id: String) {
         api.markForYouRead(id)

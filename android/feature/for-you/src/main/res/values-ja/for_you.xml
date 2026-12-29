@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">自動化を一時停止しました</string>
     <string name="for_you_automation_recovery">自動復旧の試行が予定されています。</string>
     <string name="for_you_enable">有効にする</string>
+    <string name="for_you_reflection">Okou から見たあなた</string>
     <string name="for_you_empty">すべて対応済みです</string>
     <string name="for_you_read_failed">おすすめを読み込めませんでした</string>
     <string name="for_you_refresh_failed">「あなたへ」を更新できませんでした。前回読み込んだカードを表示しています。</string>

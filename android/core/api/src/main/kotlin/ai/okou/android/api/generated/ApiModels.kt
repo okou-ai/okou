@@ -4160,6 +4160,14 @@ data class ConditionalThreadDraft(
 )
 
 @Serializable
+data class ForYouReflectionValue(
+    val `content`: String,
+    val `lastUpdatedAt`: String,
+)
+
+@Serializable @JvmInline value class ForYouReflection(val value: ForYouReflectionValue?)
+
+@Serializable
 data class ForYouSummary(
     val `unreadCount`: Long,
 )

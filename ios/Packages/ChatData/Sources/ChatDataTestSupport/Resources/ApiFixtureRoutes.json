@@ -864,6 +864,7 @@
     {"method":"POST","path":"/api/feed/items/:id/read","pathParams":4},
     {"method":"POST","path":"/api/feed/items/:id/suggestion/consume","pathParams":4,"body":134},
     {"method":"POST","path":"/api/feed/items/:id/suggestion/feedback","pathParams":4,"body":137},
+    {"method":"GET","path":"/api/feed/reflection"},
     {"method":"GET","path":"/api/feed/summary","query":138}
   ],
   "rules": [
