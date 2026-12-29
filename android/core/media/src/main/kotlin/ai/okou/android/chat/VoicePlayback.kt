@@ -247,9 +247,7 @@ private fun VoicePlayer(
                                 index = 0
                                 stop()
                             }
-                        } else if (
-                            !player.playWhenReady && player.playbackState == Player.STATE_READY
-                        ) {
+                        } else if (!player.playWhenReady) {
                             controller.savePosition()
                             stop()
                         }

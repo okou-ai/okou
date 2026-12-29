@@ -181,6 +181,31 @@ class VoicePlaybackTest {
         }
 
     @Test
+    fun pauseDuringBufferingReleasesThePlayerAndOneTapResumesAtTheSavedPosition() =
+        withMessage(listOf(first)) {
+            playFirstAndAwaitPlayback()
+            val player = checkNotNull(players.current)
+            compose.runOnIdle {
+                player.seekTo(2_300L)
+                player.emitBuffering()
+            }
+            compose.mainClock.advanceTimeBy(300L)
+            desc(R.string.voice_loading).assertIsDisplayed()
+
+            // Disconnecting headphones clears playWhenReady even before the buffer refills.
+            compose.runOnIdle { player.pause() }
+            play().assertIsEnabled()
+            clip("0:02").assertIsDisplayed()
+            assertEquals(0, players.activeCount)
+            assertEquals(listOf(first), resolved)
+
+            playFirstAndAwaitPlayback()
+            compose.runOnIdle {
+                assertEquals(2_300L, checkNotNull(players.current).currentPosition)
+            }
+        }
+
+    @Test
     fun sequentialPlaybackShowsTheRecentDurationOfEachClipBeforeItIsReady() {
         players.autoReady = false
         val recent = mapOf(first to 5, second to 8)
