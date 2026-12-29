@@ -7,12 +7,15 @@ focused and keyboard open. Keep the placeholder `Search` in every category.
 Use the shared [search field, filters and iOS sheet](../shared/components.md#search-bars-and-filters)
 and [result rows](../shared/components.md#list-rows-and-segmented-lists).
 
-On Android, expand the field across the existing Inbox header. Replace the
-workspace and menu controls with Back and the field while the list fades into
-results. Keep the leading edge and pane steady through keyboard changes.
-Reverse on exit, retaining the outgoing query visually but immediately
-removing its input and accessibility actions. Returning from a result on a
-phone restores Search directly.
+On Android, expand the field (`12dp` inner horizontal padding, `8dp` gap from
+the `20dp` leading `search` icon to text) across the existing Inbox header.
+Replace the workspace and menu controls with Back and the field while the list
+fades into results. Keep the leading edge and pane steady through keyboard
+changes. Reverse on exit (and smoothly shrink the field back toward the Inbox
+header during predictive Back, fading in the workspace switcher and list menu
+over live Home and cancelling cleanly if released early), retaining the outgoing
+query visually while immediately removing its input and accessibility actions.
+Returning from a result on a phone restores Search directly.
 
 ## Categories and filters
 
@@ -70,7 +73,8 @@ promotion, counts and shortcuts to other categories.
   Open the conversation. On a list failure, identify local coverage on
   Android and offer `Reload chats` on iOS.
 - **Messages** group matches by chat. Show the title, first highlighted
-  excerpt, date and `N matches` for multiple hits. On Android jump to the
+  excerpt (`labelLarge` Bold `700` on Android), date and `N matches` for
+  multiple hits. On Android jump to the
   matching block, expanding only its turn. On iOS open at the reading
   position and use `New Chat` when a local title is missing.
 - **Workflows** show name and purpose. On Android put personal workflows
@@ -109,10 +113,11 @@ give matched emoji a subtle brand tint so the emphasis remains visible.
 
 ## Loading, empty and partial results
 
-Follow [on-demand queries](../shared/state-and-feedback.md#data-patterns)
-and [search progress](../shared/state-and-feedback.md#refresh-priority).
-Show `Searching messages…` where message results will appear. Use
-`Searching artifacts…` or `Loading workflows…` in the corresponding iOS tabs.
+Follow [on-demand queries](../shared/state-and-feedback.md#data-patterns).
+With partial results, show progress after `250ms` (`Searching…`), resetting the
+timer per query or category. Show `Searching messages…` where message results
+will appear. Use `Searching artifacts…` or `Loading workflows…` in the
+corresponding iOS tabs.
 
 - Retain usable hits when another group fails. On Android show
   `Some search results are temporarily unavailable.` once for a lasting

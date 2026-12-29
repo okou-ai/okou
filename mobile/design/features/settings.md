@@ -146,7 +146,8 @@ Refresh [For You](for-you.md) on confirmation.
 Open a multiline
 [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with a field-shaped placeholder. Allow at least two lines plus padding. Style
-[Markdown headings](../shared/foundations.md#registered-typography-exceptions),
+Markdown headings (on Android, Bold `titleLarge` for H1 and Bold `titleMedium`
+for H2–H6 so heading markers stay legible within the input),
 emphasis, quotes, strikethrough, underlined links, monospace code and task
 markers as the user types. Keep the original characters, selection and image
 syntax.
@@ -182,7 +183,7 @@ State workspace scope and credit usage. Available tools default on.
 - **Data tools** offers one switch per released category. Show its
   localized name and description (English fallback) in the row because every
   category differs. Use the
-  [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+  [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache),
   keep loading feedback inside Data tools and clear data on access denial.
 
 | Category | Icon |

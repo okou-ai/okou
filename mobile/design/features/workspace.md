@@ -124,7 +124,8 @@ the header.
 Center-crop artwork. Show a neutral `state-hover` tile until the workspace or
 upload is known, then let transparency show the page. For a missing or failed
 upload, use the workspace’s stable choice of eight brand textures across
-themes. Android adds a [monogram](../shared/foundations.md#registered-typography-exceptions)
+themes. Android adds a monogram (`SemiBold` `600`, `0` tracking, sized at `44%`
+of diameter for wide glyphs and `50%` otherwise)
 from the first written character or digit, skipping leading symbols and emoji.
 Use texture alone for generated or unusable names and on iOS.
 
@@ -171,6 +172,24 @@ duplicate actions or automatic workspace entry until the outcome is known.
   device.` Clear cached workspace content and return to sign-in.
   A failure dismisses Settings and shows `Unable to update account`, or
   stays inline when initiated from the picker.
+
+## Required updates
+
+When the installed build is no longer supported, replace the workspace with a
+non-dismissible update screen. Keep it in place after cancellation, a return
+from the store, or a restart until a supported build can open. If the
+distribution or an eligible release is unknown, keep a way to check again.
+
+- **Android** uses the entry shell with wordmark, `Update Okou to continue`,
+  and `This version is no longer supported. Update to keep working.` Keep the
+  installed version, reason, and
+  [channel actions](../platform/android/app-updates.md) available. Suspend push
+  registration and notification sync while blocked.
+- **iOS** uses a centered empty state without the wordmark. Show `download` in
+  the `52` circle, `Update required`, and `This build no longer supports the
+  current API. Install the latest Okou build to continue.` Show progress while
+  identifying the distribution, then a compact primary `Open App Store`,
+  `Open TestFlight`, or `Try again` action as appropriate.
 
 ## Verification
 

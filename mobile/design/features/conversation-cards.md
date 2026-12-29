@@ -120,9 +120,10 @@ other workflows, unidentified recaps and prior runs.
   Restore reading position and, for keyboard or D-pad, header focus on Back.
 - Show each connector once in wrapping read-only labels. Use the same public
   catalog name or readable alternative throughout steps and share previews.
-  Number steps in muted `bodyMedium`, use `OnSurface` titles and muted
-  descriptions. Follow [recap typography](../shared/foundations.md#registered-typography-exceptions)
-  and [label colors](../shared/foundations.md#color-exceptions). Separate
+  Number steps in muted `bodyMedium`, use `bodyMedium` Medium (`500`) `OnSurface`
+  step titles and muted descriptions, and use `labelMedium` tags (`OnSurfaceVariant`
+  on `state-hover` for connectors; `OnSurface` text and checks on
+  `state-selected` for outputs). Separate
   outputs with dividers and checkmarks. Wrap long names and descriptions.
 - Preserve selection and keyboard focus as cards change. Target the selected
   saved message for [Quote and Fork](conversation.md#selection-quote-and-fork).

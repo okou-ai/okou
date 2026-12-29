@@ -37,19 +37,19 @@ conventions, see:
 
 | Chapter                                                  | Scope                                                                                      |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry, required updates, links, Back and stability    |
-| [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles, shared overrides, core icons |
+| [Layout and navigation](shared/layout-and-navigation.md) | Panes, width caps, insets, app bars, full-screen entry, links, Back, and layout stability   |
+| [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels       |
+| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion   |
+| [State and feedback](shared/state-and-feedback.md)       | Data patterns, cached reads, retries, loading/empty/error states, saving, feedback, copy    |
 
 ### 3. Feature specifications
 
 #### Workspace and home
 
-| Chapter                                          | Scope                                                                               |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| [Workspace](features/workspace.md)               | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out |
+| Chapter                                          | Scope                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| [Workspace](features/workspace.md)               | Sign-in, cold start, workspace selection/switching, required updates, sensitive actions, sign-out |
 | [Inbox](features/inbox.md)                       | Home controls, filters, chat and Project rows, gestures, chat management, and Undo  |
 | [Projects](features/projects.md)                 | Project forms, computer folders, moving chats, ordering, archiving, and deletion    |
 | [Workspace search](features/workspace-search.md) | Unified omnibox hub, Home-to-Search transition, blank search, and results           |

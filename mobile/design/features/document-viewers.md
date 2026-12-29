@@ -122,9 +122,11 @@ Source.
 ## Diff and patch files
 
 Show complete unified diffs in one selectable code card. Preserve preamble,
-source order, file headers, hunk ranges and signs. Apply
-[diff colors and selection](../shared/foundations.md#color-exceptions) to full
-lines including wrapped continuations. Find takes priority. Keep partial or
+source order, file headers, hunk ranges and signs. Color full lines including
+wrapped continuations (`#D9F1DF` / `#173C2A` for additions and `#FBE0DE` /
+`#512828` for deletions in light / dark with `OnSurface` text; `state-pressed`
+for file headers, `state-selected` for hunk headers, and a `3`-unit
+`OnSurfaceVariant` start rule on the selected header). Find takes priority. Keep partial or
 unrecognized patches in ordinary code or text view.
 
 Place `Jump to change` (`chevron-down`) below the reading area with position

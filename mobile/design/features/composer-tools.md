@@ -49,7 +49,7 @@ Other templates insert on tap.
 - Back, dismissal or loss of access leaves the message intact. Return an
   initially folded, unfocused composer to that state with the keyboard hidden.
 - Keep title and settings together, even for identical names. Follow
-  [inline reference styling](../shared/foundations.md#inline-references).
+  [inline reference styling](conversation.md#inline-references).
   Keep a fitting title together even with spaces and wrap longer titles at
   word boundaries. Leave Visualization and other content untouched. A template
   alone enables Send. Choosing it never sends, starts generation or grants access.
@@ -106,12 +106,15 @@ email addresses and paths such as `/tmp/build.log`. Work in the active text
 field or quote note. Typed and pasted lookalikes stay plain text. Choosing a
 result never runs a command, uploads, sends or grants access.
 
-- **Android** uses a flat `FloatingControl` popup with `20dp` corners, at most
-  `264dp` high, with `8dp` clearance above the composer and below the app bar.
-  Follow [popup motion](../shared/motion.md#in-place-transitions), hide the
-  reading jump and offer `Dismiss suggestions`. Use rows of at least `48dp`.
-  If a full row cannot fit, open a full-screen picker after text composition
-  finishes.
+- **Android** uses one shared non-focusable `FloatingControl` popup (`20dp`
+  corners, at most `264dp` high, `8dp` clearance above the composer and below
+  the app bar) animating over `150ms` (`press` ease-out on entry and exit:
+  `0%` ↔ `100%` fade, `96%` ↔ `100%` scale around bottom center, and `6dp`
+  upward lift within the `8dp` gap). Query updates and `/` ↔ `@` switches
+  replace rows in place; dismissal drops interaction and accessibility
+  immediately and reverses cleanly if reopened. Hide the reading jump and offer
+  `Dismiss suggestions`. Use rows of at least `48dp`. If a full row cannot fit,
+  open a full-screen picker after text composition finishes.
 - **iOS** uses a floating card with a subtle shadow above the composer. The
   mention card has no header and stays inline in tight spaces.
 
@@ -156,7 +159,7 @@ directories. List linked Android phones as computers. Include shared and
 offline devices. Omit devices without a connection. Disambiguate artifacts
 by source chat. Project names can label chats but are not results.
 
-Insert one bound [inline reference](../shared/foundations.md#inline-references).
+Insert one bound [inline reference](conversation.md#inline-references).
 A single arrow press crosses it and Backspace removes it as a unit. Allow a
 reference-only send. Opening [New chat from a computer](computers.md#new-chat-and-system-usage)
 on Android prepends `@Computer name` and a space to the existing draft while

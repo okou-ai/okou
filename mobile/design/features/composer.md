@@ -4,7 +4,7 @@
 
 Show an editable composer on the first frame, even while history loads. Apply
 [cold-start readiness](workspace.md#cold-start-entry-and-readiness) to `+` and
-`Send`. Center the frame in its pane at the [conversation width](../shared/components.md#tool-directories-and-actions)
+`Send`. Center the frame in its pane at the [conversation width](../shared/layout-and-navigation.md#window-and-pane-rules)
 before the usual `24` side insets. Match its bounds and appearance across new chats, replies,
 [reply forks](#reply-forks) and [For You](for-you.md#directions-and-send-outcomes).
 
@@ -27,8 +27,9 @@ Keep the editor open for suggestions, sheets and For You direction editing.
 Fold an empty editor without quotes when focus leaves or the keyboard hides.
 Move height, corners, text, toolbar and recording tray together with
 [composer motion](../shared/motion.md#shared-mobile-motion-tokens). Preserve
-focus and keyboard state. Use the shared [frame colors](../shared/foundations.md#color-exceptions)
-and [paragraph metrics](../shared/foundations.md#inline-references) from the
+focus and keyboard state. Use flat borderless `ComposerFill` with no edge or
+amber ring on Android (native Liquid Glass on iOS) and the
+[user-message paragraph metrics](conversation.md#inline-references) from the
 first keystroke, including quote notes.
 
 - **Android** uses a flat frame. Inset concentric toolbar targets `4dp` from
@@ -186,7 +187,8 @@ Prefill a quote for a text selection. Keep the original Project when sending.
 
 - **Android** opens a [panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   titled `Fork chat` with `git-branch`, `Forked from <chat title>` and the
-  original Project. Keep the draft, model, attachments and voice separate from
+  original Project (supplying the fork composer's own outer side insets across
+  all three adaptive panel layouts). Keep the draft, model, attachments and voice separate from
   the source. Removing the quote keeps the fork linked to the original reply.
   Dismissing after Send leaves delivery running. Reopening that reply shows
   progress. Check uncertain delivery against the same send and

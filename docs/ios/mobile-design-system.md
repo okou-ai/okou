@@ -192,6 +192,9 @@ bounds matter alongside the box.
   paths occupy about half the viewBox; a 12 pt canvas makes the drawn hint tiny.
   Stop uses a 16 pt square, matching the smaller footprint of a native stop glyph,
   while send retains the calibrated toolbar arrow.
+- The iOS app icon (`Resources/Assets.xcassets/AppIcon.appiconset`) ships the
+  approved `1024 × 1024` Okou mark (`#FFA500` on `#FAF5F3`) for light, dark,
+  and tinted home-screen appearances.
 
 ### Materials and surfaces
 

@@ -29,6 +29,25 @@ resolve the same snapshot and audience without creating a duplicate.
   audience but the edit is rejected, retain the edit and offer link actions
   for the confirmed audience on return.
 
+### Sharing edits
+
+If the user loses permission to manage sharing, prevent further edits and saves.
+While the current role or audience is unknown, disable `Save` unless it
+[rechecks link access](#confirmed-links) after an uncertain save on Android.
+
+When access changes before submission, compare the selection with the latest
+confirmed access and update any warning about who will lose access. A
+confirmation is valid only for the role, audience, and selection the user
+reviewed.
+
+- If the selection is still valid and differs from confirmed access, keep it and
+  leave `Save` enabled. Require a new tap on `Save` without asking the user to
+  choose again.
+- If the selection now matches, clear the warning and disable `Save`. Follow
+  later access changes until the user edits again.
+- If the selection is no longer available, disable `Save` until the user makes a
+  valid choice.
+
 ## Conversation sharing
 
 Open `Share chat` (`share-2`) from a confirmed conversation’s menu or share
@@ -48,9 +67,10 @@ top bar. Replace the composer with `Only selected messages are included`,
 the audience and `Share`. Restore the draft and reading position on exit.
 
 - Make each eligible message a toggle named by speaker and text. Disable
-  links and reply actions inside it. Use the [selection treatment](../shared/foundations.md#color-exceptions)
-  with `16` corners extending `8` beyond the text. Keep `Share` disabled
-  with no selection.
+  links and reply actions inside it. Highlight selected rows with
+  `state-selected` and ordinary foregrounds (`16` corners extending `8` beyond
+  the text) plus a `PrimaryAction` circular mark with an `OnPrimaryAction`
+  check. Keep `Share` disabled with no selection.
 - Include delivered prompts, automation inputs and saved visible replies.
   Omit drafts, pending or rejected messages, revoked content, intermediate
   work and completion-only entries. Skip messages containing

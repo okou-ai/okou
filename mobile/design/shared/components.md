@@ -1,548 +1,336 @@
 # Components
 
-Pages share Okou's consistent mobile layout, hierarchy, tokens, signature
-surfaces, and shipped English copy across Android and iOS: the composer,
-bubbles and Markdown, model and mode chips, floating controls, inset grouped
-rows, inbox rows, empty states, banners, cards, avatars, logo tiles, adaptive
-choice/action panels, and forms. Each platform hosts those surfaces on its own
-native system chrome and material language, keeping library defaults for
-geometry, state layers, and feedback unless an explicit Okou value or override
-is recorded here or in
+Pages share Okou's mobile hierarchy, tokens, signature surfaces, and shipped
+English copy across Android and iOS. Each platform hosts those surfaces on its
+native system chrome, keeping library defaults for geometry, state layers, and
+feedback unless explicitly specified here or in
 [Foundations](foundations.md#color-exceptions).
 
-- **Android:** Uses official Material 3 components themed with Okou colors,
-  Geist type, shapes, and spacing—`Switch`, `Checkbox`, `RadioButton`,
-  `Slider`, `ModalBottomSheet` with its drag handle, `AlertDialog`, `Snackbar`,
-  `DropdownMenu`, pickers, tabs, and `TopAppBar`, with `arrow-left` Back and
-  predictive Back, the vertical `⋮` overflow (`ellipsis-vertical`), and
-  dropdown value pickers. Android surfaces are opaque, borderless, flat tonal
-  fills with no blur and no shadows on buttons, chips, fields, the composer, or
-  floating controls; only floating layers (menus, sheets, dialogs) take
-  elevation. For the Compose component map and package layout, see the
+- **Android:** Material 3 components themed with Okou tokens (`Switch`,
+  `Checkbox`, `RadioButton`, `Slider`, `ModalBottomSheet`, `AlertDialog`,
+  `Snackbar`, `DropdownMenu`, pickers, tabs, `TopAppBar`, `arrow-left` Back,
+  `⋮` overflow) using opaque, borderless, flat tonal fills per
+  [Foundations](foundations.md#platform-differences-theme-and-color). Compose
+  component map:
   [Android Design System](../../../docs/android/android-design-system.md#component-index).
-- **iOS:** Uses native Apple HIG system chrome—inset-grouped `List`/`Form`,
-  `Toggle`, `Menu`, `Picker`, sheets, confirmation dialogs, native alerts,
-  navigation stacks, `chevron-left` Back, `•••` overflow, and a trailing `✕`
-  close button—paired with native **Liquid Glass** for floating bar controls
-  and subtle `0.5pt` hairlines on cards, resting fields, and outline buttons.
-  In-flow content draws no shadows except the whole-stack For You deck; only
-  floating suggestion panels, raised selected segments, and that stack carry
-  soft elevation. For the SwiftUI/UIKit component map,
-  see the [Mobile Design System](../../../docs/ios/mobile-design-system.md#component-index).
+- **iOS:** Native Apple HIG chrome (inset-grouped `List`/`Form`, `Toggle`,
+  `Menu`, `Picker`, sheets, confirmation dialogs, alerts, navigation stacks,
+  `chevron-left` Back, `•••` overflow) with Liquid Glass floating bar controls
+  and `0.5pt` hairlines per
+  [Foundations](foundations.md#platform-differences-theme-and-color). SwiftUI /
+  UIKit map:
+  [Mobile Design System](../../../docs/ios/mobile-design-system.md#component-index).
 
 ## Press, hover, focus, and selection
 
-- **Pending confirmations:** Keep the activating control in place with disabled
-  styling and semantics, announce the pending label, and suppress duplicate
-  activation until settled. Read-only metadata retains normal content colors.
-- **Scroll preservation:** If the user drags a list while results load or
-  refresh, keep their new reading position when data arrives.
-- **Inline links & haptics:** Inline text links use native link interaction.
-  Haptics fire only for committed moments (send, stop, selection, success,
-  error, sidebar toggle, record start), never while scrolling or typing.
+- **Pending confirmations & scroll:** Keep activating controls in place with
+  disabled styling/semantics, announce the pending label, and suppress duplicate
+  activation until settled; read-only metadata keeps normal colors. User list
+  drags during load/refresh keep the user's new reading position.
+- **Inline links & haptics:** Inline links use native link interaction. Haptics
+  fire only on committed moments (send, stop, selection, success, error, sidebar
+  toggle, record start), never while scrolling or typing.
 - **Android:**
-  - Uses native Material 3 ripples and state layers clipped to the visible
-    shape (touch targets may extend beyond the visible shape). Use one ripple
-    for a row-owned control and no ripple on inline text links.
-  - **Input mode:** Follows
+  - Native Material 3 ripples and state layers clipped to visible shape (one
+    ripple per row-owned control; none on inline text links).
+  - **Input mode and focus return:** Follows
     [Android touch mode](https://developer.android.com/develop/ui/views/touch-and-input/input-events#TouchMode).
-    Tapping an action gives press feedback without giving it navigation focus.
-    Keyboard and D-pad navigation show a visible focus indicator. Switching to
-    touch removes navigation outlines and transient keyboard candidate
-    highlights while preserving selection, search matches, pointer hover,
-    editor focus, and independent accessibility focus.
-  - **Returning to a control:** Restore the reading position in either mode.
-    References to restoring button or row focus throughout this specification
-    apply to keyboard and D-pad navigation. Use the input mode when the control
-    is ready to receive focus, even if it changed while a panel was open or a
-    request was pending. If the trigger is temporarily disabled after an action,
-    wait until it becomes available; cancel the pending return if the target
-    disappears or the user moves focus elsewhere (including in another pane).
-    In touch mode leave the original and fallback actions unfocused, including
-    after refresh or window recreation. Switching back to the keyboard later
-    must not replay a completed return. An overlay still handles Back and an
-    editor can still receive input focus. Keep keyboard focus distinct from
-    selection and hover.
-  - **Disabled row content:** In shared settings rows, switch rows, and
-    adaptive single-choice rows, disabled titles, supporting text, values,
-    icons, and selection marks use `38%` `OnSurface` while preserving the row
-    surface and decorative placeholders. Switches use Material 3 disabled
+    Tapping gives press feedback without assigning navigation focus; keyboard
+    and D-pad show a focus outline distinct from selection and hover. Switching
+    to touch clears navigation outlines and keyboard candidate highlights
+    without disturbing selection, search matches, hover, editor focus, or
+    accessibility focus. Returning from overlays/actions always restores scroll
+    position, and restores trigger focus only when keyboard or D-pad mode is
+    active when the trigger is ready (waiting if briefly disabled; canceling if
+    gone or focus moves elsewhere, including another pane; never replaying later
+    on mode switch).
+  - **Disabled row content:** Shared settings, switch, and single-choice rows
+    use `38%` `OnSurface` for disabled text, icons, and marks while keeping row
+    surfaces and decorative placeholders; switches keep Material 3 disabled
     defaults.
-- **iOS:**
-  - Uses native press highlights and `150ms` pressed color mixes (generated
-    pressed tokens for filled controls and `state-pressed` overlays for neutral
-    surfaces rather than fading an active control's opacity). Disabled controls
-    use `50%` visual opacity while retaining their accessible labels.
-  - Retains native system focus, keyboard first-responder ownership, and
-    VoiceOver focus behavior.
+- **iOS:** Native press highlights and `150ms` pressed color mixes (generated
+  pressed tokens for filled controls and `state-pressed` overlays for neutral
+  surfaces, never fading active opacity); disabled controls use `50%` opacity
+  while keeping accessible labels. Retains native focus, first-responder, and
+  VoiceOver behavior.
 
 ## List rows and segmented lists
 
-- **Inbox rows:** Share one mobile row layout across Android and iOS (`10`-unit
-  horizontal gaps): a `22`-unit status column (always present on Android; on iOS
-  collapsing only when no chat in that section carries a status emoji and no
-  Projects appear beside it—holding the chat's title status emoji, or a quiet
-  `message-circle` glyph for chats without one so titles share one leading
-  edge), one `Body` (`17`) title line (medium weight when unread), and one
-  trailing mark centered in a `20`-unit column showing the highest-priority
-  active state (`working` > `muted` > `unread` > `draft` > `pinned`, using
-  `20`-unit `QuietMark` icons and an `8`-unit `Running` unread dot; screen
-  readers announce all active states in that order). See
-  [Inbox](../features/inbox.md#chat-and-project-rows).
-- **Inset grouped rows:** Settings and grouped sheets use inset grouped cards
-  on `GroupedBackground`: rows share a `28`-unit leading slot so titles align
-  to one edge across every row and sheet (`16`-unit horizontal inset; a sheet
-  gives every row in a group a leading graphic or none so separators align
-  consistently). Section headers use `Subheadline` medium (`15`, `OnSurface`)
-  and section notes use `Footnote` (`13`, `OnSurfaceVariant`) beneath the card
-  (a control's explanation belongs in the section note, never as a row inside
-  the card). Trailing values and the fixed `16`-unit disclosure chevron use
-  `TrailingValue` (`gray-700`, visibly lighter than the title while staying AA
-  on white, never `Placeholder`). Action rows in grouped lists use `OnSurface`
-  text with a leading icon (never amber text).
-- **Search results:** Workspace search results use plain uncarded list rows on
-  `Background` (`16`-unit horizontal inset), a hairline between consecutive
-  rows of one section from the text's leading edge to `16` before the trailing
-  edge (none above a heading or below a section's last row), and `Subheadline`
-  medium section titles. Each row leads with a muted `20`-unit Lucide glyph on
-  its title line (`48`-unit text start), one `Body` title line, up to two muted
-  `Subheadline` snippet lines, and one muted `12`-unit metadata line.
+- **Inset grouped rows:** Settings and grouped sheets use inset grouped cards on
+  `GroupedBackground` (`16`-unit horizontal inset) with a shared `28`-unit
+  leading slot so titles align across every row and sheet (every row in a sheet
+  group either has a leading graphic or none). Section headers use `Subheadline`
+  Medium (`15`, `OnSurface`), explanations live in `Footnote` (`13`,
+  `OnSurfaceVariant`) section notes beneath the card (never as card rows),
+  trailing values and fixed `16`-unit chevrons use `TrailingValue` (`gray-700`,
+  never `Placeholder`), and grouped action rows use `OnSurface` text with a
+  leading icon (never amber).
+- **Search results:** Plain uncarded rows on `Background` (`16`-unit inset), a
+  hairline between consecutive rows of a section from text start to `16` before
+  the trailing edge, and `Subheadline` Medium section titles. Each row leads
+  with a muted `20`-unit Lucide glyph on its title line (`48`-unit text start),
+  one `Body` title, up to two muted `Subheadline` snippets, and a muted
+  `12`-unit metadata line.
 - **Android:**
-  - **Standard rows:** Uses Material 3 `ListItem` (`16dp` horizontal and `10dp`
-    vertical touch padding, `56` / `72` / `88dp` baseline heights growing with
-    font scale, `bodyLarge` title, `bodyMedium` supporting text) for chat,
-    Project, and queue rows (Settings and inset grouped sheet rows use the
-    grouped-card rules directly below). Inbox Chat, Project, and For You rows
-    use a `14dp` rounded-rectangle shape across resting, selected, pressed, and
-    focused states (clipping to a full pill only while swiped).
-  - **Inset grouped cards:** Flat `GroupedRow` cards (`26dp` corners, no border
-    or shadow) `16dp` from the screen edge on `GroupedBackground`; `ListItem`
-    rows with `bodyLarge` title, `bodySmall` (`13sp` Footnote) supporting text,
-    content `16dp` inside the card, `12dp` after the `28dp` leading slot,
-    `15dp` vertical padding, and inset dividers from the title edge to `16dp`
-    short of the card's edge. The leading slot, its icon, and the Inbox status
-    column, emoji, and trailing marks grow with body text up to `1.6×` and never
-    shrink, while the `16dp` disclosure chevron stays fixed.
-  - **Search loading rows:** A search section still loading ends in one row of
-    the same height with a spinner in the glyph's column and a muted label at
-    `48dp`.
-  - **Segmented list groups:** Artifacts, Conversation resources, archive and
-    SQLite directory rows, Find messages, Connector firewall permissions,
-    Computers `My active chats`, and Chat automations use Material 3
-    `SegmentedListItem` grouped by semantic section (Workflows and Connectors
-    catalogs use standalone `CardFill` cards `8dp` apart, Computers uses
-    standalone `CardFill` cards `10dp` apart, and Open source licenses uses an
-    inset grouped card):
-    - Inset outer card edges `16dp` horizontally from the content column
-      (aligning with the search bar, leading filter chip, and section headings;
-      inner text starts at `32dp`).
-    - Separate consecutive rows in a group by Material 3's segmented gap
-      (`2dp`) with outer `16dp` corners and inner `4dp` corners, using
-      `GroupedRow` resting/disabled containers
-      ([color exceptions](foundations.md#color-exceptions)).
-    - **Group heading rhythm:** `titleSmall` headings aligned at `16dp`, with
-      `8dp` top padding on the first heading, `12dp` top padding on subsequent
-      headings, and `8dp` bottom padding above cards (`0dp` bottom padding when
-      a trailing `48dp` `View all` or `New` `TextButton` supplies clearance).
-      Unheaded segmented lists and skeletons start `8dp` below the filter
-      strip.
-    - Sheets always use inset grouped cards, never segmented rows.
-- **iOS:**
-  - Uses native inset-grouped `List` and `Form` with a `52pt` minimum grouped
-    row height (matching rows with `28pt` icon slots or toggles so text-only
-    rows never shrink shorter beside them) and `48pt` sidebar chat rows. Whole-row
-    choice buttons drop system vertical padding and own the full `52pt` hit
-    area.
-  - Search results use plain uncarded `List` rows with transparent row
-    backgrounds on `Background`, placing section titles as the first scrolling
-    row of each section rather than pinned headers.
+  - **Standard rows:** Material 3 `ListItem` (`16dp` horizontal / `10dp`
+    vertical touch padding, `bodyLarge` title, `bodyMedium` supporting text) for
+    list, Project, and queue rows; Inbox Chat, Project, and For You rows use
+    `14dp` rounded corners (full pill only while swiped).
+  - **Inset grouped cards:** Flat `GroupedRow` cards (`26dp` corners) `16dp`
+    from screen edge on `GroupedBackground`, `ListItem` rows (`bodyLarge` title,
+    `bodySmall` supporting text, `16dp` inner padding, `12dp` after the `28dp`
+    slot, `15dp` vertical padding), inset dividers from title start to `16dp`
+    before card edge. Leading slots, icons, and Inbox status marks scale up to
+    `1.6×` with body text and never shrink; `16dp` chevrons stay fixed.
+  - **Search loading rows:** Same-height tail row with a spinner in the glyph
+    column and muted label at `48dp`.
+  - **Segmented list groups:** Grouped directory, resource, permission, and Find
+    lists use Material 3 `SegmentedListItem` by semantic section (sheets always
+    use inset grouped cards, never segmented rows): `16dp` outer horizontal
+    inset (`32dp` inner text start), `2dp` segmented gap, `16dp` outer / `4dp`
+    inner corners, `GroupedRow` containers
+    ([color exceptions](foundations.md#color-exceptions)). Group headings use
+    `titleSmall` at `16dp` (`8dp` top on first, `12dp` on subsequent, `8dp`
+    below—`0dp` when a `48dp` trailing `View all`/`New` `TextButton` supplies
+    clearance); unheaded lists/skeletons start `8dp` below the filter strip.
+- **iOS:** Native inset-grouped `List`/`Form` with `52pt` minimum grouped row
+  height (`48pt` sidebar chat rows; whole-row choice buttons own the full `52pt`
+  hit area). Search results use transparent uncarded `List` rows on `Background`
+  with scrolling section title rows rather than pinned headers.
 
 ## Search bars and filters
 
-- **Search bar:** Uses a capsule input with a leading `20`-unit `search` icon
-  in `Placeholder`, `Body` input text, stable height and start edge across
-  focus changes, and native IME composition and selection.
-- **Filter chips and strips:** `36`-unit tall single-line capsules separated by
-  `8` in horizontal scrolling rails aligned to the `16` content edge. Keep
-  label weight constant between unselected (`OnSurfaceVariant`) and selected
-  (`OnSurface`) states so selecting a chip never shifts neighboring chips.
+- **Search bar:** Capsule input with leading `20`-unit `search` icon in
+  `Placeholder`, `Body` input text, stable height and start edge across focus
+  changes, and native IME composition/selection.
+- **Filter chips and strips:** `36`-unit single-line capsules (`8` gaps) in
+  horizontal scrolling rails aligned to `16`. Keep label weight constant between
+  unselected (`OnSurfaceVariant`) and selected (`OnSurface`) so selection never
+  shifts neighbors; colors follow [color exceptions](foundations.md#color-exceptions).
 - **Android:**
-  - Uses Material 3 `SearchBar` styling on the
-    [floating control](#floating-controls) surface (`OnSurface`,
-    `OnSurfaceVariant`, `Primary` cursor, shared text selection highlight, full-pill
-    radius):
-    - _Workspace Search and reference panels:_ minimum height is the larger of
-      `48dp` and scaled `bodyLarge` line height + `16dp`, `12dp` inner
-      horizontal padding, `8dp` gap from the `20dp` leading `search` icon to
-      text. Home has no search bar: Workspace Search opens from the Inbox
-      bottom bar and grows in place over the Inbox header
-      ([Workspace search](../features/workspace-search.md#home-to-search-transition)).
-    - _Find messages integrated pill:_ minimum height is the larger of `56dp`
-      and scaled `bodyLarge` line height + `16dp`, `16dp` outer horizontal
-      margin, `4dp` leading padding around the `48 × 48dp` Back `IconButton`
-      (`4dp` gap to text), and `4dp` trailing padding with Clear visible
-      (`16dp` without).
-    - Shows a `20dp` Clear `IconButton` (`48 × 48dp` target) when non-empty;
-      clearing keeps scope, restores default results, and retains input focus.
-      Update results once IME composition commits.
-  - **Filter chips:** Material 3 `FilterChip` styled as a borderless tonal
-    capsule inside a `48 × 48dp` target (`labelLarge`, `CardFill` resting →
-    `gray-300` selected). Single-select chips omit the leading check so chip
-    widths stay stable; multi-select chips (such as workflow `Run days`)
-    reserve the `18dp` leading icon slot and show `check` when selected.
-    Edge-to-edge scrolling strips use `16dp` internal start/end padding and a
-    `16dp` edge fade when more options extend offscreen; scroll focused or
-    chosen chips clear of the fade.
-  - **Trailing secondary-filter button:** When a category strip pairs with a
-    secondary filter menu (`Artifacts`, `Workflows`, `Connectors`,
-    `Computers`), place a `48 × 48dp` `list-filter` `IconButton` (`20dp` glyph,
-    `8dp` gap from the strip, `12dp` end inset so its `40dp` state layer aligns
-    with the `16dp` outer column edge), tinted with `SecondaryContainer` /
-    `OnSecondaryContainer` whenever a non-default filter is active.
-- **iOS:**
-  - Opens search in a large native sheet (visible drag indicator, opaque
-    `Background` sheet ground) holding a fixed `44pt` Liquid Glass search
-    capsule beside a trailing `44pt` circular Liquid Glass `✕` close button
-    that closes the sheet in one action, including while editing (no inline
-    clear button or search-controller cancel button).
-  - Requests initial focus during the sheet's incoming presentation; dismissing
-    the keyboard while browsing results does not refocus it, and keyboard
-    `Search` ends editing while preserving the query, results, and header
-    position. The header and filter rail sit on a solid hard top scroll edge
-    with one centered empty state above the keyboard.
-  - **Filter chips:** `36pt` capsules in `gray-50` with a `gray-400` hairline
-    and `Subheadline` medium text, stepping to `state-selected` and `OnSurface`
-    when selected.
+  - Material 3 `SearchBar` on the [floating control](#floating-controls) surface
+    (`Primary` cursor, shared selection highlight, minimum height `>= 48dp` or
+    scaled `bodyLarge` line height + `16dp`), with a `20dp` Clear `IconButton`
+    (`48 × 48dp` target) when non-empty (clearing preserves scope/focus and
+    restores defaults; update results after IME commits).
+  - Borderless tonal `FilterChip` inside `48 × 48dp` targets (`labelLarge`);
+    single-select omits leading check, multi-select reserves an `18dp` slot for
+    `check`. Edge-to-edge strips use `16dp` end padding and a `16dp` overflow
+    fade, scrolling focused/chosen chips clear. Trailing secondary-filter
+    `list-filter` `IconButton` (`48 × 48dp`, `20dp` glyph, `8dp` from strip,
+    `12dp` end inset) follows [color exceptions](foundations.md#color-exceptions).
+- **iOS:** Large native search sheet (drag indicator, opaque `Background`) with
+  a fixed `44pt` Liquid Glass search capsule beside a trailing `44pt` circular
+  Liquid Glass `✕` button that closes the sheet in one action including while
+  editing (no inline clear or cancel button). Requests initial focus during
+  presentation without refocusing after manual keyboard dismissal; keyboard
+  `Search` ends editing keeping query, results, and header steady above a solid
+  hard top scroll edge and centered empty state. Filter chips use `Subheadline`
+  Medium.
 
 ## Floating controls
 
-Controls that float over content share one circular shape for a single glyph
-(`48dp` Android / `44pt` iOS) and a matching-height capsule for a labeled
-control or a group of related controls—paired controls in one bar share the
-same size, and each control in a shared capsule keeps its own independent
-target and press. Bars of floating controls keep clean spacing and never add a
-bar background or divider.
+Circular (`48dp` Android / `44pt` iOS) for a single glyph and matching-height
+capsule for labeled or grouped controls (paired controls match size; grouped
+controls keep independent targets/presses; no bar background or divider).
+Surface colors and iOS veiled glass treatment follow
+[color exceptions](foundations.md#color-exceptions).
 
-Shared floating-control roles:
-
-- **Icon button:** One `20`-unit `OnSurface` glyph with a localized accessible
-  name (search, conversation Back/menu, and overflow).
-- **Prompt capsule:** A leading `20`-unit glyph and one-line `Body` label
-  (`16` side padding, `8` gap), both in `Placeholder` on plain surfaces,
-  filling its available width (Inbox `New Message`, For You prompt).
-- **Named menu capsule:** A glyph plus a short label when the menu holds a
-  non-default choice (`16` side padding, `6` gap); the glyph alone otherwise
-  (Inbox list menu).
-- **Logo circle:** The `28`-unit workspace logo centered concentrically inside
-  the circular control. The account avatar fills its own target with no circle
-  behind it.
-- **Search bar & media overlays:** The search capsule, fullscreen/status
-  capsules, pager edge loader, and hold-to-record
-  targets use the floating control surface (video Play badges instead use the
-  fixed `55%` black scrim / white glyph media overlay per
-  [color exceptions](foundations.md#color-exceptions)).
-
-Platform surface treatments:
-
-- **Android:**
-  - Uses one opaque, flat, borderless tonal `FloatingControl` fill (between
-    `gray-200` and `gray-300` in light, `gray-300` in dark) with no blur, no
-    edge, and no shadow—even over scrolling content, photos, and colored scenes
-    (no separate veiled variant needed). The tonal step holds at least `1.09:1`
-    against the page, Inbox `sidebar`, grouped ground, and all eight workspace
-    palettes, while glyphs and labels keep `4.5:1`.
-  - Pressed controls take `state-pressed` over `150ms` under Material's ripple
-    and give to `95%` scale until released (never under reduced motion).
-    Disabled floating controls keep their fill with `38%` content. Bars keep
-    `8–12dp` gaps.
-  - In a top app bar, use a plain `IconButton` with no container; only the
-    conversation bar draws floating controls.
-- **iOS:**
-  - Uses native interactive **Liquid Glass** on exact `44pt` circles and
-    capsules (clear glass over plain pages and bars).
-  - Over strongly colored scenes or photos, floating glass controls add an
-    `85%` veil of the page `Background` so controls stay lifted off the scene
-    in both themes, and prompt text switches from `Placeholder` to hierarchical
-    secondary vibrancy so contrast holds over imagery.
+- **Roles:** _Icon button_ (`20`-unit `OnSurface` glyph with localized name);
+  _Prompt capsule_ (`20`-unit glyph + one-line `Body` label in `Placeholder`,
+  `16` side padding, `8` gap, filling available width); _Named menu capsule_
+  (glyph + short label when non-default, `16` side padding, `6` gap; glyph alone
+  otherwise); _Logo circle_ (`28`-unit logo centered; account avatar fills its
+  own target directly); _Search bar & media overlays_ (search capsule,
+  fullscreen/status capsules, pager edge loader, hold-to-record; video Play
+  badges follow [color exceptions](foundations.md#color-exceptions)).
+- **Android:** Pressed controls take `state-pressed` over `150ms` under ripple
+  and scale to `95%` (never under reduced motion); disabled controls keep fill
+  with `38%` content; bars keep `8–12dp` gaps. Top app bars use plain
+  `IconButton` controls; only the conversation bar draws floating controls.
+- **iOS:** Native interactive Liquid Glass on exact `44pt` circles/capsules.
 
 ## Tool directories and actions
 
-- **Buttons:** Use three semantic tiers across both platforms:
-  - _Primary:_ `PrimaryAction` amber fill with `OnPrimaryAction` ink label
-    (never white on amber), reserved for primary commitments.
-  - _Secondary:_ Neutral ink label.
-  - _Tertiary:_ Text button in the workspace accent on Android and ink on iOS.
-  - Destructive actions use red (`Error` / `destructive`), never amber. Pressed
-    fills deepen over `150ms`. Compact buttons (`44`–`48` tall, one line) fit
-    two side-by-side actions cleanly on cards and sheets; full-height (`52`)
-    buttons serve a screen's main full-width action.
-- **Directory cards, headers & segment controls:** Directory entries use the
-  [Catalog cards](#catalog-cards) geometry below (`64`-unit logo tile on detail
-  views). Directory pages with a creation or setup entry keep a fixed
-  `>= 48`-tall header action row (trailing `New`, `Connect`, or `Import` text
-  action aligned to the `16` outer edge) reachable across loading, empty, and
-  error states and hidden only on zero search matches. Page-level list switches
-  (such as `Connected` / `Discover` or `Discover` / `Custom`) use a `48`-unit
-  full-width capsule segment control with equal segments and a `2`-unit inset
-  selected pill in `segment-selected`.
-- **Status indicators & copyable code snippets:** Status badges pair a small
-  status indicator with text (color never acts alone). Inline read-only
-  commands or URLs (such as OAuth callback URLs or CLI install commands) render
-  on a `FieldFill` surface (`8`-unit corners) in monospace with a trailing copy
-  action.
+- **Buttons:** Three tiers—_Primary_ (`PrimaryAction` amber + `OnPrimaryAction`
+  ink for primary commitments), _Secondary_ (neutral ink), and _Tertiary_ (text
+  button in workspace accent on Android, ink on iOS)—plus red (`Error` /
+  `destructive`) for destructive actions. Pressed fills deepen over `150ms`.
+  Compact buttons (`44`–`48` tall, one line) pair side-by-side on cards/sheets;
+  full-height (`52`) buttons serve main full-width actions.
+- **Directory headers, segments & snippets:** Directory pages with a
+  creation/setup entry keep a fixed `>= 48`-tall header action row (trailing
+  `New`, `Connect`, or `Import` aligned to `16`, visible across loading/empty/
+  error and hidden only on zero search matches). Page-level list switches use a
+  `48`-unit full-width capsule segment control (`2`-unit inset
+  `segment-selected` pill). Status badges pair an indicator with text; inline
+  read-only commands/URLs use monospace on `FieldFill` (`8`-unit corners) with a
+  trailing copy action.
 - **Android:**
-  - **Content width caps:** `720dp` for Inbox, Workspace Search, tool catalogs
-    and details, Settings, and Find messages; `760dp` for conversations and the
-    composer; `768dp` for conversation resources and reading artifact previews.
-    Detail bodies use `20dp` horizontal insets in one pane and `32dp` in two
-    panes.
-  - **Directory rows & cards:** Segmented directory rows use `44 × 44dp`
-    leading icon/thumbnail tiles (`27%` corners, `20dp` symbol, `12dp` gap to
-    title, `16dp` trailing chevron); centered empty-detail guidance uses
-    `bodyMedium` `OnSurfaceVariant` with `16dp` padding. Workflow and connector
-    directory cards use `CardFill`
-    (`20dp` corners, `8dp` apart, no footer rule, end-aligned natural-width
-    buttons) with a `32dp` `TonalFill` `+` tile (`8dp` corners) or `16dp`
-    chevron.
-  - **Buttons, segments & chips:** Secondary buttons use flat borderless
-    `TonalFill` with ink labels (keeping Material 3 geometry except overrides
-    registered in
-    [Foundations](foundations.md#registered-typography-exceptions)). Segment
-    controls use a flat `TonalFill` track with no shadow. Trailing `View all`
-    and `New` header `TextButton` controls align their label with the `16dp`
-    outer edge. Compact page-action buttons use borderless `TonalFill`
-    (`44`–`48dp` tall).
-  - **Time of day:** Uses the Material 3 time picker, falling back to typed
-    fields in small windows or large text.
-  - **Detail layout and tabs:** Detail titles use `Title 3` (`20sp` SemiBold);
-    section headings and prose use `bodyLarge`. Anchor pinned bottom action bars
-    to the page surface with no divider above them and trailing natural-width
-    buttons `8dp` apart. Status labels use `bodySmall` `OnSurfaceVariant` with a
-    `6dp` dot (`6dp` gap): `Success` green for enabled/online states,
-    `QuietMark` for paused workflow automations, and `OnSurfaceVariant` for
-    offline computers (never amber); items requiring
-    attention use the shared attention label (warning orange `triangle-alert`
-    glyph before ink text). Uses Material 3 primary tabs with equal widths and
-    an `OnSurface` ink indicator (scrolling horizontally when the widest label
-    exceeds its share, capping each tab at viewport width with wrapping, keeping
-    the selected tab visible across resizes/font changes, and supporting
-    Left/Right wrapping and Home/End keyboard navigation).
-- **iOS:**
-  - **Readable widths:** `440pt` single-column cap on entry screens, For You,
-    Computers, and Share; `760pt` centered transcript column on wide screens.
-  - **Buttons & sheet commits:** Secondary buttons use Web's outline treatment
-    (`Background` or `card` fill with a `0.5pt` hairline; capsule shape
-    concentric with iOS 26 sheet corners in pinned docks; destructive role
-    keeps the outline with red label). Compact labels pair `15pt` semibold text
-    with a `16pt` glyph (`6pt` gap). Viewing sheets and immediately applied
-    settings use a trailing `✕` close button (`Done` for completed or drafted
-    sheets, `Save` for explicit commits, `Back` inside navigation stacks).
-  - **Segments & add controls:** Segment controls use `segment-track` with a
-    soft-shadowed raised `segment-selected` pill; catalog add buttons draw `+`
-    in a `32pt` outlined square inside a `44pt` touch target; time selection
-    uses the native time picker.
+  - Segmented directory rows use `44 × 44dp` icon tiles (`27%` corners, `20dp`
+    glyph, `12dp` gap, `16dp` chevron); centered empty-detail guidance uses
+    `bodyMedium` `OnSurfaceVariant` (`16dp` padding).
+  - Secondary and compact (`44`–`48dp`) buttons use flat borderless `TonalFill`
+    with ink labels
+    ([typography exceptions](foundations.md#registered-typography-exceptions));
+    segments use a flat `TonalFill` track; trailing header `TextButton` labels
+    align to `16dp`. Time selection uses Material 3 time picker (typed fallback
+    in small windows/large text).
+  - Detail views use `Title 3` (`20sp` SemiBold) titles, `bodyLarge` section
+    headings/prose, and borderless pinned bottom action bars (`8dp` gaps,
+    trailing natural-width buttons). Status labels use `bodySmall`
+    `OnSurfaceVariant` with a `6dp` dot (`6dp` gap: `Success` enabled/online,
+    `QuietMark` paused, `OnSurfaceVariant` offline—never amber; attention uses
+    warning orange `triangle-alert` before ink text). Primary tabs use equal
+    widths with an `OnSurface` indicator (scrolling when needed, capping width
+    at viewport with wrapping, keeping the active tab visible on resize/font
+    change, supporting Left/Right wrapping and Home/End keys).
+- **iOS:** Secondary buttons use `0.5pt` hairline outlines (`Background`/`card`
+  fill; concentric capsules in iOS 26 sheet docks; destructive keeps outline
+  with red label); compact labels pair `15pt` SemiBold text with a `16pt` glyph
+  (`6pt` gap). Sheet commits use `Done` (completed/drafted), `Save` (explicit
+  commits), `Back` (navigation stacks), or trailing `✕` per
+  [App bars](layout-and-navigation.md#app-bars). Segments use `segment-track`
+  with a soft-shadowed `segment-selected` pill; catalog `+` sits in a `32pt`
+  outlined square (`44pt` target); time uses the native picker.
 
 ### Catalog cards
 
-Directory catalog cards (used across Connectors, Workflows, and Computers) sit
-on the platform card surface (borderless `CardFill` on Android; `Card` with
-`0.5pt` `Border` hairline on iOS) at `20`-unit corners (`8`–`10`-unit card gap,
-`16` leading / `6` trailing / `12` vertical padding, `12` internal gaps): a
-`44`-unit logo tile (`27%` corners, `24`-unit mark or neutral fallback glyph),
-a single-line medium title, up to two muted supporting lines (or attention label
-when an account needs action), and a trailing `48`-unit slot holding either the
-`16`-unit disclosure chevron (once added/connected) or the `32`-unit `+` tile
-(`8`-unit corners). On Android the whole card opens the item (highlighting the
-active item in two panes with `SecondaryContainer`); on iOS unconnected catalog
-cards let tapping `+` start adding directly while tapping the card opens detail.
+Directory catalog cards (Connectors, Workflows, Computers) use `CardFill`
+(Android) or `Card` with `0.5pt` `Border` hairline (iOS) at `20`-unit corners
+(`8`–`10` card gap, `16` leading / `6` trailing / `12` vertical padding, `12`
+internal gaps, no footer rule): `44`-unit logo tile (`64` on detail, `27%`
+corners, `24`-unit mark or neutral fallback), single-line medium title, up to
+two muted supporting lines (or attention label), and a trailing `48`-unit slot
+holding a `16`-unit chevron (added/connected) or `32`-unit `+` tile (`8`-unit
+corners). On Android the whole card opens the item (`SecondaryContainer` active
+in two panes); on iOS unconnected cards let `+` start adding directly while the
+card opens detail.
 
 ### Inline text actions
 
-Shared compact text-action style on Android for secondary inline navigation and
-expansion triggers (such as turn-summary expansion, navigable trigger sources,
-and artifact source-conversation links): transparent at rest with
-`OnSurfaceVariant` text and `16dp` icon (`8dp` gap), `12dp` ripple/hover clip,
-`2dp` focus outline inset `3dp`, `>= 48 × 48dp` target, extending its visual
-bounds `8dp` toward the aligned edge so resting text stays flush with
-surrounding prose or bubbles. On iOS, compact inline content actions use a
-`36pt` tall × `44pt` wide minimum target with `16pt` `OnSurfaceVariant` glyphs
-or text aligned to the surrounding prose edge.
+Compact inline navigation and expansion triggers: on Android, transparent at
+rest with `OnSurfaceVariant` text and `16dp` icon (`8dp` gap), `12dp`
+ripple/hover clip, `2dp` focus outline inset `3dp`, `>= 48 × 48dp` target,
+extending visual bounds `8dp` toward the aligned edge so resting text stays
+flush with prose; on iOS, `36pt` tall × `44pt` wide minimum target with `16pt`
+`OnSurfaceVariant` glyphs/text aligned to the prose edge.
 
 ## Switches and single choices
 
-- **Switches:** Use one row-owned toggle target and the
-  [checked track and thumb colors](foundations.md#color-exceptions).
-- **Single choices:** Single-choice lists mark the active selection with a
-  trailing checkmark alone—no radio buttons and no selected row fill. Open
-  scrolled to the current choice (or first eligible option) and show a compact
-  inline progress indicator in the trailing slot while switching.
-- **Android:**
-  - Uses Material 3 `Switch` with a themed checked track.
-  - **Adaptive single-choice panels:** Uses the shared adaptive panel below
-    with a fixed `titleMedium` header (`8dp` below header) and the options on
-    one scrolling inset grouped card (`24dp` trailing slot for the checkmark or
-    centered `20dp` progress indicator). TalkBack announces each row as a radio
-    button. Arrow-key focus movement stays separate from commit on confirm/tap,
-    and origin focus restores on close.
-- **iOS:**
-  - Uses native `Toggle` tinted with amber (`primary-400`) and the native thumb.
-  - Short single-choice settings use native menu pickers with `TrailingValue`
-    (`gray-700`) value and chevron; longer multi-provider lists (such as models)
-    push a grouped list inside the sheet scrolled to the checked item while
-    keeping consistent sheet height.
+- **Switches:** One row-owned toggle target following
+  [color exceptions](foundations.md#color-exceptions) (Material 3 `Switch` on
+  Android; amber-tinted `Toggle` on iOS).
+- **Single choices:** Trailing checkmark alone (no radio buttons, no selected
+  row fill), opening scrolled to the current/first eligible choice with a
+  trailing inline progress indicator while switching.
+  - **Android:** Shared adaptive panel with fixed `titleMedium` header (`8dp`
+    gap) and one scrolling inset grouped card (`24dp` trailing slot for check or
+    centered `20dp` spinner); TalkBack announces radio buttons; arrow focus
+    stays separate from commit, restoring origin focus on close.
+  - **iOS:** Native menu pickers (`TrailingValue` value + chevron) for short
+    settings; pushed grouped list scrolled to selection (consistent sheet
+    height) for longer multi-provider lists.
 
 ## Menus, panels, and confirmation dialogs
 
-- **Anchored action menus:** Open anchored to the triggering control (keep the
-  menu trigger sized to its control rather than stretching across a full row),
-  skip disabled entries, and restore context on dismissal.
-- **Sheets and adaptive panels:** Host grouped action and detail rows inside
-  inset grouped cards on `GroupedBackground` (never bare on the grouped
-  ground), place explanations in section notes, keep primary reading or action
-  footers pinned whenever vertical space permits (scrolling body and footer
-  together when height is constrained), preserve unsaved drafts across
-  accidental dismissal where appropriate, and keep active write locks blocking
-  dismissal.
-- **Confirmation dialogs:** Required whenever an action is destructive,
-  irreversible, credit-consuming, discards unsaved work, or hands off an
-  unverified package or permission prompt. Clearly state the object and impact,
-  and pair Cancel with a red destructive confirmation (`Error` / `destructive`).
-- **Android:**
-  - **Anchored action menu:** Material 3 `DropdownMenu` (`SurfaceContainer`,
-    `14dp` corners, Material menu elevation as a floating layer, no edge, `8dp`
-    vertical padding, `244dp` width cap shrinking on narrow windows while
-    keeping `>= 12dp` screen margin and `4dp` from anchor). Menu items use
-    `>= 48dp` height, `labelLarge`, `12dp` horizontal padding, `20dp` leading
-    icon in a `24dp` slot (`12dp` gap), and internal scroll when constrained.
-    Arrow keys skip
-    disabled entries; Back or Escape returns from a submenu or dismisses the
-    menu; Tab dismisses the menu; origin focus restores on dismissal.
-  - **Shared adaptive panel:** Adapts automatically by pre-IME window size:
-    - _Regular-height phones (`>= 480dp`):_ Material 3 `ModalBottomSheet` on
-      `GroupedBackground`, `28dp` top corners, `36dp`-wide `gray-400` drag
-      handle (`8dp` above/below, `48dp` touch area) when drag dismissal is
-      allowed, `16dp` side and `22dp` bottom padding + system insets, handoff
-      from scrolled body to sheet drag, and a `16dp` scroll-edge fade at each
-      end hiding overflow (foot only under a compact-height app bar).
-    - _Wide regular-height windows:_ Centered dialog (`28dp` corners, `460dp`
-      max width, no drag handle, `16dp` side and `22dp` bottom padding).
-    - _Compact height (`< 480dp` pre-IME, any width):_ Full-window square-corner
-      panel with a small `TopAppBar` (Back, `titleMedium` title, `1dp`
-      `OutlineVariant` divider), `16dp` side and `12dp` bottom padding + insets.
-    - _One left edge & content rules:_ Cards, fields, and buttons sit `16dp`
-      in; titles, section headers, row text, and notes align `32dp` in (Back
-      takes that edge on a pushed page; compact-height app bars keep Material's
-      title inset). `titleMedium` inline title; keep reading footers pinned
-      whenever at least one body line fits above them (tightening vertical gaps
-      first), otherwise scroll body and footer together while keeping the app
-      bar fixed while at least one `48dp` target fits below it. Reply fork
-      composers supply their own outer side insets across all three layouts.
-  - **Shared confirmation dialog:** Centered Material 3 dialog
-    (`SurfaceContainer`, `28dp` corners, `360dp` max width, `>= 24dp` outer
-    margin, `24dp` padding, `headlineSmall` title, `16dp` to scrollable
-    `bodyMedium` `OnSurfaceVariant` body, `24dp` to `TextButton` actions with
-    `8dp` gap). Below `12em` usable height, tighten to `12dp` outer margin,
-    `16dp` padding, `titleLarge` title, `8dp` / `12dp` gaps, and `8dp` button
-    side padding with full-dialog scroll if needed.
-- **iOS:**
-  - **Anchored action menu:** Native UIKit/SwiftUI `Menu` (`20pt` compiled
-    Lucide icons) sized to its triggering button.
-  - **Sheets:** Native sheets hosting a navigation stack and inset-grouped
-    `List` with an opaque grouped presentation background set at the sheet root
-    (so partial detents stay opaque with white rows rather than glass with grey
-    rows), visible drag indicator, trailing `✕` close button, `.soft` top
-    scroll edge / hidden bottom edge, `8pt` top content margin, and a pinned
-    bottom action dock with concentric capsule buttons where actions commit.
-    Fitted sheets (such as Fork) size vertically to their content and focus the
-    editor only after the fitted height settles.
-  - **Confirmation dialogs & name alerts:** Destructive confirmations use
-    native confirmation dialogs anchored to the triggering button (destructive
-    confirm + Cancel); single-field renames and creations use native alerts
-    with one text field, Cancel, and a neutral-tinted preferred Save (ink in
-    light, mid-gray in dark) disabled while empty or over the length limit.
+- **Anchored action menus:** Anchored to the triggering control (never stretched
+  across a row), skipping disabled entries and restoring context on dismissal.
+  - **Android:** Material 3 `DropdownMenu` (`SurfaceContainer`, `14dp` corners,
+    floating elevation, `8dp` vertical padding, `244dp` max width, `>= 12dp`
+    screen margin, `4dp` from anchor; `>= 48dp` `labelLarge` items, `12dp` side
+    padding, `20dp` icon in `24dp` slot, `12dp` gap, internal scroll; arrows
+    skip disabled items, Back/Escape steps out/dismisses, Tab dismisses, focus
+    restores).
+  - **iOS:** Native `Menu` (`20pt` compiled Lucide icons) sized to its trigger.
+- **Sheets and adaptive panels:** Host grouped rows inside inset grouped cards
+  on `GroupedBackground`, place explanations in section notes, keep primary
+  reading/action footers pinned when height allows (scrolling together when
+  tight), preserve drafts across accidental dismissal where appropriate, and
+  block dismissal during active write locks.
+  - **Android adaptive panel (pre-IME size):** _Regular-height phones
+    (`>= 480dp`):_ `ModalBottomSheet` on `GroupedBackground`, `28dp` top
+    corners, `36dp` `gray-400` drag handle (`8dp` padding, `48dp` touch area)
+    when draggable, `16dp` side / `22dp` bottom padding + insets, scroll-to-drag
+    handoff, `16dp` scroll-edge fades. _Wide regular-height:_ centered dialog
+    (`28dp` corners, `460dp` max width, no handle, `16dp` side / `22dp` bottom).
+    _Compact height (`< 480dp`):_ full-window square panel with small
+    `TopAppBar` (Back, `titleMedium`, `1dp` `OutlineVariant` divider), `16dp`
+    side / `12dp` bottom + insets. _Alignment:_ cards/fields/buttons at `16dp`;
+    titles/headers/row text/notes at `32dp`; `titleMedium` inline title; keep
+    reading footers pinned while `>= 1` body line fits (tightening gaps first),
+    keeping the compact app bar fixed while `>= 1` `48dp` target fits below.
+  - **iOS sheets:** Native sheets hosting a navigation stack and inset-grouped
+    `List` on an opaque grouped root background, drag indicator, trailing `✕`,
+    `.soft` top / hidden bottom scroll edge, `8pt` top margin, and pinned bottom
+    dock with concentric capsule buttons for commits. Fitted sheets size to
+    content and focus editors only after height settles.
+- **Confirmation dialogs:** Required for destructive, irreversible,
+  credit-consuming, discard, or unverified package/permission actions; state
+  object and impact clearly, pairing Cancel with red confirmation (`Error` /
+  `destructive`).
+  - **Android:** Centered Material 3 dialog (`SurfaceContainer`, `28dp` corners,
+    `360dp` max width, `>= 24dp` margin, `24dp` padding, `headlineSmall` title,
+    `16dp` to scrollable `bodyMedium` `OnSurfaceVariant` body, `24dp` to
+    `TextButton` actions `8dp` apart; below `12em` usable height tighten to
+    `12dp` margin, `16dp` padding, `titleLarge` title, `8dp`/`12dp` gaps, `8dp`
+    button side padding, full-dialog scroll).
+  - **iOS:** Native anchored confirmation dialogs for destructive prompts;
+    single-field renames/creations use native alerts (one field, Cancel,
+    neutral-tinted preferred Save disabled while empty or over limit).
 
 ## Outlined fields, forms, and mixed form sheets
 
-- **Text inputs and validation:** Text fields use `14`-unit control corners,
-  `Body` text, readable `OnSurface` input text even in error states, and native
-  IME composition, selection, and autofill. Validate on submit or on blur after
-  an edit and preserve entered input on failure. In single-field rename panels,
-  keyboard `Done` submits the same change as `Save` under the same validation
-  and pending state.
-- **Android:**
-  - **Outlined text and selection fields:** Uses Material 3 `OutlinedTextField`
-    with an above-field `bodySmall` label (`4dp` horizontal inset, `4dp` above
-    outline; a sole-field dialog title may substitute visually while retaining
-    accessibility name). Minimum height is `56dp` single-line and `112dp`
-    multiline (`14dp` corners, `FieldFill` surface with no line at rest, `2dp`
-    `Primary` frame on focus and `Error` frame on error, `16dp` between field
-    groups). Reserve one `bodySmall` supporting-text line (`4dp` below frame,
-    `16dp` inset; invisible and skipped by TalkBack when blank) so inline
-    validation never jumps nearby controls. Outlined selectors share the same
-    frame with a trailing `chevron-down` (or `clock` for the native time
-    picker).
-  - **Form actions:** Leave `16dp` before the form action group and `8dp`
-    between actions. Measure the primary action slot from the longest localized
-    label across resting, pending, and verification states so buttons stay
-    fixed in place.
-- **iOS:**
-  - Standalone first-party fields (such as native sign-in) use `52pt`
-    minimum height on `input` fill with a `0.5pt` `control-border` hairline
-    that strengthens to `primary` with a `10%` `3pt` focus ring when focused
-    (`50%` opacity when disabled).
-  - Grouped form sheets use native inset-grouped `Form`/`List` fields and menu
-    value pickers, while single-field renames use the native name alert above.
+- **Text inputs and validation:** `14`-unit corners, `Body` text (readable
+  `OnSurface` even in error), native IME/selection/autofill; validate on submit
+  or blur after edit and retain input on failure. In single-field rename panels,
+  keyboard `Done` submits identically to `Save`.
+- **Android:** Material 3 `OutlinedTextField` with above-field `bodySmall` label
+  (`4dp` inset, `4dp` above; sole-field dialog title may substitute visually
+  with accessible name), `56dp` single-line / `112dp` multiline min height,
+  `FieldFill` borderless at rest, `2dp` `Primary` focus / `Error` error frame,
+  `16dp` between groups, one reserved `bodySmall` supporting-text line (`4dp`
+  below, `16dp` inset, skipped by TalkBack when blank). Outlined selectors add
+  trailing `chevron-down` (or `clock`). Form actions sit `16dp` below (`8dp`
+  gap), sizing the primary slot to the longest localized resting/pending/check
+  label.
+- **iOS:** Standalone first-party fields use `52pt` height on `input` fill with
+  `0.5pt` `control-border` strengthening to `primary` + `10%` `3pt` focus ring
+  (`50%` opacity disabled); grouped form sheets use native inset-grouped
+  `Form`/`List` fields and menu pickers.
 
 ### Mixed form sheets
 
-Host mixed forms (choices plus text inputs or selectors) inside the platform
-grouped sheet / shared adaptive panel with consistent group spacing, validating
-on submit or blur after an edit and retaining entered input on failure.
-
-- **Android:** Uses `16dp` between field groups in the shared adaptive panel.
-  Inline checkboxes and radios use transparent `ListItem` rows (`12dp` corners)
-  with a `24dp` **leading** selection control (distinguishing them from
-  trailing-mark single-choice panels). Place a polite `bodyMedium` form status
-  row `8dp` above the actions (reserving up to two measured lines in a pinned
-  footer and scrolling longer messages; scroll footer with fields when height
-  is tight).
-- **iOS:** Hosts mixed forms and approvals in inset-grouped native sheets with
-  leading/native selection controls, section notes for explanations, status
-  rows above or inside the grouped sections, and a pinned bottom action dock.
+Host mixed forms (choices + text/selectors) in the platform grouped sheet /
+adaptive panel (`16dp` group gaps on Android), validating on submit or blur
+after edit and retaining input on failure. On Android, inline checkboxes/radios
+use transparent `ListItem` rows (`12dp` corners) with `24dp` **leading**
+selection controls, and a polite `bodyMedium` form status row `8dp` above
+actions (reserving up to two lines in pinned footers and scrolling longer text).
+On iOS, use inset-grouped native sheets with native selection controls, section
+notes, inline status rows, and a pinned bottom action dock.
 
 ## Read-only detail cards
 
-Key-value detail cards and grouped detail sections (used for read-only
-technical diagnostics, quotas, balances, usage summaries, image details,
-approval metadata, and recovery facts) pair readable labels with tabular or
-monospaced values without repeating decorative icons on individual technical
-rows. Wrap or stack values cleanly when horizontal space tightens or text
-scales up so values never clip.
+Key-value detail cards/sections pair readable labels with tabular or monospaced
+values without repeating decorative icons per technical row, wrapping or
+stacking cleanly when narrow or scaled.
 
-- **Android:** Uses `16dp` inner padding, `8dp` row gaps, `bodyLarge` labels in
-  `OnSurface`, and end-aligned tabular `bodyLarge` (or monospaced `bodySmall`
-  for technical approval metadata) values in `TrailingValue`. Selectable
-  approval values use `ApprovalValue`, a deeper shade in light mode that
-  stays readable on the selection highlight. Whenever the card is narrower
-  than `312dp` or font scale exceeds `1.3×`, stack each value
-  start-aligned directly beneath its label. In a panel, use the available width
-  inside the panel's side insets.
-- **iOS:** Uses inset-grouped detail rows pairing a single-line `Body` label in
-  `foreground` with a trailing-aligned `Body` (or monospaced `Footnote`) value
-  in `TrailingValue` that wraps vertically across multiple lines with text
-  selection enabled.
+- **Android:** `16dp` padding, `8dp` row gaps, `bodyLarge` `OnSurface` labels,
+  end-aligned tabular `bodyLarge` (or monospaced `bodySmall` for technical
+  approval metadata) values in `TrailingValue` (selectable approval values use a
+  deeper resting shade in light mode that stays readable over the text-selection
+  highlight). Stack value start-aligned beneath label below `312dp` card width
+  or `> 1.3×` font scale. Use available panel width inside side insets.
+- **iOS:** Inset-grouped rows pairing single-line `Body` `foreground` label with
+  wrapping, selectable trailing `Body` (or monospaced `Footnote`) value in
+  `TrailingValue`.
 
 ## Status banners
 
-In-flow status banners communicate non-blocking notices, degraded reads,
-truncation warnings, or local problems inside a screen or panel without using
-`Error` red fills:
-
-- **Shared anatomy:** `16`-unit corners, optional `16`-unit muted glyph,
-  supporting prose (`Footnote` / `Subheadline`), optional inline text actions
-  (and optional dismiss `✕`). Keep notices quiet and never tint the banner red.
-- **Android:** Borderless flat `TonalFill` card (`12 × 8dp` padding) aligned to
-  the content column.
-- **iOS:** `0.5pt` hairline card on the page/card surface at `16pt` corners,
-  with muted status text or `foreground` problem text and `Footnote` SemiBold
-  text actions.
+In-flow non-blocking notices, degraded reads, truncation warnings, or local
+problems without red fills: `16`-unit corners, optional `16`-unit muted glyph,
+`Footnote`/`Subheadline` prose, optional inline text actions and Dismiss `✕`.
+Android uses borderless flat `TonalFill` (`12 × 8dp` padding) aligned to the
+content column; iOS uses a `0.5pt` hairline card (`16pt` corners) with muted
+status or `foreground` problem text and `Footnote` SemiBold actions.

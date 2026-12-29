@@ -2,11 +2,25 @@
 
 Use
 [preview access, actions and framing](artifacts.md#preview-framing-and-containers),
-[continuous browsing](artifacts.md#continuous-browsing) and
-[media loading states](../shared/state-and-feedback.md#full-screen-media-skeletons)
+[continuous browsing](artifacts.md#continuous-browsing) and the
+[media loading states](#full-screen-media-skeletons) below
 across chat, search, resources and favorites. Keep signed media separate from
 account credentials. See [Document viewers](document-viewers.md) for reading
 and inspecting files.
+
+## Full-screen media skeletons
+
+On Android, the image, video, PDF, and presentation viewers shimmer with the
+rest of the app: the active page's placeholder carries the shared shimmer
+([Motion](../shared/motion.md#timing-curves-and-reduced-motion)), with no
+visible text. With animations off, it also centers `Loading image…`,
+`Loading video…`, `Loading PDF…`, or `Loading preview…` (`bodyMedium`
+`OnSurface`, `8dp` padding, expanding up to `260dp` width if needed). Announce
+the active label politely once at `250ms` on entry or pager settle. Adjacent
+pager placeholders stay static and silent. On iOS, media viewers instead show a
+quiet inline spinner with `Loading result…` (images, audio, PDFs, and files) or
+`Loading page…` (hosted web previews), or a centered spinner over the video and
+adjacent image-pager stages.
 
 ## Image viewer
 
@@ -63,8 +77,9 @@ Use one playback bar for video and audio.
   completion. Ring the button with progress after 250 ms of buffering.
   Scrubbing stays with the slider.
 - **Speed** offers `0.5x`, `0.75x`, `1x` (`Normal`), `1.25x`, `1.5x` and `2x`
-  with a checked choice. Preserve pitch. Show the rate with tabular digits and
-  [speed emphasis](../shared/foundations.md#color-exceptions).
+  with a checked choice. Preserve pitch. Show the rate with tabular digits in
+  `OnSurfaceVariant` at `1x` (matching the time readout instead of `Primary`),
+  stepping to SemiBold `OnSurface` at other speeds.
 - **Mute** switches `volume-2` / `volume-x` for this player only. Keep
   `volume-x` disabled and announce `No audio track` for silent media. Mute and
   speed are available before Play.
