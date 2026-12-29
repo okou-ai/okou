@@ -23,12 +23,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val MAX_WIDGET_CHATS = 12
 
-private data class WidgetTimeContext(
-    val localDate: LocalDate,
-    val zone: ZoneId,
-    val is24Hour: Boolean,
-)
-
 internal fun projectStatusChatsWidgetSnapshot(
     identity: WorkspaceIdentity,
     projection: PriorityChatProjection,
@@ -139,23 +133,39 @@ class StatusChatsWidgetPublisher(
     private val authentication: Authentication? = null,
     private val is24HourFormat: () -> Boolean = { false },
 ) {
-    // A failed clear retries null until a newer publication replaces it.
-    private class PendingWrite(val lastPublished: StatusChatsWidgetSnapshot?)
+    private sealed interface Persistence {
+        data object Synced : Persistence
 
-    private val access = Mutex()
-    private var pendingWrite: PendingWrite? = null
-    private var sharedTimeContext: WidgetTimeContext? = null
-    private var cleared = false
+        data object PendingClear : Persistence
 
-    private suspend fun lastPublishedLocked(): StatusChatsWidgetSnapshot? {
-        val retry = pendingWrite
-        if (retry != null) return retry.lastPublished
-        return if (store.hasCachedValue) store.peekCached() else store.read()
+        class PendingSave(val snapshot: StatusChatsWidgetSnapshot) : Persistence
     }
 
-    private fun timeContext(): WidgetTimeContext {
+    private sealed interface Display {
+        data object Cleared : Display
+
+        data class TimeContext(val localDate: LocalDate, val zone: ZoneId, val is24Hour: Boolean) :
+            Display
+    }
+
+    private val access = Mutex()
+    private var persistence: Persistence = Persistence.Synced
+
+    // Unknown after process recreation, interrupted publication or a partial redraw with different
+    // labels.
+    private var sharedDisplay: Display? = null
+
+    private suspend fun lastPublishedLocked(): StatusChatsWidgetSnapshot? =
+        when (val state = persistence) {
+            Persistence.Synced -> store.read()
+            Persistence.PendingClear -> null
+            is Persistence.PendingSave -> state.snapshot
+        }
+
+    private fun displayFor(snapshot: StatusChatsWidgetSnapshot?): Display {
+        if (snapshot == null) return Display.Cleared
         val now = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault())
-        return WidgetTimeContext(now.toLocalDate(), now.zone, is24HourFormat())
+        return Display.TimeContext(now.toLocalDate(), now.zone, is24HourFormat())
     }
 
     suspend fun publish(
@@ -193,29 +203,7 @@ class StatusChatsWidgetPublisher(
                 )
             access.withLock {
                 currentCoroutineContext().ensureActive()
-                // The saved content survives process death. Only the display context is local.
-                val saved = lastPublishedLocked()
-                if (
-                    saved == null || snapshot.copy(updatedAtMillis = saved.updatedAtMillis) != saved
-                ) {
-                    // Live workspace data can arrive before authentication finishes initializing.
-                    val initializing = authentication?.state?.value?.initialized == false
-                    writeLocked(snapshot, allowInitializing = initializing)
-                    return@withLock
-                }
-
-                // Reconcile unsettled storage without advancing the visible content timestamp.
-                if (pendingWrite != null) {
-                    writeLocked(saved)
-                    return@withLock
-                }
-
-                // Refresh static RemoteViews labels without changing the content timestamp.
-                val time = timeContext()
-                if (time == sharedTimeContext) return@withLock
-                val current = readAuthorizedLocked() ?: return@withLock
-                onChanged(current)
-                sharedTimeContext = time
+                publishLocked(lastPublishedLocked(), snapshot, fromWorkspace = true)
             }
         }
     }
@@ -223,7 +211,9 @@ class StatusChatsWidgetPublisher(
     suspend fun clear(): Boolean =
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
-                if (cleared) return@withLock true
+                if (sharedDisplay == Display.Cleared && persistence == Persistence.Synced) {
+                    return@withLock true
+                }
                 clearLocked()
             }
         }
@@ -233,7 +223,8 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 val current = lastPublishedLocked()
                 if (current == null) {
-                    if (pendingWrite == null && store.hasCachedValue) return@withLock true
+                    if (persistence == Persistence.Synced && store.hasCachedValue)
+                        return@withLock true
                     return@withLock clearLocked()
                 }
                 if (
@@ -243,8 +234,8 @@ class StatusChatsWidgetPublisher(
                 ) {
                     return@withLock clearLocked()
                 }
-                if (pendingWrite != null) writeLocked(current)
-                pendingWrite == null
+                if (persistence is Persistence.PendingSave) publishLocked(current, current)
+                persistence == Persistence.Synced
             }
         }
 
@@ -260,7 +251,7 @@ class StatusChatsWidgetPublisher(
                         untitledLabel = untitledLabel,
                         nowMillis = clock(),
                     ) ?: return@withLock false
-                writeLocked(updated)
+                publishLocked(current, updated)
             }
         }
 
@@ -273,9 +264,7 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 val snapshot = readAuthorizedLocked()
                 // A resize can redraw just one instance in a different time format.
-                sharedTimeContext = sharedTimeContext?.takeIf {
-                    snapshot != null && it == timeContext()
-                }
+                if (sharedDisplay != displayFor(snapshot)) sharedDisplay = null
                 render(snapshot)
             }
         }
@@ -298,9 +287,8 @@ class StatusChatsWidgetPublisher(
     }
 
     private suspend fun readAuthorizedLocked(): StatusChatsWidgetSnapshot? {
-        val retry = pendingWrite
-        if (retry != null && retry.lastPublished == null) {
-            clearLocked(notify = false)
+        if (persistence == Persistence.PendingClear) {
+            clearLocked()
             return null
         }
         val auth = authentication
@@ -308,12 +296,13 @@ class StatusChatsWidgetPublisher(
             val beforeRead = auth.state.value
             if (!beforeRead.initialized || beforeRead.failed) return null
         }
-        val snapshot = retry?.lastPublished ?: store.read() ?: return null
+        val snapshot = lastPublishedLocked() ?: return null
         return snapshot.takeIf { authorizeLocked(it) }
     }
 
     private suspend fun authorizeLocked(
         snapshot: StatusChatsWidgetSnapshot,
+        current: StatusChatsWidgetSnapshot? = snapshot,
         allowInitializing: Boolean = false,
     ): Boolean {
         val auth = authentication?.state?.value ?: return true
@@ -321,44 +310,58 @@ class StatusChatsWidgetPublisher(
         if (!auth.initialized) return allowInitializing
         if (auth.authorizesWidgetSnapshot(snapshot)) return true
         // A late confirmation must neither restore cleared rows nor erase a newer workspace.
-        val cached = pendingWrite?.lastPublished ?: store.peekCached()
-        if (cached != null && !auth.authorizesWidgetSnapshot(cached)) clearLocked()
+        if (current != null && !auth.authorizesWidgetSnapshot(current)) clearLocked()
         return false
     }
 
-    private suspend fun writeLocked(
-        snapshot: StatusChatsWidgetSnapshot,
-        allowInitializing: Boolean = false,
+    private suspend fun publishLocked(
+        current: StatusChatsWidgetSnapshot?,
+        candidate: StatusChatsWidgetSnapshot,
+        fromWorkspace: Boolean = false,
     ): Boolean {
         currentCoroutineContext().ensureActive()
-        if (!authorizeLocked(snapshot, allowInitializing)) return false
-        // Retrying the same displayed content only needs a redraw if its labels changed.
-        if (pendingWrite?.lastPublished != snapshot) sharedTimeContext = null
-        // A cancelled write can change the cache without reaching the launcher.
-        if (pendingWrite == null) pendingWrite = PendingWrite(store.peekCached())
-        cleared = false
-        if (store.write(snapshot)) {
-            pendingWrite = null
-        } else {
-            // The launcher still receives the new content when only persistence fails.
-            pendingWrite = PendingWrite(snapshot)
+        val changed =
+            current == null || candidate.copy(updatedAtMillis = current.updatedAtMillis) != current
+        val snapshot = if (changed) candidate else current
+        // Only new data from the live workspace can arrive before authentication initializes.
+        val initializing =
+            fromWorkspace && changed && authentication?.state?.value?.initialized == false
+        if (changed || persistence != Persistence.Synced) {
+            if (!authorizeLocked(snapshot, current, initializing)) return false
+            if (changed) sharedDisplay = null
+            persistLocked(current, snapshot)
         }
-        if (!authorizeLocked(snapshot, allowInitializing)) return false
-        val time = timeContext()
-        if (time != sharedTimeContext) {
-            onChanged(snapshot)
-            sharedTimeContext = time
-        }
+        if (!authorizeLocked(snapshot, allowInitializing = initializing)) return false
+        refreshLocked(snapshot)
         return true
     }
 
-    private suspend fun clearLocked(notify: Boolean = true): Boolean =
+    private suspend fun persistLocked(
+        current: StatusChatsWidgetSnapshot?,
+        snapshot: StatusChatsWidgetSnapshot,
+    ) {
+        // Cancellation may change the cache before publication. Keep the previous target until
+        // write returns. An I/O failure still lets the launcher receive the new content.
+        persistence =
+            if (current == null) Persistence.PendingClear else Persistence.PendingSave(current)
+        persistence =
+            if (store.write(snapshot)) Persistence.Synced else Persistence.PendingSave(snapshot)
+    }
+
+    private fun refreshLocked(snapshot: StatusChatsWidgetSnapshot?) {
+        val display = displayFor(snapshot)
+        if (display == sharedDisplay) return
+        onChanged(snapshot)
+        sharedDisplay = display
+    }
+
+    private suspend fun clearLocked(): Boolean =
         withContext(NonCancellable) {
+            // A retry only needs to finish the disk wipe if the launcher is already clear.
+            if (persistence != Persistence.PendingClear) sharedDisplay = null
             val persisted = store.clear()
-            pendingWrite = if (persisted) null else PendingWrite(null)
-            sharedTimeContext = null
-            cleared = persisted
-            if (notify) onChanged(null)
+            persistence = if (persisted) Persistence.Synced else Persistence.PendingClear
+            refreshLocked(null)
             persisted
         }
 }

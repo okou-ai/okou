@@ -9,6 +9,7 @@ import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.chat.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.entry.*
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
@@ -1029,6 +1030,10 @@ class StatusChatsWidgetSnapshotTest {
                 assertEquals(3, faultStore.updateCalls)
                 assertTrue(publisher.clear())
                 assertEquals(3, faultStore.updateCalls)
+                assertEquals(
+                    listOf("private-A", null),
+                    refreshes.map { it?.chats?.single()?.title },
+                )
             } finally {
                 sync.close()
                 syncScope.cancel()
@@ -1592,6 +1597,78 @@ class StatusChatsWidgetDisplayRefreshTest {
             assertEquals(5, writes.updateCalls)
         }
         withFaultStore(file) { _, reopened -> assertEquals(refreshes.last(), reopened.read()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun revocationDuringWorkspaceRecoveryClearsTheWidgetQueuedReadAndDisk() = runTest {
+        val file = temp.newFolder().resolve("widget-switch-revoked.preferences_pb")
+        val auth = TestAuthentication()
+        val next = homeSurfaceIdentity.copy(workspaceId = "org-b")
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        withFaultStore(file) { writes, store ->
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    authentication = auth,
+                )
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            auth.state.value = testAuthenticationState(workspace = next.workspaceId)
+            writes.failWrites = true
+            assertFalse(subject.clearIfMismatch(next))
+            subject.publish(next, confirmed(now))
+            assertEquals(next.workspaceId, refreshes.last()?.workspaceId)
+            assertEquals("Alpha", refreshes.last()?.chats?.single()?.title)
+            refreshes.clear()
+
+            // The old workspace is still on disk when the new one reopens after midnight.
+            now += TimeUnit.DAYS.toMillis(1)
+            writes.failWrites = false
+            val retry = SuspendGate()
+            writes.beforeUpdate = { retry.hold() }
+            val reopening = async { subject.clearIfMismatch(next) }
+            val queuedRead = async {
+                retry.started.await()
+                subject.readCurrent()
+            }
+            completeOnExit(retry.release) {
+                retry.started.await()
+                runCurrent()
+                assertFalse(queuedRead.isCompleted)
+                auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+            }
+            assertTrue(reopening.await())
+            assertNull(queuedRead.await())
+            subject.publish(next, confirmed(now))
+            assertNull(refreshes.single())
+            assertNull(store.read())
+        }
+        withFaultStore(file) { _, reopened -> assertNull(reopened.read()) }
+    }
+
+    @Test
+    fun identicalConfirmationStillClearsRevokedContentInTheSameTimeContext() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val auth = TestAuthentication()
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val subject =
+            publisher(
+                store,
+                onChanged = { refreshes += it },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                authentication = auth,
+            )
+        subject.publish(homeSurfaceIdentity, confirmed(1_000L))
+        auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+        subject.publish(homeSurfaceIdentity, confirmed(2_000L))
+
+        assertEquals(listOf("Alpha", null), refreshes.map { it?.chats?.single()?.title })
+        assertNull(store.read())
     }
 
     @Test
