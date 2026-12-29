@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import {
-  Button,
+  PanelClose,
   Dialog,
   DialogContent,
   PreserveScrollAnchor,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
 
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import {
@@ -23,30 +22,6 @@ import {
 } from "../../signals/okou-page/attachment-chips.ts";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 
-export function DialogIconButton({
-  ariaLabel,
-  children,
-  onClick,
-}: {
-  ariaLabel: string;
-  children: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      showTooltip
-      type="button"
-      onClick={onClick}
-      variant="quiet"
-      size="icon-sm"
-      className="shrink-0"
-      aria-label={ariaLabel}
-    >
-      {children}
-    </Button>
-  );
-}
-
 function useCloseArtifactPreview() {
   const rootSignal = useGet(rootSignal$);
   const closeLightbox = useSet(closeLightboxWithDialogExit$);
@@ -59,14 +34,12 @@ export function ArtifactPreviewCloseButton() {
   const { t } = useTranslation();
   const close = useCloseArtifactPreview();
   return (
-    <DialogIconButton
-      ariaLabel={t(($) => {
+    <PanelClose
+      aria-label={t(($) => {
         return $.artifacts.actions.close;
       })}
       onClick={close}
-    >
-      <X size={18} />
-    </DialogIconButton>
+    />
   );
 }
 

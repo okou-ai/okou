@@ -24,16 +24,18 @@ import { ProjectGitPanel } from "../projects/project-git.tsx";
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  panelHeaderClassName,
-  Button,
+  Panel,
+  PanelBackLink,
+  PanelBody,
+  PanelHeader,
+  PanelControls,
+  PanelClose,
   FullscreenPanel,
   Skeleton,
-  buttonVariants,
-  panelSurfaceClassName,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
@@ -142,9 +144,6 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
       as="aside"
       fullscreen={fullscreen}
       onExitFullscreen={toggleFullscreen}
-      className={
-        fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
-      }
       aria-label={title}
       data-testid="thread-sidebar-artifacts"
     >
@@ -159,12 +158,9 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
             : numberFormat.format(artifacts.length) + (hasMore ? "+" : "")
         }
       />
-      <div
-        onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
-      >
+      <PanelBody onScroll={handleScroll} className="p-4 sm:p-6">
         {artifactsContent}
-      </div>
+      </PanelBody>
     </FullscreenPanel>
   );
 }
@@ -174,12 +170,11 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
   const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   return (
-    <aside
+    <Panel
       aria-label={t(($) => {
         return $.artifacts.sidebar.singularTitle;
       })}
       data-testid="thread-sidebar-artifact-unavailable"
-      className={panelSurfaceClassName}
     >
       <ThreadPanelHeader
         title={t(($) => {
@@ -188,12 +183,12 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
         onBack={backToArtifacts}
         onClose={close}
       />
-      <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+      <PanelBody className="flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
         {t(($) => {
           return $.artifacts.sidebar.unavailable;
         })}
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -210,9 +205,9 @@ function ThreadSharedArtifactDetail({
 }) {
   const { t } = useTranslation();
   return (
-    <aside className={panelSurfaceClassName}>
+    <Panel>
       <ThreadPanelHeader title={title} onBack={onBack} onClose={onClose} />
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+      <PanelBody className="flex items-center justify-center p-6">
         <a
           href={`/share/threads/${encodeURIComponent(sharedThreadId)}`}
           target="_blank"
@@ -224,8 +219,8 @@ function ThreadSharedArtifactDetail({
             return $.artifacts.actions.openNewWindow;
           })}
         </a>
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -247,11 +242,10 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   };
   if (detailLoadable.state === "loading") {
     return (
-      <aside
+      <Panel
         aria-label={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
-        className={panelSurfaceClassName}
       >
         <ThreadPanelHeader
           title={t(($) => {
@@ -260,10 +254,10 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
           onBack={backToArtifacts}
           onClose={close}
         />
-        <div className="min-h-0 flex-1 px-4 py-4">
+        <PanelBody className="px-4 py-4">
           <Skeleton className="h-full w-full" />
-        </div>
-      </aside>
+        </PanelBody>
+      </Panel>
     );
   }
 
@@ -383,49 +377,46 @@ function ThreadMailDraftPanel({
     );
   }
   return (
-    <div className={panelSurfaceClassName}>
-      <header className={panelHeaderClassName}>
-        <ThreadMailLink
+    <Panel render={<div />}>
+      <PanelHeader>
+        <PanelBackLink
+          className="mr-auto"
           ref={backLinkRef}
-          thread={target}
-          destination={
-            fromMailBatchId
-              ? { view: "batch", batchId: fromMailBatchId }
-              : { view: "list" }
+          render={
+            <ThreadMailLink
+              thread={target}
+              destination={
+                fromMailBatchId
+                  ? { view: "batch", batchId: fromMailBatchId }
+                  : { view: "list" }
+              }
+            />
           }
-          className={buttonVariants({
-            variant: "quiet",
-            size: "sm",
-            className: "mr-auto",
-          })}
         >
-          <ArrowLeft size={16} />
           {t(($) => {
             return $.chat.mail.manager.back;
           })}
-        </ThreadMailLink>
-        <Button
-          showTooltip
-          type="button"
-          onClick={close}
-          aria-label={t(($) => {
-            return $.chat.mail.closeDetails;
-          })}
-          variant="quiet"
-          size="icon-sm"
-        >
-          <X size={16} />
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1">
+        </PanelBackLink>
+        <PanelControls
+          close={
+            <PanelClose
+              onClick={close}
+              aria-label={t(($) => {
+                return $.chat.mail.closeDetails;
+              })}
+            />
+          }
+        />
+      </PanelHeader>
+      <PanelBody scrollable={false}>
         <MailDraftPanel
           signals={signals}
           onClose={close}
           deleteDraft$={deleteMailDraft$}
           showCloseButton={false}
         />
-      </div>
-    </div>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -458,14 +449,14 @@ export function GitPanel({
   onClose: () => void;
 }) {
   return (
-    <aside className={panelSurfaceClassName}>
+    <Panel>
       <ProjectGitPanel
         projectId={projectId}
         header={(title) => {
           return <ThreadPanelHeader title={title} onClose={onClose} />;
         }}
       />
-    </aside>
+    </Panel>
   );
 }
 
@@ -477,10 +468,10 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
     return $.remoteDevices.title;
   });
   return (
-    <aside aria-label={title} className={panelSurfaceClassName}>
+    <Panel aria-label={title}>
       <ThreadPanelHeader title={title} onClose={close} />
       <ComputersPanel key={session} thread={thread} />
-    </aside>
+    </Panel>
   );
 }
 

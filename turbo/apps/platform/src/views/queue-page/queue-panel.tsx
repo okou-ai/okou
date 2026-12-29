@@ -5,7 +5,8 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
-  panelSurfaceClassName,
+  Panel,
+  PanelBody,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -692,11 +693,7 @@ export function QueuePanel() {
     return busy ? $.computers.busy : $.computers.okou;
   });
   return (
-    <aside
-      aria-label={title}
-      aria-describedby="queue-description"
-      className={panelSurfaceClassName}
-    >
+    <Panel aria-label={title} aria-describedby="queue-description">
       <ThreadPanelHeader
         title={title}
         onClose={close}
@@ -712,9 +709,9 @@ export function QueuePanel() {
           return busy ? $.computers.queued : $.computers.one;
         })}
       </p>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 pb-safe-offset-6">
+      <PanelBody className="px-6 py-4 pb-safe-offset-6">
         <CloudComputers surface="panel" action={ManageComputers} />
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }

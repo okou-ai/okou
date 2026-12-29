@@ -28,8 +28,11 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import { GMAIL_DRAFT_UNVERIFIED_CODE } from "@okouai/api-contracts/validators/mail";
 import {
-  panelHeaderClassName,
-  panelSurfaceClassName,
+  Panel,
+  PanelHeader,
+  PanelTitle,
+  PanelBody,
+  PanelFooter,
   Button,
   Skeleton,
   buttonVariants,
@@ -107,17 +110,17 @@ function MailDraftSidebarSkeleton({
   readonly showCloseButton: boolean;
 }) {
   const { t } = useTranslation();
-  const Container = close ? "aside" : "section";
+
   return (
-    <Container
+    <Panel
+      render={close ? undefined : <section />}
       aria-busy="true"
       aria-label={t(($) => {
         return $.chat.mail.loadingDetails;
       })}
-      className={panelSurfaceClassName}
     >
       {showCloseButton && close && <MailDraftHeader close={close} />}
-      <div className="min-h-0 flex-1 overflow-hidden px-5 py-5">
+      <PanelBody scrollable={false} className="px-5 py-5">
         <div className="border-b border-border/60 pb-5">
           <div className="flex min-w-0 items-center gap-2">
             <Skeleton className="h-6 w-52 max-w-full rounded" />
@@ -136,12 +139,12 @@ function MailDraftSidebarSkeleton({
           <Skeleton className="h-4 w-5/6 rounded" />
           <Skeleton className="h-4 w-2/3 rounded" />
         </div>
-      </div>
-      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
+      </PanelBody>
+      <PanelFooter className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
         <Skeleton className="h-8 w-20 rounded-md" />
         <Skeleton className="h-8 w-24 rounded-md" />
-      </footer>
-    </Container>
+      </PanelFooter>
+    </Panel>
   );
 }
 
@@ -157,27 +160,27 @@ function UnavailableMailDraftSidebar({
   readonly showCloseButton: boolean;
 }) {
   const { t } = useTranslation();
-  const Container = close ? "aside" : "section";
+
   return (
-    <Container
+    <Panel
+      render={close ? undefined : <section />}
       aria-label={t(($) => {
         return $.chat.mail.details;
       })}
-      className={panelSurfaceClassName}
     >
       {showCloseButton &&
         (close ? (
           <MailDraftHeader close={close} />
         ) : (
-          <header className={panelHeaderClassName}>
-            <span className="min-w-0 flex-1 text-sm font-medium">
+          <PanelHeader>
+            <PanelTitle className="flex-1">
               {t(($) => {
                 return $.chat.mail.email;
               })}
-            </span>
-          </header>
+            </PanelTitle>
+          </PanelHeader>
         ))}
-      <div className="flex flex-1 items-center justify-center px-6 text-center">
+      <PanelBody className="flex items-center justify-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
           {typeof message === "string" ? (
             <p className="text-sm text-muted-foreground">{message}</p>
@@ -186,8 +189,8 @@ function UnavailableMailDraftSidebar({
           )}
           {action}
         </div>
-      </div>
-    </Container>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -1441,7 +1444,7 @@ export function MailDraftDetails({
       return { attachment, url: undefined, text$: undefined };
     });
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <PanelBody scrollable={false} className="flex flex-col overflow-visible">
       {compactHeader ?? (
         <div className="shrink-0 px-5 pt-5">
           <MailMessageHeader draft={draft} />
@@ -1490,7 +1493,7 @@ export function MailDraftDetails({
           </div>
         ) : null}
       </div>
-    </div>
+    </PanelBody>
   );
 }
 
@@ -1699,9 +1702,9 @@ function MailDraftActions({
     );
   }
   return (
-    <footer
+    <PanelFooter
       className={cn(
-        "flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3",
+        "flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3",
         refresh && "@container/mail-refresh gap-y-3",
       )}
     >
@@ -1781,7 +1784,7 @@ function MailDraftActions({
           />
         )}
       </div>
-    </footer>
+    </PanelFooter>
   );
 }
 
@@ -1840,17 +1843,16 @@ function MailDraftDetail({
   readonly showCloseButton: boolean;
 }) {
   const { t } = useTranslation();
-  const Container = close ? "aside" : "section";
   const outcome = useGet(signals.outcome$);
   const htmlBody = parseDraftHtml(draft);
   return (
-    <Container
+    <Panel
+      render={close ? undefined : <section />}
       aria-label={t(($) => {
         return $.chat.mail.details;
       })}
       data-chat-thread-container-id={signals.threadId}
       data-testid={close ? "mail-draft-sidebar" : undefined}
-      className={panelSurfaceClassName}
     >
       {showCloseButton && close && <MailDraftHeader close={close} />}
       <MailDraftDetails draft={draft} htmlBody={htmlBody} signals={signals} />
@@ -1878,7 +1880,7 @@ function MailDraftDetail({
         signals={signals}
         deleteDraft$={deleteDraft$}
       />
-    </Container>
+    </Panel>
   );
 }
 

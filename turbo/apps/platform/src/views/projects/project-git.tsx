@@ -3,6 +3,8 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChatPanelEmptyState } from "../okou-page/chat-panel-empty-state.tsx";
 import {
+  PanelBody,
+  PanelClose,
   Button,
   cn,
   LoadErrorRow,
@@ -30,7 +32,6 @@ import {
   RefreshCw,
   TriangleAlert,
   FolderX,
-  X,
 } from "lucide-react";
 
 import type { ReactNode } from "react";
@@ -274,7 +275,7 @@ function FileList({ status }: { status: GitStatus }) {
     ],
   ];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <PanelBody scrollable={false} className="flex flex-col">
       <div
         className="min-h-0 shrink-0 overflow-y-auto px-2 pb-2"
         style={{ height: choice ? split + "%" : "100%" }}
@@ -318,7 +319,7 @@ function FileList({ status }: { status: GitStatus }) {
           <FileDetail choice={choice} />
         </>
       )}
-    </div>
+    </PanelBody>
   );
 }
 
@@ -335,7 +336,7 @@ function LoadingChanges() {
 function CleanChanges() {
   const { t } = useTranslation();
   return (
-    <div role="status" className="flex min-h-0 flex-1 overflow-y-auto">
+    <PanelBody role="status" className="flex">
       <ChatPanelEmptyState
         className="m-auto px-4 pb-14 pt-4"
         title={t(($) => {
@@ -379,7 +380,7 @@ function CleanChanges() {
           </svg>
         }
       />
-    </div>
+    </PanelBody>
   );
 }
 
@@ -640,10 +641,7 @@ function FileDetail({ choice }: { choice: FileChoice }) {
             })}
           </SegmentControlItem>
         </SegmentControl>
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          showTooltip
+        <PanelClose
           aria-label={t(($) => {
             return $.projectGit.closePreview;
           })}
@@ -658,9 +656,7 @@ function FileDetail({ choice }: { choice: FileChoice }) {
               ?.focus();
             select(null);
           }}
-        >
-          <X />
-        </Button>
+        />
       </div>
       <FilePreview key={JSON.stringify(choice)} raw={choice.raw} />
     </div>

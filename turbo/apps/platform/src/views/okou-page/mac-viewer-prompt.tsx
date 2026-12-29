@@ -1,5 +1,5 @@
 import { standaloneTerminal } from "../../signals/remote-terminal.ts";
-import { Button } from "@okouai/ui";
+import { PanelBody, PanelTitle, Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
@@ -39,10 +39,10 @@ export function MacViewerPrompt({
       !sessionId ||
       mac?.supportsTerminalSession);
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-5">
-      <h2 className="max-w-full truncate text-base font-medium">
+    <PanelBody className="flex flex-col items-center justify-center gap-3 p-5">
+      <PanelTitle className="max-w-full text-base">
         {device?.displayName}
-      </h2>
+      </PanelTitle>
       {available ? (
         <Button
           onClick={() => {
@@ -79,6 +79,6 @@ export function MacViewerPrompt({
           return $.chat.workspace.back;
         })}
       </Button>
-    </div>
+    </PanelBody>
   );
 }
