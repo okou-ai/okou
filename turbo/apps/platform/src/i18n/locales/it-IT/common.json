@@ -1621,6 +1621,18 @@
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "Chi potrebbe testare la mia beta?",
+          "demand": "Chi cerca uno strumento come il mio?",
+          "launch": "Dove posso annunciare il lancio?",
+          "pilots": "Quali team potrebbero avviare un progetto pilota?",
+          "reviews": "Chi recensisce strumenti simili?",
+          "switching": "Chi vuole cambiare strumento?"
+        },
+        "prompt": "{{task}} Prima chiedimi cosa sto creando e per chi. Poi proponimi una breve lista con un link e una motivazione per ogni voce.",
+        "title": "Trova i primi utenti"
+      },
       "explore": "Vedi esempi",
       "research": {
         "description": "Traffico web, annunci, prodotti e temi",

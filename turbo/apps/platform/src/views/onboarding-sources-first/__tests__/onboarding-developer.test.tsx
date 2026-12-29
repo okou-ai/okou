@@ -357,13 +357,13 @@ function watchHomeCard(card: "research" | "build") {
   };
 }
 
-test("developers can find people and explore topics from the Research card", async () => {
+test("developers can find early users and explore topics from the Research card", async () => {
   const expectClicks = watchHomeCard("research");
   await finishWithComputer(directoryDevice("Studio Mac"));
   const research = await screen.findByRole("region", { name: "Research" });
-  click(await findAction("button", "Find people", research));
+  click(await findAction("button", "Find early users", research));
   await expect(
-    screen.findByText("Potential customers"),
+    screen.findByText("Who’s asking for a tool like mine?"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });

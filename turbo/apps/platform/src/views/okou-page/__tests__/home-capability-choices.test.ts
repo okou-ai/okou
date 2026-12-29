@@ -62,8 +62,17 @@ test("unified Home keeps Build across refreshes without developer onboarding", a
       }),
   ).toStrictEqual(["Build", "Research", "Create"]);
   const research = within(cards).getByRole("region", { name: "Research" });
-  click(await findFastControl("button", "Find people", research));
-  await screen.findByText("Potential customers");
+  click(await findFastControl("button", "Find early users", research));
+  const earlyUsers = await screen.findByRole("region", {
+    name: "Find early users",
+  });
+  const question = "Who could test my beta?";
+  click(await findFastControl("button", question, earlyUsers));
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(question);
+    expect(editor).toHaveTextContent("what I’m building");
+  });
   click(await findFastControl("button", "All capabilities"));
   await clickComposerAddMenuItem("Workflow");
   await screen.findByRole("region", { name: "Schedule a task" });

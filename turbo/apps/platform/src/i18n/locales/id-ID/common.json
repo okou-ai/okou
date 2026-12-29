@@ -1602,6 +1602,18 @@
         "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "Siapa yang bisa mencoba versi beta saya?",
+          "demand": "Siapa yang mencari alat seperti ini?",
+          "launch": "Di mana saya bisa mengumumkan peluncuran produk?",
+          "pilots": "Tim mana yang tertarik ikut uji coba?",
+          "reviews": "Siapa yang mengulas alat serupa?",
+          "switching": "Siapa yang ingin beralih ke alat lain?"
+        },
+        "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
+        "title": "Cari pengguna awal"
+      },
       "explore": "Lihat contoh",
       "research": {
         "description": "Trafik web, iklan, produk, dan topik",

@@ -1621,6 +1621,18 @@
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "¿Quién podría probar mi beta?",
+          "demand": "¿Quién busca algo como mi herramienta?",
+          "launch": "¿Dónde puedo anunciar el lanzamiento?",
+          "pilots": "¿Qué equipos probarían un piloto?",
+          "reviews": "¿Quién reseña herramientas como la mía?",
+          "switching": "¿Quién quiere cambiar de herramienta?"
+        },
+        "prompt": "{{task}} Primero pregúntame qué estoy creando y para quién. Luego dame una lista breve con un enlace y un motivo por cada opción.",
+        "title": "Buscar primeros usuarios"
+      },
       "explore": "Ver ejemplos",
       "research": {
         "description": "Tráfico web, anuncios, productos y temas",

@@ -1602,6 +1602,18 @@
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "誰願意參加封閉測試？",
+          "demand": "誰在找我做的這類工具？",
+          "launch": "新產品可以在哪些社群發表？",
+          "pilots": "哪些團隊適合先試用？",
+          "reviews": "誰在評測同類產品？",
+          "switching": "誰想換掉手邊的工具？"
+        },
+        "prompt": "{{task}}先問我在做什麼產品、給誰用，再列出合適的選項，逐一附上推薦理由和來源連結。",
+        "title": "找早期使用者"
+      },
       "explore": "查看範例",
       "research": {
         "description": "分析流量和廣告，研究產品和話題",

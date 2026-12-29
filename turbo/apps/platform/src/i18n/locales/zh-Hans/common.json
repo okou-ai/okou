@@ -1602,6 +1602,18 @@
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "谁愿意参加内测？",
+          "demand": "谁在找我做的这类工具？",
+          "launch": "新产品可以发到哪些社区？",
+          "pilots": "哪些团队适合先试用？",
+          "reviews": "谁在评测同类产品？",
+          "switching": "谁正想换掉手头的工具？"
+        },
+        "prompt": "{{task}}先问问我在做什么产品、给谁用，再列出合适的候选，逐一附上推荐理由和来源链接。",
+        "title": "找早期用户"
+      },
       "explore": "查看示例",
       "research": {
         "description": "分析流量和广告，调研产品和话题",

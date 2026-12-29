@@ -23,8 +23,9 @@ import type {
 } from "./composer-workflow-recommendations.ts";
 
 export type HomeWorkflowKind = "scheduled" | "triggers" | "advanced";
-export type HomeExploreKind = "search" | "research";
-export type HomeCapability = HomeExploreKind | "create" | "workflow";
+export type HomeExploreCard = "search" | "research";
+export type HomeExploreKind = HomeExploreCard | "earlyUsers";
+export type HomeCapability = HomeExploreCard | "create" | "workflow";
 type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
 
 /**
@@ -36,7 +37,7 @@ export type HomeSwap = (
   | { readonly kind: "find-people" }
   | {
       readonly kind: "explore";
-      readonly explore: HomeExploreKind;
+      readonly explore: HomeExploreCard;
       readonly cover?: boolean;
     }
   | {
@@ -228,7 +229,7 @@ function createHomeSwapCommand(
       switch (change.kind) {
         case "find-people": {
           set(cards.research.click$, "find_people");
-          set(home.openExplore$, "search");
+          set(home.openExplore$, "earlyUsers");
           break;
         }
         case "explore": {

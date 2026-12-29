@@ -8,19 +8,24 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowRightLeft,
   BookOpenCheck,
   Building2,
   ChartNoAxesCombined,
   Clock,
+  FlaskConical,
   Handshake,
   Link2,
   Megaphone,
+  MessageCircleQuestion,
+  MessagesSquare,
   MicVocal,
   Network,
   Package,
   Podcast,
   Search,
   SlidersHorizontal,
+  Video,
   Workflow,
   X,
   Zap,
@@ -58,7 +63,11 @@ import {
   RAIL_ITEM_ENTER,
   railItemEnterDelay,
 } from "./composer-rail.tsx";
-import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
+import {
+  CREATE_TASKS,
+  isExploreTask,
+  WORKFLOW_KINDS,
+} from "./composer-capabilities.ts";
 import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 
 const PEOPLE_SUGGESTIONS = [
@@ -68,6 +77,15 @@ const PEOPLE_SUGGESTIONS = [
   { id: "speakers", Icon: MicVocal },
   { id: "podcasts", Icon: Podcast },
   { id: "affiliates", Icon: Link2 },
+] as const;
+
+const EARLY_USER_SUGGESTIONS = [
+  { id: "demand", Icon: MessageCircleQuestion },
+  { id: "switching", Icon: ArrowRightLeft },
+  { id: "beta", Icon: FlaskConical },
+  { id: "pilots", Icon: Building2 },
+  { id: "launch", Icon: MessagesSquare },
+  { id: "reviews", Icon: Video },
 ] as const;
 
 const RESEARCH_SUGGESTIONS = [
@@ -211,24 +229,23 @@ export function CapabilityTray({
       : "[--capability-tray-body:18.25rem]",
     className,
   );
-  const choices =
-    selected === "search" || selected === "research" ? (
-      <HomeExploreSuggestions signals={signals} kind={selected} />
-    ) : selected === "document" ? (
-      <ComposerDocumentTemplateCategories signals={signals} />
-    ) : selected === "presentation" ? (
-      <ComposerPresentationRecommendations signals={signals} />
-    ) : selected === "image" && imageCategories ? (
-      <ComposerImageTemplateCategories signals={signals} />
-    ) : selected === "website" && websiteCategories ? (
-      <ComposerWebsiteExamples signals={signals} />
-    ) : (
-      <CapabilityChoices
-        signals={signals}
-        selected={selected}
-        under={titled ? "title" : "edge"}
-      />
-    );
+  const choices = isExploreTask(selected) ? (
+    <HomeExploreSuggestions signals={signals} kind={selected} />
+  ) : selected === "document" ? (
+    <ComposerDocumentTemplateCategories signals={signals} />
+  ) : selected === "presentation" ? (
+    <ComposerPresentationRecommendations signals={signals} />
+  ) : selected === "image" && imageCategories ? (
+    <ComposerImageTemplateCategories signals={signals} />
+  ) : selected === "website" && websiteCategories ? (
+    <ComposerWebsiteExamples signals={signals} />
+  ) : (
+    <CapabilityChoices
+      signals={signals}
+      selected={selected}
+      under={titled ? "title" : "edge"}
+    />
+  );
   if (titled) {
     return (
       <section aria-label={kinds.label} className={trayClassName}>
@@ -343,7 +360,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const viewSignal = useViewSignal();
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
-  if (selected === "search" || selected === "research") {
+  if (isExploreTask(selected)) {
     return { label: undefined, title: copy[selected].title, tabs: null };
   }
   if (selected === "workflow") {
@@ -471,9 +488,13 @@ function HomeExploreSuggestions({
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
           return { id, title: copy.search.items[id], Icon };
         })
-      : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
-          return { id, title: copy.research.items[id], Icon };
-        });
+      : kind === "earlyUsers"
+        ? EARLY_USER_SUGGESTIONS.map(({ id, Icon }) => {
+            return { id, title: copy.earlyUsers.items[id], Icon };
+          })
+        : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
+            return { id, title: copy.research.items[id], Icon };
+          });
   return (
     <section
       aria-label={copy[kind].title}

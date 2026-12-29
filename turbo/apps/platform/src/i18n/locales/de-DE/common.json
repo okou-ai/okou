@@ -1607,6 +1607,18 @@
         "documentFormats": "Dokument · PDF · Tabelle",
         "title": "Erstellen"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "Wer könnte meine Beta testen?",
+          "demand": "Wer sucht ein Tool wie meins?",
+          "launch": "Wo kann ich mein Produkt vorstellen?",
+          "pilots": "Welche Teams kämen für einen Pilotversuch infrage?",
+          "reviews": "Wer testet ähnliche Tools?",
+          "switching": "Wer möchte wechseln?"
+        },
+        "prompt": "{{task}} Frag mich zuerst, was ich entwickle und für wen. Gib mir dann eine kurze Liste mit je einem Link und einer Begründung.",
+        "title": "Erste Nutzer finden"
+      },
       "explore": "Beispiele ansehen",
       "research": {
         "description": "Traffic, Werbung, Produkte und Themen",

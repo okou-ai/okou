@@ -1621,6 +1621,18 @@
         "documentFormats": "Documento · PDF · Planilha",
         "title": "Criar"
       },
+      "earlyUsers": {
+        "items": {
+          "beta": "Quem pode testar minha versão beta?",
+          "demand": "Quem procura uma ferramenta como a minha?",
+          "launch": "Onde posso divulgar o lançamento?",
+          "pilots": "Quais equipes topariam um projeto piloto?",
+          "reviews": "Quem avalia ferramentas como a minha?",
+          "switching": "Quem quer trocar de ferramenta?"
+        },
+        "prompt": "{{task}} Primeiro, pergunte o que estou criando e para quem. Depois, apresente uma lista curta com um link e uma justificativa para cada sugestão.",
+        "title": "Encontrar os primeiros usuários"
+      },
       "explore": "Ver exemplos",
       "research": {
         "description": "Tráfego, anúncios, produtos e temas",

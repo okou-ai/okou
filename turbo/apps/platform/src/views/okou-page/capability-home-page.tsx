@@ -20,7 +20,7 @@ import {
 } from "../../signals/okou-page/workspace-composer-signals.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
-  HomeExploreKind,
+  HomeExploreCard,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
 import { unifiedBuildHome$ } from "../../signals/external/feature-switch.ts";
@@ -135,7 +135,7 @@ const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
  * Each card opens its suggestions from anywhere on its surface. On Home,
- * Research also hosts Find people, so both actions have explicit labels.
+ * Research also hosts Find early users, so both actions have explicit labels.
  */
 function ExploreCapabilityCard({
   signals,
@@ -143,7 +143,7 @@ function ExploreCapabilityCard({
   showPeople = false,
 }: {
   readonly signals: ComposerSignals;
-  readonly kind: HomeExploreKind;
+  readonly kind: HomeExploreCard;
   readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
@@ -196,7 +196,7 @@ function ExploreCapabilityCard({
             }}
           >
             {t(($) => {
-              return $.chat.capabilityHome.search.title;
+              return $.chat.capabilityHome.earlyUsers.title;
             })}
           </Button>
         )}
