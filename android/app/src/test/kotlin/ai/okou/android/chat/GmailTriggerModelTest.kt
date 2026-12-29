@@ -109,11 +109,18 @@ internal class GmailTriggerModelTest {
                     ChatChanges(automationThreads = setOf(event), connectorSlugs = setOf("slack")),
                 )
                 testScheduler.runCurrent()
+                val selected = reviews.first()
+                assertTrue(selected.canApprove)
                 server.enqueue(review("${work.replace("use", "reconnect")},$home"))
                 model.onChatChanges(ChatChanges(automationThreads = setOf(thread)))
+                assertFalse(reviews.first().canApprove)
+                model.approve(card, selected, prompt)
                 val refreshed = reviews.first { it.proposal !== initial.proposal }
                 assertSame(refreshed.proposal.mailboxes.first(), refreshed.selected)
                 assertTrue(refreshed.needsConnection)
+                assertTrue(refreshed.canApprove)
+                model.approve(card, selected, prompt)
+                assertEquals(refreshed, model.current(card))
 
                 server.enqueue(review("$home,$work"))
                 model.onConversationReopened(thread)
@@ -133,6 +140,51 @@ internal class GmailTriggerModelTest {
                 assertEquals(GmailTriggerState.Closed, model.current(card))
                 assertEquals(5, server.requestCount)
                 assertTrue(composer.writes.isEmpty())
+            }
+        }
+
+    @Test
+    fun queuedMailboxCheckKeepsApprovalDisabledUntilTheLatestReview() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val home = """{"id":"$connection","email":"home@example.org","action":"use"}"""
+                val work = """{"id":"$inbox","email":"work@example.org","action":"reconnect"}"""
+                val model = model(transport)
+                val reviews = model.observe(card).filterIsInstance<GmailTriggerState.Review>()
+                server.enqueue(review("$home,$work"))
+                model.activate(card)
+                val initial = reviews.first()
+                server.requireRequest("GET", path)
+                model.select(card, initial.proposal.mailboxes.last())
+                val reconnect = reviews.first()
+                assertTrue(reconnect.canApprove)
+
+                model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+                withContext(Dispatchers.IO) { server.requireRequest("GET", path) }
+                assertFalse(reviews.first().canApprove)
+                model.approve(card, reconnect, prompt)
+                model.onChatChanges(ChatChanges(automationThreads = setOf(thread)))
+                model.select(card, initial.proposal.mailboxes.first())
+                assertFalse(reviews.first().canApprove)
+
+                // This response predates the workflow change and omits the new selection.
+                server.enqueue(review(work))
+                withContext(Dispatchers.IO) { server.requireRequest("GET", path) }
+                val waiting = reviews.first()
+                assertEquals(connection, waiting.selected?.id)
+                assertFalse(waiting.canApprove)
+                model.approve(card, waiting, prompt)
+
+                server.enqueue(review("$work,$home"))
+                val current = reviews.first { it.canApprove }
+                assertEquals(connection, current.selected?.id)
+                server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
+                model.approve(card, current, prompt)
+                model.awaitCreated(FollowupState.Sent)
+                val post = server.requireRequest("POST", path)
+                assertEquals(confirmation(connection, connection), post.jsonBody())
+                assertEquals(4, server.requestCount)
+                assertEquals(id, composer.writes.single().clientEventId)
             }
         }
 
