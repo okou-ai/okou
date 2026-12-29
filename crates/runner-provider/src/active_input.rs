@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use guest_contracts::active_input::encoded_active_input_len;
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use api_contracts::generated::{
@@ -69,18 +69,19 @@ const LOCAL_ACTIVE_INPUT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Default)]
 pub struct ActiveInputReaders {
-    by_run: Arc<Mutex<HashMap<RunId, Arc<Notify>>>>,
+    by_run: Arc<Mutex<HashMap<RunId, watch::Sender<()>>>>,
 }
 
 struct ActiveInputReader {
     run_id: RunId,
-    wake: Arc<Notify>,
+    wake: watch::Sender<()>,
+    pending: watch::Receiver<()>,
     registry: ActiveInputReaders,
 }
 
 impl ActiveInputReaders {
     fn register(&self, run_id: RunId) -> ActiveInputReader {
-        let wake = Arc::new(Notify::new());
+        let (wake, pending) = watch::channel(());
         self.by_run
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -88,6 +89,7 @@ impl ActiveInputReaders {
         ActiveInputReader {
             run_id,
             wake,
+            pending,
             registry: self.clone(),
         }
     }
@@ -98,7 +100,7 @@ impl ActiveInputReaders {
         let readers = self.by_run.lock().unwrap_or_else(|e| e.into_inner());
         for run in runs {
             if let Some(reader) = readers.get(run) {
-                reader.notify_one();
+                reader.send_replace(());
             }
         }
     }
@@ -113,7 +115,7 @@ impl Drop for ActiveInputReader {
             .unwrap_or_else(|e| e.into_inner());
         if readers
             .get(&self.run_id)
-            .is_some_and(|current| Arc::ptr_eq(current, &self.wake))
+            .is_some_and(|current| current.same_channel(&self.wake))
         {
             readers.remove(&self.run_id);
         }
@@ -164,7 +166,10 @@ impl ActiveInputSource {
     pub async fn wait_until_next_read(&mut self) {
         match self {
             Self::LocalQueue(_) => tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await,
-            Self::Api(source) => source.reader.wake.notified().await,
+            Self::Api(source) => {
+                // The reader owns a sender, so the channel stays open while it waits.
+                let _ = source.reader.pending.changed().await;
+            }
         }
     }
 }

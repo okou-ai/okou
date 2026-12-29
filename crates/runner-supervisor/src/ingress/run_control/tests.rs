@@ -213,24 +213,30 @@ async fn validate_everything_before_waking_the_reader() {
 }
 
 #[tokio::test]
-async fn active_input_batches_only_wake_the_addressed_reader() {
+async fn active_input_batches_coalesce_until_each_addressed_reader_resumes() {
     let h = Harness::start(vec![]).await;
     h.enable();
     let target = RunId::new_v4();
+    let busy = RunId::new_v4();
     let mut input = h.bind(target).await;
+    let mut reading = h.bind(busy).await;
     let mut idle = h.bind(RunId::new_v4()).await;
+    let mut waiting = Box::pin(input.wait_until_next_read());
+    assert!(futures_util::poll!(&mut waiting).is_pending());
 
     for _ in 0..3 {
-        let mut ids = vec![target];
+        let mut ids = vec![target, busy];
         ids.resize_with(RUNNER_CONTROL_MAX_RUNS as usize, RunId::new_v4);
         assert_eq!(
             h.post("active-input", json!({"runIds": ids})).await,
             json!({"unresolvedRunIds":[]})
         );
     }
-    assert!(futures_util::poll!(Box::pin(idle.wait_until_next_read())).is_pending());
-    assert!(futures_util::poll!(Box::pin(input.wait_until_next_read())).is_ready());
-    assert!(futures_util::poll!(Box::pin(input.wait_until_next_read())).is_pending());
+    assert!(futures_util::poll!(waiting).is_ready());
+    assert!(futures_util::poll!(Box::pin(reading.wait_until_next_read())).is_ready());
+    for reader in [&mut input, &mut reading, &mut idle] {
+        assert!(futures_util::poll!(Box::pin(reader.wait_until_next_read())).is_pending());
+    }
     h.finish().await;
 }
 

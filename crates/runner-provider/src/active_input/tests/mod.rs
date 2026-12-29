@@ -1,18 +1,18 @@
 use super::ActiveInputReaders;
 use runner_types::ids::RunId;
 
-#[tokio::test]
-async fn retiring_a_reader_preserves_its_replacement() {
+#[test]
+fn retiring_a_reader_preserves_its_replacement() {
     let readers = ActiveInputReaders::default();
     let run = RunId::new_v4();
-    let first = readers.register(run);
-    let replacement = readers.register(run);
+    let mut first = readers.register(run);
+    let mut replacement = readers.register(run);
     readers.wake(&[run]);
-    assert!(futures_util::poll!(Box::pin(first.wake.notified())).is_pending());
-    assert!(futures_util::poll!(Box::pin(replacement.wake.notified())).is_ready());
+    assert!(!first.pending.borrow_and_update().has_changed());
+    assert!(replacement.pending.borrow_and_update().has_changed());
     drop(first);
     readers.wake(&[run]);
-    assert!(futures_util::poll!(Box::pin(replacement.wake.notified())).is_ready());
+    assert!(replacement.pending.borrow_and_update().has_changed());
     drop(replacement);
     assert!(readers.by_run.lock().unwrap().is_empty());
 }
