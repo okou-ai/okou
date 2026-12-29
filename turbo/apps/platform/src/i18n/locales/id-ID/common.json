@@ -2371,6 +2371,7 @@
       "alreadyAllowed": "Sudah diizinkan",
       "block": "Blokir",
       "blocked": "Diblokir",
+      "cancelled": "Dibatalkan",
       "checking": "Memeriksa status izin...",
       "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
       "connectorTitle": "Izinkan Okou menggunakan {{connectorName}}?",

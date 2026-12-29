@@ -2387,6 +2387,7 @@
       "alreadyAllowed": "Already allowed",
       "block": "Block",
       "blocked": "Blocked",
+      "cancelled": "Cancelled",
       "checking": "Checking permission status...",
       "connectorDenyTitle": "Block this action in {{connectorName}}?",
       "connectorTitle": "Allow Okou to use {{connectorName}}?",
