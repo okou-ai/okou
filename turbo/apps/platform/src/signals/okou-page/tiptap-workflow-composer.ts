@@ -205,7 +205,7 @@ const EDITOR_CONTENT_CLASS =
   // Let the editor grow to 40% of the viewport, capped at 320px, then scroll
   // before it crowds out the chat message history.
   "w-full max-h-[min(40vh,320px)] overflow-y-auto whitespace-pre-wrap " +
-  "break-words px-4 pt-4 pb-0 text-[0.9375rem] leading-6 text-foreground " +
+  "break-words px-(--composer-content-inset,1rem) pt-4 pb-0 text-[0.9375rem] leading-6 text-foreground " +
   "caret-foreground outline-none focus:outline-none [&_p]:m-0 " +
   "selection:bg-primary/20";
 
