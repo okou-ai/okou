@@ -2207,6 +2207,15 @@ describe("Connector tool catalog promotion", () => {
       outcome: "rejected",
       failureCode: "invalid-reference",
     });
+
+    // A pinned promotion must also honor withdrawal with an unchanged baseline.
+    setup.restoreCandidate();
+    const pinned = setup.holdCandidate();
+    const promotion = setup.promote();
+    await pinned.started;
+    setup.restoreBaseline();
+    pinned.release();
+    await accept(promotion, [409]);
     await expect(release()).resolves.toMatchObject({
       catalogDigest: setup.baselineHash,
     });

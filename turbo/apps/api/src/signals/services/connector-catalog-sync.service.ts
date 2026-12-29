@@ -184,10 +184,12 @@ const publishCandidate$ = command(
       readonly source: ConnectorCatalogSource;
       readonly candidate: ValidatedConnectorCatalogCandidate;
       readonly baseline: string | null;
+      readonly preview: boolean;
     },
     signal: AbortSignal,
   ): Promise<PublishResult> => {
-    const hash = args.candidate.pointer.catalogDigest;
+    const { pointer } = args.candidate;
+    const hash = pointer.catalogDigest;
     const result = await settle(
       (async () => {
         await set(
@@ -197,27 +199,26 @@ const publishCandidate$ = command(
         );
         signal.throwIfAborted();
         await set(prepareConnectorCatalogSkillBundles$, hash, signal);
-        // Preparing entries and Skills can take minutes. Check the publication
-        // again before committing a release that may have been withdrawn.
-        const latest = await settle(
-          set(loadPointerForSync$, args.source, signal),
-          signal,
-        );
-        if (!latest.ok) {
-          return classifySyncFailure(latest.error);
-        }
-        if (
-          latest.value.catalogDigest !== hash ||
-          latest.value.catalogVersion !== args.candidate.pointer.catalogVersion
-        ) {
-          return "invalid-reference";
+        // Preview seeds pin the initial snapshot. Live sync and promotion
+        // must still reject a release withdrawn during preparation.
+        if (!args.preview) {
+          const latest = await settle(
+            set(loadPointerForSync$, args.source, signal),
+            signal,
+          );
+          if (!latest.ok) {
+            return classifySyncFailure(latest.error);
+          }
+          if (
+            latest.value.catalogDigest !== hash ||
+            latest.value.catalogVersion !== pointer.catalogVersion
+          ) {
+            return "invalid-reference";
+          }
         }
         const switched = await set(
           publishCatalogPointer$,
-          {
-            baseline: args.baseline,
-            pointer: latest.value,
-          },
+          { baseline: args.baseline, pointer },
           signal,
         );
         return switched ? null : "invalid-reference";
@@ -420,7 +421,7 @@ export const syncConnectorCatalog$ = command(
 
     const published = await set(
       publishCandidate$,
-      { source, candidate, baseline: servingHash },
+      { source, candidate, baseline: servingHash, preview },
       signal,
     );
     if (published.kind === "rejected") {
