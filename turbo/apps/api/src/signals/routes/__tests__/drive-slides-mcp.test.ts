@@ -1,4 +1,7 @@
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type ToolRequest,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -448,7 +451,13 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
   );
 });
 
-test.each([
+const editorChanges: readonly {
+  server: string;
+  editor: typeof slides | typeof docs | typeof sheets;
+  key: string;
+  toolName: string;
+  args: Extract<ToolRequest, { action: "call" }>["arguments"];
+}[] = [
   {
     server: "slides",
     editor: slides,
@@ -499,7 +508,9 @@ test.each([
       ranges: ["Data!A2:B2", "Data!D4"],
     },
   },
-] as const)(
+];
+
+test.each(editorChanges)(
   "$toolName needs no Drive connection and resumes only the approved file and changes",
   async ({ server, editor, key, toolName, args }) => {
     const actor = createBddApi(context).user();
@@ -525,7 +536,7 @@ test.each([
               ...target,
               server,
               action: "call",
-              arguments: { ...args },
+              arguments: args,
             },
           }),
           [200],

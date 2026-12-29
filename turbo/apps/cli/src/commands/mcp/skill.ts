@@ -5,6 +5,34 @@ import { isWorkspaceRoute } from "../connector/workspace-guidance";
 import { listConnectorTools } from "./list-tools";
 import { selectMcpAccountRoutes } from "./run-connectors";
 
+const documentGuidance = {
+  read_doc:
+    "Read the document and check tab IDs, text offsets and revisionId before editing.",
+  update_doc:
+    "Use update_doc with documentId, requests and writeControl.requiredRevisionId when available. On a conflict, reread and review the edit before retrying.",
+} as const;
+
+const sheetGuidance = {
+  get_spreadsheet:
+    "Use get_spreadsheet to check sheet IDs and tab names. For multiple ranges use ranges with includeGridData or a fields mask that includes the needed grid data.",
+  get_values:
+    "Use get_values for one A1 range. Data-filter requests are unavailable.",
+  update_values:
+    "Use update_values with a range and a two-dimensional values array for literal data.",
+  update_formulas:
+    "Use update_formulas with a range and a two-dimensional formulas array for formulas.",
+  update_spreadsheet:
+    "Use update_spreadsheet for supported batch requests and writeControl.requiredRevisionId when available. Check the result before any further edit.",
+  append_values:
+    "Check the target table before append_values. Never repeat an append after an uncertain outcome.",
+  batch_clear_values:
+    "Confirm the exact ranges before batch_clear_values. Clearing values does not delete rows.",
+  insert_dimension:
+    "For insert_dimension verify the sheet ID and dimension. Use a zero-based startIndex and an exclusive endIndex.",
+  copy_sheet_to_another_spreadsheet:
+    "Verify the source tab and the destination spreadsheet before copying data between files.",
+} as const;
+
 function fileServiceGuidance(
   slug: string,
   tools: Awaited<ReturnType<typeof listConnectorTools>>,
@@ -23,48 +51,10 @@ function fileServiceGuidance(
     lines.push(
       `Use the ${docs ? "documentId" : "spreadsheetId"} from the link directly. Finding, creating or exporting a file requires separate Drive access. Verify both selected accounts before creation. For a blank file use application/vnd.google-apps.${docs ? "document" : "spreadsheet"} in Drive. Keep its link if editing fails.`,
     );
-    if (docs) {
-      if (names.has("read_doc"))
-        lines.push(
-          "Read the document and check tab IDs, text offsets and revisionId before editing.",
-        );
-      if (names.has("update_doc"))
-        lines.push(
-          "Use update_doc with documentId, requests and writeControl.requiredRevisionId when available. On a conflict, reread and review the edit before retrying.",
-        );
-    } else {
-      if (names.has("get_spreadsheet"))
-        lines.push(
-          "Use get_spreadsheet to check sheet IDs and tab names. For multiple ranges use ranges with includeGridData or a fields mask that includes the needed grid data.",
-        );
-      if (names.has("get_values"))
-        lines.push(
-          "Use get_values for one A1 range. Do not assume support for data filters.",
-        );
-      if (names.has("update_values"))
-        lines.push(
-          "Use update_values with a range and a two-dimensional values array for literal data.",
-        );
-      if (names.has("update_formulas"))
-        lines.push(
-          "Use update_formulas with a range and a two-dimensional formulas array for formulas.",
-        );
-      if (names.has("update_spreadsheet"))
-        lines.push(
-          "Use update_spreadsheet for supported batch requests and writeControl.requiredRevisionId when available. Check the result before any further edit.",
-        );
-      if (names.has("append_values"))
-        lines.push(
-          "Check the target table before append_values. Never repeat an append after an uncertain outcome.",
-        );
-      if (names.has("batch_clear_values"))
-        lines.push(
-          "Confirm the exact ranges before batch_clear_values. Clearing values does not delete rows.",
-        );
-      if (names.has("copy_sheet_to_another_spreadsheet"))
-        lines.push(
-          "Verify the source tab and the destination spreadsheet before copying data between files.",
-        );
+    for (const [name, tip] of Object.entries(
+      docs ? documentGuidance : sheetGuidance,
+    )) {
+      if (names.has(name)) lines.push(tip);
     }
   } else if (slug === "google-workspace-slides-mcp") {
     lines.push(

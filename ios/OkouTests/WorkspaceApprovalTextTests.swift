@@ -43,7 +43,7 @@ final class WorkspaceApprovalTextTests: XCTestCase {
       ("share_file", "drive", "_googleDriveOAuthRemediation"),
       ("update_presentation", "slides", "_googleSlidesOAuthRemediation"),
       ("update_doc", "docs", "_googleDocsOAuthRemediation"),
-      ("get_values", "sheets", "_googleSheetsOAuthRemediation"),
+      ("get_values", "sheets", "_googleSheetsOAuthRemediation")
     ] {
       let source = "google-workspace-\(server)-mcp"
       let context = "\(source) · \(tool) · \(server) · user@example.com"

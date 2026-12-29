@@ -254,6 +254,7 @@ it.each([
     "update_formulas",
   ],
   ["sheets", ["get_spreadsheet"], "includeGridData", "append_values"],
+  ["sheets", ["insert_dimension"], "exclusive endIndex", "batch_clear_values"],
 ] as const)(
   "guides %s tasks using only its listed tools %j",
   async (server, names, included, excluded) => {
