@@ -9,7 +9,6 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
@@ -17,16 +16,13 @@ import {
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
-import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -45,13 +41,10 @@ import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { hostRoutes } from "../host";
-import { projectRoutes } from "../projects";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
-import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import {
@@ -289,107 +282,19 @@ describe("GET /api/artifacts/catalog", () => {
     });
   });
 
-  it("retired Project filters never expose the workspace catalog or favorites", async () => {
-    const member = bdd.user();
-    installSharedThreadStorage(context);
-    server.use(
-      http.post(OPENROUTER_URL, () => {
-        return openRouterTextResponse("Project artifact chat");
-      }),
-    );
-
-    signIn(member);
-    const app = setupApp({
-      context,
-      routes: [
-        ...artifactCatalogRoutes,
-        ...artifactFavoritesRoutes,
-        ...chatThreadRoutes,
-        ...projectRoutes,
-        ...sharedThreadRoutes,
-        ...welcomeChatThreadRoutes,
-      ],
-    });
-    const welcomeThreads = app(welcomeChatThreadsContract);
-    const threadEvents = app(chatThreadEventsContract);
-    const sharedThreads = app(sharedThreadsContract);
-    const projects = app(projectsContract);
-    const catalog = app(artifactCatalogContract);
-    const favorites = app(artifactFavoritesContract);
-
-    async function createThreadWithMessage() {
-      const created = await accept(
-        welcomeThreads.create({
-          headers,
-          body: { clientThreadId: randomUUID() },
-        }),
-        [201],
-      );
-      const threadId = created.body.id;
-      const listed = await accept(
-        threadEvents.rows({
-          headers,
-          params: { threadId },
-          query: { sinceSeqId: 0, limit: 50 },
-        }),
-        [200],
-      );
-      const message = projectChatEventRows(listed.body.rows).find((event) => {
-        return event.eventType === "output.message";
+  it.each(["/api/artifacts/catalog", "/api/artifact-favorites"])(
+    "rejects unsupported filters on %s instead of returning unfiltered results",
+    async (path) => {
+      const request = setupRawAppRequest({
+        context,
+        routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
       });
-      if (!message) {
-        throw new Error("Expected a shareable welcome message");
-      }
-      return { threadId, eventId: message.id };
-    }
-
-    const { threadId, eventId } = await createThreadWithMessage();
-    await accept(
-      sharedThreads.create({
-        headers,
-        params: { threadId },
-        body: { eventIds: [eventId] },
-      }),
-      [201],
-    );
-    const id = createProjectOperationId(now(), randomUUID());
-    await accept(
-      projects.create({
-        headers,
-        body: { id, eventId: id, name: "Source", fromThreadId: threadId },
-      }),
-      [201],
-    );
-    const all = await accept(catalog.list({ headers, query: {} }), [200]);
-    expect(all.body.artifacts).toHaveLength(1);
-    await accept(
-      favorites.create({
-        headers,
-        body: { artifactId: all.body.artifacts[0]!.id },
-      }),
-      [200],
-    );
-    const starred = await accept(favorites.list({ headers, query: {} }), [200]);
-    expect(starred.body.favorites).toHaveLength(1);
-    const listed = await accept(
-      catalog.list({ headers, query: { projectId: id, direction: "desc" } }),
-      [200],
-    );
-    const filtered = await accept(
-      favorites.list({ headers, query: { projectId: id } }),
-      [200],
-    );
-    expect(listed.body).toStrictEqual({
-      projectId: id,
-      artifacts: [],
-      nextCursor: null,
-    });
-    expect(filtered.body).toStrictEqual({
-      projectId: id,
-      favorites: [],
-      nextCursor: null,
-    });
-  });
+      const response = await request(`${path}?projectId=${randomUUID()}`, {
+        headers: signIn(bdd.user()),
+      });
+      expect(response.status).toBe(400);
+    },
+  );
 });
 
 describe("shared thread routes", () => {
