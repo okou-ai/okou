@@ -1270,6 +1270,23 @@ describe("chat event search projection", () => {
       ]);
       expect(missingWord.body.results).toStrictEqual([]);
       expect(single.body.results).toStrictEqual([]);
+
+      // Cover the live thread's range regardless of its generated ID.
+      for (let minute = 1; minute <= 8; minute++) {
+        const tick = await withMockNowForTest(
+          sweep.getTime() + minute * 60_000,
+          projectSearch,
+        );
+        expect(tick.orphanedThreads).toBe(0);
+      }
+      const afterRotation = await search(secondKeyword);
+      expect(afterRotation.body.results).toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+
+      await fixture.chat.deleteThread(actor, threadId);
+      const afterDelete = await search(secondKeyword);
+      expect(afterDelete.body.results).toStrictEqual([]);
     },
   );
 });
