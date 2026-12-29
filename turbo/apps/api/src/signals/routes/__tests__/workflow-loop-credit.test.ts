@@ -6,7 +6,15 @@ import {
   workflowAutomationsContract,
   type WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
-import { afterEach, expect, onTestFinished, test } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -16,7 +24,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { clearMockNow, mockNow } from "../../../lib/time";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { createDeferredPromise } from "../../utils";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -446,7 +454,12 @@ test("a one-time schedule with expired credits records a single rejection", asyn
 async function recurringSchedule(schedule: WorkflowSchedule) {
   const start = Date.parse("2019-01-01T12:00:00.000Z");
   mockNow(start);
-  const owner = await publicChatActor(context, { stripeTransport: "http" });
+  // Cleanup needs the scenario clock to authenticate unfinished Runs.
+  const owner = await publicChatActor(context, {
+    stripeTransport: "http",
+    skipPersonalModel: true,
+    clockTime: now,
+  });
   const { actor } = owner;
   const workflows = createWorkflowsBddApi(context);
   const runs = createRunsApi(context);
@@ -509,7 +522,7 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       if (outcome === "cancelled") {
         await runs.requestCancelRun(actor, runId, [200]);
       }
-      await callbacks.requestAgentComplete(
+      return await callbacks.requestAgentComplete(
         outcome === "completed"
           ? { runId, exitCode: 0, completion: {} }
           : {
@@ -949,64 +962,84 @@ test(
   },
 );
 
-test.each([
+describe.each([
   { schedule: loop, next: "2019-01-01T12:11:00.000Z" },
   { schedule: cron, next: "2019-01-01T12:10:00.000Z" },
-])(
-  "skipping the queued $schedule.type occurrence schedules just one successor",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async ({ schedule, next }) => {
-    const scene = await recurringSchedule(schedule);
-    const active = await scene.startManual();
-    scene.at(5);
-    await scene.tick();
-    const { skip } = await scene.pending(active.threadId);
-    scene.at(6);
-    await scene.tick();
-    // The first cron tick recovers the start from the manual Run's prompt.
-    const lastRunAt =
-      schedule.type === "cron"
-        ? (await scene.events(active.threadId)).find((event) => {
-            return event.eventType === "input.prompt";
-          })?.createdAt
-        : "2019-01-01T12:00:00.000Z";
-    expect(lastRunAt).toBeDefined();
-    const triggeredAt = "2019-01-01T12:05:00.000Z";
-    await expect(scene.read()).resolves.toMatchObject({
-      lastRunAt,
-      nextRunAt: null,
-      lastOccurrence: { triggeredAt, status: "queued" },
-    });
-    await skip();
-    await expect(scene.read()).resolves.toMatchObject({
-      enabled: true,
-      lastRunAt,
-      lastOccurrence: {
-        triggeredAt,
-        status: "cancelled",
-        ...(schedule.type === "loop" ? { started: false } : {}),
-      },
-      nextRunAt: next,
-    });
-    scene.at(7);
-    await skip();
-    expect((await scene.read()).nextRunAt).toBe(next);
-    scene.at(11);
-    await scene.tick();
-    await active.finish();
-    const finish = await scene.nextRun();
-    expect((await scene.read()).nextRunAt).toBeNull();
-    scene.at(12);
-    await finish();
-    await expect(scene.read()).resolves.toMatchObject({
-      enabled: true,
-      nextRunAt:
-        schedule.type === "loop"
-          ? "2019-01-01T12:17:00.000Z"
-          : "2019-01-01T12:15:00.000Z",
-    });
-  },
-);
+])("skipping the queued $schedule.type occurrence", ({ schedule, next }) => {
+  let scene: Awaited<ReturnType<typeof recurringSchedule>>;
+
+  beforeEach(async () => {
+    scene = await recurringSchedule(schedule);
+  });
+
+  it(
+    "schedules just one successor",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const active = await scene.startManual();
+      scene.at(5);
+      await scene.tick();
+      const { skip } = await scene.pending(active.threadId);
+      scene.at(6);
+      await scene.tick();
+      // The first cron tick recovers the start from the manual Run's prompt.
+      const lastRunAt =
+        schedule.type === "cron"
+          ? (await scene.events(active.threadId)).find((event) => {
+              return event.eventType === "input.prompt";
+            })?.createdAt
+          : "2019-01-01T12:00:00.000Z";
+      expect(lastRunAt).toBeDefined();
+      const triggeredAt = "2019-01-01T12:05:00.000Z";
+      await expect(scene.read()).resolves.toMatchObject({
+        lastRunAt,
+        nextRunAt: null,
+        lastOccurrence: { triggeredAt, status: "queued" },
+      });
+
+      const cancelled = {
+        enabled: true,
+        lastRunAt,
+        lastOccurrence: {
+          triggeredAt,
+          status: "cancelled",
+          ...(schedule.type === "loop" ? { started: false } : {}),
+        },
+        nextRunAt: next,
+      };
+      await skip();
+      await expect(scene.read()).resolves.toMatchObject(cancelled);
+      scene.at(7);
+      await skip();
+      await expect(scene.read()).resolves.toMatchObject(cancelled);
+
+      scene.at(11);
+      await scene.tick();
+      await expect(active.finish()).resolves.toMatchObject({
+        body: { success: true, status: "completed" },
+      });
+      const finish = await scene.nextRun();
+      await expect(scene.read()).resolves.toMatchObject({
+        lastOccurrence: { status: "running" },
+        nextRunAt: null,
+      });
+      scene.at(12);
+      await finish();
+      await expect(scene.read()).resolves.toMatchObject({
+        enabled: true,
+        lastOccurrence: { status: "completed" },
+        nextRunAt:
+          schedule.type === "loop"
+            ? "2019-01-01T12:17:00.000Z"
+            : "2019-01-01T12:15:00.000Z",
+      });
+      const prompts = (await scene.events(active.threadId)).filter((event) => {
+        return event.eventType === "input.prompt";
+      });
+      expect(prompts).toHaveLength(2);
+    },
+  );
+});
 
 test(
   "skipping a queued one-time occurrence ends it without replaying it on enable",
