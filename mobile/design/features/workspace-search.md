@@ -98,7 +98,7 @@ promotion, counts and shortcuts to other categories.
 ### Message excerpts
 
 Show the text a reader would recognize. Use titles and choice labels for
-[Options](conversation-approvals.md#options-preview-and-confirmation) without
+[Options](conversation-interactive-cards.md#options-preview-and-confirmation) without
 implying a selection, and saved titles and steps for
 [workflow recaps](conversation-cards.md#workflow-recaps). Omit hidden card
 data, option previews and diagram source. For a diagram use `Mermaid` or nearby

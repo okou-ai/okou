@@ -1867,6 +1867,8 @@
         "trashEmail": "Placer un e-mail dans la corbeille"
       },
       "grantAnswered": "Demande traitée",
+      "grantDetailsUnavailable": "Détails de la demande indisponibles",
+      "grantHistory": "Autorisation de l’outil",
       "grantScope": "Cela couvre toutes les actions portant ce nom dans tous vos comptes et toutes vos conversations de cet espace de travail.",
       "grantScopeSummary": "Tous vos comptes et chats",
       "loadFailed": "Impossible de charger cette demande.",
@@ -2014,9 +2016,9 @@
       "closed": "Cette demande est close.",
       "connect": "Connectez Gmail pour {{email}}. Le compte restera connecté. Seule la prochaine exécution pourra accéder à ces fichiers, pendant 24 h maximum.",
       "failed": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer.",
-      "review": "Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum.",
+      "review": "Cette autorisation unique permet à Okou de télécharger uniquement ces pièces jointes depuis Gmail. Les copies privées ne sont accessibles que lors de la prochaine exécution dans cette discussion, pendant 24 heures maximum.",
       "submitted": "Fichiers envoyés pour une seule exécution.",
-      "title": "Lire les pièces jointes Gmail ?",
+      "title": "Pièces jointes Gmail",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "gmailTrigger": {
@@ -2156,7 +2158,15 @@
           "name": "Invitez votre équipe",
           "unit": "par membre"
         },
+        "messaging": {
+          "description": "Choisissez une option. La récompense ne peut être obtenue qu’une fois. Avec iMessage, vous recevez les crédits. Avec Slack, ils sont versés à votre espace de travail.",
+          "name": "Ajouter à iMessage ou Slack"
+        },
         "pendingState": "{{amount}} en attente",
+        "presentation": {
+          "action": "Créer",
+          "name": "Créer une présentation"
+        },
         "rewardsNote": "Les crédits sont généralement versés dans les 10 minutes qui suivent la réalisation d’une tâche éligible. Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
         "slack": {
           "action": "Ajouter",
@@ -2167,6 +2177,10 @@
         "streak": "{{amount}} jours d’affilée",
         "title": "Obtenir plus de crédits",
         "toGo": "Encore {{amount}}",
+        "website": {
+          "action": "Créer",
+          "name": "Créer un site web"
+        },
         "workflow": {
           "action": "Créer",
           "description": "Transformez une tâche répétitive en compétence réutilisable",
@@ -2432,7 +2446,9 @@
       "expiresInHours_other": "Expire dans {{count}} heures",
       "loadFailed": "Impossible de charger le statut de la permission",
       "memberNotFound": "Membre de l’espace de travail indisponible.",
+      "operationTitle": "Autoriser cette action dans {{connectorName}} ?",
       "otherEndpoints": "autres points de terminaison",
+      "toolTitle": "Autoriser cet outil MCP dans {{connectorName}} ?",
       "unknown": "Permission inconnue",
       "updateFailed": "Impossible de mettre à jour les permissions"
     },
@@ -3257,6 +3273,7 @@
       "actions": "Actions du compte",
       "addAccount": "Ajouter un compte",
       "connected": "Connecté",
+      "defaultChanged": "Le compte par défaut a changé. Actualisez la page et vérifiez le compte avant de continuer.",
       "disconnectAccount": "Déconnecter le compte",
       "disconnectDescription": "Déconnecter ce compte d’Okou ne le supprimera pas chez le fournisseur. Les discussions concernées utiliseront le compte par défaut, s’il existe.",
       "disconnectDescriptionWithCount_one": "Déconnecter ce compte d’Okou ne le supprimera pas chez le fournisseur. {{count}} discussion utilisera le compte par défaut, s’il existe.",
@@ -3270,8 +3287,10 @@
       },
       "fallbackUnnamed": "Compte sans nom",
       "find": "Rechercher des comptes",
+      "googleWarning": "Google peut afficher un avertissement de sécurité. Vérifiez les autorisations demandées avant de continuer.",
       "loading": "Chargement des comptes…",
       "loadMore": "Charger plus",
+      "manage": "Gérer les comptes",
       "managerTitle": "Gérer les comptes {{connector}}",
       "namePresets": {
         "company": "Entreprise",
@@ -6637,6 +6656,8 @@
     "syncing": "Synchronisation…",
     "systemSettings": "Réglages Système",
     "title": "Ce Mac",
+    "update": "Mise à jour",
+    "updateAvailable": "Okou {{version}} est disponible",
     "updates": "Rechercher des mises à jour…",
     "version": "v{{version}}"
   },

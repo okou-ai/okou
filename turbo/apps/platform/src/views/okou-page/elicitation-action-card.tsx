@@ -296,16 +296,32 @@ function InlineProviderCard({
 }) {
   const { form, answered, loading, failed, provider, choices, status, verify } =
     card;
+  const { t } = useTranslation();
   const error = usePermissionError(verify);
+  const target = providerTarget(card);
+  const missingDetails =
+    answered && !form && !provider.question && !provider.name && !target;
   return (
     <PermissionCard
       testId="elicitation-action-card"
       busy={loading || !!(status?.locked && !status.decided)}
       icon={provider.icon}
       connectorName={provider.name}
-      question={provider.question}
+      question={
+        missingDetails
+          ? t(($) => {
+              return $.chat.elicitation.grantHistory;
+            })
+          : provider.question
+      }
       description={
-        <ChatActionCardFacts facts={[providerTarget(card), provider.account]} />
+        missingDetails ? (
+          t(($) => {
+            return $.chat.elicitation.grantDetailsUnavailable;
+          })
+        ) : (
+          <ChatActionCardFacts facts={[target, provider.account]} />
+        )
       }
       details={
         form &&
@@ -580,7 +596,12 @@ function ToolGrantCard({
         testId="elicitation-action-card"
         busy={loading || (locked && !decided)}
         icon={metadata?.icon ?? connectorCatalogIcon(slug)}
-        connectorName={name}
+        question={t(
+          ($) => {
+            return $.chat.permissions.toolTitle;
+          },
+          { connectorName: name },
+        )}
         description={<ChatActionCardFacts facts={[description, lifetime]} />}
         details={
           <>
@@ -864,6 +885,7 @@ function ToolGrantButtons({
 }) {
   // The answer being sent, or the last one that failed, keeps its duration.
   const chosen = useGet(form.draft$).duration;
+  const updateFieldValue = useSet(form.updateFieldValue$);
   const duration =
     parseUserPermissionGrantExpiresIn(
       typeof chosen === "string" ? chosen : null,
@@ -885,6 +907,9 @@ function ToolGrantButtons({
         <AllowDurationItems
           options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
           value={duration}
+          select={(value) => {
+            updateFieldValue("duration", value, false);
+          }}
           allow={allow}
         />
       }

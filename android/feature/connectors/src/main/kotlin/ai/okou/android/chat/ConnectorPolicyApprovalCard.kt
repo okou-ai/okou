@@ -24,10 +24,11 @@ internal fun ConnectorPolicyApprovalCard(
     id: String,
     request: ConnectorConversationRequest,
     action: Policy,
-    model: ConnectorPolicyApprovalStore,
+    stores: ConnectorCardStores,
     modifier: Modifier,
     rememberFocus: @Composable (busy: Boolean, enabled: Boolean) -> ConnectorCardFocus,
 ) {
+    val model = stores.policy
     val entry = model.activeEntry(id, request)
     val memberDuration = entry?.chosenDuration ?: PermissionDuration.Hour
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
@@ -36,6 +37,24 @@ internal fun ConnectorPolicyApprovalCard(
     }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
+    if (
+        action is MemberApproval && entry?.member?.reconnectRequired == true && !followup.isReceipt
+    ) {
+        // Keep the member review active. Only the original approval can continue the chat.
+        val repair =
+            if (action.custom)
+                ConnectorConversationAction.CustomReconnect(action.connector, action.connectionId)
+            else ConnectorConversationAction.Authorize(action.connector, action.connectionId)
+        ConnectorAuthorizationCard(
+            "repair:$id",
+            request.copy(action = repair, prompt = null),
+            repair,
+            stores.authorization,
+            modifier,
+            rememberFocus,
+        )
+        return
+    }
     val hasDetails = entry?.member != null || !entry?.permissions.isNullOrEmpty()
     val status =
         connectorCardStatus(
@@ -194,7 +213,7 @@ private fun MemberApprovalFacts(
             )
         }
     }
-    if (member != null && !member.enabled && !followup.isReceipt) {
+    if (member != null && !member.reconnectRequired && !member.enabled && !followup.isReceipt) {
         OkouApprovalSection(
             footer = stringResource(ConnectorsR.string.chat_connector_member_scope),
         ) {

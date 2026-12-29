@@ -12,12 +12,15 @@ import {
   connectBuiltinConnectorNoAuth$,
   connectBuiltinConnectorOAuthAuthCode$,
   builtinPollingOAuthDeviceAuthSlug$,
-  getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
+  getBuiltinConnectorStatusDirectConnectMethod,
   selectedBuiltinConnectorCatalogItem$,
   selectedBuiltinConnectorSlug$,
   setSelectedBuiltinConnectorSlug$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import { connectBuiltinConnectorOAuthAuthCodeAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
+import {
+  connectBuiltinConnectorNoAuthAndContinue$,
+  connectBuiltinConnectorOAuthAuthCodeAndContinue$,
+} from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { onboardingSourceConnectors$ } from "../../signals/onboarding/onboarding-sources-first-catalog.ts";
 import { onboardingMakeConnectorItems$ } from "../../signals/onboarding/onboarding-connector-items.ts";
 import type {
@@ -79,23 +82,45 @@ function parseConnectorSlugs(values: readonly string[]): ConnectorSlug[] {
  */
 interface SourceConnectorCardProps {
   readonly connectorSlug: ConnectorSlug;
-  readonly connector: Pick<
-    PlatformConnectorCatalogConnectItem,
-    "icon" | "label" | "description"
-  >;
+  readonly connector: PlatformConnectorCatalogConnectItem;
   readonly connected: boolean;
   readonly busy: boolean;
   readonly compact?: boolean;
   readonly onActivate?: () => void;
 }
 
-function CompactSourceConnectorCard({
-  connectorSlug,
+function useSourceActionLabel({
   connector,
   connected,
-  busy,
-  onActivate,
 }: SourceConnectorCardProps) {
+  const { t } = useTranslation();
+  if (connected) {
+    return t(
+      ($) => {
+        return $.connectors.catalog.access.manage;
+      },
+      { connector: connector.label },
+    );
+  }
+  if (connector.connection) {
+    const repair = t(($) => {
+      return connector.scopeMismatch
+        ? $.connectors.card.reviewPermissions
+        : $.connectors.actions.reconnect;
+    });
+    return [repair, connector.label].join(" ");
+  }
+  return t(
+    ($) => {
+      return $.connectors.card.connectAria;
+    },
+    { connector: connector.label },
+  );
+}
+
+function CompactSourceConnectorCard(props: SourceConnectorCardProps) {
+  const { connectorSlug, connector, connected, busy, onActivate } = props;
+  const actionLabel = useSourceActionLabel(props);
   const { t } = useTranslation();
   return (
     <Card
@@ -115,14 +140,7 @@ function CompactSourceConnectorCard({
         className="shrink-0"
         disabled={onActivate === undefined}
         pending={busy}
-        aria-label={t(
-          ($) => {
-            return connected
-              ? $.connectors.catalog.access.manage
-              : $.connectors.card.connectAria;
-          },
-          { connector: connector.label },
-        )}
+        aria-label={actionLabel}
         data-connector-slug={connectorSlug}
         onClick={onActivate}
       >
@@ -135,7 +153,11 @@ function CompactSourceConnectorCard({
           />
         ) : (
           t(($) => {
-            return $.onboarding.sourcesFirst.mobile.connect;
+            return connector.scopeMismatch
+              ? $.connectors.card.reviewPermissions
+              : connector.connection
+                ? $.connectors.actions.reconnect
+                : $.onboarding.sourcesFirst.mobile.connect;
           })
         )}
       </Button>
@@ -148,6 +170,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
   const { t } = useTranslation();
   const interactive = !busy && onActivate !== undefined;
   const mobile = useMobileOnboarding();
+  const actionLabel = useSourceActionLabel(props);
 
   if (mobile || props.compact) {
     return <CompactSourceConnectorCard {...props} />;
@@ -158,7 +181,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
       label={connector.label}
       description={connector.description}
-      showDescription={!connected}
+      showDescription={!connected && !connector.connection}
       interactive={interactive}
       indicator={
         connected ? null : (
@@ -178,11 +201,15 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         )
       }
       status={
-        connected ? (
+        connected || connector.connection ? (
           <ConnectorEntryStatus
-            tone="success"
+            tone={connected ? "success" : "warning"}
             label={t(($) => {
-              return $.connectors.card.connected;
+              return connected
+                ? $.connectors.card.connected
+                : connector.scopeMismatch
+                  ? $.connectors.card.updatePermissions
+                  : $.connectors.accounts.reconnectRequired;
             })}
             className="min-w-0 flex-1 text-xs text-muted-foreground"
           />
@@ -202,12 +229,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         onActivate ? (
           <button
             type="button"
-            aria-label={t(
-              ($) => {
-                return $.connectors.card.connectAria;
-              },
-              { connector: connector.label },
-            )}
+            aria-label={actionLabel}
             data-connector-slug={connectorSlug}
             className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={busy}
@@ -251,6 +273,9 @@ function useSourceConnectorActivate(
 ) {
   const pageSignal = useGet(pageSignal$);
   const selectConnector = useSet(setSelectedBuiltinConnectorSlug$);
+  const [noAuth, connectNoAuth] = useLoadableSet(
+    connectBuiltinConnectorNoAuthAndContinue$,
+  );
   const [connection, directConnect] = useLoadableSet(
     connectBuiltinConnectorOAuthAuthCodeAndContinue$,
   );
@@ -260,24 +285,40 @@ function useSourceConnectorActivate(
     connected: boolean,
   ) => {
     onConnectStart?.(item.slug);
-    const authMethod =
-      getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(item);
+    const direct = getBuiltinConnectorStatusDirectConnectMethod(item);
     const accountOptions = defaultBuiltinConnectorAccountOptions(item);
-    if (!connected && authMethod && accountOptions) {
+    const origin = {
+      kind: "selected-connector" as const,
+      captureOnboardingSource: captureSourceConnections,
+    };
+    if (!connected && direct?.kind === "no-auth" && accountOptions) {
+      detach(
+        connectNoAuth(
+          {
+            connectorSlug: item.slug,
+            authMethod: direct.authMethod,
+            options: { connectorLabel: item.label, ...accountOptions },
+            origin,
+          },
+          pageSignal,
+        ),
+        Reason.DomCallback,
+      );
+      return;
+    }
+    if (!connected && direct?.kind === "browser-auth" && accountOptions) {
       detach(
         directConnect(
           {
             connectorSlug: item.slug,
-            method: authMethod,
+            method: direct.authMethod,
             options: {
               connectorLabel: item.label,
               connectorIcon: item.icon,
+              displayAccount: item.connection ?? undefined,
               ...accountOptions,
             },
-            origin: {
-              kind: "selected-connector",
-              captureOnboardingSource: captureSourceConnections,
-            },
+            origin,
           },
           pageSignal,
         ),
@@ -287,7 +328,10 @@ function useSourceConnectorActivate(
     }
     selectConnector(item.slug);
   };
-  return { activate, busy: connection.state === "loading" };
+  return {
+    activate,
+    busy: connection.state === "loading" || noAuth.state === "loading",
+  };
 }
 
 function ConnectorCatalogReadError() {
@@ -421,6 +465,7 @@ function useListConnectHandlers(
                 options: {
                   connectorLabel: item.label,
                   connectorIcon: item.icon,
+                  displayAccount: item.connection ?? undefined,
                   ...accountOptions,
                 },
               },

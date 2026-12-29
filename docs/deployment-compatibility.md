@@ -466,13 +466,14 @@ the audited legacy device list, creation, approval, both move aliases and
 `GET /api/user-preferences` only with the exact 325 pin, both App Store
 floors unset and both TestFlight floors at 0.105.0.
 
-Build 325 predates `GET /api/chat-threads/:id/artifact-mention-candidates`.
-With that exact pin, both App Store floors unset and no public release receipt,
-only this route may retire when both TestFlight floors are 0.139.0. This
-version searches the workspace via `GET /api/artifact-mention-candidates`.
-Deploy the floor separately and confirm the old callers have drained before
-removing the route (#60508). Retire both proofs and their selection logic with
-the audit when replacing this pin. A new submission starts with its full snapshot.
+For a route introduced after the pinned submission, verify the frozen
+snapshot and supported callers separately. Deploy the TestFlight floor
+before retiring the route and confirm that old clients have stopped using it.
+With the exact 325 pin, both App Store floors unset, no public release receipt
+and both TestFlight floors at 0.139.0, the gate permits removal only of
+`GET /api/chat-threads/:id/artifact-mention-candidates`. Retire both proofs
+and their selection logic with the audit when replacing this pin. A new
+submission starts with its full snapshot.
 
 After App Store Connect accepts the upload, `report-ios-api-usage` checks
 out the exact release commit and freezes its iOS contracts. The release summary

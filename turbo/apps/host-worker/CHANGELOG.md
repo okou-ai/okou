@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.13.17](https://github.com/okou-ai/okou/compare/host-worker-v1.13.16...host-worker-v1.13.17) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** standardize web action icons and enforce shared sizing ([#60993](https://github.com/okou-ai/okou/issues/60993)) ([7668ba7](https://github.com/okou-ai/okou/commit/7668ba76ea46f81df00111c587b80b309db09eac))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1056.0
+    * @okouai/ui bumped to 1.38.28
+
 ## [1.13.16](https://github.com/okou-ai/okou/compare/host-worker-v1.13.15...host-worker-v1.13.16) (2026-12-29)
 
 

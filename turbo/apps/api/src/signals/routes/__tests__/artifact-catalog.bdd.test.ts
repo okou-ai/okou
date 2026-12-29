@@ -289,7 +289,7 @@ describe("GET /api/artifacts/catalog", () => {
         context,
         routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
       });
-      const response = await request(`${path}?projectId=${randomUUID()}`, {
+      const response = await request(`${path}?unsupportedFilter=limited`, {
         headers: signIn(bdd.user()),
       });
       expect(response.status).toBe(400);

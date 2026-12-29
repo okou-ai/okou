@@ -60,6 +60,7 @@ function connectionPrompt(
     method,
     options: {
       account: connection.account,
+      recoveryConnector: gmail,
       connectorLabel: gmail.label,
       connectorIcon: gmail.icon,
     },

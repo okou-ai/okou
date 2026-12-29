@@ -622,7 +622,12 @@ describe("Builtin external-code session creation", () => {
     const { body: listed } = await accept(
       accountClient.connections({
         headers: auth(owner),
-        query: { kind: "builtin", connectorSlug: "aws", limit: 100 },
+        query: {
+          kind: "builtin",
+          connectorSlug: "aws",
+          limit: 100,
+          includeScopeMismatch: "true",
+        },
       }),
       [200],
     );

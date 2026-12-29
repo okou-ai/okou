@@ -1,5 +1,5 @@
-import { IconButton, Input, cn } from "@okouai/ui";
-import { Search, X } from "lucide-react";
+import { Button, Input, cn } from "@okouai/ui";
+import { Loader2, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -10,49 +10,69 @@ import { useTranslation } from "react-i18next";
 export function SearchField({
   id,
   label,
+  placeholder = label,
+  clearLabel,
+  type = "text",
+  loading = false,
+  showTooltip = false,
   value,
   onChange,
   className,
 }: {
   readonly id?: string;
   readonly label: string;
+  readonly placeholder?: string;
+  readonly clearLabel?: string;
+  readonly type?: "text" | "search";
+  readonly loading?: boolean;
+  readonly showTooltip?: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly className?: string;
 }) {
   const { t } = useTranslation();
+  const LeadingIcon = loading ? Loader2 : Search;
   return (
     <div className={cn("relative min-w-0", className)}>
-      <Search
-        size={15}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+      <LeadingIcon
+        size={16}
+        className={cn(
+          "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground",
+          loading && "animate-spin",
+        )}
         aria-hidden
       />
       <Input
         id={id}
-        type="text"
+        type={type}
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="pl-9 pr-9"
+        className="pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12"
       />
       {value && (
-        <IconButton
+        <Button
           type="button"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
-          className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+          variant="quiet"
+          size="icon-xs"
+          showTooltip={showTooltip}
+          aria-label={
+            clearLabel ??
+            t(($) => {
+              return $.artifacts.library.clearSearch;
+            })
+          }
+          className="absolute right-1 top-1/2 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:before:inset-0"
           onClick={(event) => {
             event.currentTarget.parentElement?.querySelector("input")?.focus();
             onChange("");
           }}
         >
-          <X size={14} aria-hidden />
-        </IconButton>
+          <X aria-hidden />
+        </Button>
       )}
     </div>
   );

@@ -1848,6 +1848,8 @@
         "trashEmail": "將郵件移至垃圾桶"
       },
       "grantAnswered": "已處理要求",
+      "grantDetailsUnavailable": "無法查看原始請求詳情",
+      "grantHistory": "工具授權",
       "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
       "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
@@ -1989,12 +1991,12 @@
     },
     "gmailAttachment": {
       "approve": "允許一次並繼續",
-      "closed": "此請求已關閉。",
+      "closed": "請求已關閉",
       "connect": "請連接 {{email}} 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。",
       "failed": "無法確認是否已提交。請先查看對話再重試。",
-      "review": "Okou 將從 Gmail 下載這些附件，在目前的對話中繼續處理。私人副本僅供下一輪任務讀取，最長 24 小時。",
-      "submitted": "已提交檔案，僅本輪可用。",
-      "title": "允許讀取 Gmail 附件嗎？",
+      "review": "單次授權僅允許 Okou 從 Gmail 下載上述附件。私人副本僅供目前對話的下一輪任務讀取，最長 24 小時。",
+      "submitted": "檔案已提交",
+      "title": "Gmail 附件",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
     "gmailTrigger": {
@@ -2134,7 +2136,15 @@
           "name": "邀請你的團隊",
           "unit": "每位成員"
         },
+        "messaging": {
+          "description": "任選一個即可，獎勵只能領一次。選 iMessage，點數會發給你個人。選 Slack，點數會發給工作區。",
+          "name": "加入 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待發放",
+        "presentation": {
+          "action": "製作",
+          "name": "製作簡報"
+        },
         "rewardsNote": "完成符合獎勵條件的任務後，積分通常會在 10 分鐘內入帳。任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
         "slack": {
           "action": "新增",
@@ -2145,6 +2155,10 @@
         "streak": "連續 {{amount}} 天",
         "title": "獲得更多積分",
         "toGo": "還差 {{amount}}",
+        "website": {
+          "action": "建立",
+          "name": "建立網站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重複的任務變成可複用的技能",
@@ -2386,7 +2400,9 @@
       "expiresInHours_other": "{{count}} 小時後過期",
       "loadFailed": "無法載入權限狀態",
       "memberNotFound": "工作區成員無法使用。",
+      "operationTitle": "允許在 {{connectorName}} 中執行此操作嗎？",
       "otherEndpoints": "其他介面",
+      "toolTitle": "允許在 {{connectorName}} 中使用此 MCP 工具嗎？",
       "unknown": "未知權限",
       "updateFailed": "無法更新權限"
     },
@@ -3195,6 +3211,7 @@
       "actions": "帳號操作",
       "addAccount": "新增帳號",
       "connected": "已連線",
+      "defaultChanged": "預設帳號已變更。請重新整理並確認帳號後再繼續。",
       "disconnectAccount": "斷開帳號連線",
       "disconnectDescription": "中斷連線後，原本使用此帳號的對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
       "disconnectDescriptionWithCount_other": "中斷連線後，原本使用此帳號的 {{count}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
@@ -3206,8 +3223,10 @@
       },
       "fallbackUnnamed": "未命名帳號",
       "find": "查詢帳號",
+      "googleWarning": "Google 可能會顯示安全性警告。請確認要求的權限後再繼續。",
       "loading": "正在載入帳號…",
       "loadMore": "載入更多",
+      "manage": "管理帳號",
       "managerTitle": "管理{{connector}}帳號",
       "namePresets": {
         "company": "公司",
@@ -6550,6 +6569,8 @@
     "syncing": "同步中…",
     "systemSettings": "系統設定",
     "title": "這台 Mac",
+    "update": "更新",
+    "updateAvailable": "可更新至 Okou {{version}}",
     "updates": "檢查更新…",
     "version": "v{{version}}"
   },

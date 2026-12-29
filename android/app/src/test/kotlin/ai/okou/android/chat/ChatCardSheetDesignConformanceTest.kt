@@ -38,6 +38,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 ConnectorServiceDetail(
                     entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                     methods = listOf(oauthMethod()),
+                    showGoogleWarning = true,
                     hasPermissions = false,
                 )
             var detailRead by mutableStateOf(ConnectorRead(data = detail))
@@ -136,21 +137,26 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         val detailGate = CountDownLatch(1)
         ConnectorApiFixture().use { fixture ->
             fixture.detailReplyGate = detailGate
+            fixture.expectedCalendarReconnectId = null
             releaseLatches(detailGate) {
                 mountConnectorAuthorization(fixture, key = "host-loading")
                 compose.runOnIdle {}
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 5_000)
-                node(hasText("Connect account") and onSheet).assertIsDisplayed()
+                // The fixture already has Calendar accounts, even while the catalog is loading.
+                val adding = hasText("Add account") and onSheet
+                compose.waitUntilAtLeastOneExists(adding, 5_000)
+                node(adding).assertIsDisplayed()
                 node(hasText("Cancel") and onSheet).assertDisplayedAndEnabled()
                 val loadingDialog = checkNotNull(ShadowDialog.getLatestDialog())
 
                 detailGate.countDown()
-                val matcher = hasText("Connect account · Google Calendar") and onSheet
+                val matcher = hasText("Add account · Google Calendar") and onSheet
                 compose.waitUntilAtLeastOneExists(matcher, 10_000)
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Continue to provider") and onSheet,
+                    hasText("Check authorization") and onSheet,
                     10_000,
                 )
+                assertEquals(1, fixture.oauthStartRequests.get())
                 assertSame(loadingDialog, ShadowDialog.getLatestDialog())
             }
         }

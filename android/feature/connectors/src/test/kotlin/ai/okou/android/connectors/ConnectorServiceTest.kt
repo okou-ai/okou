@@ -23,6 +23,20 @@ class ConnectorServiceTest {
     ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }
 
     @Test
+    fun scopeReviewUsesTheSelectedAccountAndDoesNotStartAuthorization() =
+        withConnectorService { fixture, service ->
+            val selected =
+                service.accounts(CONNECTOR_CALENDAR).single {
+                    it.id == CONNECTOR_CALENDAR_SECONDARY
+                }
+            assertTrue(selected.scopeMismatch)
+            val changes = service.scopeChanges(CONNECTOR_CALENDAR, selected.id)
+            assertEquals(listOf("calendar.events"), changes.added)
+            assertEquals(listOf("calendar.readonly"), changes.removed)
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
+
+    @Test
     fun memberPolicyPersistsAcrossServiceAccountsAndPolicies() =
         withConnectorService { _, service ->
             val saved =

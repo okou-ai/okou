@@ -31,7 +31,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { QueryBuilder, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
   ARTIFACT_CATALOG_CATEGORIES,
   ARTIFACT_CATALOG_KINDS,
@@ -87,7 +87,9 @@ import {
   sharedThreadArtifactAuthorUserId,
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
-import { db$, writeDb$, type ReadonlyDb } from "../external/db";
+import { v5 as uuidv5 } from "uuid";
+import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
+import { db$, writeDb$, type Db, type ReadonlyDb } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
 import { safeJsonParse, safeUrlParse } from "../utils";
 import { inferMimetype } from "./chat-event-shared.service";
@@ -387,6 +389,57 @@ export const notifyArtifactCatalogChanged$ = command(
   },
 );
 
+// Commit a first creation and its durable task fact together. Concurrent runs
+// share one identity across workspaces, including PPTX and HTML presentations.
+function insertPublication(
+  db: Db,
+  values: typeof artifacts.$inferInsert,
+  kind: "presentation" | "website" | null,
+  update?: PgUpdateSetSource<typeof artifacts>,
+) {
+  const insert = db.insert(artifacts).values(values);
+  const statement = (
+    update
+      ? insert.onConflictDoUpdate({
+          target: [
+            artifacts.orgId,
+            artifacts.authorUserId,
+            artifacts.logicalKey,
+          ],
+          set: update,
+        })
+      : insert.onConflictDoNothing()
+  ).returning(ARTIFACT_UPSERT_RETURNING);
+  if (!kind || env("OKOU_ARTIFACT_REWARDS") !== "true") {
+    return statement;
+  }
+  const published = db.$with("published_artifact").as(statement);
+  const event = {
+    version: 8,
+    id: uuidv5(
+      `${kind}:${values.authorUserId}`,
+      "b2f113e3-763d-4cf6-89a6-041c7da30b19",
+    ),
+    environment: env("ENV"),
+    type: "artifact.created",
+    catalogProductId: env("OKOU_REWARD_CATALOG_PRODUCT_ID"),
+    kind,
+    orgId: values.orgId,
+    userId: values.authorUserId,
+    occurredAt: nowDate().toISOString(),
+  };
+  const recorded = db.$with("recorded_creation", { id: getStartedTaskFacts.id })
+    .as(sql`
+    INSERT INTO ${getStartedTaskFacts} (id, org_id, user_id, input)
+    SELECT ${event.id}::uuid, ${event.orgId}, ${published.authorUserId},
+      ${JSON.stringify(event)}::jsonb || jsonb_build_object('artifactId', ${published.id}::text)
+    FROM ${published}
+    ON CONFLICT (id) DO NOTHING
+    RETURNING id
+  `);
+  return db.with(published, recorded).select().from(published);
+}
+
 /** Return the new catalog ID only for the first publication, including concurrent completions. */
 export const upsertFileArtifact$ = command(
   async (
@@ -444,9 +497,9 @@ export const upsertFileArtifact$ = command(
     const db = set(writeDb$);
     // Both unique keys can collide on first publication. The separate update
     // sees the winner with a fresh statement snapshot.
-    let [row] = await db
-      .insert(artifacts)
-      .values({
+    let [row] = await insertPublication(
+      db,
+      {
         ...metadata,
         orgId: args.orgId,
         authorUserId: ownership.authorUserId,
@@ -455,9 +508,9 @@ export const upsertFileArtifact$ = command(
         chatThreadId: ownership.chatThreadId,
         visibility: "private",
         createdAt,
-      })
-      .onConflictDoNothing()
-      .returning(ARTIFACT_UPSERT_RETURNING);
+      },
+      args.runId && displayKind === "presentation" ? "presentation" : null,
+    );
     signal.throwIfAborted();
     const createdArtifactId = row?.id;
     if (!row) {
@@ -681,9 +734,9 @@ export const upsertHostedSiteArtifact$ = command(
           })
           .where(eq(artifacts.id, existing.id))
           .returning(ARTIFACT_UPSERT_RETURNING)
-      : await db
-          .insert(artifacts)
-          .values({
+      : await insertPublication(
+          db,
+          {
             ...commonFields,
             orgId: args.orgId,
             authorUserId: ownership.authorUserId,
@@ -692,21 +745,15 @@ export const upsertHostedSiteArtifact$ = command(
             title: args.title,
             visibility: effectiveVisibility,
             createdAt,
-          })
-          .onConflictDoUpdate({
-            target: [
-              artifacts.orgId,
-              artifacts.authorUserId,
-              artifacts.logicalKey,
-            ],
-            set: {
-              ...commonFields,
-              ...(args.visibility !== undefined
-                ? audienceRoleChanges(args.visibility)
-                : {}),
-            },
-          })
-          .returning(ARTIFACT_UPSERT_RETURNING);
+          },
+          args.runId ? category : null,
+          {
+            ...commonFields,
+            ...(args.visibility !== undefined
+              ? audienceRoleChanges(args.visibility)
+              : {}),
+          },
+        );
     signal.throwIfAborted();
     if (!saved) {
       throw new Error("Hosted site artifact upsert returned no row");

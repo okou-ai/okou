@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">É necessário atualizar as permissões</string>
     <string name="connector_needs_attention">Há contas que precisam de atenção</string>
     <string name="connector_ready_attention">%1$s · Há contas que precisam de atenção</string>
+    <string name="connector_scopes_added">Novas permissões</string>
+    <string name="connector_scopes_removed">Permissões removidas</string>
+    <string name="connector_google_warning">O Google pode exibir um aviso de segurança. Revise as permissões solicitadas antes de continuar.</string>
     <string name="connector_update_permissions">Atualizar permissões</string>
     <string name="connector_rename">Renomear</string>
     <string name="connector_rename_title">Renomear conta</string>

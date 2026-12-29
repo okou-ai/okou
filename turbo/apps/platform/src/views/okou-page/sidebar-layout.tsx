@@ -212,7 +212,7 @@ function MobileShareButtonInner({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Share2 size={18} />}
+      icon={<Share2 />}
       label={t(($) => {
         return $.chat.sharing.start;
       })}

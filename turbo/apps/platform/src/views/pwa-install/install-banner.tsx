@@ -67,7 +67,7 @@ export function InstallBanner() {
           return $.lifecycle.pwaInstall.dismiss;
         })}
       >
-        <X size={14} />
+        <X />
       </Button>
     </div>
   );

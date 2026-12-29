@@ -285,7 +285,7 @@ function ArtifactHoverCardCopyButton({
         );
       }}
     >
-      {copied ? <Check size={16} /> : <Link2 size={16} />}
+      {copied ? <Check /> : <Link2 />}
     </Button>
   );
 }

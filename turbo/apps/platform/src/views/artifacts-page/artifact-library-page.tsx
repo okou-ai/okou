@@ -20,13 +20,10 @@ import {
   LayoutGrid,
   List,
   Loader2,
-  Search,
   Star,
-  X,
 } from "lucide-react";
 import {
   Button,
-  Input,
   RailViewport,
   ScrollArea,
   ScrollBar,
@@ -51,6 +48,7 @@ import {
   surfaceVariants,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { SearchField } from "../okou-page/search-field.tsx";
 
 import { now } from "../../lib/time.ts";
 import { ARTIFACT_LIBRARY_VIEWPORT_ID } from "../../signals/artifacts-page/artifact-library-viewport.ts";
@@ -549,63 +547,22 @@ function ArtifactLibrarySearch() {
   const { t } = useTranslation();
   const loading = useLoadableState(artifactCatalogFirstPage$) === "loading";
   const search = useGet(artifactCatalogSearch$);
-  const searching = search.trim() && loading;
+  const searching = loading && search.trim().length > 0;
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
-  const SearchIcon = searching ? Loader2 : Search;
-  const updateSearch = (value: string) => {
-    detach(setSearch(value, signal), Reason.DomCallback);
-  };
   return (
-    <div
-      data-artifact-search
-      className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
-    >
-      <SearchIcon
-        size={15}
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground",
-          searching && "animate-spin",
-        )}
-      />
-      <Input
-        type="search"
-        value={search}
-        aria-label={t(($) => {
-          return $.artifacts.library.search;
-        })}
-        placeholder={t(($) => {
-          return $.artifacts.library.search;
-        })}
-        className="pl-9 pr-9"
-        onChange={(event) => {
-          updateSearch(event.currentTarget.value);
-        }}
-      />
-      {search && (
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-sm"
-          className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
-          onClick={(event) => {
-            // The button unmounts once the query is empty, so hand focus
-            // back to the field instead of letting it fall to the body.
-            event.currentTarget
-              .closest("[data-artifact-search]")
-              ?.querySelector("input")
-              ?.focus();
-            updateSearch("");
-          }}
-        >
-          <X size={14} />
-        </Button>
-      )}
-    </div>
+    <SearchField
+      className="flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
+      type="search"
+      value={search}
+      loading={searching}
+      label={t(($) => {
+        return $.artifacts.library.search;
+      })}
+      onChange={(value) => {
+        detach(setSearch(value, signal), Reason.DomCallback);
+      }}
+    />
   );
 }
 

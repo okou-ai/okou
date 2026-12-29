@@ -189,7 +189,7 @@ function SessionTabs({
         disabled={!create}
         onClick={create}
       >
-        <Plus size={16} />
+        <Plus />
       </Button>
       {tabs.length > 1 && (
         <DropdownMenu defaultOpen={!current}>

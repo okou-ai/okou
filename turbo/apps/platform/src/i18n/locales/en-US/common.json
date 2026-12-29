@@ -1853,6 +1853,8 @@
         "trashEmail": "Move an email to Trash"
       },
       "grantAnswered": "Request answered",
+      "grantDetailsUnavailable": "Request details unavailable",
+      "grantHistory": "Tool permission",
       "grantScope": "This covers every action with this name across all your accounts and chats in this workspace.",
       "grantScopeSummary": "All your accounts and chats",
       "loadFailed": "Could not load this request.",
@@ -1997,9 +1999,9 @@
       "closed": "This request is closed.",
       "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
-      "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
+      "review": "One-time access lets Okou download only these attachments from Gmail. Private copies are available only to the next run in this chat, for up to 24 hours.",
       "submitted": "Files submitted for one run.",
-      "title": "Read Gmail attachments?",
+      "title": "Gmail attachments",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "gmailTrigger": {
@@ -2139,7 +2141,15 @@
           "name": "Invite your team",
           "unit": "per member"
         },
+        "messaging": {
+          "description": "Choose one to earn the reward once. iMessage credits go to you. Slack credits go to your workspace.",
+          "name": "Add to iMessage or Slack"
+        },
         "pendingState": "{{amount}} pending",
+        "presentation": {
+          "action": "Create",
+          "name": "Create a presentation"
+        },
         "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
@@ -2150,6 +2160,10 @@
         "streak": "{{amount}}-day streak",
         "title": "Get more credits",
         "toGo": "{{amount}} to go",
+        "website": {
+          "action": "Build",
+          "name": "Build a website"
+        },
         "workflow": {
           "action": "Build",
           "description": "Turn a repeat task into a reusable skill",
@@ -2402,7 +2416,9 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
+      "operationTitle": "Allow this action in {{connectorName}}?",
       "otherEndpoints": "other endpoints",
+      "toolTitle": "Allow this MCP tool in {{connectorName}}?",
       "unknown": "Unknown permission",
       "updateFailed": "Couldn't update permissions"
     },
@@ -3216,6 +3232,7 @@
       "actions": "Account actions",
       "addAccount": "Add account",
       "connected": "Connected",
+      "defaultChanged": "The default account changed. Refresh and review the account before continuing.",
       "disconnectAccount": "Disconnect account",
       "disconnectDescription": "Disconnecting this account from Okou won’t delete it. Chats using it will switch to the default account if one is available.",
       "disconnectDescriptionWithCount_one": "Disconnecting this account from Okou won’t delete it. {{count}} chat will switch to the default account if one is available.",
@@ -3228,8 +3245,10 @@
       },
       "fallbackUnnamed": "Unnamed account",
       "find": "Find accounts",
+      "googleWarning": "Google may show a security warning for this connection. Review the requested access before continuing.",
       "loading": "Loading accounts…",
       "loadMore": "Load more",
+      "manage": "Manage accounts",
       "managerTitle": "Manage {{connector}} accounts",
       "namePresets": {
         "company": "Company",
@@ -6580,6 +6599,8 @@
     "syncing": "Syncing…",
     "systemSettings": "System Settings",
     "title": "This Mac",
+    "update": "Update",
+    "updateAvailable": "Okou {{version}} is available",
     "updates": "Check for updates…",
     "version": "v{{version}}"
   },

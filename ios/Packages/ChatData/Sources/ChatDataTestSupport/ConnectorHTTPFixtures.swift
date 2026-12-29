@@ -10,7 +10,7 @@ public enum ConnectorHTTPFixtures {
   public static func account(
     id: String = accountID, custom: Bool = false, connected: Bool = true,
     reconnectReason: String? = nil, isDefault: Bool = true, label: String = "Work account",
-    missingRequiredFieldsJSON: String = "[]"
+    missingRequiredFieldsJSON: String = "[]", scopeMismatch: Bool = false
   ) -> String {
     let target =
       custom
@@ -18,20 +18,24 @@ public enum ConnectorHTTPFixtures {
       : "{\"kind\":\"builtin\",\"connectorSlug\":\"slack\"}"
     let reason = reconnectReason.map { "\"\($0)\"" } ?? "null"
     return """
-      {"id":"\(id)","target":\(target),"authMethod":"oauth","displayName":"\(label)","isDefault":\(isDefault),"externalEmail":"work@example.invalid","externalUsername":null,"externalId":null,"oauthScopes":null,"connectionStatus":"\(connected ? "connected" : "reconnect-required")","reconnectReason":\(reason),"tokenExpiresAt":null,"missingRequiredFields":\(missingRequiredFieldsJSON),"configuredFieldKeys":[],"createdAt":"2026-10-21T00:00:00Z","updatedAt":"2026-10-21T00:00:00Z"}
+      {"id":"\(id)","target":\(target),"authMethod":"oauth","displayName":"\(label)","isDefault":\(isDefault),"externalEmail":"work@example.invalid","externalUsername":null,"externalId":null,"oauthScopes":null,"scopeMismatch":\(scopeMismatch),"connectionStatus":"\(connected ? "connected" : "reconnect-required")","reconnectReason":\(reason),"tokenExpiresAt":null,"missingRequiredFields":\(missingRequiredFieldsJSON),"configuredFieldKeys":[],"createdAt":"2026-10-21T00:00:00Z","updatedAt":"2026-10-21T00:00:00Z"}
       """
   }
   public static func catalog(
     grantKind: String = "none", slug: String = "slack", manualFieldsJSON: String = "[]",
-    startOptionsJSON: String = "[]"
+    startOptionsJSON: String = "[]", withManualAlternative: Bool = false
   ) -> String {
-    let singleMethod = grantKind == "auth-code" ? #""oauth""# : "null"
+    let singleMethod = grantKind == "auth-code" && !withManualAlternative ? #""oauth""# : "null"
+    let alternative =
+      withManualAlternative
+      ? #",{"id":"token","label":"Token","grantKind":"manual","supportsRefresh":false,"manualFields":[{"id":"key","label":"Key","inputType":"password","required":true}],"startOptions":[]}"#
+      : ""
     return """
       {"connector":{"slug":"\(slug)","label":"Slack","description":"Read messages",
        "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false},
        "category":"communication","generation":[],"tags":[],"connectNotice":null,
        "authMethods":[{"id":"oauth","label":"Sign in","description":null,"grantKind":"\(grantKind)",
-                       "supportsRefresh":false,"manualFields":\(manualFieldsJSON),"startOptions":\(startOptionsJSON)}],
+                       "supportsRefresh":false,"manualFields":\(manualFieldsJSON),"startOptions":\(startOptionsJSON)}\(alternative)],
        "permissionSummary":{"hasPermissions":true,"permissionCount":2,"hasCategories":false,
                             "hasDefaultPolicyOverrides":false},
        "singleAuthCodeAuthMethodId":\(singleMethod)}}

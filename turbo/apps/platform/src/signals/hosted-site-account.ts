@@ -1,8 +1,6 @@
 import { command } from "ccstate";
 import { clerk$, resolveAppAuthUrl } from "./auth.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { openClerkAddAccount$ } from "./clerk-add-account.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { ROUTES } from "./route-paths.ts";
 
 export const switchHostedSiteAccount$ = command(
@@ -20,19 +18,12 @@ export const switchHostedSiteAccount$ = command(
       await set(openClerkAddAccount$, destination.href, signal);
       return "idle";
     }
-    const [switches, clerk] = await Promise.all([
-      get(featureSwitches$),
-      get(clerk$),
-    ]);
+    const clerk = await get(clerk$);
     signal.throwIfAborted();
     const active = clerk.client?.sessions.some((session) => {
       return session.id === sessionId && session.status === "active";
     });
-    if (
-      !switches[FeatureSwitchKey.HostedSiteAccountSwitch] ||
-      !active ||
-      clerk.session?.id === sessionId
-    ) {
+    if (!active || clerk.session?.id === sessionId) {
       throw new Error("Account unavailable");
     }
     // setActive can resolve before the browser replaces this document.

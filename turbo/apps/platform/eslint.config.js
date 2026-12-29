@@ -200,6 +200,7 @@ export default [
       "ccstate/no-abort-swallower": "error",
       "ccstate/no-react-class-component": "error",
       "ccstate/prefer-ui-components": "error",
+      "ccstate/icon-button-style": "error",
       "ccstate/menu-row-height": "error",
       "ccstate/require-anchor-href": "error",
       "ccstate/require-accept": "error",

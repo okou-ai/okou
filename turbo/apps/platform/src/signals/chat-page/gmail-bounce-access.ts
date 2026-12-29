@@ -124,6 +124,7 @@ export function createGmailBounceAccess(
         connectorIcon: gmail.icon,
         connectorLabel: gmail.label,
         account: response.body.account,
+        recoveryConnector: gmail,
       },
     };
   });

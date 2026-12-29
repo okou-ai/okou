@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">अनुमतियाँ अपडेट करना ज़रूरी है</string>
     <string name="connector_needs_attention">कुछ खातों पर ध्यान देने की ज़रूरत है</string>
     <string name="connector_ready_attention">%1$s · कुछ खातों पर ध्यान देने की ज़रूरत है</string>
+    <string name="connector_scopes_added">नई अनुमतियाँ</string>
+    <string name="connector_scopes_removed">अनुमतियाँ हटा दी गईं</string>
+    <string name="connector_google_warning">Google सुरक्षा चेतावनी दिखा सकता है। आगे बढ़ने से पहले माँगी गई अनुमतियाँ जाँचें।</string>
     <string name="connector_update_permissions">अनुमतियाँ अपडेट करें</string>
     <string name="connector_rename">नाम बदलें</string>
     <string name="connector_rename_title">खाते का नाम बदलें</string>
