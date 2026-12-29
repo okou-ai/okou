@@ -1,4 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible";
+import { Separator } from "@base-ui/react/separator";
 import { Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { ChevronRight, History } from "lucide-react";
@@ -16,8 +17,9 @@ import {
 } from "../../signals/chat-page/thread-recents.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { RecentChatThreadRows } from "./sidebar-threads.tsx";
-import { ResizeSeam } from "./resize-seam.tsx";
 
+// Use the horizontal base-vega handle. The panel sizes in whole chat rows,
+// so the existing drag command owns the split instead of a percentage layout.
 function RecentsDivider({ count, limit }: { count: number; limit: number }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -25,16 +27,18 @@ function RecentsDivider({ count, limit }: { count: number; limit: number }) {
   const resize = useSet(resizeRecents$);
   const reset = useSet(resetRecents$);
   return (
-    <ResizeSeam
+    <Separator
+      data-slot="resizable-handle"
       orientation="horizontal"
-      label={t(($) => {
+      tabIndex={0}
+      aria-label={t(($) => {
         return $.appShell.sidebar.resizeRecents;
       })}
-      valueMin={0}
-      valueMax={limit}
-      valueNow={count}
-      resizing={resizing}
-      className="z-10 my-1.5 before:inset-x-auto before:left-1/2 before:h-1 before:w-9 before:-translate-x-1/2 before:rounded-full before:bg-muted-foreground/40"
+      aria-valuemin={0}
+      aria-valuemax={limit}
+      aria-valuenow={count}
+      data-resizing={resizing ? "" : undefined}
+      className="group/resize relative z-10 my-1.5 flex h-px w-full cursor-row-resize touch-none items-center justify-center bg-divider after:absolute after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden mac-window:after:[app-region:no-drag]"
       onDoubleClick={reset}
       onPointerDown={(event) => {
         if (event.button === 0) {
@@ -51,7 +55,9 @@ function RecentsDivider({ count, limit }: { count: number; limit: number }) {
           );
         }
       }}
-    />
+    >
+      <span className="h-1 w-6 shrink-0 rounded-lg bg-border transition-colors group-hover/resize:bg-muted-foreground/50 group-data-[resizing]/resize:bg-muted-foreground" />
+    </Separator>
   );
 }
 
