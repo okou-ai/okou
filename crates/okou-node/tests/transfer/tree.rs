@@ -98,7 +98,7 @@ async fn helper_rejects_an_old_daemon_before_sending_paths_or_contents() -> Test
     daemon.read_line(&mut line).await?;
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&line)?,
-        serde_json::json!({"type":"tree","protocol":"okou-tree/2"})
+        serde_json::json!({"type":"tree","protocol":"okou-tree/1"})
     );
     daemon.get_mut().write_all(b"{\"ok\":true}\n").await?;
     let output = tokio::time::timeout(Duration::from_secs(10), child.wait_with_output()).await??;
@@ -131,25 +131,30 @@ async fn relayed_trees() -> TestResult {
 }
 
 #[tokio::test]
-async fn v1_cannot_start_a_tree_upload() -> TestResult {
+async fn tree_upload_requires_a_valid_batch_limit() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        let request = hyper::Request::post("/v1/fs/tree")
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/1")
-            .body(http_body_util::Full::new(bytes::Bytes::from_static(
+        for limit in [None, Some(1024)] {
+            let mut request = hyper::Request::post("/v1/fs/tree")
+                .header("Host", "node")
+                .header("Connection", "Upgrade")
+                .header("Upgrade", "okou-tree/1");
+            if let Some(limit) = limit {
+                request = request.header("Okou-Tree-Batch", limit);
+            }
+            let request = request.body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"upload","path":"~/dest"}"#,
             )))?;
-        let response = session.request(SCOPE_FS, request).await?;
-        assert_eq!(response.status(), 400);
-        assert!(!home.join("dest").exists());
+            let response = session.request(SCOPE_FS, request).await?;
+            assert_eq!(response.status(), 400);
+            assert!(!home.join("dest").exists());
+        }
         Ok(())
     }
     with_file_grant(Vec::new(), check).await
 }
 
 #[tokio::test]
-async fn a_tree_request_without_a_large_batch_offer_keeps_the_64_entry_limit() -> TestResult {
+async fn download_respects_the_clients_64_entry_limit() -> TestResult {
     use okou_node::node::frame::{read_json, write_json};
 
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
@@ -160,13 +165,14 @@ async fn a_tree_request_without_a_large_batch_offer_keeps_the_64_entry_limit() -
         let request = hyper::Request::post("/v1/fs/tree")
             .header("Host", "node")
             .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/2")
+            .header("Upgrade", "okou-tree/1")
+            .header("Okou-Tree-Batch", 64)
             .body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"download","path":"~/source"}"#,
             )))?;
         let response = session.request(SCOPE_FS, request).await?;
         assert_eq!(response.status(), 101);
-        assert!(!response.headers().contains_key("okou-tree-batch"));
+        assert_eq!(response.headers().get("okou-tree-batch").unwrap(), "64");
         let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
         assert_eq!(read_json::<Vec<Value>>(&mut io).await?.len(), 64);
         write_json(&mut io, &json!({"failed":{"message":"stop"}})).await?;
@@ -186,7 +192,8 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
         let request = hyper::Request::post("/v1/fs/tree")
             .header("Host", "node")
             .header("Connection", "Upgrade")
-            .header("Upgrade", "okou-tree/2")
+            .header("Upgrade", "okou-tree/1")
+            .header("Okou-Tree-Batch", 256)
             .body(http_body_util::Full::new(bytes::Bytes::from_static(
                 br#"{"direction":"upload","path":"~/current/root"}"#,
             )))?;

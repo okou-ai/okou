@@ -36,7 +36,7 @@ async fn download_preserves_edits_while_waiting_for_the_first_offer() {
             .read_line(&mut String::new())
             .await
             .unwrap();
-        io.write_all(b"{\"ok\":true,\"protocol\":\"okou-tree/2\"}\n")
+        io.write_all(b"{\"ok\":true,\"protocol\":\"okou-tree/1\"}\n")
             .await
             .unwrap();
         http::serve_once(io, move |mut req, upgrade| async move {
@@ -44,12 +44,15 @@ async fn download_preserves_edits_while_waiting_for_the_first_offer() {
             req.into_body().collect().await.unwrap();
             fs::write(destination, b"local edit").unwrap();
             upgrade.arm(on_upgrade, move |io| async move {
-                send::tree(io, source, DEFAULT_ENTRIES)
+                send::tree(io, source, LIMITED_ENTRIES)
                     .await
                     .map(|_| ())
                     .map_err(io::Error::other)
             });
-            http::upgrade_response(PROTOCOL, &[])
+            http::upgrade_response(
+                PROTOCOL,
+                &[(BATCH_HEADER, HeaderValue::from(LIMITED_ENTRIES))],
+            )
         })
         .await
     };
@@ -541,21 +544,21 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
 }
 
 #[test]
-fn limited_process_neither_offers_nor_accepts_larger_batches() {
+fn limited_process_caps_batches_in_both_directions() {
     use nix::sys::resource::{Resource, setrlimit};
 
     const CHILD: &str = "OKOU_TREE_LIMITED_PEER";
     if std::env::var_os(CHILD).is_some() {
         setrlimit(Resource::RLIMIT_NOFILE, 256, 256).unwrap();
         let open = request(Direction::Upload, "~/dest").unwrap();
-        assert!(!open.headers().contains_key(BATCH_HEADER));
+        assert_eq!(open.headers().get(BATCH_HEADER).unwrap(), "64");
         let mut offer = HeaderMap::new();
         offer.insert(BATCH_HEADER, HeaderValue::from(MAX_ENTRIES));
-        assert_eq!(batch_limit(&offer), DEFAULT_ENTRIES);
+        assert_eq!(batch_limit(&offer).unwrap(), LIMITED_ENTRIES);
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("limited_process_neither_offers_nor_accepts_larger_batches")
+        .arg("limited_process_caps_batches_in_both_directions")
         .env(CHILD, "1")
         .status()
         .unwrap();
@@ -563,26 +566,22 @@ fn limited_process_neither_offers_nor_accepts_larger_batches() {
 }
 
 #[tokio::test]
-async fn an_unconfirmed_limit_rejects_large_batches_before_creating_the_root() {
+async fn the_receiver_enforces_the_peer_limit_before_creating_the_root() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("root");
     let mut entries = vec![dir()];
-    entries.extend((0..64).map(|i| file(&i.to_string())));
+    entries.extend((0..LIMITED_ENTRIES).map(|i| file(&i.to_string())));
     let mut headers = HeaderMap::new();
-    for limit in [None, Some(1024)] {
-        if let Some(value) = limit {
-            headers.insert(BATCH_HEADER, HeaderValue::from(value));
-        }
-        let (mut peer, io) = duplex(MAX_HEADER_BYTES);
-        frame::write_json(&mut peer, &entries).await.unwrap();
-        peer.shutdown().await.unwrap();
-        let dest = Target::pin(root.clone()).await.unwrap();
-        let result = receive::tree(io, dest, None, batch_limit(&headers)).await;
-        assert!(
-            matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("Invalid tree batch size"))
-        );
-        assert!(!root.exists());
-    }
+    headers.insert(BATCH_HEADER, HeaderValue::from(LIMITED_ENTRIES));
+    let (mut peer, io) = duplex(MAX_HEADER_BYTES);
+    frame::write_json(&mut peer, &entries).await.unwrap();
+    peer.shutdown().await.unwrap();
+    let dest = Target::pin(root.clone()).await.unwrap();
+    let result = receive::tree(io, dest, None, batch_limit(&headers).unwrap()).await;
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("Invalid tree batch size"))
+    );
+    assert!(!root.exists());
 }
 
 #[tokio::test]
@@ -704,14 +703,14 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tree");
     fs::create_dir(&path).unwrap();
-    for i in 0..DEFAULT_ENTRIES {
+    for i in 0..LIMITED_ENTRIES {
         fs::write(path.join(i.to_string()), b"").unwrap();
     }
     let (mut peer, io) = duplex(32);
     let receive = async {
         let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
-        assert_eq!(entries.len(), DEFAULT_ENTRIES);
-        let decisions = vec![Decision::Copy; DEFAULT_ENTRIES - 1];
+        assert_eq!(entries.len(), LIMITED_ENTRIES);
+        let decisions = vec![Decision::Copy; LIMITED_ENTRIES - 1];
         frame::write_json(&mut peer, &ResponseFrame::Decisions { decisions })
             .await
             .unwrap();
@@ -729,7 +728,7 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
         .unwrap();
     };
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(send::tree(io, path, DEFAULT_ENTRIES), receive)
+        tokio::join!(send::tree(io, path, LIMITED_ENTRIES), receive)
     })
     .await
     .unwrap();

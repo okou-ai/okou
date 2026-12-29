@@ -29,29 +29,30 @@ use crate::node::{
 };
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
-pub(super) const PROTOCOL: &str = "okou-tree/2";
+pub(super) const PROTOCOL: &str = "okou-tree/1";
 const BATCH_HEADER: HeaderName = HeaderName::from_static("okou-tree-batch");
-const DEFAULT_ENTRIES: usize = 64;
+const LIMITED_ENTRIES: usize = 64;
 const MAX_ENTRIES: usize = 256;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
-fn supports_large_batches() -> bool {
+fn local_batch_limit() -> usize {
     // The sender pins two batches at once. Keep at least half the descriptor
     // limit for directories, the pending entry and other work in the process.
-    crate::config::open_file_limit()
+    if crate::config::open_file_limit()
         .is_some_and(|limit| limit.rlim_cur >= (4 * MAX_ENTRIES) as libc::rlim_t)
-}
-
-// Only an explicit offer and echo change the bound. Never use a peer-supplied
-// number as an allocation limit.
-fn batch_limit(headers: &HeaderMap) -> usize {
-    if headers.get(BATCH_HEADER) == Some(&HeaderValue::from(MAX_ENTRIES))
-        && supports_large_batches()
     {
         MAX_ENTRIES
     } else {
-        DEFAULT_ENTRIES
+        LIMITED_ENTRIES
+    }
+}
+
+fn batch_limit(headers: &HeaderMap) -> files::Result<usize> {
+    match headers.get(BATCH_HEADER) {
+        Some(value) if value == HeaderValue::from(LIMITED_ENTRIES) => Ok(LIMITED_ENTRIES),
+        Some(value) if value == HeaderValue::from(MAX_ENTRIES) => Ok(local_batch_limit()),
+        _ => Err(Error::BadRequest("Invalid tree batch limit")),
     }
 }
 
@@ -248,6 +249,7 @@ pub(super) async fn accept(
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
+    let limit = batch_limit(headers)?;
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -275,7 +277,6 @@ pub(super) async fn accept(
         Direction::Upload => Endpoint::Receive(Target::pin(path).await?),
         Direction::Download => Endpoint::Send(path),
     };
-    let limit = batch_limit(headers);
     upgrade.arm(on_upgrade, move |io| async move {
         let result = endpoint.transfer(io, activity.caches.as_ref(), limit).await;
         // The receiver already invalidated caches before returning its result.
@@ -287,14 +288,10 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    if limit == MAX_ENTRIES {
-        Ok(http::upgrade_response(
-            PROTOCOL,
-            &[(BATCH_HEADER, HeaderValue::from(MAX_ENTRIES))],
-        ))
-    } else {
-        Ok(http::upgrade_response(PROTOCOL, &[]))
-    }
+    Ok(http::upgrade_response(
+        PROTOCOL,
+        &[(BATCH_HEADER, HeaderValue::from(limit))],
+    ))
 }
 
 fn request(
@@ -303,15 +300,12 @@ fn request(
 ) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
     let path = files::target_address(remote.to_owned())?;
     let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-    let mut request = hyper::Request::post(ROUTE)
+    Ok(hyper::Request::post(ROUTE)
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header("Content-Type", "application/json");
-    if supports_large_batches() {
-        request = request.header(BATCH_HEADER, MAX_ENTRIES);
-    }
-    Ok(request
+        .header(BATCH_HEADER, local_batch_limit())
+        .header("Content-Type", "application/json")
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
 }
@@ -333,7 +327,7 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    let limit = batch_limit(response.headers());
+    let limit = batch_limit(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
