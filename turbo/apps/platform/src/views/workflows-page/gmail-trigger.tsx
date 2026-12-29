@@ -1,7 +1,7 @@
 import { useGoogleRemediation } from "../okou-page/google-approval.tsx";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button } from "@okouai/ui";
+import { Button, Skeleton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -71,9 +71,7 @@ export function useGmailMailbox(
           return $.workflows.automations.gmail.mailbox;
         })}
       </p>
-      {!data && !blocked ? (
-        <div className="h-5 w-40 animate-pulse rounded bg-muted" />
-      ) : null}
+      {!data && !blocked ? <Skeleton className="h-5 w-40 rounded" /> : null}
       {options?.map((item) => {
         return (
           <label

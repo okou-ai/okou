@@ -8,6 +8,7 @@ import {
 import {
   Button,
   DropdownMenuItem,
+  Skeleton,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -114,7 +115,7 @@ function AccountMenuSubscriptionsSkeleton() {
             className="flex flex-col gap-2 rounded-lg bg-nested-fill p-3"
           >
             <div className="flex h-5 items-center">
-              <div className="h-3 w-20 animate-skeleton-pulse rounded bg-skeleton" />
+              <Skeleton className="h-3 w-20 rounded" />
             </div>
             {(provider.type === "codex-oauth-token"
               ? ["week"]
@@ -123,10 +124,10 @@ function AccountMenuSubscriptionsSkeleton() {
               return (
                 <div key={kind} className="flex flex-col gap-1">
                   <div className="flex h-5 items-center justify-between">
-                    <div className="h-3 w-20 animate-skeleton-pulse rounded bg-skeleton" />
-                    <div className="h-3 w-14 animate-skeleton-pulse rounded bg-skeleton" />
+                    <Skeleton className="h-3 w-20 rounded" />
+                    <Skeleton className="h-3 w-14 rounded" />
                   </div>
-                  <div className="h-1 animate-skeleton-pulse rounded-full bg-skeleton" />
+                  <Skeleton className="h-1 rounded-full" />
                 </div>
               );
             })}

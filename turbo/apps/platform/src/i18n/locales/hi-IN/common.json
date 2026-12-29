@@ -934,10 +934,10 @@
     "invoices": {
       "amount": "मात्रा",
       "date": "तारीख",
-      "downloadInvoice": "{{month}} चालान डाउनलोड करें",
       "empty": "अभी तक कोई चालान नहीं.",
       "invoice": "चालान",
-      "loading": "चालान लोड हो रहे हैं"
+      "loading": "चालान लोड हो रहे हैं",
+      "openInvoice": "{{month}} चालान खोलें"
     },
     "paymentMethods": {
       "description": "Stripe में बिलिंग के लिए उपयोग की जाने वाली भुगतान विधियों को प्रबंधित करें।",

@@ -44,7 +44,11 @@ export function MarkdownHtmlPreview({
     <div
       data-markdown-ui
       aria-busy={block.streaming}
-      className={pending ? "my-4 animate-pulse rounded bg-muted/60" : "my-4"}
+      className={
+        pending
+          ? "my-4 motion-safe:animate-skeleton-pulse rounded-lg bg-skeleton"
+          : "my-4"
+      }
       data-html-preview-status={isReady ? "ready" : "loading"}
     >
       <iframe

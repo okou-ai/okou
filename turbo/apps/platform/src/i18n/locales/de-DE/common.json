@@ -934,10 +934,10 @@
     "invoices": {
       "amount": "Betrag",
       "date": "Datum",
-      "downloadInvoice": "Laden Sie die Rechnung {{month}} herunter",
       "empty": "Noch keine Rechnungen.",
       "invoice": "Rechnung",
-      "loading": "Rechnungen werden geladen"
+      "loading": "Rechnungen werden geladen",
+      "openInvoice": "Rechnung {{month}} öffnen"
     },
     "paymentMethods": {
       "description": "Verwalte die in Stripe für die Abrechnung verwendeten Zahlungsmethoden.",

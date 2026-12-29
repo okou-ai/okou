@@ -33,6 +33,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   Badge,
 } from "@okouai/ui";
 import {
@@ -658,7 +659,7 @@ function InviteDialogContent({
           </DialogTitle>
         </DialogHeader>
         {mode === "loading" ? (
-          <div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+          <Skeleton className="h-24" />
         ) : (
           <DialogDescription className="py-2 leading-6">
             {t(($) => {
@@ -1711,19 +1712,17 @@ function MembershipRequestRow({
 
 function MemberRowSkeleton({ showUsagePack }: { showUsagePack: boolean }) {
   return (
-    <div
-      className={cn(memberRowGrid(showUsagePack), "py-3 px-5 animate-pulse")}
-    >
+    <div className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}>
       <div className="flex items-center gap-3">
-        <div className="h-8 w-8 shrink-0 rounded-full bg-muted/50" />
+        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
         <div className="flex flex-col gap-1">
-          <div className="h-4 w-24 rounded bg-muted/50" />
-          <div className="h-3 w-36 rounded bg-muted/30" />
+          <Skeleton className="h-4 w-24 rounded" />
+          <Skeleton className="h-3 w-36 rounded" />
         </div>
       </div>
-      <div className="h-4 w-20 rounded bg-muted/30" />
-      {showUsagePack && <div className="h-4 w-16 rounded bg-muted/30" />}
-      <div className="h-5 w-14 rounded bg-muted/30" />
+      <Skeleton className="h-4 w-20 rounded" />
+      {showUsagePack && <Skeleton className="h-4 w-16 rounded" />}
+      <Skeleton className="h-5 w-14 rounded" />
       <div />
     </div>
   );

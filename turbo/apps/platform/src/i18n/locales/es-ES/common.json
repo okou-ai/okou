@@ -942,10 +942,10 @@
     "invoices": {
       "amount": "Cantidad",
       "date": "Fecha",
-      "downloadInvoice": "Descargar factura de {{month}}",
       "empty": "Todavía no hay facturas.",
       "invoice": "Factura",
-      "loading": "Cargando facturas"
+      "loading": "Cargando facturas",
+      "openInvoice": "Abrir factura de {{month}}"
     },
     "paymentMethods": {
       "description": "Administra los métodos de pago utilizados para la facturación en Stripe.",

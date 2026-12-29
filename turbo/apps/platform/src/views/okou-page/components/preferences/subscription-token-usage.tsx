@@ -1,5 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { Skeleton } from "@okouai/ui";
 import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
 import type {
   UsageSubscriptionTokenBucket,
@@ -271,21 +272,21 @@ function SubscriptionTokenUsageSkeleton() {
     >
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="flex flex-col gap-2">
-          <span className="h-3.5 w-36 animate-pulse rounded bg-muted/50" />
-          <span className="h-8 w-28 animate-pulse rounded bg-muted/60" />
-          <span className="h-3.5 w-52 animate-pulse rounded bg-muted/40" />
+          <Skeleton className="h-3.5 w-36 rounded" />
+          <Skeleton className="h-8 w-28 rounded" />
+          <Skeleton className="h-3.5 w-52 rounded" />
         </div>
         <div className="flex flex-col gap-2 sm:items-end">
-          <span className="h-3.5 w-24 animate-pulse rounded bg-muted/50" />
-          <span className="h-8 w-20 animate-pulse rounded bg-muted/60" />
-          <span className="h-3.5 w-32 animate-pulse rounded bg-muted/40" />
+          <Skeleton className="h-3.5 w-24 rounded" />
+          <Skeleton className="h-8 w-20 rounded" />
+          <Skeleton className="h-3.5 w-32 rounded" />
         </div>
       </div>
-      <div className="h-52 w-full animate-pulse rounded-lg bg-muted/30" />
+      <Skeleton className="h-52 w-full" />
       <div className="flex flex-wrap gap-3 border-t border-border/50 pt-3">
-        <span className="h-4 w-28 animate-pulse rounded bg-muted/40" />
-        <span className="h-4 w-32 animate-pulse rounded bg-muted/40" />
-        <span className="h-4 w-24 animate-pulse rounded bg-muted/40" />
+        <Skeleton className="h-4 w-28 rounded" />
+        <Skeleton className="h-4 w-32 rounded" />
+        <Skeleton className="h-4 w-24 rounded" />
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Skeleton,
 } from "@okouai/ui";
 import {
   Tooltip,
@@ -451,8 +452,8 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
     >
       {creditsLoadable.state === "loading" && !data ? (
         <div className="space-y-2">
-          <div className="h-4 w-48 animate-pulse rounded bg-muted/50" />
-          <div className="h-2 w-full animate-pulse rounded-full bg-muted/40" />
+          <Skeleton className="h-4 w-48 rounded" />
+          <Skeleton className="h-2 w-full rounded-full" />
         </div>
       ) : data ? (
         <>

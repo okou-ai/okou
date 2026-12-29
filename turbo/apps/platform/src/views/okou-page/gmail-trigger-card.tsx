@@ -1,6 +1,6 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn } from "@okouai/ui";
+import { Button, Skeleton, cn } from "@okouai/ui";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
@@ -122,8 +122,8 @@ function GmailTriggerContent({
   if (load.state === "loading") {
     return (
       <div aria-busy="true" className="space-y-3">
-        <div className="h-10 w-1/2 animate-pulse rounded-lg bg-muted" />
-        <div className="h-5 w-3/4 animate-pulse rounded-lg bg-muted" />
+        <Skeleton className="h-10 w-1/2" />
+        <Skeleton className="h-5 w-3/4" />
       </div>
     );
   }

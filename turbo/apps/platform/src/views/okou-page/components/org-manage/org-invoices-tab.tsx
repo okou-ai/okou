@@ -1,193 +1,132 @@
+import type { BillingInvoicesResponse } from "@okouai/api-contracts/contracts/billing";
 import { useGet, useLastLoadable } from "ccstate-react";
+import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { CircleCheck, Download } from "lucide-react";
-import {
-  cn,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-  Badge,
-} from "@okouai/ui";
-import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { invoicesAsync$ } from "../../../../signals/okou-page/billing.ts";
 import {
   monthYearFormat$,
   numericDateFormat$,
   usdFormat$,
 } from "../../../../signals/locale-formatters.ts";
+import {
+  RecordRow,
+  RecordTable,
+  RecordTableState,
+} from "../settings/record-table.tsx";
 
-const ROW_GRID = "grid grid-cols-[1fr_8rem_6rem_3rem] gap-x-6 items-center";
+type Invoice = BillingInvoicesResponse["invoices"][number];
 
-function InvoiceRowsSkeleton() {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="status"
-      aria-label={t(($) => {
-        return $.billing.invoices.loading;
-      })}
-      data-testid="invoice-list-skeleton"
-    >
-      {[0, 1, 2].map((row) => {
-        return (
-          <div key={row}>
-            {row > 0 && <div className="h-0 border-t border-t-gray-400 mx-4" />}
-            <div className={cn(ROW_GRID, "px-4 py-3")}>
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-4 w-28" />
-                <Skeleton className="h-5 w-14 rounded-lg" />
-              </div>
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-4 w-14" />
-              <div className="flex justify-end">
-                <Skeleton className="h-7 w-7 rounded-lg" />
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
+function invoiceStatus(status: string | null) {
+  const normalized = status?.trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  return {
+    label: `${normalized.charAt(0).toUpperCase()}${normalized.slice(1).replaceAll("_", " ")}`,
+    tone:
+      normalized === "past_due" || normalized === "uncollectible"
+        ? ("danger" as const)
+        : normalized === "open"
+          ? ("warning" as const)
+          : ("neutral" as const),
+  };
 }
 
-function InvoiceListHeader() {
+function InvoiceRow({ invoice }: { readonly invoice: Invoice }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
+  const monthFormat = useGet(monthYearFormat$);
+  const usdFormat = useGet(usdFormat$);
+  const date = new Date(invoice.date * 1000);
+  const number = invoice.number ?? invoice.id;
+  const { hostedInvoiceUrl } = invoice;
+  const openLabel = t(
+    ($) => {
+      return $.billing.invoices.openInvoice;
+    },
+    { month: monthFormat.format(date) },
+  );
   return (
-    <div className="sticky top-0 z-10 bg-card">
-      <div
-        className={cn(
-          ROW_GRID,
-          "px-4 py-3 text-sm font-medium text-foreground",
-        )}
-      >
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.invoice;
-          })}
-        </div>
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.date;
-          })}
-        </div>
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.amount;
-          })}
-        </div>
-        <div />
-      </div>
-      <div className="h-0 border-t border-t-gray-400 mx-4" />
-    </div>
+    <RecordRow
+      name={
+        hostedInvoiceUrl ? (
+          <a
+            href={hostedInvoiceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${openLabel}, ${number}`}
+            data-invoice-open
+            className="flex min-w-0 items-center gap-1.5 rounded-sm text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="truncate">{number}</span>
+            <ExternalLink
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          </a>
+        ) : (
+          <span className="truncate">{number}</span>
+        )
+      }
+      status={invoiceStatus(invoice.status)}
+      date={dateFormat.format(date)}
+      amount={usdFormat.format(invoice.amount / 100)}
+      onClick={
+        hostedInvoiceUrl
+          ? (event) => {
+              // The link itself keeps its native click and modified clicks.
+              if (
+                event.target instanceof Element &&
+                event.target.closest("a")
+              ) {
+                return;
+              }
+              event.currentTarget
+                .querySelector<HTMLElement>("[data-invoice-open]")
+                ?.click();
+            }
+          : undefined
+      }
+    />
   );
 }
 
 export function OrgInvoicesTab() {
   const { t } = useTranslation();
   const invoicesLoadable = useLastLoadable(invoicesAsync$);
-  const dateFormat = useGet(numericDateFormat$);
-  const monthFormat = useGet(monthYearFormat$);
-  const usdFormat = useGet(usdFormat$);
   const loading = invoicesLoadable.state === "loading";
-
   const invoices =
     invoicesLoadable.state === "hasData" ? invoicesLoadable.data.invoices : [];
 
   if (!loading && invoices.length === 0) {
     return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.billing.invoices.empty;
-          })}
-        </p>
-      </div>
+      <RecordTableState>
+        {t(($) => {
+          return $.billing.invoices.empty;
+        })}
+      </RecordTableState>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {/* Own scrolling and confine the header's overlap to the invoice rows. */}
-      <div className="isolate min-h-0 overflow-auto scroll-pt-12 rounded-[10px] bg-card border border-surface-border">
-        <div className="min-w-[36rem]">
-          <InvoiceListHeader />
-
-          {loading && <InvoiceRowsSkeleton />}
-
-          {invoices.map((inv, i) => {
-            const invoiceDate = new Date(inv.date * 1000);
-            const invoiceMonth = monthFormat.format(invoiceDate);
-            return (
-              <div key={inv.id}>
-                {i > 0 && (
-                  <div className="h-0 border-t border-t-gray-400 mx-4" />
-                )}
-                <div className={cn(ROW_GRID, "px-4 py-3")}>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-sm font-medium text-foreground truncate">
-                      {inv.number ?? inv.id}
-                    </span>
-                    {inv.status && (
-                      <Badge className="text-xs font-medium text-muted-foreground">
-                        <CircleCheck className="text-green-600" />
-                        {inv.status.charAt(0).toUpperCase() +
-                          inv.status.slice(1)}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="text-left text-sm text-muted-foreground tabular-nums">
-                    {dateFormat.format(invoiceDate)}
-                  </div>
-                  <div className="text-left text-sm text-foreground tabular-nums">
-                    {usdFormat.format(inv.amount / 100)}
-                  </div>
-                  <div className="flex justify-end">
-                    {inv.hostedInvoiceUrl ? (
-                      <TooltipProvider delay={200}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <a
-                                href={inv.hostedInvoiceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="relative flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-state-hover transition-colors pointer-coarse:before:absolute pointer-coarse:before:-inset-2"
-                                aria-label={t(
-                                  ($) => {
-                                    return $.billing.invoices.downloadInvoice;
-                                  },
-                                  { month: invoiceMonth },
-                                )}
-                              >
-                                <Download size={14} />
-                              </a>
-                            }
-                          />
-                          <TooltipContent side="bottom">
-                            <p className="text-xs">
-                              {t(
-                                ($) => {
-                                  return $.billing.invoices.downloadInvoice;
-                                },
-                                { month: invoiceMonth },
-                              )}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center text-muted-foreground/30">
-                        <Download size={14} />
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <RecordTable
+        label={t(($) => {
+          return $.settings.dialog.sections.invoices.title;
+        })}
+        recordLabel={t(($) => {
+          return $.billing.invoices.invoice;
+        })}
+        loading={loading}
+        loadingLabel={t(($) => {
+          return $.billing.invoices.loading;
+        })}
+        containerClassName="min-h-0"
+      >
+        {invoices.map((invoice) => {
+          return <InvoiceRow key={invoice.id} invoice={invoice} />;
+        })}
+      </RecordTable>
     </div>
   );
 }

@@ -931,10 +931,10 @@
     "invoices": {
       "amount": "金額",
       "date": "日付",
-      "downloadInvoice": "{{month}} 請求書をダウンロード",
       "empty": "まだ請求書はありません。",
       "invoice": "請求書",
-      "loading": "請求書の読み込み"
+      "loading": "請求書の読み込み",
+      "openInvoice": "{{month}} 請求書を開く"
     },
     "paymentMethods": {
       "description": "Stripe で請求に使用する支払い方法を管理します。",

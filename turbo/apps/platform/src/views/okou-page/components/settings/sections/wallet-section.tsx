@@ -3,10 +3,12 @@ import type { WalletConnectionStatus } from "@okouai/api-contracts/contracts/wal
 import {
   Button,
   Card,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  LoadErrorRow,
   surfaceVariants,
 } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
@@ -22,6 +24,7 @@ import {
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { ConnectedIndicator } from "../../connected-indicator.tsx";
 import { ConnectorEntryStatus } from "../connector-entry-card.tsx";
+import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { WalletTransactions } from "../wallet-transactions.tsx";
 import { WalletCards } from "../wallet-cards.tsx";
 
@@ -89,11 +92,22 @@ function WalletActions({
   const { t } = useTranslation();
   const hasConnection =
     status.connectionStatus !== "not-connected" || disconnectOnly;
+  const showConnected =
+    status.connected &&
+    status.connectionStatus === "connected" &&
+    !disconnectOnly;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
-      {status.connected &&
-        status.connectionStatus === "connected" &&
-        !disconnectOnly && <ConnectedIndicator />}
+    // Below `sm` the row stacks. A badge or button starts on the title's text
+    // line; a menu on its own sits on the title line instead of taking a row.
+    <div
+      className={cn(
+        "flex shrink-0 flex-wrap items-center gap-2",
+        showConnected || !hasConnection
+          ? "max-sm:pl-11"
+          : "max-sm:absolute max-sm:top-3 max-sm:right-4",
+      )}
+    >
+      {showConnected && <ConnectedIndicator />}
       {busy && (
         <Loader2
           size={16}
@@ -173,27 +187,52 @@ export function WalletSection() {
     }
   };
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <Card
         role="region"
         aria-label={t(($) => {
           return $.connectors.callback.linkLabel;
         })}
-        className={surfaceVariants({ className: "shrink-0 p-5" })}
+        className={surfaceVariants({
+          className: "relative shrink-0 overflow-hidden",
+        })}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex shrink-0 items-center gap-3">
-            <Wallet
-              size={22}
-              className="shrink-0 text-foreground"
-              aria-hidden="true"
-            />
-            <h3 className="text-sm font-medium text-foreground">
+        <PreferenceCardRow
+          grouped
+          icon={Wallet}
+          title={
+            <h3>
               {t(($) => {
                 return $.connectors.callback.linkLabel;
               })}
             </h3>
-          </div>
+          }
+          description={t(($) => {
+            return $.settings.wallet.description;
+          })}
+          status={
+            <>
+              <WalletConnectionNotice
+                status={status}
+                disabled={disabled || disconnectOnly}
+                onReconnect={handleReconnect}
+              />
+              {connection.state === "hasError" ? (
+                <LoadErrorRow
+                  message={t(($) => {
+                    return $.settings.wallet.loadError;
+                  })}
+                />
+              ) : failed ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {t(($) => {
+                    return $.settings.wallet.actionError;
+                  })}
+                </p>
+              ) : null}
+            </>
+          }
+        >
           {status ? (
             <WalletActions
               status={status}
@@ -215,34 +254,7 @@ export function WalletSection() {
               })}
             />
           ) : null}
-        </div>
-        <div className="mt-3 space-y-2">
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.settings.wallet.description;
-            })}
-          </p>
-          <WalletConnectionNotice
-            status={status}
-            disabled={disabled || disconnectOnly}
-            onReconnect={handleReconnect}
-          />
-        </div>
-        {connection.state === "hasError" ? (
-          <div className="mt-4 flex items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.settings.wallet.loadError;
-              })}
-            </p>
-          </div>
-        ) : failed ? (
-          <p role="alert" className="mt-4 text-sm text-destructive">
-            {t(($) => {
-              return $.settings.wallet.actionError;
-            })}
-          </p>
-        ) : null}
+        </PreferenceCardRow>
       </Card>
       {status?.connected &&
         !status.revocationPending &&

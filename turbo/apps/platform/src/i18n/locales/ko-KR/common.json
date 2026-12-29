@@ -931,10 +931,10 @@
     "invoices": {
       "amount": "금액",
       "date": "날짜",
-      "downloadInvoice": "{{month}} 청구서 다운로드",
       "empty": "청구서가 없습니다.",
       "invoice": "청구서",
-      "loading": "청구서 로딩 중"
+      "loading": "청구서 로딩 중",
+      "openInvoice": "{{month}} 청구서 열기"
     },
     "paymentMethods": {
       "description": "Stripe에서 청구에 사용되는 결제 수단을 관리합니다.",

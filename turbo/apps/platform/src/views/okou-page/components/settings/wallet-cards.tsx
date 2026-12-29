@@ -1,11 +1,18 @@
 import type { WalletPaymentMethod } from "@okouai/api-contracts/contracts/wallet";
-import { Badge, buttonVariants, Card, surfaceVariants } from "@okouai/ui";
+import {
+  Badge,
+  buttonVariants,
+  LoadErrorRow,
+  surfaceVariants,
+} from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { useLastLoadable } from "ccstate-react";
 import { CreditCard, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../../../lib/static-assets.ts";
 import { walletCards$ } from "../../../../signals/okou-page/settings/wallet.ts";
+import { RecordTableState } from "./record-table.tsx";
+import { SettingsSectionHeading } from "./settings-section-heading.tsx";
 
 const CARD_BRAND_ICONS: ReadonlyMap<string, string> = new Map([
   ["visa", "visa-8d837bb887be.svg"],
@@ -22,7 +29,7 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
   const card = method.cardSummary;
   const icon = card && CARD_BRAND_ICONS.get(card.brand.toLowerCase());
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-4">
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:h-px not-first:before:bg-divider/50">
       <div className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-surface-border bg-gray-50 text-muted-foreground">
         <CreditCard size={20} aria-hidden="true" />
         {icon && (
@@ -71,63 +78,61 @@ export function WalletCards() {
     return $.settings.wallet.cards.title;
   });
   return (
-    <Card
-      role="region"
-      aria-label={title}
-      className={surfaceVariants({ className: "shrink-0" })}
-    >
-      <div className="px-5 pt-5 pb-2">
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t(($) => {
+    <section aria-label={title} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <SettingsSectionHeading
+          title={title}
+          description={t(($) => {
             return $.settings.wallet.cards.description;
           })}
-        </p>
+        />
+        <a
+          href="https://app.link.com/wallet"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: "neutral", size: "sm" })}
+        >
+          {t(($) => {
+            return $.settings.wallet.cards.manage;
+          })}
+          <ExternalLink aria-hidden="true" />
+        </a>
       </div>
       {cards.state === "loading" ? (
-        <div role="status" className="space-y-3 px-5 py-4">
+        <div
+          role="status"
+          className={surfaceVariants({ className: "space-y-3 px-5 py-4" })}
+        >
           <span className="sr-only">
             {t(($) => {
               return $.settings.wallet.cards.loading;
             })}
           </span>
-          <Skeleton className="h-10 w-full rounded-lg" />
-          <Skeleton className="h-10 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       ) : cards.state === "hasError" ? (
-        <div className="flex flex-wrap items-center gap-2 px-5 py-4">
-          <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return $.settings.wallet.cards.loadError;
-            })}
-          </p>
-        </div>
+        <LoadErrorRow
+          message={t(($) => {
+            return $.settings.wallet.cards.loadError;
+          })}
+        />
       ) : cards.data.length === 0 ? (
-        <p className="px-5 py-4 text-sm text-muted-foreground">
+        <RecordTableState>
           {t(($) => {
             return $.settings.wallet.cards.empty;
           })}
-        </p>
+        </RecordTableState>
       ) : (
-        <ul aria-label={title} className="divide-y divide-gray-400">
+        <ul
+          aria-label={title}
+          className={surfaceVariants({ className: "overflow-hidden p-2" })}
+        >
           {cards.data.map((method) => {
             return <WalletCardRow key={method.id} method={method} />;
           })}
         </ul>
       )}
-      <div className="flex justify-end border-t border-t-gray-400 px-5 py-4">
-        <a
-          href="https://app.link.com/wallet"
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants()}
-        >
-          {t(($) => {
-            return $.settings.wallet.cards.manage;
-          })}
-          <ExternalLink size={16} aria-hidden="true" />
-        </a>
-      </div>
-    </Card>
+    </section>
   );
 }

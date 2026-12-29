@@ -164,9 +164,9 @@ test("settings-wallet-012 forbidden activity displays an error while the wallet 
   const history = await screen.findByRole("region", {
     name: "Link transactions",
   });
-  await expect(within(history).findByRole("alert")).resolves.toHaveTextContent(
-    "Couldn’t load transactions.",
-  );
+  await expect(
+    within(history).findByText("Couldn’t load transactions."),
+  ).resolves.toBeInTheDocument();
   expect(within(history).queryByText("No Link transactions yet")).toBeNull();
   expect(within(region).getByText("Connected")).toBeInTheDocument();
 });
@@ -471,3 +471,51 @@ test.each(["activity", "cards"] as const)(
     expect(screen.queryByText("Recent purchase")).toBeNull();
   },
 );
+
+test("Wallet transactions state each payment outcome beside its merchant", async () => {
+  serveWallet(context, () => {
+    return linkStatus("connected");
+  });
+  context.mocks.api(walletUserContract.paymentMethods, ({ respond }) => {
+    return respond(200, { data: [] });
+  });
+  context.mocks.api(walletUserContract.activity, ({ respond }) => {
+    return respond(200, {
+      data: [
+        {
+          id: "tx_ok",
+          sourceId: null,
+          amount: 2150,
+          currency: "usd",
+          date: "2026-09-18",
+          description: "Coffee Roasters",
+          origin: "link",
+          category: null,
+          status: "succeeded",
+        },
+        {
+          id: "tx_fail",
+          sourceId: null,
+          amount: 4500,
+          currency: "usd",
+          date: "2026-09-19",
+          description: "Declined Order",
+          origin: "link",
+          category: null,
+          status: "failed",
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+  });
+
+  await setupPage({ context, path: "/?settings=wallet" });
+
+  const succeeded = await screen.findByText("Coffee Roasters");
+  expect(succeeded.closest("tr")).toHaveTextContent("Payment succeeded");
+  expect(succeeded.closest("tr")).toHaveTextContent("$21.50");
+  expect(screen.getByText("Declined Order").closest("tr")).toHaveTextContent(
+    "Failed",
+  );
+});
