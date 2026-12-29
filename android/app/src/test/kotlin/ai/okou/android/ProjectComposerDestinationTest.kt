@@ -32,37 +32,27 @@ class ProjectComposerRootApplication : ComposerRootApplication() {
 
 @Config(application = ProjectComposerRootApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
-    private val app
+internal abstract class ProjectComposerRootTestFixture : ChatComposerRootTestFixture() {
+    protected val app
         get() = compose.activity.application as ProjectComposerRootApplication
 
-    private val hint
-        get() = unmergedTag("composer_destination")
-
-    private val input
+    protected val input
         get() = tag("message_input")
 
-    private val back
-        get() = desc("Back")
-
-    private val send
+    protected val send
         get() = desc("Send")
 
-    private val newProject
-        get() = text("New project")
-
-    private val useThisName
-        get() = text("Use this name")
-
-    private val projectNameInput
-        get() = desc("Project name")
-
-    private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
+    protected fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
         app.contextGate.countDown()
         if (open != null) open()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
     }
+}
+
+internal class WorkspaceFirstSendNavigationTest : ProjectComposerRootTestFixture() {
+    private val back
+        get() = desc("Back")
 
     private fun openProjectDraft(name: String) {
         awaitLabel(name).performSemanticsAction(SemanticsActions.OnLongClick)
@@ -83,39 +73,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         fixture.beforeHistoryReturn = { threadId ->
             if (fixture.created.any { it.str("clientThreadId") == threadId }) sendGate.await()
         }
-    }
-
-    private fun openNewProjectEditor() {
-        hint.performClick()
-        newProject.assertDisplayedAndClick()
-    }
-
-    private fun projectNameText() =
-        projectNameInput.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-
-    private fun discardProjectEdits() {
-        text("Cancel").clickAndExpect { text("Discard").assertIsDisplayed() }
-        text("Discard").clickAndExpect { projectNameInput.assertDoesNotExist() }
-    }
-
-    /** Null for a chat outside every project, which names no place to send to. */
-    private fun assertDestination(name: String?) {
-        tag("composer_destination")
-            .assertContentDescriptionEquals(name?.let { "Send to $it" } ?: "No project")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-        input.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.ContentDescription,
-                listOf(name?.let { "Message. Send to $it" } ?: "Message"),
-            ),
-        )
-        val targetBounds = hint.displayedBounds()
-        // The chip sits above the entire composer, including any inline attachment row.
-        val composerBounds = tag("chat_composer").displayedBounds()
-        assertEquals(composerBounds.left, targetBounds.left)
-        assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
-        assertTrue(targetBounds.right <= composerBounds.right)
     }
 
     @Test
@@ -197,6 +154,53 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         clickBackAndExpect { waitExists(hasContentDescription("Send") and isEnabled()) }
         input.assertTextContains(followUp)
         tag("conversation").assertIsDisplayed()
+    }
+}
+
+internal class ProjectComposerDestinationTest : ProjectComposerRootTestFixture() {
+    private val hint
+        get() = unmergedTag("composer_destination")
+
+    private val newProject
+        get() = text("New project")
+
+    private val useThisName
+        get() = text("Use this name")
+
+    private val projectNameInput
+        get() = desc("Project name")
+
+    private fun openNewProjectEditor() {
+        hint.performClick()
+        newProject.assertDisplayedAndClick()
+    }
+
+    private fun projectNameText() =
+        projectNameInput.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun discardProjectEdits() {
+        text("Cancel").clickAndExpect { text("Discard").assertIsDisplayed() }
+        text("Discard").clickAndExpect { projectNameInput.assertDoesNotExist() }
+    }
+
+    /** Null for a chat outside every project, which names no place to send to. */
+    private fun assertDestination(name: String?) {
+        tag("composer_destination")
+            .assertContentDescriptionEquals(name?.let { "Send to $it" } ?: "No project")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        input.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf(name?.let { "Message. Send to $it" } ?: "Message"),
+            ),
+        )
+        val targetBounds = hint.displayedBounds()
+        // The chip sits above the entire composer, including any inline attachment row.
+        val composerBounds = tag("chat_composer").displayedBounds()
+        assertEquals(composerBounds.left, targetBounds.left)
+        assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
+        assertTrue(targetBounds.right <= composerBounds.right)
     }
 
     @Test
