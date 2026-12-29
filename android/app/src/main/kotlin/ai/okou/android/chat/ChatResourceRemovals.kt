@@ -11,14 +11,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
 /** A null thread covers the workspace. Artifact IDs withdraw every page containing them. */
 @Serializable
 internal data class ResourceRemovals(
-    val threads: Set<String?> = emptySet(),
-    val artifacts: Set<String> = emptySet(),
+    // The writer always includes both sets. A missing field could hide a withdrawal.
+    @Required val threads: Set<String?> = emptySet(),
+    @Required val artifacts: Set<String> = emptySet(),
 ) {
     val all
         get() = null in threads
@@ -45,7 +47,7 @@ internal class ChatResourceRemovals(private val directory: File, private val dat
             val file = file(key)
             try {
                 OkouPersistenceJson.decodeFromString<ResourceRemovals>(
-                    file.readFully().decodeToString(),
+                    file.readFully().decodeToString(throwOnInvalidSequence = true),
                 )
             } catch (_: FileNotFoundException) {
                 if (!file.baseFile.exists()) return@getOrPut ResourceRemovals()

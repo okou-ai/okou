@@ -205,10 +205,25 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
             it.seed(CHAT_PERSONAL)
             it.seed(CHAT_IN_PROJECT)
         }
-        root.resolve("${identity.workspaceStorageKey()}-catalog-removals.json").writeText("{")
+        val record = root.resolve("${identity.workspaceStorageKey()}-catalog-removals.json")
+        val withdrawal = """{"threads":["$CHAT_PERSONAL"],"artifacts":[]}"""
+        val brokenId = withdrawal.encodeToByteArray()
+        brokenId[withdrawal.indexOf(CHAT_PERSONAL)] = -1
+        for (bytes in
+            listOf(
+                "{".encodeToByteArray(),
+                withdrawal.replace("threads", "Threads").encodeToByteArray(),
+                """{"threads":[],"Artifacts":["old"]}""".encodeToByteArray(),
+                brokenId,
+            )) {
+            record.writeBytes(bytes)
+            withArtifactCache(root) {
+                assertNull(it.loadArtifactCatalog(CHAT_PERSONAL))
+                assertNull(it.loadArtifactCatalog(CHAT_IN_PROJECT))
+                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+            }
+        }
         withArtifactCache(root) {
-            assertNull(it.loadArtifactCatalog(CHAT_PERSONAL))
-            assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
             it.saveArtifactCatalog(CHAT_PERSONAL, fresh, appendedTo = null)
         }
         withArtifactCache(root) {
