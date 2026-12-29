@@ -920,21 +920,38 @@ test(
 );
 
 test(
-  "a successful resaved loop clears earlier failures before the next failure",
+  "a manual success on a resaved loop clears the failure count and preserves the scheduled outcome",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
-    for (const minute of [5, 10, 15, 20]) {
+    for (const minute of [5, 10]) {
       scene.at(minute);
       await scene.tick();
       const finish = await scene.nextRun();
-      if (minute === 15) {
-        await scene.edit(loop);
-        await finish();
-      } else {
-        await finish("failed");
-      }
+      await finish("failed");
     }
+
+    scene.at(12);
+    const manual = await scene.startManual();
+    await scene.edit(loop);
+    scene.at(15);
+    await expect(manual.finish()).resolves.toMatchObject({
+      body: { success: true, status: "completed" },
+    });
+    await expect(scene.read()).resolves.toMatchObject({
+      lastOccurrence: {
+        triggeredAt: "2019-01-01T12:10:00.000Z",
+        status: "failed",
+        started: true,
+      },
+      lastRunAt: "2019-01-01T12:12:00.000Z",
+      nextRunAt: "2019-01-01T12:20:00.000Z",
+    });
+
+    scene.at(20);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    await finish("failed");
     await expect(scene.read()).resolves.toMatchObject({
       enabled: true,
       nextRunAt: "2019-01-01T12:25:00.000Z",
@@ -947,16 +964,16 @@ test(
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
-    const first = await scene.startManual();
-    await first.finish();
-    const nextRunAt = "2019-01-01T12:05:00.000Z";
+    const nextRunAt = "2019-01-01T12:00:00.000Z";
     expect((await scene.read()).nextRunAt).toBe(nextRunAt);
 
+    scene.at(1);
     const manual = await scene.startManual();
     scene.at(2);
     await manual.finish("cancelled");
     await expect(scene.read()).resolves.toMatchObject({
       enabled: true,
+      lastRunAt: "2019-01-01T12:01:00.000Z",
       nextRunAt,
     });
   },

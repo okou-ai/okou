@@ -4086,7 +4086,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   }
 
   it(
-    "preserves a cancelled loop occurrence after a successful manual Run and a late report",
+    "preserves a cancelled loop occurrence and its next run time after a late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // The poller can advance schedules belonging to other workspaces.
@@ -4107,40 +4107,16 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const scheduled = await runs.nextReceivedExecution(group);
       atMinute(1);
       await runs.requestCancelRun(actor, scheduled.runId, [200]);
-      await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(scheduled.sandboxToken),
-          body: { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
-        }),
-        [200],
-      );
       const triggeredAt = "2019-01-01T12:00:00.000Z";
-      const cancelled = { triggeredAt, status: "cancelled", started: true };
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject({
-        lastOccurrence: cancelled,
+      const afterCancel = {
+        lastOccurrence: { triggeredAt, status: "cancelled", started: true },
         lastRunAt: triggeredAt,
         nextRunAt: "2019-01-01T12:06:00.000Z",
-      });
-      atMinute(2);
-      await accept(automations.run({ headers, params: startedLoop }), [201]);
-      const manualRun = await runs.nextReceivedExecution(group);
-      atMinute(4);
-      await expect(reportCleanExit(manualRun)).resolves.toMatchObject({
-        success: true,
-        status: "completed",
-      });
-      const afterManual = {
-        lastOccurrence: cancelled,
-        lastRunAt: "2019-01-01T12:02:00.000Z",
-        nextRunAt: "2019-01-01T12:09:00.000Z",
       };
       await expect(
         workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterManual);
+      ).resolves.toMatchObject(afterCancel);
 
-      // A late report from the cancelled attempt cannot overwrite the new time.
       atMinute(5);
       await expect(reportCleanExit(scheduled)).resolves.toMatchObject({
         success: true,
@@ -4148,7 +4124,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       });
       await expect(
         workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterManual);
+      ).resolves.toMatchObject(afterCancel);
     },
   );
 
