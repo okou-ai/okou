@@ -5,6 +5,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
@@ -55,7 +56,7 @@ function fail() {
 }
 
 // Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installAutoRefresh(win, trusted, origin) {
+function installAutoRefresh(win, trusted, origin, connector) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
@@ -71,6 +72,7 @@ function installAutoRefresh(win, trusted, origin) {
     if (exiting || !trusted(event) || id !== request) return;
     request++;
     if (
+      !connector.active() &&
       canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe })
     ) {
       contents.reload();
@@ -79,6 +81,7 @@ function installAutoRefresh(win, trusted, origin) {
   setInterval(async () => {
     if (
       !version ||
+      connector.active() ||
       !canRefresh({
         hiddenSince,
         now: Date.now(),
@@ -171,7 +174,8 @@ async function openChat(config, lines) {
       done({ requestHeaders: headers });
     });
   }
-  const setVersion = installAutoRefresh(win, trusted, origin);
+  const connector = connectorHandoff(shell);
+  const setVersion = installAutoRefresh(win, trusted, origin, connector);
   let ready = false;
   let wantsWindow = false;
   let wantsSettings = false;
@@ -257,7 +261,17 @@ async function openChat(config, lines) {
     }
     try {
       const update = JSON.parse(line);
-      if (update.computer) {
+      if (update.connectorReturn) {
+        if (
+          ready &&
+          !exiting &&
+          internal(contents.getURL(), origin) &&
+          connector.receive(update.connectorReturn)
+        ) {
+          wantsWindow = true;
+          show();
+        }
+      } else if (update.computer) {
         computer = update.computer;
         sendComputer();
       } else if (
@@ -279,6 +293,7 @@ async function openChat(config, lines) {
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       ready = false;
+      connector.reset();
       setVersion(null);
     }
   });
@@ -298,6 +313,13 @@ async function openChat(config, lines) {
     }
     show();
     return true;
+  });
+  ipcMain.handle("chat:connector", (event, attemptId, url) => {
+    if (!ready || exiting || !trusted(event)) return "failed";
+    return connector.open(attemptId, url);
+  });
+  ipcMain.on("chat:cancel-connector", (event, attemptId) => {
+    if (trusted(event)) connector.cancel(attemptId);
   });
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();

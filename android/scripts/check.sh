@@ -5,7 +5,8 @@ cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 
 core_test_checks=(
-  :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
+  :checks:test :core:action-cards:testDebugUnitTest
+  :core:api:test :core:api-artifacts:test :core:api-banking:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
   :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
@@ -120,8 +121,8 @@ if [[ ${1:-} == --ci-feature-tests ]]; then
 fi
 
 module_lint=(
-  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
-  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
+  :core:action-cards:lintDebug :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug
+  :core:media:lintDebug :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
   "${feature_lint_checks[@]}"
 )
 

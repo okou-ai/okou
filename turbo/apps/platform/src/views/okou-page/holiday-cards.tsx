@@ -28,19 +28,17 @@ function christmasEditor(id: number) {
   return `${editorUrl}?card=${String(id)}`;
 }
 
-function studioCard(id: number, title: string) {
+function studioCard<Id extends number>(id: Id) {
   return {
     id,
-    title,
     cover: holidayAsset(`post/${String(id)}.webp`),
     height: 720,
     editor: christmasEditor(id),
   };
 }
 
-function workshopCard(
-  id: number,
-  title: string,
+function workshopCard<Id extends number>(
+  id: Id,
   layout: "portrait" | "landscape" = "portrait",
 ) {
   const cover = new URL(
@@ -49,7 +47,6 @@ function workshopCard(
   ).href;
   return {
     id,
-    title,
     cover,
     editor: christmasEditor(id),
     height: layout === "landscape" ? 360 : 720,
@@ -59,29 +56,29 @@ function workshopCard(
 // The Cards tab of Christmas Workshop, in gallery order. The old Studio
 // editor used ID 21 for a different design, so covers need their own source.
 export const christmasCards = [
-  studioCard(16, "Christmas express"),
-  studioCard(19, "Elf of the year"),
-  studioCard(15, "Reindeer cam"),
-  studioCard(0, "The tree incident"),
-  studioCard(2, "A little snow"),
-  studioCard(8, "The holiday issue"),
-  workshopCard(13, "Deck the halls"),
-  studioCard(5, "Jingle disco"),
-  studioCard(11, "On the tree"),
-  studioCard(3, "Bear hugs"),
-  studioCard(7, "Sweater weather"),
-  studioCard(1, "Santa’s IOU"),
-  studioCard(17, "The nutcracker"),
-  studioCard(6, "The bookshop"),
-  studioCard(14, "Stocking stuffers"),
-  studioCard(12, "Gingerbread duo"),
-  studioCard(4, "After dark"),
-  studioCard(9, "Santa’s secret"),
-  workshopCard(21, "Winter wishes", "landscape"),
-  workshopCard(26, "Candy cane greeting", "landscape"),
-  workshopCard(31, "Christmas cheer", "landscape"),
-  workshopCard(20, "The carol club"),
-  studioCard(10, "Sleigh bells"),
+  studioCard(16),
+  studioCard(19),
+  studioCard(15),
+  studioCard(0),
+  studioCard(2),
+  studioCard(8),
+  workshopCard(13),
+  studioCard(5),
+  studioCard(11),
+  studioCard(3),
+  studioCard(7),
+  studioCard(1),
+  studioCard(17),
+  studioCard(6),
+  studioCard(14),
+  studioCard(12),
+  studioCard(4),
+  studioCard(9),
+  workshopCard(21, "landscape"),
+  workshopCard(26, "landscape"),
+  workshopCard(31, "landscape"),
+  workshopCard(20),
+  studioCard(10),
 ] as const;
 
 export function HolidayCards({

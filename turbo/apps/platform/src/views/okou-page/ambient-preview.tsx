@@ -1,3 +1,4 @@
+import type { ambientShowcase } from "./composer-template-catalog.ts";
 import type { AmbientAction } from "../../signals/okou-page/ambient-preview.ts";
 import { Button } from "@okouai/ui";
 import { DialogHeader, DialogTitle } from "@okouai/ui/components/ui/dialog";
@@ -36,11 +37,14 @@ export function AmbientPreview({
   onSelect,
 }: {
   readonly item: BuiltinPresentationTemplateItem;
-  readonly showcase: { readonly title: string; readonly url: string };
+  readonly showcase: NonNullable<ReturnType<typeof ambientShowcase>>;
   readonly signals: ComposerSignals;
   readonly onSelect: () => void;
 }) {
   const { t } = useTranslation();
+  const storyTitle = t(($) => {
+    return $.chat.templates.showcaseTitles[showcase.slug];
+  });
   const player = signals.template.ambient;
   const bind = useSet(player.bind$);
   const status = useGet(player.status$);
@@ -58,7 +62,7 @@ export function AmbientPreview({
         <DialogTitle className="flex min-w-0 items-baseline gap-3 text-base">
           <span className="shrink-0">{item.title}</span>
           <span className="truncate text-sm font-normal text-muted-foreground">
-            {showcase.title}
+            {storyTitle}
           </span>
         </DialogTitle>
       </DialogHeader>
@@ -102,7 +106,7 @@ export function AmbientPreview({
             src={showcase.url + "#preview"}
             sandbox="allow-same-origin allow-scripts"
             referrerPolicy="no-referrer"
-            title={showcase.title}
+            title={storyTitle}
             className={cn(
               "absolute inset-0 size-full border-0",
               !status && "invisible",

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import { and, eq, gt, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { array, enum as zEnum, object, string } from "zod";
+import { array, enum as zEnum, literal, object, string } from "zod";
 import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
@@ -199,6 +199,7 @@ const bindingDecoder = zodDriverValueDecoder(
     family: zEnum(["builtin", "openid", "automatic", "custom"]),
     mode: zEnum(["web", "native", "sdk"]),
     proofHash: string(),
+    desktopReturn: literal(true).optional(),
   }),
 );
 

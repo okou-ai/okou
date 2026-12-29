@@ -585,6 +585,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       requiredCheckPending = true
     }
   }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard !terminating, let model, let owner = chatOwner, model.chatIdentity == owner,
+      let identifier = Bundle.main.bundleIdentifier
+    else { return }
+    for url in urls {
+      if let result = DesktopConnectorReturn(url, bundleIdentifier: identifier) {
+        model.chat.resumeConnector(result)
+      }
+    }
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
     showWindow()

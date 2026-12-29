@@ -22,7 +22,7 @@ const receipt = sessionStorageSignals("connector_oauth_return");
 const attempt = object({ attemptId: uuid(), expires: number() });
 const staged = attempt.extend({
   ticket: string().regex(/^[A-Za-z0-9_-]{43}$/u),
-  platform: connectorNativePlatformSchema.optional(),
+  platform: connectorNativePlatformSchema.or(literal("desktop")).optional(),
   slug: connectorSlugSchema.or(literal("custom")).optional(),
 });
 const lifetime = 15 * 60_000;
@@ -121,7 +121,9 @@ export const stageConnectorReturn$ = command(
       JSON.stringify({
         attemptId,
         ticket,
-        platform: nativeAppReturn?.platform,
+        platform: result.body.desktopReturn
+          ? "desktop"
+          : nativeAppReturn?.platform,
         slug: target.kind === "builtin" ? target.connectorSlug : "custom",
         expires: now() + lifetime,
       }),

@@ -356,6 +356,19 @@ const completeBrowserReturn$ = setupAuthPageWrapper(
 export const setupConnectorOAuthReturnPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     const staged = set(readConnectorReturn$);
+    if (staged?.platform === "desktop") {
+      // Never accept a return scheme or destination from a query parameter.
+      const scheme =
+        location.hostname === "app.okou.ai"
+          ? "ai.okou.desktop"
+          : "ai.okou.desktop.dev";
+      const href = `${scheme}://connector-authorization/${staged.attemptId}#ticket=${staged.ticket}`;
+      set(clearConnectorReturn$);
+      set(updatePage$, createElement(ConnectorHandoffPage, { href }));
+      await set(hideAppSkeleton$, signal);
+      window.location.assign(href);
+      return;
+    }
     const host = connectorNativeHttpsReturnHostSchema.safeParse(
       location.hostname,
     );

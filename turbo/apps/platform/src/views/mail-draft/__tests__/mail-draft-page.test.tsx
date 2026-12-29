@@ -10,7 +10,8 @@ import {
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { desktop } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 
 import {
   click,
@@ -435,7 +436,7 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   popup.close();
 });
 
-test("Mail recovery reviews the selected mailbox scopes before starting authorization", async () => {
+function mockMailboxScopeChange() {
   const connectorSlug = "google-gmail-mcp";
   const connectionId = crypto.randomUUID();
   mockDraft(
@@ -484,6 +485,11 @@ test("Mail recovery reviews the selected mailbox scopes before starting authoriz
       });
     },
   );
+  return connectionId;
+}
+
+test("Mail recovery reviews the selected mailbox scopes before starting authorization", async () => {
+  mockMailboxScopeChange();
   let starts = 0;
   context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
     starts++;
@@ -501,6 +507,38 @@ test("Mail recovery reviews the selected mailbox scopes before starting authoriz
   expect(placeholder.closed).toBeTruthy();
   click(await findEnabledButton("Cancel"));
   expect(starts).toBe(0);
+  await expect(findEnabledButton("Reconnect Gmail")).resolves.toBeEnabled();
+});
+
+test("Desktop opens the system browser only after reviewing the mailbox permissions", async () => {
+  const connectionId = mockMailboxScopeChange();
+  const attemptId = crypto.randomUUID();
+  const url = "https://example.org/authorize";
+  const open = vi
+    .fn<(id: string, url: string) => Promise<null>>()
+    .mockResolvedValue(null);
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body.account).toStrictEqual({ intent: "reconnect", connectionId });
+      return respond(200, { authorizationUrl: url, oauthAttemptId: attemptId });
+    },
+  );
+  await openDraftPage();
+  click(await findEnabledButton("Reconnect Gmail"));
+  await screen.findByText("gmail.readonly");
+  expect(screen.getByText("Project mail")).toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+  click(await findEnabledButton("Reconnect"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, url);
+  });
+  expect(popup.calls).toStrictEqual([]);
   await expect(findEnabledButton("Reconnect Gmail")).resolves.toBeEnabled();
 });
 
