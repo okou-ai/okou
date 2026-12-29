@@ -1096,7 +1096,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             (SettingsApiFixture, (key: String, admin: Boolean) -> WorkspaceSettingsModel) -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api).apply(configure)
+            val fixture = api.installSettings().apply(configure)
             val store = ViewModelStore()
             val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
