@@ -174,9 +174,11 @@ HTTP admission does not confirm execution.
   it released the active slot. The Runner still checks cancellation every 30 s.
   Chat deletion and access revocation independently invalidate Browser bindings
   with a null instance. A slow cancellation cannot hold up that request.
-- Input notifications carry only Run IDs. Startup, steering follow-up and the
-  existing minute job recover missed wakes. The job revisits unrevoked prompts
-  and Run-specific reminders, including those outside the time warning window.
+- Input requests carry only Run IDs. Only the named readers wake. Repeated
+  requests before a reader resumes share one pending wake. Startup, steering
+  follow-up and the minute job recover missed wakes. The job revisits unrevoked
+  prompts and Run-specific reminders, including those outside the time warning
+  window.
   Each minute it starts with a different pair of batches so slow owners cannot
   repeatedly block the same recipients. A reader can decline to steer the
   queue head even after repeated wakes.

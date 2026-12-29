@@ -183,7 +183,6 @@ export const steerRunsLowOnCredits$ = command(
         runnerId: activeAgentRuns.runnerId,
         heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         chatThreadId: chatThreads.id,
-        runnerGroup: activeAgentRuns.runnerGroup,
       })
       .from(activeAgentRuns)
       .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
@@ -210,7 +209,7 @@ export const steerRunsLowOnCredits$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (inserted && candidate.runnerGroup) {
+      if (inserted) {
         insertedRuns.push(candidate);
       }
     }

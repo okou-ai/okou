@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use guest_contracts::active_input::encoded_active_input_len;
-use tokio::sync::broadcast;
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 use api_contracts::generated::{
@@ -54,9 +56,8 @@ pub struct LocalQueueActiveInputSource {
 
 pub struct ApiActiveInputSource {
     api: ApiClient,
-    run_id: RunId,
     sandbox_token: String,
-    notifications: ActiveInputSubscription,
+    reader: ActiveInputReader,
 }
 
 pub enum ActiveInputBatch {
@@ -65,56 +66,56 @@ pub enum ActiveInputBatch {
 }
 
 const LOCAL_ACTIVE_INPUT_POLL_INTERVAL: Duration = Duration::from_millis(250);
-const ACTIVE_INPUT_NOTIFICATION_CAPACITY: usize = 256;
 
-/// Wakes API active-input readers. A reader only reads on its first pass and
-/// after a wakeup: there is no periodic recheck and no read retry.
-#[derive(Clone)]
-pub struct ActiveInputNotifications {
-    sender: broadcast::Sender<RunId>,
+#[derive(Clone, Default)]
+pub struct ActiveInputReaders {
+    by_run: Arc<Mutex<HashMap<RunId, Arc<Notify>>>>,
 }
 
-pub struct ActiveInputSubscription {
+struct ActiveInputReader {
     run_id: RunId,
-    receiver: broadcast::Receiver<RunId>,
+    wake: Arc<Notify>,
+    registry: ActiveInputReaders,
 }
 
-impl ActiveInputNotifications {
-    pub fn new() -> Self {
-        let (sender, receiver) = broadcast::channel(ACTIVE_INPUT_NOTIFICATION_CAPACITY);
-        drop(receiver);
-        Self { sender }
-    }
-
-    pub fn subscribe(&self, run_id: RunId) -> ActiveInputSubscription {
-        ActiveInputSubscription {
+impl ActiveInputReaders {
+    fn register(&self, run_id: RunId) -> ActiveInputReader {
+        let wake = Arc::new(Notify::new());
+        self.by_run
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(run_id, wake.clone());
+        ActiveInputReader {
             run_id,
-            receiver: self.sender.subscribe(),
+            wake,
+            registry: self.clone(),
         }
     }
 
-    pub fn notify(&self, run_id: RunId) {
-        let _ = self.sender.send(run_id);
-    }
-}
-
-impl Default for ActiveInputNotifications {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ActiveInputSubscription {
-    pub(crate) async fn wait(&mut self) {
-        loop {
-            match self.receiver.recv().await {
-                Ok(run_id) if run_id == self.run_id => return,
-                Ok(_) => {}
-                // A lagged receiver may have missed its own wakeup.
-                Err(broadcast::error::RecvError::Lagged(_)) => return,
-                // No wakeup can arrive any more; never spin on a closed channel.
-                Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
+    /// The API owns the queue. One pending wake per reader is enough to pull
+    /// its next eligible input, including when a wake arrives during a read.
+    pub fn wake(&self, runs: &[RunId]) {
+        let readers = self.by_run.lock().unwrap_or_else(|e| e.into_inner());
+        for run in runs {
+            if let Some(reader) = readers.get(run) {
+                reader.notify_one();
             }
+        }
+    }
+}
+
+impl Drop for ActiveInputReader {
+    fn drop(&mut self) {
+        let mut readers = self
+            .registry
+            .by_run
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if readers
+            .get(&self.run_id)
+            .is_some_and(|current| Arc::ptr_eq(current, &self.wake))
+        {
+            readers.remove(&self.run_id);
         }
     }
 }
@@ -128,13 +129,12 @@ impl ActiveInputSource {
         api: ApiClient,
         run_id: RunId,
         sandbox_token: String,
-        notifications: ActiveInputSubscription,
+        readers: &ActiveInputReaders,
     ) -> Self {
         Self::Api(ApiActiveInputSource {
             api,
-            run_id,
             sandbox_token,
-            notifications,
+            reader: readers.register(run_id),
         })
     }
 
@@ -164,7 +164,7 @@ impl ActiveInputSource {
     pub async fn wait_until_next_read(&mut self) {
         match self {
             Self::LocalQueue(_) => tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await,
-            Self::Api(source) => source.notifications.wait().await,
+            Self::Api(source) => source.reader.wake.notified().await,
         }
     }
 }
@@ -172,7 +172,7 @@ impl ActiveInputSource {
 async fn read_api_active_input(source: &ApiActiveInputSource) -> ProviderResult<ActiveInputBatch> {
     source
         .api
-        .next_steerable_input(source.run_id, &source.sandbox_token)
+        .next_steerable_input(source.reader.run_id, &source.sandbox_token)
         .await
         .map(ActiveInputBatch::Api)
 }

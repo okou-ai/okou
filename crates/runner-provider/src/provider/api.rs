@@ -9,8 +9,9 @@ use super::builtin_firewall_catalog::{
 use super::connector_runtime_sync::ConnectorRuntimeSyncHandle;
 use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
+    RunControl,
 };
-use crate::active_input::{ActiveInputNotifications, ActiveInputSource};
+use crate::active_input::{ActiveInputReaders, ActiveInputSource};
 use crate::duration::duration_ms;
 use crate::error::{
     ApiBodyReadError, ApiFailureKind, ApiStatusError, ApiTransportCause, ApiTransportError,
@@ -173,12 +174,9 @@ impl DegradationEpisodeTracker {
 
 pub struct ApiProvider {
     api: ApiClient,
-    cancel_tokens: RunCancellationRegistry,
+    control: RunControl,
     cancellation_reconciliation: CancellationReconciliation,
-    connector_runtime_sync: ConnectorRuntimeSyncHandle,
-    browser_control: Option<Arc<dyn super::BrowserControl>>,
     builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController,
-    active_input_notifications: ActiveInputNotifications,
     heartbeat_degradation_tracker: DegradationEpisodeTracker,
     cancel: CancellationToken,
 }
@@ -204,31 +202,54 @@ impl ApiProvider {
         cancel: CancellationToken,
         cancel_tokens: RunCancellationRegistry,
     ) -> Arc<Self> {
-        let cancellation_reconciliation =
-            CancellationReconciliation::new(http.clone(), config.group, config.runner_identity);
         let api = ApiClient::new(http, token);
-        let connector_runtime_sync = ConnectorRuntimeSyncHandle::new(api.clone());
         let builtin_firewall_catalog_refresh = BuiltinFirewallCatalogRefreshController::new(
             api.clone(),
             builtin_firewall_catalog_cache_paths.cache_path,
             builtin_firewall_catalog_cache_paths.lock_path,
             cancel.clone(),
         );
+        Self::with_client(
+            api,
+            config,
+            builtin_firewall_catalog_refresh,
+            cancel,
+            cancel_tokens,
+        )
+    }
+
+    fn with_client(
+        api: ApiClient,
+        config: ApiProviderConfig,
+        builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController,
+        cancel: CancellationToken,
+        cancellations: RunCancellationRegistry,
+    ) -> Arc<Self> {
+        let control = RunControl {
+            cancellations,
+            input: ActiveInputReaders::default(),
+            connectors: ConnectorRuntimeSyncHandle::new(api.clone()),
+            browser: config.browser_control,
+            shutdown: CancellationToken::new(),
+        };
+        let cancellation_reconciliation = CancellationReconciliation::new(
+            api.http.clone(),
+            config.group,
+            config.runner_identity,
+            control.shutdown.clone(),
+        );
         Arc::new(Self {
             api,
-            cancel_tokens,
+            control,
             cancellation_reconciliation,
-            connector_runtime_sync,
-            browser_control: config.browser_control,
             builtin_firewall_catalog_refresh,
-            active_input_notifications: ActiveInputNotifications::new(),
             heartbeat_degradation_tracker: DegradationEpisodeTracker::new(),
             cancel,
         })
     }
 
     pub fn connector_runtime_sync_handle(&self) -> ConnectorRuntimeSyncHandle {
-        self.connector_runtime_sync.clone()
+        self.control.connectors.clone()
     }
 
     pub fn session_backup_reader(&self, identity: RunnerProcessIdentity) -> SessionBackupReader {
@@ -270,14 +291,8 @@ impl ApiProvider {
 
 #[async_trait::async_trait]
 impl JobProvider for ApiProvider {
-    fn run_control(&self) -> Option<super::RunControl> {
-        Some(super::RunControl {
-            cancellations: self.cancel_tokens.clone(),
-            input: self.active_input_notifications.clone(),
-            connectors: self.connector_runtime_sync.clone(),
-            browser: self.browser_control.clone(),
-            shutdown: self.cancellation_reconciliation.shutdown_token(),
-        })
+    fn run_control(&self) -> Option<RunControl> {
+        Some(self.control.clone())
     }
 
     async fn prepare_startup_readiness(&self) -> ProviderResult<()> {
@@ -299,10 +314,10 @@ impl JobProvider for ApiProvider {
                 self.api.clone(),
                 run_id,
                 context.sandbox_token.clone(),
-                self.active_input_notifications.subscribe(run_id),
+                &self.control.input,
             )
         });
-        if let Some(handle) = self.cancel_tokens.handle(run_id).await {
+        if let Some(handle) = self.control.cancellations.handle(run_id).await {
             self.cancellation_reconciliation
                 .observe(run_id, handle, context.sandbox_token.clone());
         }
@@ -326,7 +341,7 @@ impl JobProvider for ApiProvider {
 
     async fn shutdown(&self) {
         self.cancellation_reconciliation.shutdown().await;
-        self.connector_runtime_sync.shutdown().await;
+        self.control.connectors.shutdown().await;
         self.builtin_firewall_catalog_refresh.shutdown().await;
     }
 
@@ -358,7 +373,7 @@ impl JobProvider for ApiProvider {
                 // The API refreshes a held cancelled slot before returning 404.
                 // A missing live slot also returns 404, and a hard stop can be local.
                 if status == StatusCode::NOT_FOUND
-                    && let Some(handle) = self.cancel_tokens.handle(run_id).await
+                    && let Some(handle) = self.control.cancellations.handle(run_id).await
                     && handle.signals().cooperative_user().is_cancelled()
                 {
                     return;

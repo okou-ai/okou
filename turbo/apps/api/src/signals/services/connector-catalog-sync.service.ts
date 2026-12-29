@@ -42,7 +42,7 @@ import {
 } from "./connector-catalog-source";
 import { materializeConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
 import { loadConnectorCatalogSnapshotByHash$ } from "./connector-catalog-external-reader.service";
-import { publishCatalogRuntimeWakeups$ } from "./connector-catalog-runtime-wakeup.service";
+import { wakeCatalogRuntimes$ } from "./connector-catalog-runtime-wakeup.service";
 
 const log = logger("connector-catalog:sync");
 
@@ -306,7 +306,7 @@ const hasActiveWakeupTargetRun$ = command(async ({ get }) => {
     .where(
       and(
         eq(activeAgentRuns.status, "running"),
-        isNotNull(activeAgentRuns.runnerGroup),
+        isNotNull(activeAgentRuns.runnerId),
       ),
     )
     .limit(1);
@@ -314,7 +314,7 @@ const hasActiveWakeupTargetRun$ = command(async ({ get }) => {
 });
 
 // Finish wakeup lookup and notification attempts for the committed switch
-// before the sync caller observes cancellation, matching publishCatalogRuntimeWakeups$.
+// before the sync caller observes cancellation.
 const notifySwitchedCatalogRuntimeWakeups$ = command(
   async (
     { set },
@@ -331,7 +331,7 @@ const notifySwitchedCatalogRuntimeWakeups$ = command(
     const previousSnapshot = args.previousRelease
       ? await set(loadPreviousRuntime$, args.previousRelease)
       : undefined;
-    await set(publishCatalogRuntimeWakeups$, {
+    await set(wakeCatalogRuntimes$, {
       currentArtifact: {
         connectors: args.candidate.entries.map(
           ({ slug, label, mcp, authMethods, firewall }) => {

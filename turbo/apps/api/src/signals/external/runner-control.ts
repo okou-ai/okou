@@ -319,7 +319,7 @@ export async function sendRunnerControl(
   return result;
 }
 
-/** Preserve required post-commit publication errors for the calling operation. */
+/** Reject the operation when a required control request remains unresolved. */
 export async function requireRunnerControl(
   runs: readonly RunnerControlRun[],
   action: ControlAction,

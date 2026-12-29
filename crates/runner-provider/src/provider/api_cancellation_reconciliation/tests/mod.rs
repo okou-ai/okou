@@ -142,6 +142,7 @@ fn controller_for_url(api_url: String) -> CancellationReconciliation {
         .unwrap(),
         "test/group".into(),
         RunnerProcessIdentity::new(uuid::Uuid::from_u128(42), 7).unwrap(),
+        CancellationToken::new(),
     )
 }
 

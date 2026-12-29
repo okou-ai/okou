@@ -12,7 +12,12 @@ async fn supplied_publication_binds_run_scoped_controls_and_completion() {
     ])
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
-    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let registration = provider
+        .control
+        .cancellations
+        .register(run_id)
+        .await
+        .unwrap();
     let mut publication: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
     publication["runId"] = serde_json::json!(run_id);
     publication["reuseKey"] = serde_json::json!("thread:supplied");

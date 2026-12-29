@@ -288,7 +288,12 @@ impl ReadFailures {
 }
 
 impl CancellationReconciliation {
-    pub(super) fn new(http: HttpClient, group: String, identity: RunnerProcessIdentity) -> Self {
+    pub(super) fn new(
+        http: HttpClient,
+        group: String,
+        identity: RunnerProcessIdentity,
+        cancel: CancellationToken,
+    ) -> Self {
         Self {
             client: Arc::new(ReadClient {
                 http,
@@ -298,7 +303,7 @@ impl CancellationReconciliation {
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT_READS)),
             tasks: TaskTracker::new(),
             stopping: Mutex::new(false),
-            cancel: CancellationToken::new(),
+            cancel,
         }
     }
 
@@ -334,10 +339,6 @@ impl CancellationReconciliation {
                 } => {}
             }
         })
-    }
-
-    pub(super) fn shutdown_token(&self) -> CancellationToken {
-        self.cancel.clone()
     }
 
     pub(super) async fn shutdown(&self) {

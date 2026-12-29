@@ -15,7 +15,7 @@ mod proxy;
 mod run_cancellation;
 
 pub use active_input::{
-    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputBatch, ActiveInputNotifications,
+    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputBatch, ActiveInputReaders,
     ActiveInputSource, identified_active_input_payload_len, local_active_input_event_id,
 };
 pub use connector_registry::{

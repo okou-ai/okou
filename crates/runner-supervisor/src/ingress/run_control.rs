@@ -221,11 +221,7 @@ impl Batch {
                     handle.observe_stop_intent(mode);
                 }
             }
-            Action::ActiveInput => {
-                for run in self.runs {
-                    control.input.notify(run);
-                }
-            }
+            Action::ActiveInput => control.input.wake(&self.runs),
             Action::Browser(scope) => {
                 if let Some(browser) = &control.browser {
                     for run in self.runs {
@@ -238,7 +234,7 @@ impl Batch {
             Action::Connector(targets) => {
                 if !control
                     .connectors
-                    .notify_connector_runtime_batch(&self.runs, &targets, &control.shutdown)
+                    .wake(&self.runs, &targets, &control.shutdown)
                     .await
                 {
                     return Err(StatusCode::SERVICE_UNAVAILABLE);

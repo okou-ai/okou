@@ -1395,7 +1395,6 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
           hostname: activeAgentRuns.runnerHostname,
           runnerId: activeAgentRuns.runnerId,
           heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-          runnerGroup: activeAgentRuns.runnerGroup,
         })
         .from(activeAgentRuns)
         .where(
@@ -1422,7 +1421,7 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
           signal,
         );
         signal.throwIfAborted();
-        if (inserted && run.runnerGroup) {
+        if (inserted) {
           await requireRunnerControl(
             [run],
             { path: "runs/active-input" },

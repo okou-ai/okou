@@ -90,9 +90,9 @@ import {
   type ConnectorConnectionMutationResolution,
 } from "./connector-connection-write.service";
 import {
-  publishBestEffortConnectorRuntimeWakeups$,
-  type ConnectorRuntimeWakeupBusinessArgs,
-  publishConnectorRuntimeSyncWakeups$,
+  wakeConnectorRuntimesBestEffort$,
+  type ConnectorRuntimeWakeupArgs,
+  wakeConnectorRuntimes$,
 } from "./connector-runtime-wakeup.service";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import { parseCustomMcpEndpoint } from "./custom-mcp-endpoint";
@@ -2750,7 +2750,7 @@ const persistCustomConnectorUpdate$ = command(
   },
 );
 
-const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
+const persistCustomConnectorUpdateAndWakeRuntimes$ = command(
   async (
     { set },
     args: PersistCustomConnectorUpdateArgs,
@@ -2782,7 +2782,7 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
     ) {
       const wakeup = await settle(
         set(
-          publishConnectorRuntimeSyncWakeups$,
+          wakeConnectorRuntimes$,
           {
             scope: { orgId: args.orgId },
             targets: [{ kind: "custom", customConnectorId: connector.id }],
@@ -2993,7 +2993,7 @@ export const updateCustomConnectorDefinition$ = command(
           );
     signal.throwIfAborted();
     const normalized = await set(
-      persistCustomConnectorUpdateAndPublishRuntimeWakeup$,
+      persistCustomConnectorUpdateAndWakeRuntimes$,
       {
         orgId: args.orgId,
         id: args.id,
@@ -3091,7 +3091,7 @@ const deleteCustomConnectorRecordAndWakeup$ = command(
     if (!deleted) {
       return false;
     }
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
+    await set(wakeConnectorRuntimesBestEffort$, {
       scope: { orgId: args.orgId },
       targets: [{ kind: "custom", customConnectorId: args.id }],
       dbMode: "write",
@@ -3149,7 +3149,7 @@ export const shareCustomConnector$ = command(
     if (!updated) {
       return notFound("Custom connector not found");
     }
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
+    await set(wakeConnectorRuntimesBestEffort$, {
       scope: { orgId: args.orgId },
       targets: [{ kind: "custom", customConnectorId: args.id }],
       dbMode: "write",
@@ -3485,7 +3485,7 @@ function customConnectorUserMutationWakeup(
     DeleteCustomConnectorAccountArgs,
     "orgId" | "userId" | "connectorId"
   >,
-): ConnectorRuntimeWakeupBusinessArgs {
+): ConnectorRuntimeWakeupArgs {
   return {
     scope: { orgId: args.orgId, userId: args.userId },
     targets: [{ kind: "custom", customConnectorId: args.connectorId }],
@@ -3733,7 +3733,7 @@ const commitCustomConnectorValuesAndWakeup$ = command(
       args.request.connectorId,
     );
     if (args.runtimeRecovered) {
-      await set(publishBestEffortConnectorRuntimeWakeups$, {
+      await set(wakeConnectorRuntimesBestEffort$, {
         ...customConnectorUserMutationWakeup(args.request),
         dbMode: "write",
       });
@@ -3893,7 +3893,7 @@ const deleteCustomConnectorAccount$ = command(
       args.request,
       args.request.connectorId,
     );
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
+    await set(wakeConnectorRuntimesBestEffort$, {
       ...customConnectorUserMutationWakeup(args.request),
       dbMode: "write",
     });

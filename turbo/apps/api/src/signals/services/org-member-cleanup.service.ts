@@ -253,7 +253,6 @@ export const cleanupOrgMemberResources$ = command(
 const revokedMemberRunSchema = object({
   runId: string(),
   orgId: string(),
-  runnerGroup: string().nullable(),
   hostname: string().nullable(),
   runnerId: string().nullable(),
   heartbeatGeneration: pgInt8ToSafeIntegerSchema.nullable(),

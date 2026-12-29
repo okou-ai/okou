@@ -95,7 +95,9 @@ async fn runtime_account_binding_updates_the_private_guest_context() {
     let initial: serde_json::Value =
         serde_json::from_slice(&bootstrap[0].files[0].content).unwrap();
     assert_eq!(initial["targets"][0]["connectionId"], source_a);
-    handle.notify_connector_runtime_sync(run_id, target).await;
+    handle
+        .wake(&[run_id], &[target], &CancellationToken::new())
+        .await;
     let published = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some(write) = overrides

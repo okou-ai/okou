@@ -50,15 +50,13 @@ import { RUN_CANCELLED_MESSAGE } from "./run-error-format.service";
 
 export interface CancelRunResult extends RunnerControlRun {
   readonly apiStartTime: number;
-  readonly previousStatus: string;
   readonly userId: string;
   readonly orgId: string;
   readonly sandboxId: string | null;
-  readonly runnerGroup: string | null;
   readonly chatThreadId: string | null;
   readonly cancellationRecoveryCompleted: boolean | null;
-  readonly runnerCancellationMode: RunnerCancellationMode | null;
-  readonly runnerCancellationChanged: boolean;
+  /** The stop to send for this transition, if a Runner needs to act. */
+  readonly runnerStopMode: RunnerCancellationMode | null;
   readonly alreadyCancelled: boolean;
   readonly runSnapshot: TerminalRunCallbackSnapshot;
 }
@@ -78,10 +76,9 @@ type LockedCancellationRun = ActiveTerminalRun &
   Pick<typeof activeAgentRuns.$inferSelect, "autonomyBudget">;
 
 /** Keep the locked process identity even when the same statement releases the slot. */
-function committedOwner(run: ActiveTerminalRun) {
+function committedOwner(run: ActiveTerminalRun): RunnerControlRun {
   return {
     runId: run.runId,
-    runnerGroup: run.runnerGroup,
     hostname: run.runnerHostname,
     runnerId: run.runnerId,
     heartbeatGeneration: run.runnerHeartbeatGeneration,
@@ -92,22 +89,18 @@ function committedOwner(run: ActiveTerminalRun) {
 function cancellationResult(
   run: CommittedCancellationRow,
   apiStartTime: number,
-  runnerCancellationMode: RunnerCancellationMode | null,
-  runnerCancellationChanged: boolean,
-  alreadyCancelled: boolean,
+  runnerStopMode: RunnerCancellationMode | null,
 ): CancelRunResult {
   return {
     apiStartTime,
     ...committedOwner(run),
-    previousStatus: run.status,
     userId: run.userId,
     orgId: run.orgId,
     sandboxId: run.sandboxId,
     chatThreadId: run.chatThreadId,
     cancellationRecoveryCompleted: run.cancellationRecoveryCompleted,
-    runnerCancellationMode,
-    runnerCancellationChanged,
-    alreadyCancelled,
+    runnerStopMode,
+    alreadyCancelled: run.status === "cancelled",
     runSnapshot: {
       chatThreadId: run.chatThreadId,
       triggerSource: run.triggerSource,
@@ -168,11 +161,9 @@ const activeTerminalRunFields = {
   selectedModel: activeAgentRuns.selectedModel,
   sandboxId: activeAgentRuns.sandboxId,
   sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
-  runnerGroup: activeAgentRuns.runnerGroup,
   runnerHostname: activeAgentRuns.runnerHostname,
   runnerId: activeAgentRuns.runnerId,
   runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-  runnerCancellationMode: activeAgentRuns.runnerCancellationMode,
   cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
   startedAt: activeAgentRuns.startedAt,
 } as const;
@@ -182,12 +173,7 @@ type RunCompletionMetadata = Omit<RunCompletionSnapshot, "status">;
 type ActiveTerminalRun = Omit<RunCompletionMetadata, "failureReason"> &
   Pick<
     typeof activeAgentRuns.$inferSelect,
-    | "status"
-    | "modelProviderId"
-    | "sandboxId"
-    | "runnerGroup"
-    | "runnerCancellationMode"
-    | "cancellationRecoveryCompleted"
+    "status" | "modelProviderId" | "sandboxId" | "cancellationRecoveryCompleted"
   >;
 
 function runCompletionMetadata(
@@ -252,6 +238,7 @@ function cancellationActiveScope(args: CancelRunArgs): SQL {
 
 const lockedCancellationRunFields = {
   ...activeTerminalRunFields,
+  runnerCancellationMode: activeAgentRuns.runnerCancellationMode,
   autonomyBudget: activeAgentRuns.autonomyBudget,
 } as const;
 
@@ -446,13 +433,10 @@ function committedCancellationResult(
     return notFound(`No such run: '${args.runId}'`);
   }
   if (run.status === "cancelled") {
-    const changed = run.upgradedRunId !== null;
     return cancellationResult(
       run,
       apiStartTime,
-      changed ? "hard" : run.runnerCancellationMode,
-      changed,
-      true,
+      run.upgradedRunId === null ? null : "hard",
     );
   }
   if (!isActiveStatus(run.status)) {
@@ -464,7 +448,11 @@ function committedCancellationResult(
     run.cancellationRecoveryCompleted === null
       ? "hard"
       : args.runnerCancellationMode;
-  return cancellationResult(run, apiStartTime, mode, true, false);
+  return cancellationResult(
+    run,
+    apiStartTime,
+    run.status === "running" ? mode : null,
+  );
 }
 
 /** The tenant-scoped active row lock classifies current state, followed by
@@ -827,7 +815,6 @@ export interface StaleRunTimeoutResult extends RunnerControlRun {
   readonly orgId: string;
   readonly userId: string;
   readonly sandboxId: string | null;
-  readonly runnerGroup: string | null;
   readonly chatThreadId: string | null;
   readonly releasedSlots: readonly ReleasedRunSlot[];
 }

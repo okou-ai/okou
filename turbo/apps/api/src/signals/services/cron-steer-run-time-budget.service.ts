@@ -10,7 +10,7 @@ import {
 } from "./run-budget-input.service";
 import {
   notifyRunningChatRunOfPendingInput$,
-  reannouncePendingInputs$,
+  wakeRunsWithPendingInput$,
 } from "./pending-input-notification.service";
 
 const RUN_TIME_BUDGET_LIMIT_MS = 120 * 60 * 1000;
@@ -117,7 +117,7 @@ export const steerRunsNearTimeBudget$ = command(
       signal.throwIfAborted();
     }
 
-    await set(reannouncePendingInputs$, signal);
+    await set(wakeRunsWithPendingInput$, signal);
     return { scanned: candidates.length, steered };
   },
 );

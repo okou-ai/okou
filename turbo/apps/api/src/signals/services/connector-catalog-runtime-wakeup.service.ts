@@ -9,7 +9,7 @@ import { db$ } from "../external/db";
 import { settle } from "../utils";
 import type { ConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
 import { loadCustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
-import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimesBestEffort$ } from "./connector-runtime-wakeup.service";
 import {
   builtinCatalogWakeupReadPlan,
   builtinCatalogWakeupAccountsByOrg,
@@ -37,14 +37,14 @@ function reportCatalogWakeupFailures(
 ): void {
   for (const result of results) {
     if (!result.ok) {
-      log.warn("Failed to publish connector catalog runtime wakeups", {
+      log.warn("Failed to wake connector runtimes after catalog update", {
         error: result.error,
       });
     }
   }
 }
 
-const publishCustomCatalogRuntimeWakeups$ = command(
+const wakeCustomCatalogRuntimes$ = command(
   async ({ get, set }, args: CatalogRuntimeWakeupArgs): Promise<void> => {
     const readPlan = customCatalogWakeupReadPlan(args.currentArtifact);
     const currentCatalog = readPlan.catalog;
@@ -83,19 +83,16 @@ const publishCustomCatalogRuntimeWakeups$ = command(
       }
     }
 
-    const publications = [];
+    const wakeups = [];
     for (const [orgId, customConnectorIds] of affectedByOrg) {
-      publications.push(
-        (async () => {
-          const wakeup = customCatalogWakeup(orgId, customConnectorIds);
-          await set(publishBestEffortConnectorRuntimeWakeups$, {
-            ...wakeup,
-            dbMode: "read",
-          });
-        })(),
+      wakeups.push(
+        set(wakeConnectorRuntimesBestEffort$, {
+          ...customCatalogWakeup(orgId, customConnectorIds),
+          dbMode: "read",
+        }),
       );
     }
-    await Promise.all(publications);
+    await Promise.all(wakeups);
     log.debug(
       "Evaluated Custom connector catalog wakeups",
       customCatalogWakeupSummary(connectorIdsByRef.size, affectedByOrg),
@@ -103,7 +100,7 @@ const publishCustomCatalogRuntimeWakeups$ = command(
   },
 );
 
-const publishBuiltinCatalogRuntimeWakeups$ = command(
+const wakeBuiltinCatalogRuntimes$ = command(
   async ({ get, set }, args: CatalogRuntimeWakeupArgs): Promise<void> => {
     const plan = builtinCatalogWakeupReadPlan({
       previousArtifact: args.previousSnapshot?.acceptedSnapshot.artifact,
@@ -119,10 +116,10 @@ const publishBuiltinCatalogRuntimeWakeups$ = command(
       .where(plan.condition);
     const byOrg = builtinCatalogWakeupAccountsByOrg(accounts);
     const pending = byOrg.entries();
-    async function publishOrgWakeups() {
+    async function wakeOrgRuntimes() {
       for (const [orgId, slugs] of pending) {
         const wakeup = builtinCatalogWakeup(orgId, slugs);
-        await set(publishBestEffortConnectorRuntimeWakeups$, {
+        await set(wakeConnectorRuntimesBestEffort$, {
           ...wakeup,
           dbMode: "read",
         });
@@ -131,19 +128,17 @@ const publishBuiltinCatalogRuntimeWakeups$ = command(
     const workerCount = Math.min(4, byOrg.size);
     const workers = [];
     for (let index = 0; index < workerCount; index++) {
-      workers.push(publishOrgWakeups());
+      workers.push(wakeOrgRuntimes());
     }
     await Promise.all(workers);
   },
 );
 
-// Finish notification attempts for the committed switch before the sync caller
-// observes cancellation, matching the original post-publication operation.
-export const publishCatalogRuntimeWakeups$ = command(
+export const wakeCatalogRuntimes$ = command(
   async ({ set }, args: CatalogRuntimeWakeupArgs): Promise<void> => {
     const results = await Promise.all([
-      settle(set(publishCustomCatalogRuntimeWakeups$, args)),
-      settle(set(publishBuiltinCatalogRuntimeWakeups$, args)),
+      settle(set(wakeCustomCatalogRuntimes$, args)),
+      settle(set(wakeBuiltinCatalogRuntimes$, args)),
     ]);
     reportCatalogWakeupFailures(results);
   },

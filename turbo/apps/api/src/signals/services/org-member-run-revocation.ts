@@ -28,7 +28,7 @@ function memberActiveRunScope(scope: MemberScope) {
  * Run ID order, as every multi-Run transition does. */
 function memberTerminalRuns(scope: MemberScope) {
   return sql`SELECT ${activeAgentRuns.runId} AS id, ${activeAgentRuns.orgId},
-      ${activeAgentRuns.userId}, ${activeAgentRuns.runnerGroup},
+      ${activeAgentRuns.userId},
       ${activeAgentRuns.runnerHostname}, ${activeAgentRuns.runnerId},
       ${activeAgentRuns.runnerHeartbeatGeneration},
       ${activeAgentRuns.modelProviderId}, ${activeAgentRuns.startedAt}
@@ -219,7 +219,6 @@ export function memberRunRevocationSql(
     member_released_slots AS (${released})
     SELECT member_terminal_runs.id AS "runId",
       member_terminal_runs.org_id AS "orgId",
-      member_terminal_runs.runner_group AS "runnerGroup",
       member_terminal_runs.runner_hostname AS "hostname",
       member_terminal_runs.runner_id AS "runnerId",
       member_terminal_runs.runner_heartbeat_generation AS "heartbeatGeneration",

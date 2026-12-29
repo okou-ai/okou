@@ -1,41 +1,18 @@
-use std::time::Duration;
-
-use super::ActiveInputNotifications;
+use super::ActiveInputReaders;
 use runner_types::ids::RunId;
 
-const WAKE_TIMEOUT: Duration = Duration::from_secs(5);
-const NO_WAKE: Duration = Duration::from_millis(20);
-
 #[tokio::test]
-async fn run_notification_wakes_only_that_run() {
-    let notifications = ActiveInputNotifications::new();
-    let target = RunId::new_v4();
-    let mut target_subscription = notifications.subscribe(target);
-    let mut other_subscription = notifications.subscribe(RunId::new_v4());
-
-    notifications.notify(target);
-
-    tokio::time::timeout(WAKE_TIMEOUT, target_subscription.wait())
-        .await
-        .expect("the notified run wakes");
-    assert!(
-        tokio::time::timeout(NO_WAKE, other_subscription.wait())
-            .await
-            .is_err(),
-        "another run's notification must not wake this run"
-    );
-}
-
-#[tokio::test]
-async fn closed_notifications_never_wake() {
-    let notifications = ActiveInputNotifications::new();
-    let mut subscription = notifications.subscribe(RunId::new_v4());
-    drop(notifications);
-
-    assert!(
-        tokio::time::timeout(NO_WAKE, subscription.wait())
-            .await
-            .is_err(),
-        "a closed channel must not turn into a read loop"
-    );
+async fn retiring_a_reader_preserves_its_replacement() {
+    let readers = ActiveInputReaders::default();
+    let run = RunId::new_v4();
+    let first = readers.register(run);
+    let replacement = readers.register(run);
+    readers.wake(&[run]);
+    assert!(futures_util::poll!(Box::pin(first.wake.notified())).is_pending());
+    assert!(futures_util::poll!(Box::pin(replacement.wake.notified())).is_ready());
+    drop(first);
+    readers.wake(&[run]);
+    assert!(futures_util::poll!(Box::pin(replacement.wake.notified())).is_ready());
+    drop(replacement);
+    assert!(readers.by_run.lock().unwrap().is_empty());
 }

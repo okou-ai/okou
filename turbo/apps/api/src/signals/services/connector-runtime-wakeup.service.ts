@@ -4,7 +4,7 @@ import {
   type ConnectorRuntimeTarget,
 } from "@okouai/api-contracts/contracts/runners";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { and, eq, isNotNull, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
@@ -28,32 +28,20 @@ function uniqueConnectorRuntimeTargets(
   return [...targetsByKey.values()];
 }
 
-export interface ConnectorRuntimeWakeupBusinessArgs {
+export interface ConnectorRuntimeWakeupArgs {
   readonly scope: ConnectorRuntimeWakeupScope;
   readonly targets: readonly ConnectorRuntimeTarget[];
 }
 
-function connectorRuntimeWakeupCondition(scope: ConnectorRuntimeWakeupScope) {
-  const conditions: SQL[] = [
-    eq(activeAgentRuns.orgId, scope.orgId),
-    eq(activeAgentRuns.status, "running"),
-    isNotNull(activeAgentRuns.runnerGroup),
-  ];
-  if (scope.userId !== undefined) {
-    conditions.push(eq(activeAgentRuns.userId, scope.userId));
-  }
-  return and(...conditions);
-}
-
 /** Post-commit notification owns its read and never receives a database handle. */
-export const publishConnectorRuntimeSyncWakeups$ = command(
+export const wakeConnectorRuntimes$ = command(
   async (
     { set },
-    args: ConnectorRuntimeWakeupBusinessArgs,
+    args: ConnectorRuntimeWakeupArgs,
     signal: AbortSignal,
   ): Promise<void> => {
     // A committed mutation must attempt its wakeup before observing cancellation.
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
+    await set(wakeConnectorRuntimesBestEffort$, {
       ...args,
       dbMode: "read",
     });
@@ -62,10 +50,10 @@ export const publishConnectorRuntimeSyncWakeups$ = command(
 );
 
 /** Best-effort post-commit wakeup without abort propagation. */
-export const publishBestEffortConnectorRuntimeWakeups$ = command(
+export const wakeConnectorRuntimesBestEffort$ = command(
   async (
     { get, set },
-    args: ConnectorRuntimeWakeupBusinessArgs & {
+    args: ConnectorRuntimeWakeupArgs & {
       readonly dbMode?: "read" | "write";
     },
   ): Promise<void> => {
@@ -74,6 +62,7 @@ export const publishBestEffortConnectorRuntimeWakeups$ = command(
       return;
     }
     const db = args.dbMode === "read" ? get(db$) : set(writeDb$);
+    const { orgId, userId } = args.scope;
     const read = await settle(
       db
         .select({
@@ -83,12 +72,21 @@ export const publishBestEffortConnectorRuntimeWakeups$ = command(
           heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         })
         .from(activeAgentRuns)
-        .where(connectorRuntimeWakeupCondition(args.scope)),
+        .where(
+          and(
+            eq(activeAgentRuns.orgId, orgId),
+            eq(activeAgentRuns.status, "running"),
+            isNotNull(activeAgentRuns.runnerId),
+            userId === undefined
+              ? undefined
+              : eq(activeAgentRuns.userId, userId),
+          ),
+        ),
     );
     if (!read.ok) {
       L.warn("Failed to discover connector runtime sync wakeups", {
-        orgId: args.scope.orgId,
-        scopedToUser: args.scope.userId !== undefined,
+        orgId,
+        scopedToUser: userId !== undefined,
         targetCount: targets.length,
         error: read.error,
       });

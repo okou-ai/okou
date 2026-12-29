@@ -18,25 +18,16 @@ const L = logger("RemoteRuntimeWakeup");
 export const notifyRevokedRuns$ = command(
   async (
     _ctx,
-    runs: readonly (RunnerControlRun & {
-      readonly runnerGroup: string | null;
-    })[],
+    runs: readonly RunnerControlRun[],
     signal: AbortSignal,
   ): Promise<void> => {
-    const recipients = runs.filter((run) => {
-      return Boolean(run.runnerGroup);
-    });
     await joinAll([
       sendRunnerControl(
-        recipients,
+        runs,
         { path: "runs/browser/invalidate", instanceId: null },
         signal,
       ),
-      sendRunnerControl(
-        recipients,
-        { path: "runs/cancel", mode: "hard" },
-        signal,
-      ),
+      sendRunnerControl(runs, { path: "runs/cancel", mode: "hard" }, signal),
     ]);
   },
 );
@@ -51,7 +42,7 @@ type BrowserInvalidationScope = {
 );
 
 /** Notify the original owners before release and return residual failures. */
-export const publishBrowserRunnerInvalidation$ = command(
+export const invalidateRunnerBrowserBindings$ = command(
   async (
     { get },
     scope: BrowserInvalidationScope,

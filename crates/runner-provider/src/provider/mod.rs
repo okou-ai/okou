@@ -28,9 +28,10 @@ use runner_types::ids::RunId;
 use runner_types::types::{CompleteRequest, ExecutionContext, HeartbeatState};
 
 /// The local owners used by the Runner's HTTP control handlers.
+#[derive(Clone)]
 pub struct RunControl {
     pub cancellations: crate::RunCancellationRegistry,
-    pub input: crate::ActiveInputNotifications,
+    pub input: crate::ActiveInputReaders,
     pub connectors: ConnectorRuntimeSyncHandle,
     pub browser: Option<Arc<dyn BrowserControl>>,
     pub shutdown: tokio_util::sync::CancellationToken,

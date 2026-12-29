@@ -1270,7 +1270,12 @@ async fn deferred_run_heartbeat_keeps_refreshing_after_user_cancellation() {
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
     let run_id = RunId::new_v4();
-    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let registration = provider
+        .control
+        .cancellations
+        .register(run_id)
+        .await
+        .unwrap();
     let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
 
     let (((), events), ()) = tokio::join!(
@@ -1305,7 +1310,12 @@ async fn deferred_run_heartbeat_reports_unconfirmed_rejections_and_transport_fai
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
     let run_id = RunId::new_v4();
-    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let registration = provider
+        .control
+        .cancellations
+        .register(run_id)
+        .await
+        .unwrap();
     let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
 
     for hard_stop in [false, true] {
@@ -1862,20 +1872,15 @@ async fn api_provider_complete_stops_after_three_transient_failures() {
 }
 
 fn api_provider_for_test(api_url: String, cancel: CancellationToken) -> Arc<ApiProvider> {
-    let api = api_client_for_url(api_url);
-    Arc::new(ApiProvider {
-        cancellation_reconciliation: CancellationReconciliation::new(
-            api.http.clone(),
-            "default".into(),
-            test_runner_identity(),
-        ),
-        connector_runtime_sync: ConnectorRuntimeSyncHandle::new(api.clone()),
-        builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController::disabled(),
-        api,
-        active_input_notifications: ActiveInputNotifications::new(),
-        heartbeat_degradation_tracker: DegradationEpisodeTracker::new(),
-        cancel_tokens: RunCancellationRegistry::new(),
-        browser_control: None,
+    ApiProvider::with_client(
+        api_client_for_url(api_url),
+        ApiProviderConfig {
+            group: "default".into(),
+            runner_identity: test_runner_identity(),
+            browser_control: None,
+        },
+        BuiltinFirewallCatalogRefreshController::disabled(),
         cancel,
-    })
+        RunCancellationRegistry::new(),
+    )
 }

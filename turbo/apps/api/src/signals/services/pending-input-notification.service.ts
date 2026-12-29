@@ -25,7 +25,7 @@ function pendingInputCondition() {
   return and(
     eq(activeAgentRuns.status, "running"),
     isNotNull(activeAgentRuns.triggerSource),
-    isNotNull(activeAgentRuns.runnerGroup),
+    isNotNull(activeAgentRuns.runnerId),
     exists(
       query
         .select({ id: chatEvents.id })
@@ -75,9 +75,8 @@ export const notifyRunningChatRunOfPendingInput$ = command(
   },
 );
 
-/** Recover missed hints without waiting for another input or a reconnect.
- * The active Run key and EXISTS yield one row even for several pending events. */
-export const reannouncePendingInputs$ = command(
+/** Scan pending inputs once per Run, including when an earlier HTTP wake failed. */
+export const wakeRunsWithPendingInput$ = command(
   async ({ get }, signal: AbortSignal): Promise<void> => {
     const db = get(db$);
     let after: string | undefined;
