@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.6...runner-supervisor-v0.39.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
 ## [0.39.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.5...runner-supervisor-v0.39.6) (2026-12-29)
 
 

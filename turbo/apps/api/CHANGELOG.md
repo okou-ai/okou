@@ -11,6 +11,44 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.129.0](https://github.com/okou-ai/okou/compare/api-v3.128.0...api-v3.129.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* **connectors:** support google postmaster tools oauth ([#61108](https://github.com/okou-ai/okou/issues/61108)) ([ecee44b](https://github.com/okou-ai/okou/commit/ecee44b242b3786789476350dfb5d0b1f31c8fed))
+* **node:** bind device registrations to the live iroh endpoint ([#61164](https://github.com/okou-ai/okou/issues/61164)) ([b697908](https://github.com/okou-ai/okou/commit/b697908e163b89ad35be51c463e8edd7bdd44d17))
+* order sidebar recents by latest run end ([#61181](https://github.com/okou-ai/okou/issues/61181)) ([2fdb528](https://github.com/okou-ai/okou/commit/2fdb5286c94423eeba848659ef570202288962a9))
+
+
+### Bug Fixes
+
+* **api:** limit table guidance to comparisons and lookups with short cells ([#61121](https://github.com/okou-ai/okou/issues/61121)) ([ac93f08](https://github.com/okou-ai/okou/commit/ac93f08c513625d5babfaa2ae0f4445f02c63ad7))
+* **api:** use delegated access for teams file references ([#61173](https://github.com/okou-ai/okou/issues/61173)) ([0717168](https://github.com/okou-ai/okou/commit/0717168af6a7d95788f16659bd736df1ac10f0cf))
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
+
+### Refactoring
+
+* **android:** require service policies for computer card approvals ([#61112](https://github.com/okou-ai/okou/issues/61112)) ([940b2e1](https://github.com/okou-ai/okou/commit/940b2e1c8d550a0e52029a0907ca0ab34b75227b))
+
+
+### Performance Improvements
+
+* **api:** rotate chat search orphan cleanup across uuid ranges ([#61148](https://github.com/okou-ai/okou/issues/61148)) ([f1db3db](https://github.com/okou-ai/okou/commit/f1db3db70dbaa61ae0a4638e662da726be672daf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.123.0
+    * @okouai/connectors bumped to 3.40.0
+    * @okouai/core bumped to 8.1059.0
+    * @okouai/db bumped to 3.57.0
+    * @okouai/pi-agent-runtime bumped to 1.59.95
+
 ## [3.128.0](https://github.com/okou-ai/okou/compare/api-v3.127.1...api-v3.128.0) (2026-12-29)
 
 
