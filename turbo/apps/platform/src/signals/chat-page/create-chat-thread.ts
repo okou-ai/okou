@@ -207,6 +207,7 @@ import {
   createThreadConnectorSignals,
   type ThreadConnectorSignals,
 } from "./thread-connector-signals.ts";
+import { createIntegrationCardRegistry } from "./integration-action-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
 import { createWalletCardSignalsRegistry } from "./wallet-action-block.ts";
 import {
@@ -868,6 +869,7 @@ interface EventTreeRegistries {
   >;
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
   readonly threadConnectors: ThreadConnectorSignals;
+  readonly integrationCards: ReturnType<typeof createIntegrationCardRegistry>;
   readonly connectorCardSignals: ReturnType<
     typeof createConnectorCardSignalsRegistry
   >;
@@ -937,6 +939,10 @@ function createCardRefRegistrar(cards: EventTreeRegistries) {
         }
         case "subscription-reset": {
           const { register$ } = cards.subscriptionResetCardSignals;
+          return insert({ kind, signals: set(register$, descriptor) });
+        }
+        case "integration-action": {
+          const { register$ } = cards.integrationCards;
           return insert({ kind, signals: set(register$, descriptor) });
         }
         case "connector-action": {
@@ -1467,6 +1473,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       // under the panel owner, including re-entry with already cached trees.
       set(registries.artifactCardSignals.subscribe$, signal);
       set(registries.threadConnectors.subscribe$, signal);
+      set(registries.integrationCards.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
@@ -1665,6 +1672,10 @@ function createPagedEventResources({
       threadConnectors,
     ),
     subscriptionResetCardSignals,
+    integrationCards: createIntegrationCardRegistry(
+      receipts$,
+      chatEvents.chatEvents$,
+    ),
     artifactCardSignals,
     threadConnectors,
     connectorCardSignals,

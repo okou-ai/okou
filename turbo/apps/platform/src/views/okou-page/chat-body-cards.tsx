@@ -1,3 +1,4 @@
+import { IntegrationActionCard } from "./integration-action-card.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
 import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
@@ -338,11 +339,17 @@ export function MarkdownCardView({
       />
     );
   }
+  if (card.kind === "integration-action") {
+    return <IntegrationActionCard signals={card.signals} />;
+  }
   return renderMarkdownActionCard(card);
 }
 
 function renderMarkdownActionCard(
-  card: Exclude<MarkdownCardRef, { kind: "artifact" | "mail-draft-batch" }>,
+  card: Exclude<
+    MarkdownCardRef,
+    { kind: "artifact" | "mail-draft-batch" | "integration-action" }
+  >,
 ): ReactElement {
   switch (card.kind) {
     case "subscription-reset": {

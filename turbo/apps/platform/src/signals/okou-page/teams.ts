@@ -33,18 +33,20 @@ const request$ = state<{
 } | null>(null);
 const previous$ = state<TeamsConnectionState | null>(null);
 
-const readTeamsStatus$ = command(async ({ get }, signal: AbortSignal) => {
-  const { client, assertCurrent } = await get(teamsClient$);
-  signal.throwIfAborted();
-  assertCurrent();
-  const result = await accept(
-    client.getStatus({ fetchOptions: { signal } }),
-    [200],
-    signal,
-  );
-  assertCurrent();
-  return result.body;
-});
+export const readTeamsStatus$ = command(
+  async ({ get }, signal: AbortSignal) => {
+    const { client, assertCurrent } = await get(teamsClient$);
+    signal.throwIfAborted();
+    assertCurrent();
+    const result = await accept(
+      client.getStatus({ fetchOptions: { signal } }),
+      [200],
+      signal,
+    );
+    assertCurrent();
+    return result.body;
+  },
+);
 
 const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();

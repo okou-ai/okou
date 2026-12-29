@@ -791,6 +791,8 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou <channel> --help",
         "slack, imessage",
         "explicit authorization",
+        "okou integration connect <channel>",
+        "--callback-prompt",
         "okou browser --help",
         "okou remote --help",
         "okou data tools",

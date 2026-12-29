@@ -354,7 +354,7 @@ const runConnectorActionCallback$ = command(
   },
 );
 
-function createConnectorContinuation(
+export function createConnectorContinuation(
   descriptor: ConnectorActionDescriptorBase,
 ) {
   const continued$ = state(false);

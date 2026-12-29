@@ -221,6 +221,15 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     },
   },
   {
+    name: "integration",
+    description: "Get a connection link for a messaging channel",
+    load: async () => {
+      return (
+        await import("./commands/integration")
+      ).createIntegrationCommand();
+    },
+  },
+  {
     name: "wechat",
     description: "Connect WeChat, read recorded history and send messages",
     load: async () => {
@@ -557,6 +566,7 @@ export function buildHelpText(
     "  Buy credits?           okou credit 20000",
     "  Upgrade plan?         okou upgrade pro",
     "  Send a Slack message?  okou slack message send --help",
+    "  Connect a channel?     okou integration connect --help",
     "  Use Discord?          okou discord --help",
     "  Send Feishu?          okou feishu message send --help",
     ...commandExampleIfVisible(
