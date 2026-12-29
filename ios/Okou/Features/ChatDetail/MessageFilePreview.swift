@@ -59,9 +59,7 @@ struct MessageImageDownloadStatus: View {
           .accessibilityLabel("Retry download")
       }
     } else {
-      ProgressView()
-        .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-        .accessibilityLabel("Downloading file")
+      ProgressView().accessibilityLabel("Downloading file")
     }
   }
 }

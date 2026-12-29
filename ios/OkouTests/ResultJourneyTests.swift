@@ -117,9 +117,11 @@ final class ResultJourneyTests: XCTestCase {
   func testRetryingAFailedImageSharesTheOriginalInsteadOfTheThumbnail() async throws {
     let session = try await ArtifactReadFixture.make(owner: self)
     let viewer = session.viewer
+    let first = image(1).resource
+    let selected = image(2).resource
     let thumbnail = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 8)).pngData { _ in }
     session.state.value.withLock { $0.transferStatus = 503 }
-    viewer.open(image(1).resource, thumbnail: thumbnail)
+    viewer.open(selected, images: [first, selected], thumbnail: thumbnail)
     let page = try XCTUnwrap(viewer.preview)
     do {
       _ = try await page.store.get(page.value).value
@@ -133,6 +135,8 @@ final class ResultJourneyTests: XCTestCase {
     viewer.retry()
     let recovered = try XCTUnwrap(viewer.preview)
     let content = try await recovered.store.get(recovered.value).value
+    XCTAssertEqual(content.artifact.id, selected.id)
+    XCTAssertEqual(content.image(-1)?.id, first.id)
     viewer.share(try XCTUnwrap(content.shareableFile), previewID: recovered.id)
     let shared = try XCTUnwrap(viewer.sharing?.file)
     XCTAssertEqual(try Data(contentsOf: shared.url), session.original)

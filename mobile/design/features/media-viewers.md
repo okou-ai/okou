@@ -56,7 +56,8 @@ images and generated results, reserve the toolbar position before Close for
 `Share or save to Files` when the authorized original is ready. On a recoverable
 failure offer `Retry download` in the same position. Keep the stage's
 `Unable to open result` message and applicable `Retry` action. Omit export
-actions for preview-only images.
+actions for preview-only images. When the gallery opens or a retry succeeds,
+the visible page and share action must both refer to the selected image.
 
 ### Image details
 
