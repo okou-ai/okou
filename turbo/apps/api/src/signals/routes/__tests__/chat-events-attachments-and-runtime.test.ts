@@ -13,10 +13,7 @@ import {
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  customConnectorByIdContract,
-  customConnectorsContract,
-} from "@okouai/api-contracts/contracts/custom-connectors";
+import { runnerConnectorRuntimeWakeSchema } from "@okouai/api-contracts/contracts/runner-control";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
@@ -54,8 +51,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { chatThreadRoutes } from "../chat-threads";
-import { customConnectorsRoutes } from "../custom-connectors";
-import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
 import { runsCancelRoutes } from "../runs-cancel";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -93,8 +88,6 @@ const sharedApp = setupApp({
     ...uploadsCompleteRoutes,
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
-    ...customConnectorsRoutes,
-    ...customConnectorsDeleteRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentEventsRoutes,
@@ -108,8 +101,6 @@ const chatThreadsApi = sharedApp(chatThreadsContract);
 const uploadsApi = sharedApp(uploadsContract);
 const workflowsApi = sharedApp(workflowsCollectionContract);
 const workflowAutomationsApi = sharedApp(workflowAutomationsContract);
-const customConnectorsApi = sharedApp(customConnectorsContract);
-const customConnectorByIdApi = sharedApp(customConnectorByIdContract);
 const runsCancelApi = sharedApp(runsCancelContract);
 const webhookEventsApi = sharedApp(webhookEventsContract);
 const webhookCompleteApi = sharedApp(webhookCompleteContract);
@@ -1489,7 +1480,7 @@ describe("official connector runtime placeholders", () => {
 
 describe("connector runtime wakeups", () => {
   it(
-    "connector-runtime-wakeups-002 wakes only the assigned Run for a deleted custom connector",
+    "connector-runtime-wakeups-002 retries only the unresolved Run for the affected connector during concurrent deletions",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
@@ -1497,79 +1488,80 @@ describe("connector runtime wakeups", () => {
       configureBaseChatEnvironment();
       fixture.mockPiObjectStore();
 
-      const { 2: customConnector } = await Promise.all([
+      function createConnector(name: string) {
+        return fixture.connectors.createCustomConnector(
+          actor,
+          manualHttpCustomConnectorCreateBody({
+            displayName: name,
+            prefixTemplates: [`https://${name}.example.test/api`],
+          }),
+        );
+      }
+      await Promise.all([
         fixture.api.configureRunnerGroup(),
         bdd.bootstrapLimitedFreeOnboarding(actor),
-        accept(
-          customConnectorsApi.create({
-            headers: fixture.sessionHeaders(actor),
-            body: manualHttpCustomConnectorCreateBody({
-              displayName: "Wakeup Custom Connector",
-              prefixTemplates: ["https://wakeup.example.test/api"],
-            }),
-          }),
-          [201],
-        ),
       ]);
-      const customConnectorId = customConnector.body.id;
+      const [primary, other] = await Promise.all([
+        createConnector("primary"),
+        createConnector("other"),
+      ]);
 
-      const chatRun = await sendAndLaunchRun(actor, {
-        model: null,
-        prompt: "Keep running during custom connector deletion",
-        hasTextContent: true,
-        userMessage: {
-          version: 1,
-          parts: [
-            {
-              type: "text",
-              text: "Keep running during custom connector deletion",
-            },
-          ],
-        },
+      async function launch(prompt: string) {
+        const { runId } = await fixture.sendChatRun(actor, {
+          model: null,
+          prompt,
+        });
+        const execution = await fixture.api.executionInput(runId);
+        tracker.track(runId, execution.sandboxToken);
+        return runId;
+      }
+      const acknowledged = await launch("Check the first report");
+      const unresolved = await launch("Check the second report");
+
+      type Wake = ReturnType<typeof runnerConnectorRuntimeWakeSchema.parse>;
+      const primaryWakes: Wake[] = [];
+      const otherWakes: Wake[] = [];
+      context.mocks.runnerControl.mockImplementation((action, body) => {
+        if (action !== "connector-runtime/wake") {
+          return;
+        }
+        const { targets, runIds } =
+          runnerConnectorRuntimeWakeSchema.parse(body);
+        const wake = { targets, runIds: runIds.sort() };
+        const [target] = targets;
+        if (
+          target?.kind === "custom" &&
+          target.customConnectorId === primary.id
+        ) {
+          primaryWakes.push(wake);
+          if (primaryWakes.length === 1) {
+            return HttpResponse.json({ unresolvedRunIds: [unresolved] });
+          }
+        } else {
+          otherWakes.push(wake);
+        }
       });
-      const execution = await fixture.api.executionInput(chatRun.runId);
-      tracker.track(chatRun.runId, execution.sandboxToken);
-      expect(
-        (
-          await fixture.api.readThreadRunOutcome(
-            actor,
-            chatRun.threadId,
-            chatRun.runId,
-          )
-        ).status,
-      ).toBe("running");
 
-      context.mocks.runnerControl.mockClear();
-      const deleted = await accept(
-        customConnectorByIdApi.delete({
-          headers: fixture.sessionHeaders(actor),
-          params: { id: customConnectorId },
-        }),
-        [204],
-      );
-      expect(deleted.status).toBe(204);
-
-      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
-        [
-          "connector-runtime/wake",
-          {
-            runIds: [chatRun.runId],
-            targets: [{ kind: "custom", customConnectorId }],
-          },
-        ],
+      await Promise.all([
+        fixture.connectors.deleteCustomConnector(actor, primary.id),
+        fixture.connectors.deleteCustomConnector(actor, other.id),
       ]);
 
-      const remaining = await accept(
-        customConnectorsApi.list({
-          headers: fixture.sessionHeaders(actor),
-        }),
-        [200],
-      );
-      expect(
-        remaining.body.connectors.some((item) => {
-          return item.id === customConnectorId;
-        }),
-      ).toBeFalsy();
+      const both = [acknowledged, unresolved].sort();
+      const targets = [{ kind: "custom", customConnectorId: primary.id }];
+      expect(primaryWakes).toStrictEqual([
+        { targets, runIds: both },
+        { targets, runIds: [unresolved] },
+      ]);
+      expect(otherWakes).toStrictEqual([
+        {
+          targets: [{ kind: "custom", customConnectorId: other.id }],
+          runIds: both,
+        },
+      ]);
+      await expect(
+        fixture.connectors.listCustomConnectors(actor),
+      ).resolves.toStrictEqual([]);
     },
   );
 });

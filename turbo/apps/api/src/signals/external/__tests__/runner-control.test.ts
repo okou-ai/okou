@@ -3,7 +3,6 @@ import {
   RUNNER_CONTROL_MAX_BODY_BYTES,
   RUNNER_CONTROL_MAX_RUNS,
   runnerBrowserInvalidateSchema,
-  runnerConnectorRuntimeWakeSchema,
 } from "@okouai/api-contracts/contracts/runner-control";
 import { RUNNER_HEARTBEAT_GENERATION_HEADER } from "@okouai/api-contracts/contracts/runner-primitives";
 import { http, HttpResponse } from "msw";
@@ -171,65 +170,6 @@ test("distinguishes missing and malformed destinations and never follows a redir
   ).resolves.toMatchObject({ requests: 1, unresolved: 2 });
   const original = `https://${owner.hostname}/runners/${owner.runnerId}/control/runs/browser/invalidate`;
   expect(urls).toStrictEqual([original, original]);
-});
-
-test("splits authorized target pairs and retries only the missing Run within its original scope", async () => {
-  const runs = recipients(5);
-  const extra = recipients(1, runs[0]);
-  const ids = runs.map(({ runId }) => {
-    return runId;
-  });
-  const targets = Array.from({ length: 256 }, () => {
-    return { kind: "custom" as const, customConnectorId: randomUUID() };
-  });
-  const builtin = { kind: "builtin" as const, connectorSlug: "notion" };
-  const other = { kind: "builtin" as const, connectorSlug: "figma" };
-  const received: unknown[] = [];
-  server.use(
-    http.post(
-      "https://:host.okou.app/runners/:id/control/runs/connector-runtime/wake",
-      async ({ request }) => {
-        const batch = runnerConnectorRuntimeWakeSchema.parse(
-          await request.json(),
-        );
-        received.push(batch);
-        return HttpResponse.json({
-          unresolvedRunIds:
-            batch.runIds.length === 4 ? batch.runIds.slice(1, 2) : [],
-        });
-      },
-    ),
-  );
-
-  const [primary, separate] = await joinAll([
-    sendRunnerControl(
-      [...runs, ...runs],
-      { path: "runs/connector-runtime/wake", targets: [...targets, builtin] },
-      context.signal,
-    ),
-    sendRunnerControl(
-      extra,
-      { path: "runs/connector-runtime/wake", targets: [other] },
-      context.signal,
-    ),
-  ]);
-  expect(primary).toMatchObject({ batches: 3, requests: 4, unresolved: 0 });
-  expect(separate).toMatchObject({ batches: 1, requests: 1, unresolved: 0 });
-  expect(received).toHaveLength(5);
-  expect(received).toStrictEqual(
-    expect.arrayContaining([
-      { runIds: ids.slice(0, 4), targets },
-      { runIds: ids.slice(4), targets },
-      { runIds: ids.slice(1, 2), targets },
-      { runIds: ids, targets: [builtin] },
-      {
-        runIds: extra.map(({ runId }) => {
-          return runId;
-        }),
-        targets: [other],
-      },
-    ]),
-  );
 });
 
 test("a stale process cannot redirect or retry a cancellation on its replacement", async () => {
