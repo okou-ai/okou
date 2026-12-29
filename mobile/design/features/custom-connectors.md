@@ -111,7 +111,7 @@ Only the creator can share or delete.
 - `Share <name>` offers `Only me`, `Workspace · Can view` and
   `Workspace · Can edit`. Warn before unsharing that others lose access and
   workflows may stop. Follow the
-  [sharing edit rules](../shared/state-and-feedback.md#sharing-edits) when
+  [sharing edit rules](sharing.md#sharing-edits) when
   access changes. On failure keep the selection and show the error inline.
 - Confirm `Delete <name>?` with a destructive action explaining irreversible
   loss of access and members’ saved secrets. Show `Deleting…` and keep failures

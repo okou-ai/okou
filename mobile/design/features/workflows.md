@@ -50,9 +50,9 @@ clears the selection and sign-in information.
 ### Workflow detail
 
 Open full-screen on phones or in the detail pane. Above pinned `Instructions`
-and `Automations` tabs show the Title 3 name, muted purpose,
-[command badge](../shared/foundations.md#color-exceptions) with `8` corners and
-`4 × 8` padding, and scope. Show instructions as text. Keep each tab’s scroll
+and `Automations` tabs show the Title 3 name, muted purpose, read-only command
+badge (`OnSurface` text on `SurfaceContainerHigh`, `8` corners, `4 × 8`
+padding), and scope. Show instructions as text. Keep each tab’s scroll
 position and use the
 [tab transition](../shared/motion.md#in-place-transitions).
 
@@ -67,7 +67,7 @@ unfinished handoff. Returning restores the prior tab.
 
 Only owners manage `Sharing` from the overflow. Choose `Only me`, workspace
 viewers or workspace editors. Explain that unsharing removes others’ access.
-Follow the [sharing edit rules](../shared/state-and-feedback.md#sharing-edits)
+Follow the [sharing edit rules](sharing.md#sharing-edits)
 when the role changes. After an uncertain result keep the choice pending
 confirmation. Reflect confirmed visibility in detail and catalog.
 

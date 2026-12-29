@@ -1,7 +1,7 @@
 # Conversation tools
 
 Open these tools from the [conversation app bar](conversation.md#transcript-and-app-bar).
-Follow the [Find and Resources width caps](../shared/components.md#tool-directories-and-actions).
+Follow the [Find and Resources width caps](../shared/layout-and-navigation.md#window-and-pane-rules).
 Use [detail navigation](../shared/motion.md#page-transitions-and-predictive-back)
 for Find and Resources. Keep the chat and its draft in place on return. Android
 limits transitions to the detail pane on wide screens and gives open Workspace
@@ -10,6 +10,10 @@ Search priority on Back.
 ## Find messages
 
 Place the integrated [Find field](../shared/components.md#search-bars-and-filters)
+(on Android: minimum height `56dp` or scaled `bodyLarge` line height + `16dp`,
+`16dp` outer horizontal margin, `4dp` leading padding around the `48 × 48dp`
+Back `IconButton` with `4dp` gap to text, and `4dp` trailing padding with Clear
+visible or `16dp` without)
 above [segmented rows](../shared/components.md#list-rows-and-segmented-lists)
 inset `16`. Reserve the first date heading while history loads.
 
@@ -19,7 +23,8 @@ inset `16`. Reserve the first date heading while history loads.
   summaries, notes, reference titles, earlier replies, alt text and filenames.
 - Group by local day, newest first. Use `Today`, `Yesterday`, localized month
   and day with year if different, then `Date unavailable`. Show local time in
-  `bodySmall` and bold matching text. Distinguish `No messages to search` from
+  `bodySmall` and bold matching text (`labelLarge` Bold `700` on Android).
+  Distinguish `No messages to search` from
   `No matching messages`.
 - Open the [highlighted target](conversation.md#reading-and-live-history) over
   results, expanding its turn if necessary. Back restores query, scroll and
@@ -54,8 +59,9 @@ available` and keep them cleared on reopening.
 
 Show `Queue` only while automation triggers await delivery. Place a `20`-unit
 `clock` in a [floating circle](../shared/components.md#floating-controls) `4`
-before `⋮`. Cap the upper-end [badge](../shared/foundations.md#color-exceptions)
-at `99+` and announce the exact count.
+before `⋮`. Cap the upper-end badge (`OnSurface` container with `Surface`
+numeral so it stays neutral across workspace palettes) at `99+` and announce
+the exact count.
 
 Open an [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 of stable height with one grouped card and inset dividers. Each row has a

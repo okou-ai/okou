@@ -207,6 +207,12 @@ Android (normative sizes and symbol ownership live in
   `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,
   `okou_ic_more_vert` → `ellipsis-vertical`). The specification names icons by Lucide name.
 - Transformed SVG groups fail the script; per-glyph optical scales from iOS are not ported.
+- The adaptive launcher icon (`mipmap-anydpi/ic_okou_launcher.xml` and
+  `mipmap-anydpi-v33/ic_okou_launcher.xml`) packages the `#FFA500` Okou mark
+  (`ic_okou_launcher_foreground.xml`, `53.8 × 54dp` centered inside the
+  `66 × 66dp` safe zone of a `108 × 108dp` adaptive canvas) on
+  `okou_launcher_background` (`#FAF5F3`), with a dedicated
+  `ic_okou_launcher_monochrome.xml` layer on Android 13+.
 
 | Role | Token (`OkouIconSize`) |
 | --- | --- |

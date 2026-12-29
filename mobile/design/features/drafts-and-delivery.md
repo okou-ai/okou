@@ -43,7 +43,7 @@ editor contains text.
 
 ### References from another device
 
-Restore [inline references](../shared/foundations.md#inline-references) in place
+Restore [inline references](conversation.md#inline-references) in place
 in text and quote notes. Keep the original item, saved title, skill scope and
 `/name`, profile choices and template settings through editing, reopening and
 retry. Use [mention editing](composer-tools.md#at-sign-mention-suggestions)
@@ -125,8 +125,8 @@ items in selection order. A wholly invalid selection leaves the draft and any
 file being replaced untouched.
 
 Use `FloatingControl` chips with [control corners](../shared/foundations.md#spacing-shape-and-accessibility).
-Show `GIF` at bottom-start for uploaded animations only when clear of
-progress or errors.
+Show the [`GIF` badge](conversation.md#sent-attachments) at bottom-start for
+uploaded animations only when clear of progress or errors.
 
 - Open images, videos, PDFs and audio in their [viewers](media-viewers.md).
   Also preview supported text, Markdown, JSON, CSV, TSV and code files up to
@@ -166,11 +166,53 @@ leaves editing available. Changing Project cancels pending taps, skip
 confirmations and automatic voice sends while preserving the draft and clip.
 
 On Send fix the destination, message and attachments in an end-aligned bubble.
-Follow [send motion and indicator timing](../shared/motion.md#sending-a-message).
+Follow [Sending a message](#sending-a-message) below for send motion and
+indicator timing.
 Let an already submitted message finish for its original destination even after
 navigation. Show the next draft immediately, even if the user retypes the
 departing message. Keep [sent attachments](conversation.md#sent-attachments)
 visible. On acceptance remove progress immediately and show one history entry.
+
+### Sending a message
+
+The text the reader typed becomes the message. One `send` progress (`200ms`,
+`(0.2, 0.4, 0.4, 1)`) drives all of it on both Android and iOS:
+
+- The text leaves the composer from where it was drawn and travels to its
+  bubble. Its frame, wrap width, and size move together, and the bubble's fill
+  is complete halfway. The bubble itself stays empty until the text lands.
+- The transcript moves up under it to its new end, and the composer folds
+  behind it. On Android, the composer starts at its displayed height even when
+  the sent draft spans several lines or includes quotes. If the reader resumes
+  editing, the composer takes over from its displayed position and reopens over
+  the usual `220ms`, even if the message lands sooner. A second send starts
+  folding from the height on screen. A reader far up in the chat first returns
+  to just above the new message, so the travel is always short. On iOS the fold
+  uses `composer` timing, synchronized with the system keyboard curve when the
+  keyboard animates.
+- The activity line keeps its place and fades in over `160ms` after landing.
+- A message with files, quotes or mentions, or a voice clip—or on Android more
+  than `1,000` characters, and on iOS active IME marked-text composition—does
+  not travel: it fades in where it lands while the transcript moves (`composer`
+  timing).
+- Dragging the transcript hands it back to the reader at once. With reduced
+  motion, the message and transcript settle immediately in place.
+
+On Android the top of the open composer lifts with the text before moving
+sideways. Its opaque fill narrows to the message width. A short curve of the
+same color joins the two edges as they part, then pinches away within a `32dp`
+gap. The text keeps its size and gains room for new lines before the bubble
+narrows. The toolbar stays clear. A compact composer has no separate text row,
+so only the message lifts. A scrolled draft lifts from the text in view, both
+for a single line scrolled sideways and for a multiline draft that wraps into
+fewer lines in a wider bubble. In a short window, the single-line editor shows
+line breaks as spaces. The bubble restores those breaks as it opens, before it
+lands. When the line wraps, horizontal scrolling ends. A wider bubble reveals
+the final lines as it opens. When wrapping stays the same, the text follows the
+reading edge, including the right edge in right-to-left layouts.
+
+The `Sending…` mark, and the matching screen-reader state, appear only when a
+message is still unconfirmed after `2s`.
 
 ### Delivery status
 

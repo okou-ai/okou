@@ -262,15 +262,16 @@ invalid request links as [unavailable actions](conversation-cards.md#unavailable
 - Show the active Markdown preview on `FieldFill` with `8` corners and `12`
   padding. Scroll within `320` height, returning to the top on a switch. Keep
   HTML literal and nested actions, artifacts and previews inactive. Highlight
-  nonblank `{{template variable}}` spans outside code with the
-  [registered colors](../shared/foundations.md#color-exceptions). Follow with
+  nonblank `{{template variable}}` spans outside code in `TertiaryContainer` /
+  `OnTertiaryContainer` Medium on `FieldFill`. Follow with
   the optional muted `bodySmall` note.
 - Keep the preview visible during [status checks](conversation-cards.md#loading-and-status)
   with a delayed footer skeleton. Place filled confirmation first and optional
   tonal prefill second, wrapping with `8` gaps. Prefill inserts the active
   label in the template and focuses the draft without sending.
 - Confirm sends the selection. Lock answered controls and politely announce
-  the submitted label or `Selection submitted` beside a decorative check.
+  the submitted label or `Selection submitted` in `OnSurfaceVariant` beside a
+  decorative `16` `OnSurfaceVariant` check.
   Announce write errors in `Error` and retain the choice for retry. Restore
   recorded selections on reopening, including text-only answers. Never restore
   a rejected or revoked choice or hide unrelated text.
