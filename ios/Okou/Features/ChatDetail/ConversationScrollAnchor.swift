@@ -41,15 +41,33 @@ final class ConversationScrollAnchor: NSObject {
       .union([.beginFromCurrentState, .allowUserInteraction])
   }
 
-  private func setContentOffset(_ y: CGFloat, in scrollView: UIScrollView) {
-    let offset = CGPoint(x: scrollView.contentOffset.x, y: y)
+  func setContentInsets(_ insets: UIEdgeInsets, in scrollView: UIScrollView, animated: Bool) {
+    // Shrinking the bottom inset can clamp the last row before the next anchor
+    // correction. Include that offset change in the keyboard animation.
+    let collapses = insets.bottom < scrollView.contentInset.bottom
+    animateWithKeyboard(when: animated && collapses) {
+      scrollView.contentInset = insets
+      scrollView.verticalScrollIndicatorInsets = insets
+    }
+  }
+
+  private func animateWithKeyboard(
+    when enabled: Bool = true, _ changes: @escaping @MainActor () -> Void
+  ) {
     let duration = keyboardAnimationDeadline - CACurrentMediaTime()
-    guard duration > 0, !UIAccessibility.isReduceMotionEnabled else {
-      scrollView.setContentOffset(offset, animated: false)
+    guard enabled, duration > 0, !UIAccessibility.isReduceMotionEnabled else {
+      changes()
       return
     }
-    // Frame-delayed anchor correction otherwise jumps ahead of the keyboard's native animation.
     UIView.animate(withDuration: duration, delay: 0, options: keyboardAnimationOptions) {
+      changes()
+    }
+  }
+
+  private func setContentOffset(_ y: CGFloat, in scrollView: UIScrollView) {
+    let offset = CGPoint(x: scrollView.contentOffset.x, y: y)
+    // Frame-delayed anchor correction otherwise jumps ahead of the keyboard's native animation.
+    animateWithKeyboard {
       scrollView.setContentOffset(offset, animated: false)
     }
   }
