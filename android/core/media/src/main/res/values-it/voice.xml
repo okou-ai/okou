@@ -4,4 +4,5 @@
     <string name="voice_play">Riproduci registrazione vocale</string>
     <string name="voice_pause">Metti in pausa la registrazione vocale</string>
     <string name="voice_retry">Riprova registrazione vocale</string>
+    <string name="voice_play_failed">Riproduzione non riuscita</string>
 </resources>

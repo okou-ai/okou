@@ -89,7 +89,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         target: ComposerTarget = existing,
         editor: JournalEditor = JournalEditor(TextFieldState()),
         speech: VoiceService = Speech(),
-        playback: ComposerVoicePlayback? = null,
+        playback: VoicePlayback? = null,
         record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
         voiceOnly: () -> Boolean = { false },
         onSend: () -> Boolean = { error("Unexpected send") },
@@ -566,7 +566,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         service.enableAttachments()
         val model = openModel(create)
         val pending = CompletableDeferred<VoiceResult>()
-        val playback = FakeComposerVoicePlayback()
+        val playback = VoicePlayback("test") { error("Unexpected playback") }
         val voice =
             voiceInput(
                 model,

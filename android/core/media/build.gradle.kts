@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "ai.okou.android.core.media"
+    testFixtures { enable = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
