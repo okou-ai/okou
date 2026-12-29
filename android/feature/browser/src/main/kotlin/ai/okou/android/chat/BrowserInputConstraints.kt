@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.util.Calendar
 
@@ -138,6 +139,9 @@ internal fun BrowserUserActionControl.browserDateTimeWireValue(value: String): S
     }
 }
 
+// Blink rounds fractional range values to 15 significant digits, with ties away from zero.
+private val rangePrecision = MathContext(15, RoundingMode.HALF_UP)
+
 internal class BrowserRange(control: BrowserUserActionControl) {
     private val minimum = decimal(control.min) ?: BigDecimal.ZERO
     private val maximum = (decimal(control.max) ?: BigDecimal(100)).max(minimum)
@@ -150,10 +154,13 @@ internal class BrowserRange(control: BrowserUserActionControl) {
 
     fun canonical(value: String): String? {
         val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return null
-        if (parsed < minimum || parsed > maximum || (step != null && !parsed.onStep(base, step))) {
-            return null
-        }
-        return format(parsed)
+        if (parsed < minimum || parsed > maximum) return null
+        val stop = snap(parsed) ?: return null
+        val rounded = stop.round(rangePrecision)
+        // A typed value must name the exact stop or its browser representation.
+        if (parsed.compareTo(stop) != 0 && parsed.compareTo(rounded) != 0) return null
+        if (rounded < minimum || rounded > maximum) return null
+        return format(rounded)
     }
 
     fun fraction(value: String): Float {
@@ -164,22 +171,20 @@ internal class BrowserRange(control: BrowserUserActionControl) {
 
     fun at(fraction: Float): String {
         val point = minimum + span * fraction.toString().toBigDecimal()
-        val snapped =
-            if (step == null) point
-            else {
-                val minimumIndex = (minimum - base).divide(step, 0, RoundingMode.CEILING)
-                val maximumIndex = (maximum - base).divide(step, 0, RoundingMode.FLOOR)
-                val index =
-                    (point - base + step * BigDecimal("0.5")).divide(step, 0, RoundingMode.FLOOR)
-                if (minimumIndex <= maximumIndex)
-                    base + step * index.coerceIn(minimumIndex, maximumIndex)
-                else minimum
-            }
-        return format(snapped)
+        return format((snap(point) ?: minimum).round(rangePrecision))
+    }
+
+    private fun snap(point: BigDecimal): BigDecimal? {
+        if (step == null) return point
+        val minimumIndex = (minimum - base).divide(step, 0, RoundingMode.CEILING)
+        val maximumIndex = (maximum - base).divide(step, 0, RoundingMode.FLOOR)
+        if (minimumIndex > maximumIndex) return null
+        val index = (point - base + step * BigDecimal("0.5")).divide(step, 0, RoundingMode.FLOOR)
+        return base + step * index.coerceIn(minimumIndex, maximumIndex)
     }
 
     private fun format(value: BigDecimal): String {
-        val number = value.round(java.math.MathContext.DECIMAL64).stripTrailingZeros()
+        val number = value.stripTrailingZeros()
         if (number.signum() == 0) return "0"
         val magnitude = number.precision() - number.scale() - 1
         return if (magnitude in -6..20) number.toPlainString()
