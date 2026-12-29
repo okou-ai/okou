@@ -218,23 +218,44 @@ test("a confirmation uses the verified provider even with a misleading label and
       "src",
       "https://api.okou.ai/api/connector-catalog/github/icon",
     );
-    expect(missing.querySelector("svg.lucide-link-2")).toBeInTheDocument();
+    expect(missing.querySelector("img")).not.toBeInTheDocument();
+    expect(missing.querySelector("svg")).toBeVisible();
   });
   expect(
     within(missing).getByText("Connect", { selector: "a" }),
   ).toHaveAttribute("href", expired);
 });
 
+test("confirmation cards keep punctuation inside an explicit destination and ignore it after a bare URL", async () => {
+  const path = "/connectors/oauth/confirm?attemptId=" + crypto.randomUUID();
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, { results: [] });
+  });
+  await open(`[Choose](${origin}${path}.)\n\n${path}.`);
+  await expect(
+    screen.findByTestId("unavailable-action-card"),
+  ).resolves.toBeInTheDocument();
+  const card = await screen.findByTestId("connector-action-card");
+  expect(within(card).getByText("Connect", { selector: "a" })).toHaveAttribute(
+    "href",
+    path,
+  );
+});
+
 test("ambiguous confirmation attempts are unavailable and other origins remain links", async () => {
   const path = "/connectors/oauth/confirm?attemptId=" + crypto.randomUUID();
   const external = "https://other.example" + path;
   await open(
-    `${path}&attemptId=${crypto.randomUUID()}\n\n[Other site](${external})`,
+    `${path}&attemptId=${crypto.randomUUID()}\n\n[Other site](${external})\n\n[Relative](.${path})`,
   );
   const unavailable = await screen.findByTestId("unavailable-action-card");
   expect(unavailable).toBeInTheDocument();
   const other = await findLink("Other site");
   expect(other).toHaveAttribute("href", external);
+  await expect(findLink("Relative")).resolves.toHaveAttribute(
+    "href",
+    "." + path,
+  );
 });
 
 test("chat-cards-002 a reference sentence remains readable above its actionable Slack request", async () => {

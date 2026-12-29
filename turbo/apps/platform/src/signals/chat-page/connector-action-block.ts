@@ -266,7 +266,12 @@ function parseConnectorConfirmation(
   value: string,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<ConnectorConfirmationDescriptor> {
-  if (url.username || url.password) {
+  // A document-relative href would resolve against the chat path on click.
+  if (
+    url.username ||
+    url.password ||
+    (!value.startsWith("/") && !URL.canParse(value))
+  ) {
     return { status: "unrelated" };
   }
   const attempt = uuid().safeParse(url.searchParams.get("attemptId"));

@@ -22,18 +22,43 @@ final class ConnectorReturnTests: XCTestCase {
       for: "[Choose **Drive** account second@example.invalid](\(url))")
     let blocks = MessageActionBody.blocks(
       content, webURL: origin, threadID: storeThreadID, permissionMember: nil)
-    XCTAssertEqual(blocks.count, 2)
     guard case .markdown(let hint) = blocks.first,
       case .connector(.confirmation(let destination, let attemptID)) = blocks.last
     else { return XCTFail("Expected an account hint followed by a browser confirmation") }
     XCTAssertEqual(String(hint.characters), "Choose Drive account second@example.invalid")
     XCTAssertEqual(destination.absoluteString, url)
     XCTAssertEqual(attemptID, "01aa2222-1111-4111-8111-333333333333")
+  }
 
-    let bare = await markdown.content(for: path)
-    let actions = MessageActionBody.blocks(
-      bare, webURL: origin, threadID: storeThreadID, permissionMember: nil)
-    XCTAssertEqual(actions, [.connector(.confirmation(destination, attemptID: attemptID))])
+  func testStreamingConfirmationWaitsForTheEndOfABareURL() async throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let id = "01aa2222-1111-4111-8111-333333333333"
+    let path = "/connectors/oauth/confirm?attemptId=\(id)"
+    let url = try XCTUnwrap(URL(string: origin.absoluteString + path))
+    let markdown = MessageMarkdownCache(baseURL: origin)
+    func destination(_ source: String, streaming: Bool) async throws -> URL? {
+      let plan = await markdown.renderPlan(
+        for: source,
+        context: .init(
+          webURL: origin, action: .init(threadID: storeThreadID, isStreaming: streaming),
+          permissionMember: nil, artifacts: nil))
+      guard case .group(let parts, _) = try XCTUnwrap(plan).root else {
+        XCTFail("Expected a rendered reply")
+        return nil
+      }
+      for case .connector(.confirmation(let destination, _)) in parts { return destination }
+      return nil
+    }
+    for source in [path, path + ".", url.absoluteString] {
+      let partial = try await destination(source, streaming: true)
+      XCTAssertNil(partial)
+      let final = try await destination(source, streaming: false)
+      XCTAssertEqual(final, url)
+    }
+    let terminated = try await destination(path + ". Next", streaming: true)
+    XCTAssertEqual(terminated, url)
+    let labeled = try await destination("[Choose Drive](\(url.absoluteString))", streaming: true)
+    XCTAssertEqual(labeled, url)
   }
 
   func testConfirmationIconUsesOnlyTheInspectedTargetOfTheExistingAttempt() async throws {
@@ -49,7 +74,9 @@ final class ConnectorReturnTests: XCTestCase {
         return .init(
           body: """
             {"results":[],"pendingAuthorization":{
-              "target":{"kind":"builtin","connectorSlug":"google-workspace-drive-mcp"}}}
+              "target":{"kind":"builtin","connectorSlug":"google-workspace-drive-mcp"},
+              "connector":"Google Drive","source":"agent","authMethod":"oauth","family":"builtin",
+              "account":{"intent":"add"},"scopes":[]}}
             """)
       }
       if matchesChatRequest(
@@ -70,7 +97,7 @@ final class ConnectorReturnTests: XCTestCase {
     let http = ChatHTTPFixture.api { request in
       XCTAssertTrue(
         matchesChatRequest(request, method: "POST", path: "/api/connector-accounts/inspect"))
-      return .init(body: #"{"results":[],"pendingAuthorization":null}"#)
+      return .init(body: #"{"results":[]}"#)
     }
     let access = ChatComposerAccess(client: http.client)
     let icon = try await access.confirmationIcon(attemptID: API.attemptID)

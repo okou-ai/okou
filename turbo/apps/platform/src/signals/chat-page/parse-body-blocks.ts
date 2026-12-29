@@ -14,6 +14,7 @@ import {
 } from "../../lib/markdown/bare-url.ts";
 import { createCjkEmphasisExtension } from "../../lib/markdown/cjk-emphasis.ts";
 import { authenticatedWebFile, tryParseUrl } from "../../lib/message-url.ts";
+import { ROUTES } from "../route-paths.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { isArtifactPublicationFilePath } from "@okouai/api-contracts/contracts/artifact-delivery";
 import {
@@ -936,7 +937,14 @@ function terminatedActionLinkUrl(
   const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
   // `lexActionInline` uses `createBareUrlExtension` (including wallet trailing
   // underscore preservation), so bare tokens already end at their URL boundary.
-  return isBareLink ? token.raw : trimPreviewUrl(token.href);
+  if (isBareLink) {
+    return token.raw;
+  }
+  // Inside a closed link, punctuation belongs to the attempt ID and must
+  // reach validation unchanged. Only bare URLs can end in prose punctuation.
+  return token.href.includes(ROUTES.connectorOAuthConfirm)
+    ? token.href
+    : trimPreviewUrl(token.href);
 }
 
 function actionLinkFromToken(

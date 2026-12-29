@@ -151,17 +151,28 @@ enum MessageActionBody {
   ) -> (AttributedString, AttributedString.Index)? {
     var prose = AttributedString(content[cursor..<range.lowerBound])
     guard case .connector(.confirmation) = block else { return (prose, range.upperBound) }
-    guard let (link, labelRange) = content[range.lowerBound...].runs[\.link].first, let link else {
-      guard standaloneActionURL(content, before: range.lowerBound),
-        !isStreaming || range.upperBound < content.endIndex
-      else { return nil }
-      return (prose, range.upperBound)
+    let end: AttributedString.Index
+    if let (link, labelRange) = content[range.lowerBound...].runs[\.link].first, let link {
+      // Only the written label identifies which account to choose. Preserve all styled runs.
+      var label = AttributedString(content[labelRange])
+      if String(label.characters) != link.absoluteString {
+        label.link = nil
+        prose += label
+        return (prose, labelRange.upperBound)
+      }
+      end = labelRange.upperBound
+    } else {
+      guard standaloneActionURL(content, before: range.lowerBound) else { return nil }
+      end = range.upperBound
     }
-    // Only the written label identifies which account to choose. Preserve all styled runs.
-    var label = AttributedString(content[labelRange])
-    label.link = nil
-    if String(label.characters) != link.absoluteString { prose += label }
-    return (prose, labelRange.upperBound)
+    // Foundation may already have linked a bare URL. A period at the stream
+    // tail alone does not prove that the next chunk cannot extend its query.
+    if isStreaming {
+      let suffix = content[end...].characters.drop(while: { ".,;!".contains($0) })
+      guard let next = suffix.first, next.isWhitespace || ")]}>）】》」』，。；：！？、".contains(next)
+      else { return nil }
+    }
+    return (prose, end)
   }
 
   private static func otherAction(_ value: String, webURL: URL, threadID: String)
