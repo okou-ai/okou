@@ -54,12 +54,16 @@ conventions, see:
 | [Projects](features/projects.md)                          | Project forms, computer folders, moving chats, ordering, archiving, and deletion          |
 | [Workspace search](features/workspace-search.md)          | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
 | [For You](features/for-you.md)                            | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
-| [Conversation](features/conversation.md)                  | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
-| [Conversation content](features/conversation-content.md)  | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
-| [Conversation cards](features/conversation-cards.md)      | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
+| [Conversation](features/conversation.md)                  | Transcript, app bar, messages, reading, run activity, recovery and reply actions          |
+| [Conversation tools](features/conversation-tools.md)      | Find messages, Chat resources and the automation queue                                    |
+| [Conversation content](features/conversation-content.md)  | Markdown, math, tables, galleries, code, diagrams, HTML preview, selection and copy       |
+| [Conversation cards](features/conversation-cards.md)      | Links, Result cards, Deliverables, workflow recaps, action cards and approval sheets      |
+| [Conversation approvals](features/conversation-approvals.md) | Browser, devices, connectors, banking, forms, Options, Gmail, usage resets and billing    |
 | [Mail review](features/mail-review.md)                    | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
-| [Composer](features/composer.md)                          | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue       |
-| [Workflows](features/workflows.md)                        | Workflow catalog, detail, editor, automations, and schedule editor                        |
+| [Composer](features/composer.md)                          | Input, short windows, keyboard, voice, quotes, reply forks and Project targets            |
+| [Composer tools](features/composer-tools.md)              | Add to chat, templates, visualization, model settings, workflows, skills and mentions     |
+| [Drafts and delivery](features/drafts-and-delivery.md)    | Drafts, cross-device references, system share, attachments, send, queue and Stop          |
+| [Workflows](features/workflows.md)                        | Workflow catalog, detail, editor, chat automations and schedule editor                    |
 | [Connectors](features/connectors.md)                      | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
 | [Custom connectors](features/custom-connectors.md)        | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
 | [Computers](features/computers.md)                        | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
@@ -138,6 +142,10 @@ those invariants in automated tests or the platform engineering guides under
   - Author feature prose in platform-neutral language and units (`16`-unit
     insets, semantic roles, plain composite names) so Android and iOS read as
     peer clients of one product contract rather than subordinate copies.
+  - [Compare outcomes](../../REVIEW.md#documentation-scope) across the affected
+    platforms and entry points before generalizing a rule. If a condition
+    changes what users see, keep, or can do next, state it alongside the
+    outcome in the owning chapter.
   - Add brief `Android` / `iOS` callouts only where platform-native mechanics
     intentionally differ (for example, Liquid Glass vs. opaque flat tonal
     surfaces, navigation/Back mechanics, system sheets/menus, or two-pane

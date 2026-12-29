@@ -150,11 +150,11 @@ for menus, confirmations and temporarily disabled controls in either pane.
 ### New chat and system usage
 
 `New chat` opens a workspace draft with a removable
-[computer mention](composer.md#at-sign-mention-suggestions). Allow linked owned
+[computer mention](composer-tools.md#at-sign-mention-suggestions). Allow linked owned
 and shared devices even offline. Preserve any draft and destination. Show
 progress in the menu button and errors on the identity card. Send, access and
-optional Chrome profile selection remain explicit. Profiles use existing
-Computer Control on supported Macs.
+optional [Chrome profile selection](composer-tools.md#chrome-profiles) remain
+explicit. Profiles use existing Computer Control on supported Macs.
 
 Show usage on reachable hosts offering monitoring. Check shared access on open.
 Stop updates when hidden, inactive or access ends.

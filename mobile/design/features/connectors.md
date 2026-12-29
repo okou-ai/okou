@@ -60,7 +60,7 @@ available.
 
 Below Services, `Cloud Browser` (`globe`) shows `Available in this workspace`
 or `Unavailable in this workspace` for new and existing chats. Approve
-[browser requests](conversation-cards.md#cloud-browser-authorization-and-usage-resets)
+[browser requests](conversation-approvals.md#cloud-browser-authorization)
 in the conversation.
 
 ## Service detail and accounts

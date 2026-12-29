@@ -29,7 +29,7 @@ The Android directory supports browsing without a query. Use
   search and mixed sequences.
 - Use [catalog refresh](../shared/state-and-feedback.md#catalog-memory-cache)
   for changes and reconnect. Update
-  [conversation resources](conversation.md#conversation-resources) for the open
+  [conversation resources](conversation-tools.md#conversation-resources) for the open
   chat. Preserve search, filter, reading position and loaded items. Keep a
   failed page’s tail notice until that page changes or the list ends.
 
@@ -76,7 +76,7 @@ original chat file.
 
 Use the same recognition in search,
 [result cards](conversation-cards.md#result-cards) and
-[Deliverables](conversation.md#run-activity-and-turn-summaries). Recognize
+[Deliverables](conversation-cards.md#deliverables). Recognize
 canonical artifacts, uploaded files, media links, published sites and exact
 official template links. Open listed illustrations as images and HTML embeds as
 [hosted content](media-viewers.md#presentation-viewer). Treat unlisted

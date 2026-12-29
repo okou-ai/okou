@@ -1,7 +1,7 @@
 # Workflows and automation
 
 Invoke a workflow from the
-[composer slash menu](composer.md#slash-workflow-suggestions) or find it in
+[composer slash menu](composer-tools.md#slash-workflow-suggestions) or find it in
 [Workspace search](workspace-search.md). On iOS a search selection opens a
 draft with `/name `. Automation annotations open the web destination and
 [For You](for-you.md) offers actions for paused automations.
@@ -123,8 +123,7 @@ invalid forms unsavable.
 
 Anyone who can run a workflow can create a personal automation. List the
 member’s `Your automations` in one card with `16`-inset dividers. Keep
-system-managed entries read-only. A chat’s `Automations` page uses a grouped
-surface through the top bar.
+system-managed entries read-only.
 
 Use `16` horizontal and `12` vertical padding. Show the event heading, watched
 source, conditions, live status, recovery guidance and wrapping tonal actions
@@ -169,6 +168,30 @@ submission or failure and show errors. On success remove only this automation
 across detail, directory and chat. Preserve the workflow, other automations,
 chats and started runs.
 
+### Chat automations
+
+From [chat More](conversation.md#transcript-and-app-bar), open `Automations`
+as a grouped [detail page](../shared/motion.md#page-transitions-and-predictive-back)
+with Back. Extend `GroupedBackground` through the bar without a divider and
+keep the list pane on wide screens. Show the signed-in member's automations
+that deliver here, even when paused or never run. The watched chat may differ.
+Group the [rows](#automations) under workflow names in the supplied order,
+including last run when known. Show the full-page empty state when none deliver here.
+
+Use the [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Keep the list visible during refresh and show confirmed changes to status,
+destination, connection and availability across chat, detail and directory.
+
+- `View automation` opens the workflow's Automations tab at the selected item
+  for editing and connection recovery. Back restores the row, then the chat's
+  reading position and draft.
+- `Run now` requests one run even when paused, leaving schedule and status
+  unchanged. Keep the action in place while pending. Confirm queueing with a
+  Snackbar. Follow progress in the chat and [Queue](conversation-tools.md#automation-queue).
+  If uncertain, ask the user to check the chat before retrying. Show failures
+  before queued confirmations. Keep readable rows after rejection, remove
+  missing items on refresh and clear the list if chat access is lost.
+
 ## Schedule editor
 
 `Schedule` offers a frequency, applicable date and time controls, and the
@@ -206,6 +229,8 @@ comparing equivalent durations or preset and saved cron spellings.
   sharing edit and revocation with a draft.
 - Verify file limits, replacement review, cancellation and conflicting changes.
 - Verify paused creation, explicit all-mail selection and connection recovery.
+- Open an automation from its delivery chat, run it while paused and return
+  to the original draft. Check the schedule and queue confirmation.
 - Check invalid dates, repeated or missing local times, expired occurrences and
   switching frequencies.
 - Verify accessible status labels, wrapping, keyboard navigation and the
