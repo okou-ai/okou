@@ -4733,8 +4733,8 @@
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
-        "developerCopy": "Associez votre abonnement actuel pour exécuter des tâches avec votre forfait. Vous pouvez le faire plus tard.",
-        "developerTitle": "Quel agent de programmation utilisez-vous ?",
+        "credits": "Crédits Okou",
+        "creditsCopy": "Aucun abonnement nécessaire.",
         "no": "Commencer avec Okou",
         "noCopy": "Obtenez de l’aide pour votre première tâche.",
         "title": "Comment souhaitez-vous commencer avec Okou ?",

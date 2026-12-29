@@ -4660,8 +4660,8 @@
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
-        "developerCopy": "お持ちのサブスクリプションを連携すると、そのプランでタスクを実行できます。後からでも連携できます。",
-        "developerTitle": "どのコーディングエージェントをお使いですか？",
+        "credits": "Okouクレジット",
+        "creditsCopy": "サブスクリプションは不要です。",
         "no": "Okou で始める",
         "noCopy": "最初のタスクを Okou がお手伝いします。",
         "title": "Okou をどう使い始めますか？",

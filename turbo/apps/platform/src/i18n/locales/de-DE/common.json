@@ -4684,8 +4684,8 @@
       },
       "experience": {
         "copy": "Starte direkt mit Okou oder verbinde dein bestehendes Codex- oder Claude-Code-Abo.",
-        "developerCopy": "Verknüpfe dein bestehendes Abo, um Aufgaben über deinen Tarif auszuführen. Das geht auch später.",
-        "developerTitle": "Welchen Coding-Agenten nutzt du?",
+        "credits": "Okou-Credits",
+        "creditsCopy": "Kein Abo erforderlich.",
         "no": "Mit Okou starten",
         "noCopy": "Hol dir Hilfe bei deiner ersten Aufgabe.",
         "title": "Wie möchtest du mit Okou starten?",

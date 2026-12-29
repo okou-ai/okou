@@ -4660,8 +4660,8 @@
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
-        "developerCopy": "기존 구독을 연결하면 해당 요금제로 작업을 실행할 수 있어요. 나중에 연결해도 됩니다.",
-        "developerTitle": "어떤 코딩 에이전트를 사용하시나요?",
+        "credits": "Okou 크레딧",
+        "creditsCopy": "구독 없이 시작할 수 있어요.",
         "no": "Okou로 시작하기",
         "noCopy": "첫 작업을 Okou의 도움으로 시작하세요.",
         "title": "Okou를 어떻게 시작하고 싶으신가요?",

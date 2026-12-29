@@ -4684,8 +4684,8 @@
       },
       "experience": {
         "copy": "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
-        "developerCopy": "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
-        "developerTitle": "Which coding agent do you use?",
+        "credits": "Okou credits",
+        "creditsCopy": "No subscription needed.",
         "no": "Start with Okou",
         "noCopy": "Get help with your first task.",
         "title": "How would you like to start with Okou?",

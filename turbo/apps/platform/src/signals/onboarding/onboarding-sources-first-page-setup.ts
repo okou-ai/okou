@@ -105,19 +105,19 @@ function resolveStep({
   steps,
   developer,
   resume,
-  hasProvider,
+  hasPlanChoice,
 }: {
   readonly step: SourcesFirstStep;
   readonly steps: readonly SourcesFirstStep[];
   readonly developer: boolean;
   readonly resume: SourcesFirstStep | null;
-  readonly hasProvider: boolean;
+  readonly hasPlanChoice: boolean;
 }): SourcesFirstStep {
   // Only the entry route resumes. Old developer drafts and bookmarks used
   // Skills as the final step, which is now computer setup.
   const requested = step === "industry" && resume ? resume : step;
   if (developer) {
-    if (!hasProvider) {
+    if (!hasPlanChoice) {
       return "experience";
     }
     if (requested === "skills") {
@@ -173,7 +173,7 @@ function createSourcesFirstPageSetup(
       steps: get(sourcesFirstSteps$),
       developer,
       resume: savedDeveloper === developer ? resumeStep : null,
-      hasProvider: get(sourcesFirstDraft$).provider !== null,
+      hasPlanChoice: get(sourcesFirstDraft$).experienced !== null,
     });
     if (target !== config.step) {
       set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[target], developer);
