@@ -216,6 +216,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {
     maintainer: "lancy@okou.ai",
