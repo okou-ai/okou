@@ -253,6 +253,34 @@ function connectorHandoff(shell) {
   };
 }
 
+// Keep confirmed requests separate from open(), which can only ask for
+// the legacy prompts. Never forward arbitrary renderer fields to Swift.
+function settingRequest(request) {
+  if (!request || typeof request !== "object") return null;
+  const { action, profileId, profileName } = request;
+  if (action === "saveChromeName") {
+    if (
+      !validId(profileId) ||
+      typeof profileName !== "string" ||
+      !profileName.trim() ||
+      profileName !== profileName.trim() ||
+      /[\p{Cc}\p{Cs}]/u.test(profileName) ||
+      [...profileName].length > 40
+    )
+      return null;
+    return { action, profileId, profileName };
+  }
+  if (profileName !== undefined) return null;
+  if (action === "stopChromeProfile")
+    return validId(profileId) ? { action, profileId } : null;
+  if (
+    profileId !== undefined ||
+    !["goOnline", "goOffline", "stopAllChrome", "revealChrome"].includes(action)
+  )
+    return null;
+  return { action };
+}
+
 // Only typed device and session targets can cross the native pipe.
 function computerRequest(action, connectionId, sessionId) {
   if (action === "agent") {
@@ -330,6 +358,7 @@ module.exports = {
   refreshMenuItem,
   configureNavigation,
   computerRequest,
+  settingRequest,
   canOpenExternal,
   secure,
   internal,

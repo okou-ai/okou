@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const {
   accountRequest,
   computerRequest,
+  settingRequest,
   connectorHandoff,
   configureNavigation,
   canOpenExternal,
@@ -345,6 +346,45 @@ test("computer requests accept panel names or a single typed viewer target", () 
   ]) {
     assert.equal(computerRequest(action), null);
   }
+});
+
+test("only confirmed settings accept bounded names and explicit targets", () => {
+  const profileId = "95460738-d1e0-443c-935b-47bdeedb4926";
+  const save = {
+    action: "saveChromeName",
+    profileId,
+    profileName: "🎾".repeat(40),
+  };
+  assert.deepEqual(settingRequest(save), save);
+  for (const profileName of [
+    "",
+    " ",
+    "\ninvalid",
+    "a\tb",
+    "🎾".repeat(41),
+    4,
+    undefined,
+  ]) {
+    assert.equal(settingRequest({ ...save, profileName }), null);
+  }
+  assert.equal(settingRequest({ ...save, profileId: "wrong" }), null);
+  const stop = { action: "stopChromeProfile", profileId };
+  assert.deepEqual(settingRequest(stop), stop);
+  assert.equal(settingRequest({ ...stop, profileName: "Work" }), null);
+  assert.equal(settingRequest({ action: stop.action }), null);
+  for (const action of [
+    "goOnline",
+    "goOffline",
+    "stopAllChrome",
+    "revealChrome",
+  ]) {
+    assert.deepEqual(settingRequest({ action }), { action });
+    assert.equal(settingRequest({ action, profileId }), null);
+    assert.equal(computerRequest(action), null);
+  }
+  assert.equal(computerRequest(save.action, profileId, save.profileName), null);
+  assert.equal(computerRequest(stop.action, profileId), null);
+  assert.equal(settingRequest({ action: "grant" }), null);
 });
 
 test("only Chrome profile prompts accept a single profile ID", () => {

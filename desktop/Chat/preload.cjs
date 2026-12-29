@@ -35,7 +35,15 @@ if (
   window.addEventListener(
     "click",
     (event) => {
-      if (event.isTrusted) settingsClick = new WeakRef(event);
+      if (!event.isTrusted) return;
+      // Pin the action and profile before page handlers run. Consume this
+      // click once, while it is still being dispatched.
+      const control = event.target.closest?.("button[data-mac-setting]");
+      settingsClick = {
+        event: new WeakRef(event),
+        action: control?.dataset.macSetting,
+        profileId: control?.dataset.macProfile,
+      };
     },
     true,
   );
@@ -200,10 +208,23 @@ if (
         ipcRenderer.send("chat:cancel-connector", attemptId),
     },
     computer: {
+      applySetting: (request) => {
+        if (
+          !settingsClick?.event.deref()?.eventPhase ||
+          !settingsClick.action ||
+          settingsClick.action !== request?.action ||
+          settingsClick.profileId !== request.profileId
+        )
+          return false;
+        settingsClick = undefined;
+        ipcRenderer.send("chat:setting", request);
+        return true;
+      },
       open: (action, connectionId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.
         if (action === "keepAwake" || action === "allowSleep") {
-          if (!settingsClick?.deref()?.eventPhase) return;
+          if (!settingsClick?.event.deref()?.eventPhase || settingsClick.action)
+            return;
           settingsClick = undefined;
         }
         ipcRenderer.send("chat:open", action, connectionId, sessionId);

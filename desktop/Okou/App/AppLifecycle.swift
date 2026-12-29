@@ -741,7 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     installedStatusMenu = state
     statusItem.menu = makeStatusMenu(state)
   }
-  // The user picks a grant in AppKit. The renderer can only ask to see this menu.
+  // Menu bar and legacy chat clients use AppKit. Chat never sends a grant over the pipe.
   private func accessMenu(_ options: [ServiceAccessOption], open: Bool, enabled: Bool) -> NSMenu {
     let choices = NSMenu()
     choices.autoenablesItems = false
@@ -1034,15 +1034,23 @@ extension AppDelegate {
   }
 
   private func manageProfiles(_ request: DesktopChatRequest) {
-    guard model.chromeAvailable, model.runtime.status == "online" else { return }
-    let active = model.chromeProfiles.filter { $0.active > 0 }
-    if request.action == .stopAllProfiles {
-      guard active.count > 1, confirm("Stop all Chrome tasks?", "This stops tasks in all active profiles.", "Stop all")
+    guard model.chromeAvailable, model.runtime.status == "online", !model.busy else { return }
+    // Older chat pages request an AppKit prompt. The new actions come only
+    // from a trusted activation in the matching in-window control.
+    if request.action == .stopAllProfiles || request.action == .stopAllChrome {
+      let active = model.chromeProfiles.filter { $0.active > 0 }
+      guard active.count > 1,
+        request.action == .stopAllChrome
+          || confirm("Stop all Chrome tasks?", "This stops tasks in all active profiles.", "Stop all")
       else { return }
       for profile in active { model.manageChrome(profile) }
       return
     }
     guard let profile = model.chromeProfiles.first(where: { $0.id == request.profileId }) else { return }
+    if request.action == .saveChromeName, let name = request.profileName {
+      model.manageChrome(profile, name: name)
+      return
+    }
     if request.action == .renameProfile {
       let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
       name.stringValue = profile.name
@@ -1050,7 +1058,10 @@ extension AppDelegate {
       else { return }
       let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       if !value.isEmpty { model.manageChrome(profile, name: String(value.prefix(40))) }
-    } else if profile.active > 0, confirm("Stop Chrome tasks?", "Stop tasks in \(profile.name).", "Stop") {
+    } else if profile.active > 0,
+      request.action == .stopChromeProfile
+        || (request.action == .stopProfile && confirm("Stop Chrome tasks?", "Stop tasks in \(profile.name).", "Stop"))
+    {
       model.manageChrome(profile)
     }
   }
@@ -1088,6 +1099,14 @@ extension AppDelegate {
       model.requestPermission(screenRecording: request.action == .enableScreenRecording)
     case .accessibilitySettings, .recordingSettings:
       model.openPermissionSettings(request.action == .recordingSettings ? "ScreenCapture" : "Accessibility")
+    case .revealChrome:
+      guard model.chromeAvailable, model.runtime.status == "online", !model.busy else { return }
+      model.showChromeFolder()
+    case .goOnline, .goOffline:
+      guard !model.busy, model.ready, !["disabled", "connecting", "stopping"].contains(model.runtime.status),
+        model.online != (request.action == .goOnline)
+      else { return }
+      toggleOnline()
     case .installChrome:
       guard model.chromeAvailable, model.runtime.status == "online" else { return }
       if chromeSetup?.isVisible != true {
@@ -1095,7 +1114,7 @@ extension AppDelegate {
       }
       NSApplication.shared.activate(ignoringOtherApps: true)
       chromeSetup?.present()
-    case .renameProfile, .stopProfile, .stopAllProfiles:
+    case .renameProfile, .stopProfile, .stopAllProfiles, .saveChromeName, .stopChromeProfile, .stopAllChrome:
       manageProfiles(request)
     case .switchWorkspace:
       guard !model.busy, let owner = model.chatIdentity, let id = request.organizationId else { return }

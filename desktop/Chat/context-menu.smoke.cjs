@@ -101,6 +101,43 @@ async function checkWindowVisibility(wc) {
   ]);
 }
 
+async function checkSettingActivation(wc) {
+  const sent = [];
+  const record = (_, request) => sent.push(request);
+  electron.ipcMain.on("chat:setting", record);
+  const marker = once(electron.ipcMain, "chat:open");
+  await wc.executeJavaScript(`
+    const save = document.body.appendChild(document.createElement("button"));
+    save.style.cssText = "position:fixed;top:0;left:0;width:120px;height:48px";
+    save.dataset.macSetting = "saveChromeName";
+    save.dataset.macProfile = "95460738-d1e0-443c-935b-47bdeedb4926";
+    const rename = {action:save.dataset.macSetting,profileId:save.dataset.macProfile,profileName:"Work"};
+    save.onclick = (event) => {
+      computer.open("keepAwake");
+      computer.applySetting({action:"goOnline"});
+      computer.applySetting({...rename,profileId:"95460738-d1e0-443c-935b-47bdeedb4927"});
+      computer.applySetting(rename);
+      computer.applySetting(rename);
+      if(event.isTrusted) computer.open("logs");
+    };
+    save.click();
+  `);
+  const click = { x: 35, y: 20, button: "left", clickCount: 1 };
+  wc.sendInputEvent({ ...click, type: "mouseDown" });
+  wc.sendInputEvent({ ...click, type: "mouseUp" });
+  const [, action] = await marker;
+  assert.equal(action, "logs");
+  await wc.executeJavaScript("save.remove()");
+  electron.ipcMain.removeListener("chat:setting", record);
+  assert.deepEqual(sent, [
+    {
+      action: "saveChromeName",
+      profileId: "95460738-d1e0-443c-935b-47bdeedb4926",
+      profileName: "Work",
+    },
+  ]);
+}
+
 const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
 
 async function checkApplicationMenu(win) {
@@ -241,6 +278,7 @@ async function checkSettings(wc) {
   await clicked.promise;
   electron.ipcMain.removeListener("chat:open", record);
   assert.deepEqual(actions, ["allowSleep", "logs"]);
+  await checkSettingActivation(wc);
   console.log(
     "Settings handles cold and warm opens, preserves the draft and requires a click for local changes",
   );
