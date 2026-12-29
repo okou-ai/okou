@@ -398,7 +398,7 @@ import {
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
-import { ChatModelIcon } from "./components/settings/provider-icons.tsx";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -2760,7 +2760,7 @@ function ModelWorkSectionRow({
   const iconType = userModelIconType(models, model);
   const icon =
     iconType && (hideAvatar || iconType !== "built-in") ? (
-      <ChatModelIcon
+      <ProviderIcon
         type={iconType}
         className={hideAvatar ? "size-[1lh]" : "size-4"}
       />

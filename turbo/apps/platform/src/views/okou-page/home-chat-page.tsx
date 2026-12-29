@@ -19,7 +19,7 @@ import {
 import { workspaceChatComposerSignals$ } from "../../signals/okou-page/workspace-composer-signals.ts";
 import { pwaChatListVisible$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
-import { ChatModelIcon } from "./components/settings/provider-icons.tsx";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { PwaChatListPage } from "./pwa-chat-list-page.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 
@@ -328,7 +328,7 @@ function GreetingModelIcon() {
   const type = selection
     ? userModelIconType(models, selection.selectedModel)
     : undefined;
-  return <ChatModelIcon type={type} size={GREETING_AVATAR_SIZE} />;
+  return <ProviderIcon type={type} size={GREETING_AVATAR_SIZE} />;
 }
 
 function WorkspaceGreeting() {

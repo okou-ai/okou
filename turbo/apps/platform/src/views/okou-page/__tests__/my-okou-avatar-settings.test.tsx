@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
-import { accountModels } from "./chat-account-model-fixture.ts";
+import { accountWithAllModelProviders } from "./chat-account-model-fixture.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   closeModelPanel,
@@ -19,7 +19,7 @@ const context = testContext();
 const INSTRUCTIONS = "Reply with short bullet points and cite sources.";
 
 test("With portraits hidden, the greeting follows the composer model and still opens My Okou", async () => {
-  accountModels(context, ["gpt-5.6-luna", "claude-sonnet-5"], "gpt-5.6-luna");
+  accountWithAllModelProviders(context);
   await setupPage({
     context,
     path: "/",
@@ -30,14 +30,14 @@ test("With portraits hidden, the greeting follows the composer model and still o
     expect(avatar.querySelector("img")?.src).toContain("/openai-");
   });
   const panel = await openModelPanel("GPT 5.6 Luna");
-  click(await findModelOption("Claude Sonnet 5", panel));
-  await waitFor(() => {
-    expect(avatar.querySelector("img")?.src).toContain("/anthropic-");
-  });
-  click(await findModelOption("Okou", panel));
-  await waitFor(() => {
-    expect(avatar.querySelector("img")?.src).toContain("/okou-logo-mark-dark-");
-  });
+  for (const name of ["Claude Sonnet 5", "Gemini 4 Neon", "Okou"]) {
+    const option = await findModelOption(name, panel);
+    const logo = option.querySelector("img")!.src;
+    click(option);
+    await waitFor(() => {
+      expect(avatar.querySelector("img")?.src).toBe(logo);
+    });
+  }
   await closeModelPanel();
   click(avatar);
   await expect(
