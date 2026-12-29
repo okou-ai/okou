@@ -683,7 +683,7 @@ function GetStartedPanel({
   handoffs: ReturnType<typeof useQuestHandoffs>;
   onOpenFriendReferral: () => void;
 }) {
-  const { quests, summary, hasCampaign, retry } = useQuestPanel();
+  const { quests, checkinStreak, hasCampaign, retry } = useQuestPanel();
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -719,11 +719,17 @@ function GetStartedPanel({
   const opensModal = (quest: GetStartedQuest): boolean => {
     return questHasIntro(quest.key);
   };
+  // A newer API can add quests while this App is open. Filter before summing
+  // and rendering until the API only sends keys supported by each client.
+  const orderedQuests = quests.filter((quest) => {
+    return Object.hasOwn(copy, quest.key);
+  });
+  const summary = summarizeGetStarted(orderedQuests, checkinStreak);
   // The check-in leads whatever its state, because it is asked again tomorrow:
   // a daily row that changes place with the day would have to be found again
   // every morning. Behind it, finished work sinks to the bottom, so what is
   // still claimable leads the rest of the list.
-  const orderedQuests = [...quests].sort((left, right) => {
+  orderedQuests.sort((left, right) => {
     const rank = (quest: GetStartedQuest): number => {
       if (quest.key === "checkin") {
         return 0;
@@ -839,17 +845,13 @@ function useQuestPanel() {
   const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
   const campaignStreak =
     streakLoadable.state === "hasData" ? streakLoadable.data : 0;
-  const summary = summarizeGetStarted(
-    quests,
-    receipt?.streak ?? campaignStreak,
-  );
   const failed =
     questsLoadable.state === "hasError" || streakLoadable.state === "hasError";
   const loading =
     questsLoadable.state === "loading" || streakLoadable.state === "loading";
   return {
     quests,
-    summary,
+    checkinStreak: receipt?.streak ?? campaignStreak,
     hasCampaign: otherQuests.length > 0,
     retry:
       failed ||
