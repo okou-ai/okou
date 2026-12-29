@@ -12,7 +12,9 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 data class RemoteBatchItem(
     val deviceId: String,
@@ -464,8 +467,12 @@ class RemoteDeviceActionModel(
 
     fun continueAccess(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt ?: return
-        if (currentState(request, advanceClock()).canContinue) {
-            startFollowup(request, prompt)
+        if (!currentState(request, advanceClock()).canContinue) return
+        launchAction(
+            request,
+            start = { it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending) },
+        ) {
+            sendFollowup(request, prompt, alreadyMarkedSending = true)
         }
     }
 
@@ -490,15 +497,7 @@ class RemoteDeviceActionModel(
                 throw CancellationException("Computer approval no longer available")
             }
         }
-        retained.launchExclusive(
-            key = request.key,
-            onStarted = { updateEntry(request) { it.copy(approval = ApprovalState.Submitting) } },
-            onFinally = {
-                pruneInactive(request.key)
-                if (request !in visible) syncHostPresence()
-            },
-        ) {
-            if (publishRecorded(request)) return@launchExclusive
+        launchAction(request, start = { it.copy(approval = ApprovalState.Submitting) }) {
             try {
                 if (target != null) {
                     remoteDevices.approveRemoteDeviceService(
@@ -516,7 +515,7 @@ class RemoteDeviceActionModel(
                     } else if (!publishRecorded(request)) {
                         updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
                     }
-                    return@launchExclusive
+                    return@launchAction
                 }
                 val confirmed =
                     remoteDevices.approveRemoteConnection(
@@ -569,6 +568,41 @@ class RemoteDeviceActionModel(
         }
     }
 
+    private fun launchAction(
+        request: RemoteDeviceRequest,
+        start: (Entry) -> Entry,
+        work: suspend () -> Unit,
+    ) {
+        retained.launchExclusive(
+            key = request.key,
+            onStarted = { updateEntry(request, start) },
+            onFinally = {
+                pruneInactive(request.key)
+                if (request !in visible) syncHostPresence()
+            },
+        ) {
+            val receipts = watchReceipts(request)
+            try {
+                if (!publishRecorded(request)) work()
+            } finally {
+                receipts?.cancel()
+            }
+        }
+    }
+
+    // Switching chats replaces the transcript even while a grant or follow-up is pending.
+    private fun CoroutineScope.watchReceipts(request: RemoteDeviceRequest): Job? {
+        if (request.callbackPrompt == null) return null
+        val source = continuation.observeRecorded(request.threadId, request.actionId) ?: return null
+        return launch(start = CoroutineStart.UNDISPATCHED) {
+            source.collect { delivery ->
+                if (delivery != null) {
+                    updateEntry(request) { it.copy(followup = it.followup.reconcile(delivery)) }
+                }
+            }
+        }
+    }
+
     private fun hasActiveGrant(
         request: RemoteDeviceRequest,
         devices: Map<String, RemoteDeviceDirectoryEntry>,
@@ -583,13 +617,12 @@ class RemoteDeviceActionModel(
     }
 
     private fun publishRecorded(request: RemoteDeviceRequest): Boolean {
-        val recorded =
-            request.callbackPrompt?.let {
-                continuation.recorded(request.threadId, request.actionId)
-            } ?: return false
-        updateEntry(request) {
-            it.copy(approval = ApprovalState.Idle, followup = it.followup.reconcile(recorded))
-        }
+        if (request.callbackPrompt == null) return false
+        val entry = checkNotNull(mutable.value.entryFor(request))
+        val recorded = continuation.recorded(request.threadId, request.actionId)
+        val followup = entry.followup.reconcile(recorded)
+        if (!followup.isReceipt) return false
+        updateEntry(request) { it.copy(approval = ApprovalState.Idle, followup = followup) }
         return true
     }
 
@@ -622,20 +655,6 @@ class RemoteDeviceActionModel(
         return maxOf(now, mutable.value.evaluatedAt)
     }
 
-    private fun startFollowup(request: RemoteDeviceRequest, prompt: String) {
-        retained.launchExclusive(
-            key = request.key,
-            onStarted = {
-                updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
-                }
-            },
-            onFinally = { pruneInactive(request.key) },
-        ) {
-            sendFollowup(request, prompt, alreadyMarkedSending = true)
-        }
-    }
-
     private suspend fun sendFollowup(
         request: RemoteDeviceRequest,
         prompt: String,
@@ -648,8 +667,10 @@ class RemoteDeviceActionModel(
         }
         try {
             val delivery = continuation.send(request.threadId, request.actionId, prompt)
-            updateEntry(request) { it.copy(followup = delivery.toFollowupState()) }
-            if (delivery == FollowupDelivery.Sent) onContinuationAccepted(request.threadId)
+            val followup =
+                checkNotNull(mutable.value.entryFor(request)).followup.reconcile(delivery)
+            updateEntry(request) { it.copy(followup = followup) }
+            if (followup == FollowupState.Sent) onContinuationAccepted(request.threadId)
         } catch (failure: ApiFailure) {
             if (!publishRecorded(request)) {
                 updateEntry(request) { it.copy(followup = FollowupState.Failed) }
@@ -667,7 +688,8 @@ class RemoteDeviceActionModel(
                 if (
                     updated.approval == ApprovalState.Cancelled ||
                         updated.approval == ApprovalState.Unavailable ||
-                        updated.followup != FollowupState.Idle
+                        (updated.approval != ApprovalState.Submitting &&
+                            updated.followup != FollowupState.Idle)
                 ) {
                     updated.copy(chosenDuration = RemoteDeviceDuration.HOUR_1)
                 } else {

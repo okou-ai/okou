@@ -8,6 +8,7 @@ import ai.okou.android.remotedevices.runStep
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -229,6 +230,76 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         runStep { verification.release.complete(Unit) }
         assertNoWrites(fixture)
         assertEquals(FollowupState.Revoked, fixture.followup(request))
+    }
+
+    @Test
+    fun changingChatCannotForgetAReceiptDuringVerification() = runFixture { fixture ->
+        val card = serviceRequest()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val gate = fixture.startApproval(card)
+        fixture.recordHistory(delivery = FollowupDelivery.Revoked)
+        fixture.leaveChat()
+        assertEquals(RemoteDeviceDuration.ALWAYS, fixture.state(card).choice.duration)
+        fixture.model.deactivate(card)
+        runStep { gate.release.complete(Unit) }
+
+        assertNoWrites(fixture)
+        assertEquals(FollowupState.Revoked, fixture.followup(card))
+        assertEquals(1, fixture.directoryReads)
+        assertEquals(0, fixture.receiptCollectors)
+    }
+
+    @Test
+    fun changingChatAfterDispatchPreservesTheOutcomeWithoutAnotherFollowup() =
+        runFixture { fixture ->
+            val card = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+            fixture.setExecPolicy()
+            val response = SuspendGate()
+            fixture.beforeServiceGrant = { response.hold() }
+            fixture.activate(card)
+            fixture.allow(card)
+            assertTrue(response.started.isCompleted)
+            fixture.recordHistory(actionId = card.actionId)
+            fixture.recordHistory(actionId = card.actionId, delivery = FollowupDelivery.Rejected)
+            fixture.model.deactivate(card)
+            fixture.leaveChat()
+            assertEquals(Status.Approving, fixture.status(card))
+            runStep { response.release.complete(Unit) }
+
+            assertEquals(1, fixture.serviceGrants.size)
+            assertEquals(2, fixture.directoryReads)
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(FollowupState.Rejected, fixture.followup(card))
+            assertEquals(0, fixture.receiptCollectors)
+        }
+
+    @Test
+    fun lateSendCannotReplaceRevocationAfterLeavingAnApprovalOrContinue() = runTest {
+        for (alreadyGranted in listOf(false, true)) {
+            withFixture { fixture ->
+                val card = serviceRequest()
+                fixture.setExecPolicy(
+                    if (alreadyGranted) RemoteWireAction.ALLOW else RemoteWireAction.ASK,
+                )
+                val response = SuspendGate()
+                fixture.beforeSend = response::hold
+                fixture.activate(card)
+                if (alreadyGranted) fixture.continueAccess(card) else fixture.allow(card)
+                assertTrue(response.started.isCompleted)
+                fixture.recordHistory(delivery = FollowupDelivery.Revoked)
+                fixture.leaveChat()
+                fixture.model.deactivate(card)
+                runStep { response.release.complete(Unit) }
+
+                assertEquals(if (alreadyGranted) 0 else 1, fixture.serviceGrants.size)
+                assertEquals(1, fixture.sends.size)
+                assertEquals(FollowupState.Revoked, fixture.followup(card))
+                assertTrue(fixture.refreshedChats.isEmpty())
+                assertEquals(0, fixture.receiptCollectors)
+            }
+        }
     }
 
     private fun Fixture.goOfflineDuringVerification(): SuspendGate {

@@ -1331,6 +1331,14 @@ internal abstract class RemoteDeviceActionFixture {
             run()
         }
 
+        fun leaveChat() {
+            receipts.value = emptyMap()
+            run()
+        }
+
+        val receiptCollectors: Int
+            get() = receipts.subscriptionCount.value
+
         override fun recorded(threadId: String, actionId: String): Delivery? =
             receipts.value[threadId.lowercase(Locale.ROOT) to actionId.lowercase(Locale.ROOT)]
 
