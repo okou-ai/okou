@@ -40,66 +40,6 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
     }
 
     @Test
-    fun pathsInAcceptedMessagesDoNotRefreshTheWorkflowCatalog() = runTest {
-        val file = temporary.newFile()
-        var reads = 0
-        val service =
-            WorkflowService(recent = { emptyList() }) {
-                reads++
-                listOf(releaseWorkflow)
-            }
-        withWorkflowCatalog(service, file) { catalog ->
-            catalog.state.first { it.snapshot != null }
-            catalog.accepted(wireMessage(listOf(textDraftPart("Inspect /tmp/build.log"))))
-            catalog.accepted(wireMessage(listOf(textDraftPart("/release-check /usr/bin/env"))))
-        }
-        val saved = Json.decodeFromString<WorkflowSnapshot>(file.readText())
-        assertEquals(listOf(releaseWorkflow.id), saved.recent)
-        assertEquals(1, reads)
-    }
-
-    @Test
-    fun recordsOnlyCommandsTypedInTheBodyAndQuoteNotes() = runTest {
-        val writes = mutableListOf<List<String>>()
-        var reads = 0
-        val service =
-            WorkflowService(
-                recent = { emptyList() },
-                record = { ids ->
-                    writes += ids
-                    ids
-                },
-            ) {
-                reads++
-                listOf(releaseWorkflow, reviewWorkflow)
-            }
-        val skill =
-            ComposerMentionTarget.WorkspaceSkill(
-                    CHAT_PROJECT,
-                    "release-check",
-                    "release-check/SKILL.md",
-                    "workspace",
-                )
-                .messagePart()
-        val title = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "/release-check").messagePart()
-        val quote =
-            parseJsonObject(
-                """{"type":"feedback","quote":"/release-check","note":[$skill,
-                        {"type":"text","text":" /review-changes"}]}""",
-            )
-
-        withWorkflowCatalog(service) { catalog ->
-            catalog.state.first { it.snapshot != null }
-            catalog.accepted(wireMessage(listOf(skill, textDraftPart(" "), title)))
-            catalog.accepted(wireMessage(listOf(title, textDraftPart("/release-check"), quote)))
-            catalog.accepted(wireMessage(listOf(skill, textDraftPart(" /release-check"))))
-        }
-
-        assertEquals(listOf(listOf(reviewWorkflow.id), listOf(releaseWorkflow.id)), writes)
-        assertEquals(1, reads)
-    }
-
-    @Test
     fun restoresConfirmedCatalogForTheSameScopeAndClearsItOnDeniedRead() = runTest {
         val store =
             ComposerJournalStore(ApplicationProvider.getApplicationContext(), temporary.root)

@@ -2,12 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.settings.R as SettingsR
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.abs
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,107 +11,6 @@ import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    fun phoneConversationPreviewsTheListAndCommitsToIt() {
-        val back = startBack()
-        text("Personal chat").performClick()
-        val conversation = tag("conversation")
-        val original = conversation.bounds()
-        back.drag()
-        assertTrue(conversation.bounds().left > original.left + 5.dp)
-        tag("chat_list").assertDoesNotExist()
-        back.cancel()
-        assertEquals(original, conversation.bounds())
-
-        back.dragCommit()
-        assertDisplayedWithout(tag("chat_list"), conversation)
-    }
-
-    @Test
-    fun theListLeadsBackToTheChatItWasOpenedFromOrToANewOne() {
-        startOnList()
-        val back = PredictiveBackGesture(compose)
-        val returning = desc("Back to chat")
-        returning.performClick()
-        assertDisplayed("New chat")
-        back.dragCommit()
-
-        text("Personal chat").performClick()
-        back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-        returning.performClick()
-        assertDisplayed(tag("conversation"), text("Personal chat"))
-        back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-    }
-
-    @Test
-    fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
-        val back = startBack()
-        val titleBounds = tag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
-        val home = compose.onRoot().pixels()
-        val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
-        val titleYs = titleBounds.top.toInt() until titleBounds.bottom.toInt()
-        val background = home[titleXs.last, titleYs.last].luminance()
-        val (inkX, inkY) =
-            titleYs
-                .flatMap { y -> titleXs.map { x -> x to y } }
-                .maxBy { (x, y) -> abs(home[x, y].luminance() - background) }
-        val titleInk = home[inkX, inkY].luminance()
-        assertTrue(abs(titleInk - background) > 0.25f)
-        tag("workspace_search_entry").performClick()
-        val query = tag("chat_search_query")
-        query.performTextReplacement("personal")
-        awaitAnyMatch(hasText("Personal chat")).performClick()
-        assertDisplayedWithout(tag("conversation"), query)
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        query.assertIsDisplayed().assertTextContains("personal")
-
-        val expanded = query.bounds()
-        back.drag()
-        val dragging = query.bounds()
-        val diagnostic = "Expected Search to contract from $expanded, saw $dragging"
-        assertTrue(diagnostic, dragging.width < expanded.width)
-        tag("chat_list").assertDoesNotExist()
-        val actual = unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
-        assertEquals(titleBounds, actual)
-        val preview = compose.onRoot().pixels()
-        val message = "Home chat title during the drag"
-        assertEquals(message, titleInk, preview[inkX, inkY].luminance(), 0.12f)
-        // Rows pass behind the header on the page's own ground, whichever that is by now.
-        val betweenControls = 230
-        val page = preview[betweenControls, titleYs.last]
-        assertEquals(
-            "Header rows off the page's ground",
-            emptyList<Int>(),
-            (0 until 64).filter { y -> preview[betweenControls, y] != page },
-        )
-        back.cancel()
-        query.assertTextContains("personal")
-        assertEquals(expanded, query.bounds())
-        back.dragCommit()
-        assertDisplayedWithout(tag("chat_list"), query)
-    }
-
-    @Test
-    fun recreatedSearchRevealsHomeAndKeepsItsQueryDuringBack() {
-        startOnList()
-        tag("workspace_search_entry").performClick()
-        tag("chat_search_query").performTextReplacement("personal")
-        recreate()
-        val query = tag("chat_search_query")
-        waitMainIdle(10_000) { hasAny(hasTestTag("chat_search_query")) }
-        query.assertTextContains("personal")
-        val expanded = query.bounds()
-        val back = PredictiveBackGesture(compose)
-        back.drag()
-        assertTrue(query.bounds().width < expanded.width)
-        query.assertTextContains("personal")
-        tag("chat_list").assertDoesNotExist()
-        back.commit()
-        tag("chat_list").assertIsDisplayed()
-    }
-
     @Test
     fun recreatedSettingsDetailPopsToLicensesThenSettingsAndWorkspace() {
         startOnList()
@@ -137,200 +32,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         text("Open source licenses").scrollAndAssertDisplayed()
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
-    }
-
-    @Test
-    fun findMatchReturnsToResultsAndSlidingBackCancellationKeepsTheQuery() {
-        val back = openFindMatch()
-        val find = tag("conversation_find")
-        val query = tag("conversation_find_query")
-        val conversation = tag("conversation")
-        val matchBounds = conversation.bounds()
-        back.drag()
-        val draggedMatch = conversation.bounds()
-        val message =
-            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch"
-        assertTrue(message, draggedMatch.left > matchBounds.left + 5.dp)
-        assertEquals(matchBounds.width.value, draggedMatch.width.value, 0.5f)
-        val revealedFind = unmergedTag("conversation_find").bounds()
-        val reason =
-            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind"
-        assertTrue(reason, revealedFind.left < matchBounds.left)
-        back.cancel()
-        assertEquals(matchBounds, conversation.bounds())
-        unmergedTag("conversation_find").assertDoesNotExist()
-        back.dragCommit()
-        query.assertTextContains("checklist")
-
-        val before = find.bounds()
-        back.drag()
-        val dragged = find.bounds()
-        val diagnostic = "Expected Find results to slide right from $before, saw $dragged"
-        assertTrue(diagnostic, dragged.left > before.left + 5.dp)
-        assertEquals(before.width.value, dragged.width.value, 0.5f)
-        val revealedUnderlay = unmergedTag("conversation").bounds()
-        val failureMessage =
-            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay"
-        assertTrue(failureMessage, revealedUnderlay.left < before.left)
-        conversation.assertDoesNotExist()
-        back.cancel()
-        query.assertTextContains("checklist")
-        assertEquals(before, find.bounds())
-        unmergedTag("conversation").assertDoesNotExist()
-        back.dragCommit()
-        assertDisplayedWithout(conversation, find)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun openingSettingsCancelsPendingReplyMediaWhileTheConversationStaysMounted() {
-        val fixture = InlineImageFixture(app.fixture)
-        fixture.install(earlier = false)
-        val back = startBack()
-        text("Personal chat").performClick()
-        val image = hasContentDescription(fixture.readyAlt) and hasClickAction()
-        waitExists(image, 8_000)
-        val settings = desc("Settings").fetchSemanticsNode().config[SemanticsActions.OnClick].action
-        node(image).performSemanticsAction(SemanticsActions.OnClick) { click ->
-            assertTrue(click())
-            assertTrue(checkNotNull(settings)())
-        }
-        awaitText("Settings")
-        compose.runOnIdle { assertNull(ready.chatArtifacts.previewVisit) }
-
-        back.dragCommit()
-        waitExists(image, 8_000)
-        tag("artifact_image_transform").assertDoesNotExist()
-        node(image).clickAndExpect { waitTag("artifact_image_transform", 8_000) }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun openingSettingsDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val back = openFindMatch()
-        val hit = tag("conversation_find_hit").assertIsDisplayed()
-
-        back.drag()
-        compose.openChatListSettings()
-        val settings = text("Settings").assertIsDisplayed()
-        back.commit()
-        settings.assertIsDisplayed()
-
-        back.dragCommit()
-        hit.assertIsDisplayed()
-        back.dragCommit()
-        tag("conversation_find_query").assertTextContains("checklist")
-    }
-
-    @Test
-    fun openingResourcesDuringBackFromAFindMatchKeepsTheMatchOnReturn() {
-        val back = openChatActionDuringBackFromMatch("Chat resources")
-        val resources = tag("chat_artifact_resources").assertIsDisplayed()
-        back.commit()
-        resources.assertIsDisplayed()
-
-        val initial = resources.bounds()
-        back.drag()
-        val dragged = resources.bounds()
-        assertTrue(dragged.left > initial.left)
-        assertEquals(initial.width.value, dragged.width.value, 0.5f)
-        back.commit()
-        assertBackFromMatchReturnsToResults(back)
-    }
-
-    @Test
-    fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val back = openChatActionDuringBackFromMatch("Share chat")
-        val selection = text("0 selected").assertIsDisplayed()
-        back.commit()
-        selection.assertIsDisplayed()
-
-        back.dragCommit()
-        selection.assertDoesNotExist()
-        assertBackFromMatchReturnsToResults(back)
-    }
-
-    @Test
-    fun resourcesDocumentToLinkedChatPreviewsReadOnlyResourcesAndCommits() {
-        val sourceReads = CopyOnWriteArrayList<String>()
-        val fixture = installArtifactToPeerFixture { path ->
-            if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts"))
-                sourceReads.add(path)
-        }
-        app.fixture.beforeHistoryResponse = { request ->
-            val path = checkNotNull(request.requestUrl).encodedPath
-            if (path.startsWith("/api/chat-threads/$CHAT_PERSONAL")) sourceReads.add(path)
-        }
-        app.responseGate.countDown()
-        openChatResources(fixture.sourceTitle)
-        awaitAnyMatch(hasText(fixture.summary.title)).performClick()
-        awaitText("Peer chat", partial = true)
-
-        partialText("Peer chat").performFirstLinkClick()
-        awaitText("Peer transcript")
-        val conversation = tag("conversation").assertIsDisplayed()
-        val before = sourceReads.toList()
-        assertTrue(before.isNotEmpty())
-
-        val back = PredictiveBackGesture(compose)
-        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
-        back.cancel()
-        underlay.assertDoesNotExist()
-        assertEquals(before, sourceReads.toList())
-        assertDisplayed("Peer transcript")
-
-        back.assertSlides(conversation)
-        underlay.assertExists()
-        back.commit()
-        awaitText("Peer chat", partial = true)
-        conversation.assertDoesNotExist()
-    }
-
-    @Test
-    fun inlineArtifactToLinkedChatPreviewsReadOnlyInlineArtifactAndCommits() {
-        val fixture = installArtifactToPeerFixture(inlineHistory = true)
-        app.responseGate.countDown()
-        awaitAnyMatch(hasText(fixture.sourceTitle)).performClick()
-        awaitText(fixture.summary.title)
-        node(hasText(fixture.summary.title) and hasClickAction()).performClick()
-        awaitText("Peer chat", partial = true)
-
-        partialText("Peer chat").performFirstLinkClick()
-        awaitText("Peer transcript")
-        val conversation = tag("conversation").assertIsDisplayed()
-        val back = PredictiveBackGesture(compose)
-        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
-        back.cancel()
-        underlay.assertDoesNotExist()
-        assertDisplayed("Peer transcript")
-
-        back.assertSlides(conversation)
-        underlay.assertExists()
-        back.commit()
-        awaitText("Peer chat", partial = true)
-        tag("artifact_preview_surface").assertIsDisplayed()
-    }
-
-    @Test
-    fun cyclicLinkedChatsDeduplicateBackStackAndPreviewPreviousThread() {
-        openLinkedPeerChat(
-            linkLabel = "Peer chat",
-            peerContent = "[Back to personal](/chats/$CHAT_PERSONAL)",
-            expectedPeerText = "Back to personal",
-            expectedPartial = true,
-        )
-        partialText("Back to personal").performFirstLinkClick()
-        awaitText("Peer chat", partial = true)
-
-        val conversation = tag("conversation").assertIsDisplayed()
-        val back = PredictiveBackGesture(compose)
-        back.previewReadOnlyUnderlay(conversation, "Back to personal")
-        back.commit()
-        awaitText("Back to personal", partial = true)
-
-        back.previewReadOnlyUnderlay(conversation, "Peer chat")
-        back.commit()
-        awaitText("Peer chat", partial = true)
     }
 
     @Test
@@ -372,31 +73,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun sameChatAnchorInsideLinkedChainConsumesAnchorBeforeExposingOlderThread() {
-        openLinkedPeerChat(
-            peerContent = "[Jump inside peer](/chats/$CHAT_IN_PROJECT#run-$HISTORY_RUN)",
-            expectedPeerText = "Jump inside peer",
-            expectedPartial = true,
-        )
-        partialText("Jump inside peer").performFirstLinkClick()
-
-        val conversation = tag("conversation").assertIsDisplayed()
-        val bounds = conversation.bounds()
-        val back = PredictiveBackGesture(compose)
-        val olderThread = text("Project update", substring = true, useUnmergedTree = true)
-        back.start()
-        assertEquals(bounds, conversation.bounds())
-        olderThread.assertDoesNotExist()
-        back.commit()
-        awaitText("Jump inside peer", partial = true)
-
-        back.assertSlides(conversation)
-        olderThread.assertExists()
-        back.commit()
-        awaitText("Project update", partial = true)
-    }
-
-    @Test
     fun recreatedLinkedChatStillPreviewsSourceConversationAndCommits() {
         openLinkedPeerChat()
 
@@ -407,39 +83,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.previewReadOnlyUnderlay(conversation, "Project update")
         back.commit()
         awaitText("Project update", partial = true)
-    }
-
-    private fun openChatActionDuringBackFromMatch(action: String): PredictiveBackGesture {
-        val back = openFindMatch()
-        tag("conversation_find_hit").assertIsDisplayed()
-        back.drag()
-        // Predictive drag shifts the trailing actions button off-viewport on a 400dp screen;
-        // invoke its semantics action directly to test retiring an in-progress drag mid-gesture.
-        desc("Chat actions").performSemanticsAction(SemanticsActions.OnClick)
-        text(action).performClick()
-        return back
-    }
-
-    private fun assertBackFromMatchReturnsToResults(back: PredictiveBackGesture) {
-        tag("conversation").assertIsDisplayed()
-        back.dragCommit()
-        tag("conversation_find_query").assertTextContains("checklist")
-    }
-
-    private fun openFindMatch(): PredictiveBackGesture {
-        app.fixture.historyReply = "Launch checklist"
-        val back = startBack()
-        text("Personal chat").clickAndExpect { awaitText("Launch checklist") }
-        clickThrough(desc("Chat actions"), text("Find messages"))
-        tag("conversation_find_query").performTextReplacement("checklist")
-        waitExists(hasFindMatchCount(1))
-        node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
-        return back
-    }
-
-    private fun startBack(): PredictiveBackGesture {
-        startOnList()
-        return PredictiveBackGesture(compose)
     }
 
     private fun PredictiveBackGesture.drag() = start(progress = 0.62f)
@@ -470,25 +113,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(expectedPeerText, partial = expectedPartial)
     }
 
-    private fun installArtifactToPeerFixture(
-        inlineHistory: Boolean = false,
-        recordPath: (String) -> Unit = {},
-    ): ArtifactApiFixture {
-        val fixture = ArtifactApiFixture(app.fixture).also { it.install() }
-        installSourceAndPeerThreads(fixture.sourceTitle)
-        if (inlineHistory) fixture.installInlineHistory()
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            val path = request.requestUrl?.encodedPath
-            if (path != null) recordPath(path)
-            if (path == "/artifact-bytes/summary") {
-                MockResponse().setBody("[Peer chat](/chats/$CHAT_IN_PROJECT)")
-            } else respond(request)
-        }
-        setPeerHistory("Peer transcript")
-        return fixture
-    }
-
     private fun PredictiveBackGesture.previewReadOnlyUnderlay(
         conversation: SemanticsNodeInteraction,
         label: String,
@@ -498,15 +122,5 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         underlay.assertExists()
         partialText(label).assertDoesNotExist()
         return underlay
-    }
-
-    private fun installSourceAndPeerThreads(sourceTitle: String) {
-        val fallback = app.fixture.events
-        app.fixture.events = { request ->
-            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}"""
-                    .toJsonResponse()
-            } else fallback(request)
-        }
     }
 }

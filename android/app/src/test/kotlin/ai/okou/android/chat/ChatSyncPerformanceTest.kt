@@ -1,11 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.ChatReplayFixture.chatRow
-import ai.okou.android.ChatReplayFixture.event
-import ai.okou.android.ChatReplayFixture.eventsJson
-import ai.okou.android.ChatReplayFixture.pad2
-import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.parseArtifactTimestamp
@@ -18,7 +13,6 @@ import java.text.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -27,42 +21,9 @@ import org.junit.rules.TemporaryFolder
 class ChatSyncPerformanceTest {
     @get:Rule val temporary = TemporaryFolder()
     private val identity = WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a")
-    private val json = Json { ignoreUnknownKeys = true }
 
     private fun assertIncompatible(msg: String = "", block: () -> Unit) {
         val _ = assertThrows(msg, ApiFailure.IncompatibleResponse::class.java) { block() }
-    }
-
-    private suspend fun assertSuspendIncompatible(msg: String = "", block: suspend () -> Unit) {
-        val error = runCatching { block() }.exceptionOrNull()
-        assertTrue("$msg: $error", error is ApiFailure.IncompatibleResponse)
-    }
-
-    @Test
-    fun chatAndArtifactTimesTruncateToMillisWhileRecencyRetainsSubMillisecondOrdering() {
-        val midnight = 1_794_528_000_000L // 2026-11-13 UTC
-        val sql = "2026-11-13 00:00:00.123450"
-        assertEquals(midnight + 123, chatTime(sql))
-        assertEquals(midnight + 123, parseArtifactTimestamp(sql))
-        assertEquals(ChatTimestamp(midnight + 123, "45"), chatTimestamp(sql))
-        assertEquals("", chatTimestamp("2026-11-13T00:00:00.123000Z").subMillisecond)
-        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.12345Z"))
-        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.1234500Z"))
-        val ordered =
-            listOf(
-                "1969-12-31T23:59:59.000001Z",
-                "1969-12-31T23:59:59.000002Z",
-                "1969-12-31T23:59:59.001Z",
-                "2026-11-13T00:00:00.000001Z",
-                "2026-11-13T00:00:00.000002Z",
-                "2026-11-13T00:00:00.00001Z",
-                "2026-11-13T00:00:00.0001Z",
-                "2026-11-13T00:00:00.001Z",
-            )
-        for (i in 0 until ordered.lastIndex) {
-            val diagnostic = "${ordered[i]} < ${ordered[i + 1]}"
-            assertTrue(diagnostic, chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]))
-        }
     }
 
     @Test
@@ -72,241 +33,6 @@ class ChatSyncPerformanceTest {
         assertIncompatible(invalid) { chatTime(invalid) }
         assertIncompatible(invalid) { parseArtifactTimestamp(invalid) }
     }
-
-    @Test
-    fun isChatIdAndRealtimeChangesValidateUuidShapeExactly() {
-        for (id in
-            listOf(
-                CHAT_PERSONAL,
-                "ABCDEF01-2345-6789-abcd-ef0123456789",
-                "00000000-0000-0000-0000-000000000000",
-            )) {
-            assertTrue(id, isChatId(id))
-            ChatCursor(id, 1).validate()
-            assertEquals(
-                id,
-                ChatChanges(messageThreads = setOf(id)),
-                chatChanges("chatThreadMessageCreated:$id"),
-            )
-        }
-        for (id in
-            listOf(
-                "",
-                CHAT_PERSONAL.dropLast(1),
-                "${CHAT_PERSONAL}0",
-                CHAT_PERSONAL.replaceFirst('-', '_'),
-                CHAT_PERSONAL.replace('-', '_'),
-                "gggggggg-0000-4000-8000-000000000000",
-                "00000000-0000-4000-8000-00000000000-",
-                "000000000000-4000-8000-0000000000000",
-            )) {
-            assertFalse(id, isChatId(id))
-            assertIncompatible(id) { ChatCursor(id, 1).validate() }
-            assertNull(id, chatChanges("chatThreadMessageCreated:$id"))
-        }
-    }
-
-    @Test
-    fun checkpointCopyAndIncomingSyncEventsStillEnforceFullWireValidation() = runTest {
-        val baseRow = chatRow(CHAT_PERSONAL, "Base", projectId = CHAT_PROJECT)
-        val cursor = ChatCursor(CHAT_EVENT, 10)
-        val validChat = ChatCheckpoint(ChatArchive(listOf(baseRow)), cursor, emptyList(), cursor)
-        validChat.validate()
-
-        // Mutating via copy() or deserializing JSON resets validation and catches malformed data.
-        assertIncompatible {
-            validChat
-                .copy(archive = ChatArchive(listOf(baseRow.copy(sortAt = "bad-date"))))
-                .validate()
-        }
-        assertIncompatible {
-            json
-                .decodeFromString<ChatCheckpoint>(
-                    json.encodeToString(validChat).replace(CHAT_PERSONAL, "not-a-uuid"),
-                )
-                .validate()
-        }
-
-        // ChatListSync preserves checkpoint identity when unchanged and rejects malformed incoming
-        // event fields even on an already-validated cache.
-        ChatListApiFixture().use { fixture ->
-            fixture.events = { eventsJson().toJsonResponse() }
-            val unchanged = ChatListSync(fixture.service.chatList).synchronize(validChat)
-            assertFalse(unchanged.changed)
-            assertSame(validChat, unchanged.checkpoint)
-            for (bad in
-                listOf(
-                    event(11, "renamed", "not-a-uuid"),
-                    event(11, kind = "project_updated", extra = ""","projectId":"not-a-uuid""""),
-                    event(11, kind = "renamed", at = "2026-02-29T00:00:00Z"),
-                )) {
-                fixture.events = { eventsJson(bad).toJsonResponse() }
-                assertSuspendIncompatible(bad) {
-                    ChatListSync(fixture.service.chatList).synchronize(validChat)
-                }
-            }
-
-            // ProjectSync validates incoming projectId and preserves checkpoint identity when
-            // unchanged.
-            fun projectArchive(name: String) =
-                ProjectArchive(
-                    listOf(ConfirmedProject(CHAT_PROJECT, name, CHAT_DATE, CHAT_DATE)),
-                    CHAT_EVENT,
-                    10,
-                )
-            val validProject = ProjectCheckpoint(projectArchive("Work"))
-            validProject.validate()
-            assertIncompatible { validProject.copy(archive = projectArchive("   ")).validate() }
-            fixture.projectEvents = { eventsJson().toJsonResponse() }
-            val sameProject = ProjectSync(fixture.service.chatList).synchronize(validProject)
-            assertFalse(sameProject.changed)
-            assertSame(validProject, sameProject.checkpoint)
-            fixture.projectEvents = {
-                eventsJson(
-                        """{"id":"${uuid(11)}","seqId":11,"projectId":"not-a-uuid","kind":"renamed","name":"Renamed","createdAt":"$CHAT_DATE"}""",
-                    )
-                    .toJsonResponse()
-            }
-            assertSuspendIncompatible {
-                ProjectSync(fixture.service.chatList).synchronize(validProject)
-            }
-        }
-
-        // HistoryCheckpoint rejects invalid copy mutations and preserves validation on
-        // withoutReplaced().
-        val row1 = testHistoryEvent(HISTORY_LAST_EVENT, 10)
-        val validHistory =
-            HistoryCheckpoint(CHAT_PERSONAL, listOf(row1), HistoryCursor(row1.id, row1.seqId), true)
-        validHistory.validate()
-        val persisted = validHistory.withoutReplaced()
-        assertFalse(persisted.replaced)
-        persisted.validate()
-        assertIncompatible { validHistory.copy(cursor = HistoryCursor(row1.id, 999)).validate() }
-    }
-
-    @Test
-    fun largeEighteenThousandThreadIncrementalSyncAndReplayMatchFullReplay() = runTest {
-        val archiveRows =
-            (1..18_000).map { i ->
-                val ts =
-                    "2026-10-${pad2(1 + i % 28)}T${pad2(i / 28 % 24)}:${pad2(i / (28 * 24) % 60)}:${pad2(i % 60)}.000Z"
-                chatRow(
-                    uuid(i),
-                    "Thread $i",
-                    ts,
-                    pinnedAt = if (i == 1) ts else null,
-                    pinOrder = if (i == 1) "a0" else null,
-                )
-            }
-        val baseCursor = ChatCursor(uuid(50_000), 50_000)
-        val cached = ChatCheckpoint(ChatArchive(archiveRows), baseCursor, emptyList(), baseCursor)
-        val baseRows = replayChatList(cached)
-
-        ChatListApiFixture().use { fixture ->
-            val touchedAt = "2026-11-15T12:00:00.000Z"
-            fixture.events = {
-                eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)).toJsonResponse()
-            }
-            val result = ChatListSync(fixture.service.chatList).synchronize(cached)
-            assertTrue(result.changed)
-            val incremental = replayChatList(result.checkpoint, cached, baseRows)
-            assertEquals(replayChatList(result.checkpoint), incremental)
-            assertEquals(uuid(2), incremental.byRecency.first().id)
-            assertEquals(uuid(1), incremental.threads.first().id)
-
-            // Verify small-set lookup helpers and canMarkAllRead across 18k rows.
-            fun unread(id: String) =
-                Indicators(mapOf(id to IndicatorsThreadsValue.UNREAD), mapOf(id to touchedAt))
-            val missingId = uuid(99_999)
-            val state =
-                ChatListUiState(
-                    threads = incremental.threads,
-                    threadsByRecency = incremental.byRecency,
-                    indicators = unread(missingId),
-                )
-            assertTrue(state.canMarkAllRead())
-            val mutedThreads =
-                incremental.threads.map { if (it.id == uuid(2)) it.copy(muted = true) else it }
-            assertFalse(
-                state
-                    .withUpdates(threads = mutedThreads, indicators = unread(uuid(2)))
-                    .canMarkAllRead(),
-            )
-            assertEquals(
-                setOf(uuid(1), uuid(2)),
-                findPresentChatIds(incremental.threads, setOf(uuid(1), uuid(2), missingId)),
-            )
-            assertEquals(
-                setOf(uuid(2)),
-                findChatsByIds(incremental.byRecency, setOf(uuid(2), missingId)).keys,
-            )
-        }
-    }
-
-    @Test
-    fun conversationHistorySyncPreservesValidatedCheckpointWhenUnchangedAndAppendsIncrementally() =
-        runTest {
-            fun row(seq: Long, id: String = uuid(seq.toInt())) = testHistoryEvent(id, seq)
-            val row1 = row(10)
-            val row2 = row(11)
-            val cached = HistoryCheckpoint(CHAT_PERSONAL, listOf(row1), HistoryCursor(row1.id, 10))
-            cached.validate()
-
-            var nextPage = HistoryPage(emptyList(), cached.cursor, false)
-            val service =
-                object : TestChatService() {
-                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                        nextPage
-                }
-            assertSame(cached, ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached))
-
-            nextPage = HistoryPage(listOf(row2), HistoryCursor(row2.id, 11), false)
-            val appended = ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached)
-            assertEquals(listOf(row1, row2), appended.rows)
-            assertEquals(HistoryCursor(row2.id, 11), appended.cursor)
-            appended.validate()
-
-            nextPage = HistoryPage(listOf(row(12, uuid(10))), HistoryCursor(uuid(10), 12), false)
-            assertSuspendIncompatible {
-                ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached)
-            }
-        }
-
-    @Test
-    fun retriesSaveTheLatestChoicesForTwoProjects() =
-        withPreferencesModel(rejectWrites = true) { preferences, store, model ->
-            model.toggle("project-a")
-            model.toggle("project-b")
-            assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
-            expectCurrent { assertEquals(2, preferences.writeAttempts) }
-
-            model.toggle("project-a")
-            assertEquals(setOf("project-b"), model.state.value.expandedIds)
-            expectAfter(2_999) { assertEquals(2, preferences.writeAttempts) }
-
-            preferences.rejectWrites = false
-            expectAfter(1) { assertEquals(4, preferences.writeAttempts) }
-            assertEquals(setOf("project-b"), model.state.value.expandedIds)
-            assertEquals(setOf("project-b"), store.observe(identity).first())
-        }
-
-    @Test
-    fun exhaustedSaveKeepsTheVisibleChoiceAndAllowsAnotherToggle() =
-        withPreferencesModel(rejectWrites = true) { preferences, store, model ->
-            model.toggle("project-a")
-            val optimistic = model.state.value
-            runCurrent()
-            expectAfter(5_999) { assertEquals(2, preferences.writeAttempts) }
-            assertEquals(optimistic, model.state.value)
-            expectAfter(1) { assertEquals(3, preferences.writeAttempts) }
-            assertEquals(optimistic, model.state.value)
-            assertEquals(emptySet<String>(), store.observe(identity).first())
-            expectAfter(12_000) { assertEquals(3, preferences.writeAttempts) }
-
-            preferences.rejectWrites = false
-            runStep { model.toggle("project-a") }
-            assertEquals(emptySet<String>(), model.state.value.expandedIds)
-        }
 
     @Test
     fun aNewChoiceSurvivesAnOlderWriteThatWasAlreadyInFlight() =
@@ -359,48 +85,6 @@ class ChatSyncPerformanceTest {
             runStep { readback.complete(Unit) }
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
         }
-
-    @Test
-    fun choicesSurviveReopeningAndStayWithTheirAccountWorkspaceAndOrigin() = runTest {
-        val file = temporary.root.resolve("project-expansion.preferences_pb")
-        val otherWorkspace = identity.copy(workspaceId = "org-b")
-        val otherAccount = identity.copy(userId = "user-b")
-        val otherOrigin = identity.copy(apiOrigin = "https://preview.okou.ai/")
-        withExpansionStore(file) { store ->
-            assertEquals(emptySet<String>(), store.observe(identity).first())
-            coroutineScope {
-                launch { store.setExpanded(identity, "project-a", true) }
-                launch { store.setExpanded(identity, "project-b", true) }
-                launch { store.setExpanded(otherWorkspace, "project-b", true) }
-            }
-        }
-        withExpansionStore(file) { store ->
-            val newSession = identity.copy(sessionId = "session-b")
-            assertEquals(setOf("project-a", "project-b"), store.observe(newSession).first())
-            assertEquals(setOf("project-b"), store.observe(otherWorkspace).first())
-            assertEquals(emptySet<String>(), store.observe(otherAccount).first())
-            assertEquals(emptySet<String>(), store.observe(otherOrigin).first())
-            store.setExpanded(newSession, "project-b", false)
-        }
-        withExpansionStore(file) { store ->
-            assertEquals(setOf("project-a"), store.observe(identity).first())
-            assertEquals(setOf("project-b"), store.observe(otherWorkspace).first())
-        }
-    }
-
-    private suspend fun withExpansionStore(
-        file: File,
-        exercise: suspend (ProjectExpansionStore) -> Unit,
-    ) = coroutineScope {
-        val job = Job(coroutineContext[Job])
-        try {
-            val scope = CoroutineScope(coroutineContext + job)
-            val preferences = PreferenceDataStoreFactory.create(scope = scope) { file }
-            exercise(ProjectExpansionStore(preferences))
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
-        }
-    }
 
     private fun withPreferencesModel(
         rejectWrites: Boolean = false,

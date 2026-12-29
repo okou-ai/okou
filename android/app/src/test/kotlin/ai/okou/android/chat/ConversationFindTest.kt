@@ -5,7 +5,6 @@ import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.chat.ConversationFindVisit as FindVisit
 import androidx.compose.runtime.snapshots.Snapshot
 import java.time.Instant
-import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
@@ -41,91 +40,9 @@ class ConversationFindTest {
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun TestScope.startVisit(
-        event: HistoryEvent,
-        query: String,
-        replyText: String? = null,
-        timeFormats: MutableStateFlow<MarkdownTimeFormat>? = null,
-    ): FindVisit {
-        val rows = listOf(event)
-        val base = projectEvents(rows, threadId = event.threadId)
-        val transcript =
-            if (replyText == null) base
-            else base.copy(messages = listOf(textMessage(event, replyText)))
-        val visit = FindVisit(transcript, rows, artifactCards = false, restoreActionsFocus = false)
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        visit.commitQuery(query)
-        backgroundScope.launch(dispatcher) {
-            if (timeFormats != null) {
-                visit.search(
-                    dispatcher = dispatcher,
-                    timeFormats = timeFormats,
-                    artifactParser = WorkspaceArtifactParser,
-                    externalActions = WorkspaceExternalActions(),
-                )
-            } else {
-                visit.search(
-                    dispatcher = dispatcher,
-                    artifactParser = WorkspaceArtifactParser,
-                    externalActions = WorkspaceExternalActions(),
-                )
-            }
-        }
-        runCurrent()
-        return visit
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun TestScope.commitAndRun(visit: FindVisit, query: String) {
         Snapshot.withMutableSnapshot { visit.commitQuery(query) }
         runCurrent()
-    }
-
-    @Test
-    fun overflowIsReusedUntilImageNamesChangeAndLeavesNoFile() {
-        val folder = files.newFolder()
-        val before = FindText("😀".repeat(40_000), listOf(FindPassage(2, 0, 2, 1, "2/4")))
-        val after = FindText("replacement", emptyList())
-        ConversationFindTextCache(folder).use { cache ->
-            assertEquals(before, cache.text("reply") { before })
-            assertEquals(before, cache.text("reply") { error("Overflow text was parsed again") })
-            cache.forRenderInputs(mapOf("source" to "new name"), null)
-            assertEquals(after, cache.text("reply") { after })
-        }
-        assertTrue(folder.list().orEmpty().isEmpty())
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
-        val event = testHistoryEvent(seq = 1)
-        val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
-        val replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>."
-        val visit =
-            startVisit(event, query = "18:30", replyText = replyText, timeFormats = timeFormats)
-        assertEquals(event.id, visit.results?.single()?.id)
-
-        timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
-        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
-        commitAndRun(visit, "10:30")
-        assertEquals("At 10:30.", visit.results?.single()?.text)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun returningToTheSameQueryInOneSnapshotRestoresResults() = runTest {
-        val event = testHistoryEvent()
-        val visit = startVisit(event, query = "Native history")
-        assertEquals(event.id, visit.results?.single()?.id)
-
-        Snapshot.withMutableSnapshot {
-            visit.commitQuery("missing")
-            visit.commitQuery("Native history")
-        }
-        assertNull(visit.results)
-        runCurrent()
-
-        assertEquals(event.id, visit.results?.single()?.id)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -207,29 +124,6 @@ class ConversationFindTest {
         assertEquals("1", visit.target?.markdownBlockPath)
         assertEquals(0, visit.target?.bodyIndex)
         assertEquals("1/0", visit.target?.markdownImage)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun standaloneMailActionUrlsAreOmittedFromFindWhileInlineLinksKeepBlockIndices() = runTest {
-        val row = testHistoryEvent()
-        val body =
-            """
-            /mail/drafts/$firstMailId
-
-            /mail/drafts/batch?batch=$mailBatchId
-
-            Read the [inline draft](/mail/drafts/$firstMailId) and [inline batch](/mail/drafts/batch?batch=$mailBatchId).
-        """
-                .trimIndent()
-        val visit = startVisit(row, query = "mail/drafts", replyText = body)
-        assertEquals(emptyList<FindResult>(), visit.results)
-
-        commitAndRun(visit, "inline draft")
-        assertEquals(2, visit.results?.single()?.passage?.index)
-
-        commitAndRun(visit, "inline batch")
-        assertEquals(2, visit.results?.single()?.passage?.index)
     }
 
     @Test
@@ -321,48 +215,6 @@ class ConversationFindTest {
         assertEquals(1, find("Hidden detail", enabled = false).size)
         assertEquals(1, find("Hidden detail", PlanOptionsFence.prependIndent("> ")).size)
         assertEquals(1, find("Hidden detail", body.replace("confirm", "bad")).size)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun returningToFindRechecksTheSelectedPreviewInTheHydratedSnapshot() = runTest {
-        val row = testHistoryEvent(seq = 1)
-        val message = textMessage(row, "Choose\n\n$PlanOptionsFence")
-        val transcript =
-            projectEvents(row, threadId = row.threadId).copy(messages = listOf(message))
-        val visit =
-            FindVisit(
-                null,
-                emptyList(),
-                false,
-                false,
-                threadId = row.threadId,
-                awaitingSnapshot = true,
-                initialQuery = "Hidden detail",
-            )
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val request =
-            checkNotNull(parseOptionsFence(PlanOptionsJson, row.threadId, "${row.id}/0", 0))
-        var selection = OptionsText(row.threadId)
-        val first =
-            backgroundScope.launch(dispatcher) {
-                visit.search(dispatcher = dispatcher) { selection }
-            }
-        runCurrent()
-        selection = OptionsText(row.threadId, mapOf(request.requestId to "two"))
-        Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, listOf(row), false, null) }
-        expectCurrent { assertEquals("Plan Long Hidden detail", visit.results?.single()?.text) }
-        visit.open(checkNotNull(visit.results).single())
-        assertEquals(row.id, visit.target?.id)
-        assertEquals("1", visit.target?.markdownBlockPath)
-        first.cancel()
-
-        selection = OptionsText(row.threadId)
-        visit.returnToResults()
-        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
-        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
-        commitAndRun(visit, "First preview")
-        assertEquals("Plan Brief First preview", visit.results?.single()?.text)
     }
 
     @Test

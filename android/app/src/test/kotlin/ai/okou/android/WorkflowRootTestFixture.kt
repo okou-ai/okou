@@ -1,12 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
-import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.SemanticsMatcher as Matcher
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -125,11 +122,6 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         compose.runOnIdle { repository.refresh() }
     }
 
-    protected fun fillerGithubRules(count: Int): List<String> =
-        List(count) { index ->
-            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
-        }
-
     protected fun scrollToRule(id: String) {
         node(hasScrollToIndexAction() and inTag("workflow_detail")).performScrollToKey(id)
     }
@@ -172,39 +164,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         return node(source)
     }
 
-    // Wait for the directory row's async automation rules and connection status to settle.
-    protected fun waitForSettledReleaseRow() =
-        waitAny(hasTestTag("workflow_row_$WORKFLOW_RELEASE") and hasText("Needs connection"))
-
-    protected fun SemanticsNodeInteraction.assertLabelLarge() =
-        assertTypography(15.sp, 15.sp * OkouLineHeightRatio, FontWeight.Medium)
-
-    protected fun SemanticsNodeInteraction.assertButtonLabel() =
-        assertTypography(15.sp, 15.sp * OkouLineHeightRatio, FontWeight.SemiBold)
-
-    /** Picks a time in the open dialog on its dial. */
-    protected fun confirmWorkflowTime(hour: Int, minute: Int) {
-        for ((part, label) in
-            listOf("Select hour" to "$hour o'clock", "Select minutes" to "$minute minutes")) {
-            node(hasContentDescription(part) and hasAnyAncestor(isDialog()))
-                .performSemanticsAction(SemanticsActions.OnClick)
-            // The dial's own mark: the field above also names the picked value.
-            val mark =
-                Matcher.expectValue(SemanticsProperties.ContentDescription, listOf(label)) and
-                    hasAnyAncestor(isDialog())
-            awaitAnyMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        node(hasText("Select") and hasAnyAncestor(isDialog())).assertEnabledAndClick()
-        node(isDialog()).assertDoesNotExist()
-    }
-
     protected fun back() = compose.pressSystemBack()
-
-    /** From a category: Back shows the search page, and the next one leaves search. */
-    protected fun leaveSearchCategory() {
-        compose.pressBackAndExpect { tag("search_type_All").assertIsSelected() }
-        back()
-    }
 }
 
 internal fun WorkflowRootTestFixture.selectTab(name: String) {

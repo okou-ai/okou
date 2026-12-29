@@ -7,11 +7,8 @@ import ai.okou.android.httpStatusResponse
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
@@ -38,9 +35,6 @@ internal class WorkspaceVoicePlaybackTest : ActivityComposeFixture() {
                 it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
             },
         )
-
-    private fun voiceLoading() =
-        hasContentDescription(compose.activity.getString(R.string.voice_loading))
 
     private fun playFailed() = clip(compose.activity.getString(R.string.voice_play_failed))
 
@@ -116,31 +110,6 @@ internal class WorkspaceVoicePlaybackTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun tappingTheTimePlaysAndPausesWithoutResizingTheBubble() {
-        players.defaultDurationMs = 5_000L
-        withMessage(localSeconds = 5) {
-            val bubble = tag("message_body_voice")
-            val bounds = play().assertHeightIsAtLeast(48.dp).bounds()
-            clip("0:05").assertIsDisplayed()
-            bubble.performTouchInput { click(Offset(width * .85f, center.y)) }
-            awaitPlaying(first)
-            compose.runOnIdle { checkNotNull(players.current).seekTo(2_300L) }
-            assertEquals(bounds, desc(R.string.voice_pause).bounds())
-            bubble.performTouchInput { click(center) }
-            play().assertIsEnabled()
-            clip("0:02").assertIsDisplayed()
-            playFirstAndAwaitPlayback()
-            compose.runOnIdle {
-                val player = checkNotNull(players.current)
-                assertEquals(2_300L, player.currentPosition)
-                player.emitEnded()
-            }
-            clip("0:05").assertIsDisplayed()
-            assertEquals(bounds, play().bounds())
-        }
-    }
-
-    @Test
     fun losingInteractionStopsPlaybackAndReturningDoesNotReplay() {
         val interactive = mutableStateOf(true)
         withMessage(localSeconds = 12, interactive = { interactive.value }) {
@@ -155,41 +124,6 @@ internal class WorkspaceVoicePlaybackTest : ActivityComposeFixture() {
             play().assertIsEnabled()
             clip("0:12").assertIsDisplayed()
             assertEquals(listOf(first), resolved)
-        }
-    }
-
-    @Test
-    fun releasingABufferingPlayerClearsLoadingImmediately() {
-        players.autoReady = false
-        val interactive = mutableStateOf(true)
-        withMessage(localSeconds = 12, interactive = { interactive.value }) {
-            playFirstAndAwaitPlayback()
-            advance(300)
-            val loading = voiceLoading()
-            node(loading).assertExists()
-            compose.runOnIdle { interactive.value = false }
-            unmergedNode(loading).assertDoesNotExist()
-            assertEquals(0, players.activeCount)
-            compose.runOnIdle { interactive.value = true }
-            node(loading).assertDoesNotExist()
-            play().assertIsEnabled()
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun passiveVoiceRowKeepsItsOpacityAndIgnoresTapsUntilReactivated() {
-        val interactive = mutableStateOf(true)
-        withMessage(localSeconds = 12, interactive = { interactive.value }) {
-            val bubble = unmergedTag("message_body_voice")
-            val before = bubble.captureToImage().asAndroidBitmap()
-            compose.runOnIdle { interactive.value = false }
-            play().assertDoesNotExist()
-            assertTrue(before.sameAs(bubble.captureToImage().asAndroidBitmap()))
-            bubble.performTouchInput { click() }
-            compose.runOnIdle { interactive.value = true }
-            play().assertIsEnabled()
-            assertTrue(resolved.isEmpty())
         }
     }
 

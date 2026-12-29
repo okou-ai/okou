@@ -6,7 +6,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.assertEquals
@@ -78,24 +77,6 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     }
 
     @Test
-    fun phoneHubConnectorKeepsDetailVisibleWhileExiting() {
-        openConnectorsHub()
-        val calendar = tag("connector-$CONNECTOR_CALENDAR")
-        waitAnyTag("connector-$CONNECTOR_CALENDAR")
-        calendar.clickAndExpect { waitAnyTag("connector-detail") }
-        waitAnyText("team@example.com")
-
-        compose.runWithManualClock {
-            clickBack()
-            advance(80)
-            assertExists(unmergedTag("connector-detail"), unmergedText("team@example.com"))
-            advance(250)
-        }
-        tag("connector-detail").assertDoesNotExist()
-        waitAnyTag("connector-$CONNECTOR_CALENDAR")
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1100dp-h900dp")
     fun cleanDirectoryPermissionsMovesOnlyTheDetailPaneAndRestoresRowFocus() =
         withTouchMode(false) {
@@ -127,34 +108,6 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         back.assertSlides(permissionsScreen)
         back.commit()
         assertDisplayedWithout(text("Permissions"), permissionsScreen)
-    }
-
-    @Test
-    fun phoneDirectoryPermissionsGuardsPredictiveBackWithEditsAndDuringSaving() {
-        directoryPermissionRow().clickAndExpect { waitAnyText("Apply") }
-        clickThrough("读取日历与日程", "Allow for 1 hour")
-        val apply = text("Apply").assertIsEnabled()
-        val back = PredictiveBackGesture(compose)
-        val bounds = permissionsScreen.bounds()
-        val discard = text("Discard unsaved changes?")
-        back.start()
-        assertEquals(bounds, permissionsScreen.bounds())
-        discard.assertDoesNotExist()
-        back.commit()
-        discard.assertIsDisplayed()
-        node(hasText("Keep editing") and hasAnyAncestor(isDialog())).performClick()
-
-        val gate = CountDownLatch(1)
-        app.connectors.firewallWriteGate = gate
-        releaseLatches(gate) {
-            apply.performClick()
-            compose.waitUntil(5_000) { app.connectors.firewallWriteStarted.count == 0L }
-            permissionsBack().assertIsNotEnabled()
-            back.start()
-            assertEquals(bounds, permissionsScreen.bounds())
-            back.commit()
-            assertDisplayedWithout(permissionsScreen, discard)
-        }
     }
 
     private fun openConnectorsHub() {

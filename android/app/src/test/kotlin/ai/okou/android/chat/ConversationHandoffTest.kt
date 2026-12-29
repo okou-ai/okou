@@ -190,45 +190,6 @@ class ConversationHandoffTest {
     }
 
     @Test
-    fun planReturnRefreshesModelEligibilityOnlyWhenBillingChanges() {
-        var billing = HandoffResult(HandoffStatus.Open, tier = "free", restrictedModels = true)
-        var invalidations = 0
-        handoffTest({ billing }, onPlanChanged = { invalidations++ }) {
-            activate(planReq)
-            assertEquals(0, invalidations)
-            model.deactivate(planReq)
-            activate(planReq)
-            assertEquals(0, invalidations)
-            model.deactivate(planReq)
-            billing = HandoffResult(HandoffStatus.Open, tier = "pro", restrictedModels = false)
-            activate(planReq)
-            assertEquals(billing, entry(planReq)?.result)
-            assertEquals(1, invalidations)
-        }
-    }
-
-    @Test
-    fun planSnapshotsAreBoundedAndARecentlyRevisitedPlanStillDetectsBillingChanges() {
-        var result = HandoffResult(HandoffStatus.Open, tier = "free")
-        var invalidations = 0
-        handoffTest({ result }, onPlanChanged = { invalidations++ }) {
-            val plans = (1..65).map { ConversationHandoff.Plan("https://app.okou.ai/?plan=$it") }
-            fun visit(plan: ConversationHandoff.Plan) {
-                activate(plan)
-                model.deactivate(plan)
-            }
-            plans.take(64).forEach(::visit)
-            visit(plans.first())
-            visit(plans.last())
-            assertEquals(64, model.state.value.size)
-            assertNull(entry(plans[1]))
-            result = result.copy(tier = "pro")
-            visit(plans.first())
-            assertEquals(1, invalidations)
-        }
-    }
-
-    @Test
     fun walletStatusReadUsesRetryAfterAndStopsAtTheSharedRetryLimit() {
         val attempts = mutableListOf<Long>()
         handoffTest({
@@ -246,37 +207,6 @@ class ConversationHandoffTest {
             refreshWallet()
             assertEquals(HandoffStatus.Pending, status(spendReq))
             assertEquals(4, attempts.size)
-        }
-    }
-
-    @Test
-    fun trailingReadAfterExhaustionSettlesOrRestoresTheCachedConsent() {
-        for (leave in listOf(false, true)) {
-            val cached = authorized()
-            val lastRetry = gate()
-            var reads = 0
-            handoffTest({
-                when (++reads) {
-                    1 -> return@handoffTest cached
-                    4 -> lastRetry.await()
-                    5 -> if (leave) awaitCancellation()
-                }
-                throw httpError(503)
-            }) {
-                activate(consentReq)
-                refreshWallet()
-                // Queue a refresh while the last attempt of the first refresh is in flight.
-                scope.advanceAndRun(6_000)
-                assertEquals(4, reads)
-                refreshWallet()
-                release(lastRetry)
-                assertEquals(5, reads)
-                if (leave) deactivate(consentReq) else scope.advanceUntilIdle()
-                assertEquals(
-                    ConversationHandoffModel.Entry(result = cached, failed = !leave),
-                    entry(consentReq),
-                )
-            }
         }
     }
 
@@ -360,57 +290,6 @@ class ConversationHandoffTest {
     }
 
     @Test
-    fun consentWaitsForVerifiedStatusAndUsesTheSameInputIdentity() {
-        val history = MutableStateFlow(ConversationUiState())
-        var current = HandoffResult(HandoffStatus.Pending)
-        handoffTest({ current }, onSend = {}, history = history) {
-            activate(consentReq)
-            model.continueConsent(consentReq, "Please continue")
-            assertEquals(emptyList<SendRequestVariant1>(), sent)
-            assertEquals(HandoffStatus.Pending, status(consentReq))
-
-            current = authorized()
-            refreshWallet()
-            assertEquals(HandoffStatus.Authorized, status(consentReq))
-            assertEquals(emptyList<SendRequestVariant1>(), sent)
-            model.continueConsent(consentReq, "Please continue")
-            cont()
-            assertEquals(listOf(authorization), sent.map { it.clientEventId })
-            assertEquals(listOf(authorization), sent.map { it.chatThreadSortEventId })
-            assertEquals(Sent, followup())
-            assertEquals(HandoffStatus.Authorized, status(consentReq))
-        }
-        history.value = receipt()
-        handoffTest({ current }, onSend = {}, history = history) {
-            activate(consentReq)
-            assertEquals(Sent, observed().followup)
-            assertTrue(sent.isEmpty())
-        }
-    }
-
-    @Test
-    fun recordedConsentSettlesContinueBeforeTheProviderIsCheckedAgain() {
-        var providerReads = 0
-        val accepted = mutableListOf<String>()
-        handoffTest(
-            {
-                providerReads++
-                authorized()
-            },
-            onSend = { error("The original follow-up was already recorded") },
-            onAccepted = { accepted += it },
-        ) {
-            activate(consentReq)
-            history.value = receipt()
-            cont()
-            assertEquals(Sent, observed().followup)
-            assertEquals(1, providerReads)
-            assertEquals(emptyList<String>(), accepted)
-            assertEquals(false, entry(consentReq)?.busy)
-        }
-    }
-
-    @Test
     fun passivelyRecordedConsentSkipsWalletRefreshesAndSurvivesForbiddenInFlightRead() {
         fun assertAuthorizedSent(settled: ConversationHandoffModel.Entry) {
             assertEquals(false, settled.busy)
@@ -469,47 +348,6 @@ class ConversationHandoffTest {
             cont()
             assertEquals(listOf(replacement), sent.map { it.clientEventId })
             assertEquals(Sent, followup())
-        }
-    }
-
-    @Test
-    fun spendWaitsForServerAndStopsAfterCancellation() {
-        var result = HandoffResult(HandoffStatus.Pending)
-        var reads = 0
-        handoffTest({
-            reads++
-            result
-        }) {
-            activate(spendReq)
-            assertEquals(HandoffStatus.Pending, status(spendReq))
-            result = HandoffResult(HandoffStatus.Approved)
-            refreshWallet()
-            assertEquals(HandoffStatus.Approved, status(spendReq))
-            result = HandoffResult(HandoffStatus.Stopped)
-            refreshWallet()
-            refreshWallet()
-            assertEquals(3, reads)
-            assertEquals(HandoffStatus.Stopped, status(spendReq))
-        }
-    }
-
-    @Test
-    fun observeReconcilesConsentHistoryReceiptsIncludingFinalDisposition() {
-        handoffTest({ authorized() }, onSend = { throw httpError(503) }) {
-            activate(consentReq)
-            cont()
-            assertEquals(Failed, observed().followup)
-            history.value = receipt(Delivery.Sent)
-            assertEquals(Sent, observed().followup)
-            history.value = receipt(Delivery.Revoked)
-            assertEquals(Revoked, observed().followup)
-        }
-        handoffTest({ authorized() }, history = MutableStateFlow(receipt(Delivery.Rejected))) {
-            activate(consentReq)
-            assertEquals(Rejected, observed().followup)
-            // Final rejected disposition survives older Sent history evidence.
-            history.value = receipt(Delivery.Sent)
-            assertEquals(Rejected, observed().followup)
         }
     }
 

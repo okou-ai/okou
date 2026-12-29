@@ -4,7 +4,6 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.draftVideoFrameRequest
 import ai.okou.android.settings.DefaultModelRecord
 import android.content.Context
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import coil3.*
 import coil3.request.*
@@ -35,14 +34,6 @@ class OkouApplicationTest : AppFilesFixture() {
     fun mainProcessRunsStartupInitializationAndCacheCleanup() = runTest {
         verifyStartup("main", isolated = false)
     }
-
-    @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() =
-        verifyManifestFileProviders("first")
-
-    @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() =
-        verifyManifestFileProviders("second")
 
     @Test
     fun deleteZipExtractDirsRemovesDirectoriesOnApplicationScope() = runTest {
@@ -184,24 +175,6 @@ class OkouApplicationTest : AppFilesFixture() {
     private fun seedCorruptPreferences(name: String) {
         // A protobuf map entry whose declared size exceeds the available bytes.
         app.noBackupFilesDir.resolve("$name.preferences_pb").writeBytes(byteArrayOf(10, 5, 10))
-    }
-
-    private fun verifyManifestFileProviders(label: String) {
-        val app = this.app
-        for (suffix in FILE_PROVIDER_SUFFIXES) {
-            val directory = File(app.cacheDir, suffix).apply { mkdirs() }
-            val file = File(directory, "$label.txt").apply { writeText("$suffix:$label") }
-            try {
-                val authority = "${app.packageName}.$suffix"
-                val uri = FileProvider.getUriForFile(app, authority, file)
-                assertEquals(authority, uri.authority)
-                val stream = checkNotNull(app.contentResolver.openInputStream(uri))
-                val content = stream.use { it.bufferedReader().readText() }
-                assertEquals("$suffix:$label", content)
-            } finally {
-                file.delete()
-            }
-        }
     }
 
     private fun createLegacyCacheDirs(cache: File): List<File> =

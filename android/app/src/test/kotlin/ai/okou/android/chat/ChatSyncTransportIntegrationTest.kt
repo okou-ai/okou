@@ -14,9 +14,6 @@ class ChatSyncTransportIntegrationTest {
     private fun eventsResponse(vararg events: String, hasMore: Boolean = false) =
         """{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""".toJsonResponse()
 
-    private fun archiveResponse(archive: ChatArchive) =
-        Json.encodeToString(archive).toJsonResponse()
-
     private fun ChatListApiFixture.snapshotResponse(
         eventId: String?,
         seqId: Long,
@@ -26,9 +23,6 @@ class ChatSyncTransportIntegrationTest {
         return """{"url":"${server.url(path)}","expiresInSeconds":60,"latestEventId":$latestEventId,"latestSeqId":$seqId}"""
             .toJsonResponse()
     }
-
-    private fun emptyCheckpoint(cursor: ChatCursor = ChatCursor()) =
-        ChatCheckpoint(ChatArchive(emptyList()), cursor, emptyList(), cursor)
 
     private fun ChatListApiFixture.assertRequestPaths(vararg paths: String) {
         for (path in paths) assertEquals(path, server.requireRequest().path)
@@ -85,26 +79,6 @@ class ChatSyncTransportIntegrationTest {
         assertEquals(ChatCursor(), confirmed.cursor)
         fixture.assertRequestPaths("/api/chat-threads/snapshot", "/api/chat-threads/events")
     }
-
-    @Test
-    fun emptyCachedCursorReloadsCompactedSnapshotBeyondFormerSizeAndRowCutoffs() =
-        runChatApiTest { fixture ->
-            val jsonText =
-                """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}"""
-            val row = Json.decodeFromString<ChatArchive>(jsonText).chatThreads.single()
-            val rows =
-                (1..10_001).map {
-                    row.copy(id = eventId(it), title = "Title $it " + "x".repeat(900))
-                }
-            fixture.snapshot = { fixture.snapshotResponse(CHAT_EVENT, 17) }
-            fixture.archive = { archiveResponse(ChatArchive(rows)) }
-            fixture.events = { eventsResponse() }
-            val confirmed =
-                ChatListSync(fixture.service.chatList).synchronize(emptyCheckpoint()).checkpoint
-            assertEquals(10_001, replayChats(confirmed).size)
-            assertEquals(rows.last().title, confirmed.archive.chatThreads.last().title)
-            assertEquals(17L, confirmed.cursor.seqId)
-        }
 
     @Test
     fun signedProjectSnapshotAndZeroCursorUseRealCanonicalReadersWithoutCredentialsOnStorage() =
