@@ -1,11 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.SettingsPage
 import ai.okou.android.api.httpError
 import ai.okou.android.settings.CreditUsageKind as Kind
-import androidx.compose.foundation.rememberScrollState
+import ai.okou.android.withTouchMode
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
@@ -82,18 +83,14 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
                 BreakdownPage(scope, showTeamTab, initialMembers, initialRecords, initialTeam)
             compose.setContent {
                 OkouTheme {
-                    val scroll = rememberScrollState()
-                    SettingsPage(scroll) {
-                        CreditUsagePage(
-                            workspaceName = "Acme",
-                            model = page.model,
-                            timezone = page.timezone.value,
-                            showTeamTab = page.showTeam.value,
-                            orgMembers = page.orgMembers.value,
-                            scroll = scroll,
-                            onOpenChat = { page.openedChats += it },
-                        )
-                    }
+                    CreditUsagePage(
+                        workspaceName = "Acme",
+                        model = page.model,
+                        timezone = page.timezone.value,
+                        showTeamTab = page.showTeam.value,
+                        orgMembers = page.orgMembers.value,
+                        onOpenChat = { page.openedChats += it },
+                    )
                 }
             }
             check(page)
@@ -162,6 +159,53 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
             assertEquals(1, harness.adminRevocations)
         }
     }
+
+    @Test
+    fun refreshKeepsTheOffsetAfterAnInsertionBeyondTheNearbyKeys() {
+        val threads = List(320) { threadRow("id-$it", "Thread $it", modelBreakdown(1.0)) }
+        withBreakdownPage(initialRecords = threads) { page ->
+            val list = compose.onNode(hasScrollToIndexAction())
+            list.performScrollToKey("thread:id-40")
+            val row = text("Thread 40")
+            val before = row.getUnclippedBoundsInRoot().top
+            page.refresh {
+                val added = List(180) { threadRow("new-$it", "New $it", modelBreakdown(2.0)) }
+                recordPage = pageOf(added + threads)
+            }
+            assertEquals(before, row.getUnclippedBoundsInRoot().top)
+            text("New 0").assertDoesNotExist()
+            list.performScrollToKey("thread:new-0")
+            text("New 0").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun dismissingBreakdownRevealsAndFocusesAMemberMovedOffscreen() =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            val members =
+                List(300) {
+                    TeamMemberUsageItem(
+                        "member-$it",
+                        "member$it@example.com",
+                        1.0,
+                        listOf(modelBreakdown(1.0)),
+                    )
+                }
+            withBreakdownPage(showTeamTab = true, initialTeam = members) { page ->
+                text("Team usage").performClick()
+                text(members.last().email).assertDoesNotExist()
+                val row = text(members.first().email)
+                row.performSemanticsAction(SemanticsActions.RequestFocus)
+                row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                sheetNode(members.first().email).assertIsDisplayed()
+                page.refresh { teamSnapshot = TeamUsageSnapshot(period, members.reversed()) }
+                sheetNode("Close").performClick()
+                compose.onNode(isDialog()).assertDoesNotExist()
+                row.assertIsDisplayed().assertIsFocused()
+                text(members[1].email).assertDoesNotExist()
+            }
+        }
 
     private fun sheetNode(label: String) =
         compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))

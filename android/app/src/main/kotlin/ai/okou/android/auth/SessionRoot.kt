@@ -290,7 +290,7 @@ internal fun SessionRoot(
                                 OkouAppHost(
                                     settingsContent = {
                                         destination,
-                                        viewport,
+                                        progress,
                                         scroll,
                                         open,
                                         close,
@@ -300,7 +300,7 @@ internal fun SessionRoot(
                                                 !state.working
                                         WorkspaceSettingsContent(
                                             destination = destination,
-                                            viewportHeight = viewport,
+                                            progress = progress,
                                             scroll = scroll,
                                             settings = settingsModel,
                                             defaultModel = models.defaultModel,

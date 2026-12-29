@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.OkouTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -10,11 +11,13 @@ import androidx.compose.ui.unit.*
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 internal class CreditUsageTabsTest : SettingsLayoutFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     fun adminKeysSwitchUsageAndLosingAccessReturnsToMyRange() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -23,17 +26,19 @@ internal class CreditUsageTabsTest : SettingsLayoutFixture() {
             val direction = mutableStateOf(LayoutDirection.Ltr)
             val admin = mutableStateOf(true)
             val selected = mutableStateOf(CreditUsageTab.Mine)
-            compose.setScaledContent(widthDp = 320, fontScale = 2f) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
-                    CreditUsageContent(
-                        workspaceName = "Acme",
-                        state = CreditUsageState(selectedTab = selected.value),
-                        showTeamTab = admin.value,
-                        orgMembers = emptyList(),
-                        onSelectTab = { selected.value = it },
-                        onSelectRange = {},
-                        onOpenChat = {},
-                    )
+            compose.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                        CreditUsageContent(
+                            workspaceName = "Acme",
+                            state = CreditUsageState(selectedTab = selected.value),
+                            showTeamTab = admin.value,
+                            orgMembers = emptyList(),
+                            onSelectTab = { selected.value = it },
+                            onSelectRange = {},
+                            onOpenChat = {},
+                        )
+                    }
                 }
             }
             val mine = text("My usage")

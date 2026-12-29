@@ -181,45 +181,47 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
                             val appHost =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _, _, _ ->
-                                        val catalogError =
-                                            defaultModel
-                                                ?.takeIf {
-                                                    destination == SettingsDestination.Overview
-                                                }
-                                                ?.let { model ->
-                                                    settingsRefreshError(
+                                    settingsContent = { destination, progress, scroll, _, _, _ ->
+                                        SettingsPage(scroll, progress) {
+                                            val catalogError =
+                                                defaultModel
+                                                    ?.takeIf {
+                                                        destination == SettingsDestination.Overview
+                                                    }
+                                                    ?.let { model ->
+                                                        settingsRefreshError(
+                                                            snackbar,
+                                                            model.state
+                                                                .collectAsStateWithLifecycle()
+                                                                .value
+                                                                .settingsCatalogRefreshFailure,
+                                                            SettingsR.string
+                                                                .settings_model_catalog_refresh_failed,
+                                                            model::dismissCatalogFailure,
+                                                        )
+                                                    }
+                                            PaneFeedback(
+                                                listOf(
+                                                    catalogError,
+                                                    memberPreferenceSaveError(
+                                                        models.preferences,
                                                         snackbar,
-                                                        model.state
-                                                            .collectAsStateWithLifecycle()
-                                                            .value
-                                                            .settingsCatalogRefreshFailure,
-                                                        SettingsR.string
-                                                            .settings_model_catalog_refresh_failed,
-                                                        model::dismissCatalogFailure,
+                                                    ),
+                                                ),
+                                            )
+                                            if (defaultModel != null) {
+                                                SettingsGroup {
+                                                    DefaultModelSetting(
+                                                        defaultModel,
+                                                        snackbar,
+                                                        onFeedbackInOverlay = {
+                                                            feedbackInOverlay = it
+                                                        },
                                                     )
                                                 }
-                                        PaneFeedback(
-                                            listOf(
-                                                catalogError,
-                                                memberPreferenceSaveError(
-                                                    models.preferences,
-                                                    snackbar,
-                                                ),
-                                            ),
-                                        )
-                                        if (defaultModel != null) {
-                                            SettingsGroup {
-                                                DefaultModelSetting(
-                                                    defaultModel,
-                                                    snackbar,
-                                                    onFeedbackInOverlay = {
-                                                        feedbackInOverlay = it
-                                                    },
-                                                )
                                             }
+                                            MemberPreferencesSettings(models.preferences)
                                         }
-                                        MemberPreferencesSettings(models.preferences)
                                     },
                                     onWorkspaceApplied = onWorkspaceApplied,
                                 )

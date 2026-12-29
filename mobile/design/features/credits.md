@@ -74,7 +74,8 @@ shows tabular credits and a `6`-high relative bar segmented by category on
   date. Use `(untitled)` for an unnamed thread and a muted `Unavailable thread`
   for the inaccessible aggregate. Separate rows with `1` dividers. Load more
   near the end with a small spinner or `Couldn’t load more`. Preserve the
-  visible thread and confirmed range on refresh while access remains valid.
+  visible thread, its position and the confirmed range on refresh while access
+  remains valid.
 - **Team usage** pairs the same member monogram, name and email with the amount
   and bar.
 
@@ -87,9 +88,10 @@ under category names and totals as in
 only for accessible threads. Open the chat outside Settings or explain if
 access ended.
 
-Refresh the selected breakdown in place and keep confirmed figures through
-temporary failure. Close it and remove its actions if scope, access or
-selection is lost.
+On dismissal, keep the source row in view and return keyboard focus to it if
+it is still available. Refresh the selected breakdown in place and keep
+confirmed figures through temporary failure. Close it and remove its actions
+if scope, access or selection is lost.
 
 ### Empty results
 
