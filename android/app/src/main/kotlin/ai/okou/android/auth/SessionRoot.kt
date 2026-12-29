@@ -687,6 +687,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
                     settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
                     actionsEnabled,
                     viewportHeight,
+                    startupReadFailed = startupReadFailed,
                 )
             }
         }

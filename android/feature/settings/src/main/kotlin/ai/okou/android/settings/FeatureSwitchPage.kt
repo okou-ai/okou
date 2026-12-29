@@ -109,6 +109,7 @@ fun FeatureSwitchPage(
     model: FeatureSwitchSettings?,
     actionsEnabled: Boolean,
     viewportHeight: Dp,
+    startupReadFailed: Boolean = false,
 ) {
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
@@ -124,7 +125,7 @@ fun FeatureSwitchPage(
     }
     val state =
         model?.state?.collectAsStateWithLifecycle()?.value ?: remember { FeatureSwitchState() }
-    FeatureSwitchContent(state, actionsEnabled, viewportHeight) { key, enabled ->
+    FeatureSwitchContent(state, actionsEnabled, viewportHeight, startupReadFailed) { key, enabled ->
         model?.toggle(key, enabled)
     }
 }
@@ -134,6 +135,7 @@ fun FeatureSwitchContent(
     state: FeatureSwitchState,
     actionsEnabled: Boolean,
     viewportHeight: Dp,
+    startupReadFailed: Boolean = false,
     toggle: (String, Boolean) -> Unit,
 ) {
     val input = remember { TextFieldState() }
@@ -206,7 +208,7 @@ fun FeatureSwitchContent(
         }
     }
     if (catalog == null) {
-        if (state.catalog.initialFailure) SettingsReadError()
+        if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
         else if (
             rememberContentPresentationSkeleton(
                 state.catalog.initialReadStartedAt,
