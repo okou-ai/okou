@@ -280,10 +280,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         assertNull(text("Cara").textLayout().layoutInput.style.fontFeatureSettings)
         openFindAndType(controller, query = "core")
         compose.awaitText("2 / 3")
-        text("Bob").assertDoesNotExist()
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         header.performClick()
         compose.waitUntilRowOrder("Ada", "Cara")
+        text("Bob").assertDoesNotExist()
         assertEquals(width, header.getUnclippedBoundsInRoot().width)
         copyButton(UiR.string.conversation_table_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == raw.replace(',', '\t') }
