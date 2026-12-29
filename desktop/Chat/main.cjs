@@ -54,16 +54,21 @@ function fail() {
   finish("failed");
 }
 
-// Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installAutoRefresh(win, trusted, origin) {
+function installWindowState(win, trusted, origin, ready) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
   let version;
   let request = 0;
+  function sendVisibility() {
+    if (ready() && internal(contents.getURL(), origin)) {
+      contents.send("chat:visibility", visible());
+    }
+  }
   function visibilityChanged() {
     request++;
     hiddenSince = visible() ? null : (hiddenSince ?? Date.now());
+    sendVisibility();
   }
   for (const event of ["hide", "show", "minimize", "restore"])
     win.on(event, visibilityChanged);
@@ -76,6 +81,7 @@ function installAutoRefresh(win, trusted, origin) {
       contents.reload();
     }
   });
+  // Poll only an idle hidden window. A failed check leaves its Web app intact.
   setInterval(async () => {
     if (
       !version ||
@@ -112,6 +118,8 @@ function installAutoRefresh(win, trusted, origin) {
   return (value) => {
     version = value;
     request++;
+    // A freshly verified document needs a snapshot even without a window event.
+    sendVisibility();
   };
 }
 
@@ -171,8 +179,13 @@ async function openChat(config, lines) {
       done({ requestHeaders: headers });
     });
   }
-  const setVersion = installAutoRefresh(win, trusted, origin);
   let ready = false;
+  const setVersion = installWindowState(
+    win,
+    trusted,
+    origin,
+    () => ready && !exiting,
+  );
   let wantsWindow = false;
   let wantsSettings = false;
   const show = () => {

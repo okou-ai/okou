@@ -65,6 +65,37 @@ async function checkNavigation(win) {
   console.log("Separate links preserved the original page and draft");
 }
 
+async function checkWindowVisibility(wc) {
+  await wc.executeJavaScript(`
+    const visibility = [];
+    const shown = Promise.withResolvers();
+    const hidden = Promise.withResolvers();
+    const stopWatching = window.okouDesktop.onWindowVisibilityChange(value => {
+      visibility.push(value);
+      if (value) shown.resolve(true);
+      else if (visibility.length > 1) hidden.resolve(true);
+    });
+    true;
+  `);
+  wc.send("chat:visibility", true);
+  await wc.executeJavaScript("shown.promise");
+  assert.equal(
+    await wc.executeJavaScript(`
+      let snapshot;
+      window.okouDesktop.onWindowVisibilityChange(value => { snapshot = value; })();
+      snapshot;
+    `),
+    true,
+  );
+  wc.send("chat:visibility", false);
+  await wc.executeJavaScript("hidden.promise");
+  assert.deepEqual(await wc.executeJavaScript("stopWatching(); visibility"), [
+    false,
+    true,
+    false,
+  ]);
+}
+
 async function checkSettings(wc) {
   const menu = Menu.buildFromTemplate([
     settingsMenuItem(() => wc.send("chat:settings")),
@@ -253,6 +284,7 @@ async function run() {
   });
   await wc.loadURL(origin);
   win.focus();
+  await checkWindowVisibility(wc);
   await checkNavigation(win);
   await checkSettings(wc);
   await checkRefresh(wc);

@@ -63,6 +63,9 @@ declare global {
   interface Window {
     readonly okouDesktop?: {
       readonly usePreviewGateway?: boolean;
+      readonly onWindowVisibilityChange?: (
+        listener: (visible: boolean) => void,
+      ) => () => void;
       readonly computer?: DesktopComputerBridge;
       readonly contextMenu?: DesktopMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
