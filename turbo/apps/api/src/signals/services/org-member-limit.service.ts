@@ -16,20 +16,58 @@ import { runtimeStatusForEntitlement } from "./org-plan-entitlement-read.service
 
 const log = logger("OrgMemberLimit");
 
-// Clerk counts pending invitations and native joins. Release existing caps on
-// the first invitation or approval, even before the billing sweep reaches them.
+const releaseClerkMemberLimit$ = command(
+  async ({ get }, orgId: string, signal: AbortSignal) => {
+    const organizations = get(clerk$).organizations;
+    const organization = await settle(
+      organizations.getOrganization(
+        { organizationId: orgId },
+        undefined,
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!organization.ok) {
+      if (isClerkResourceNotFound(organization.error)) {
+        return "missing" as const;
+      }
+      throw organization.error;
+    }
+    const actual = organization.value.maxAllowedMemberships;
+    if (!Number.isSafeInteger(actual) || actual < 0) {
+      throw new Error(`Invalid Clerk membership limit for ${orgId}`);
+    }
+    if (actual === 0) {
+      return "unlimited" as const;
+    }
+    const updated = await organizations.updateOrganization(orgId, {
+      maxAllowedMemberships: 0,
+    });
+    signal.throwIfAborted();
+    if (updated.maxAllowedMemberships !== 0) {
+      throw new Error(
+        `Clerk did not release the membership limit for ${orgId}`,
+      );
+    }
+    return "released" as const;
+  },
+);
+
+// Clerk counts pending invitations and native joins. An older writer can
+// restore a limit before its webhook arrives, so check Clerk at admission.
 export const syncOrgMemberLimit$ = command(
   async (
-    { get, set },
+    { set },
     orgId: string,
     signal: AbortSignal,
     reason: "invitation" | "paid" | "observed" | "sweep",
   ) => {
     const db = set(writeDb$);
+    const fields = { status: plans.status, planKey: plans.planKey };
     const [plan] = await db
       .select({
-        planKey: plans.planKey,
-        status: plans.status,
+        ...fields,
         pending: sql`(${pendingClerkMemberLimitCondition}) IS TRUE`.mapWith(
           pgBooleanDecoder,
         ),
@@ -52,67 +90,41 @@ export const syncOrgMemberLimit$ = command(
     ) {
       return access;
     }
-    if (!plan.pending && reason !== "observed") {
+    if (reason === "sweep" && !plan.pending) {
       return access;
     }
 
-    // Rotate failed attempts to the back of the sweep. A lost response leaves
-    // the row pending and the next attempt reads Clerk before writing again.
-    await db
-      .update(plans)
-      .set({
-        clerkMemberLimitAttemptedAt: nowDate(),
-        clerkSyncedFreeMemberLimit: null,
-      })
-      .where(eq(plans.orgId, orgId));
-    signal.throwIfAborted();
-    const organizations = get(clerk$).organizations;
-    const organization = await settle(
-      organizations.getOrganization(
-        { organizationId: orgId },
-        undefined,
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!organization.ok && !isClerkResourceNotFound(organization.error)) {
-      throw organization.error;
-    }
-    const actual = organization.ok
-      ? organization.value.maxAllowedMemberships
-      : 0;
-    if (!Number.isSafeInteger(actual) || actual < 0) {
-      throw new Error(`Invalid Clerk membership limit for ${orgId}`);
-    }
-    if (actual > 0) {
-      const updated = await organizations.updateOrganization(orgId, {
-        maxAllowedMemberships: 0,
-      });
+    // Keep observed changes pending on failure and rotate failed sweeps.
+    const reconcile = plan.pending || reason === "observed";
+    if (reconcile) {
+      await db
+        .update(plans)
+        .set({
+          clerkMemberLimitAttemptedAt: nowDate(),
+          clerkSyncedFreeMemberLimit: null,
+        })
+        .where(eq(plans.orgId, orgId));
       signal.throwIfAborted();
-      if (updated.maxAllowedMemberships !== 0) {
-        throw new Error(
-          `Clerk did not release the membership limit for ${orgId}`,
-        );
-      }
     }
+    const result = await set(releaseClerkMemberLimit$, orgId, signal);
+    signal.throwIfAborted();
 
     // A plan transition can race the provider call. Use the current plan for
     // rewards, checkout and refunds, independently of the Clerk setting.
-    const [current] = await db
-      .update(plans)
-      .set({
-        clerkSyncedFreeMemberLimit: organization.ok ? 0 : -1,
-        clerkMemberLimitBeforeFree: null,
-        clerkMemberLimitWriteTarget: null,
-      })
-      .where(eq(plans.orgId, orgId))
-      .returning({
-        status: plans.status,
-        planKey: plans.planKey,
-      });
+    const [current] =
+      result === "unlimited" && !reconcile
+        ? await db.select(fields).from(plans).where(eq(plans.orgId, orgId))
+        : await db
+            .update(plans)
+            .set({
+              clerkSyncedFreeMemberLimit: result === "missing" ? -1 : 0,
+              clerkMemberLimitBeforeFree: null,
+              clerkMemberLimitWriteTarget: null,
+            })
+            .where(eq(plans.orgId, orgId))
+            .returning(fields);
     signal.throwIfAborted();
-    return organization.ok && current
+    return result !== "missing" && current
       ? {
           planKey: current.planKey,
           status: runtimeStatusForEntitlement(current.status),

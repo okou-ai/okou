@@ -84,6 +84,17 @@ test("releases a pre-existing Clerk cap before sending invitations", async () =>
   expect(clerk.limits).toStrictEqual([0]);
 });
 
+test("an invitation clears a restored Clerk cap before the update webhook arrives", async () => {
+  const { owner, invite } = await freeWorkspace();
+  await accept(invite(), [200]);
+  const changed = serveClerkInvitations(owner, {
+    trackLimit: true,
+    initialLimit: 1,
+  });
+  await accept(invite(), [200]);
+  expect(changed.created).toHaveLength(1);
+});
+
 test("a late Clerk cap change is released even after the workspace has been synchronized", async () => {
   const { owner, invite } = await freeWorkspace();
   await accept(invite(), [200]);

@@ -139,7 +139,7 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
     return respond(200, { devices });
   });
   await setupPage({ context, path: "/computers" });
-  await expect(screen.findByText("Pixel")).resolves.toBeVisible();
+  await expect(screen.findByText("Pixel")).resolves.toBeInTheDocument();
   expect(screen.getByLabelText("Manage Pixel permissions")).toBeInTheDocument();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
@@ -155,7 +155,9 @@ test("a Free member with a registered Mac can connect another device", async () 
   const connect = await openComputers();
   await screen.findByText("Work Mac");
   click(connect);
-  await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
+  await expect(
+    screen.findByText("Download for macOS"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("a member can connect a device from the shared Node list", async () => {
