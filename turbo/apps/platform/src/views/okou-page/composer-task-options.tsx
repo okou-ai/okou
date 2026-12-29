@@ -9,6 +9,8 @@ import {
   PopoverSeparator,
   PopoverTitle,
   PopoverTrigger,
+  ScrollArea,
+  ScrollBar,
   useMediaQuery,
 } from "@okouai/ui";
 import {
@@ -142,25 +144,30 @@ export function ComposerTaskOptions({
     </Button>
   );
   const content = (
-    <div className="min-h-0 overflow-y-auto">
-      <Options {...props} layout={mobile ? "drawer" : "popover"} />
-      <PopoverSeparator className="mx-0 my-1" />
-      <TaskSwitch signals={signals} task={task} />
-      <PopoverItem
-        className="min-h-11 gap-3 text-muted-foreground"
-        onClick={() => {
-          selectTask(null);
-        }}
-      >
-        <X aria-hidden />
-        {t(
-          ($) => {
-            return $.chat.taskChips.removeTask;
-          },
-          { task: label },
-        )}
-      </PopoverItem>
-    </div>
+    <ScrollArea.Root className="flex min-h-0 flex-col">
+      <ScrollArea.Viewport className="min-h-0" focusable={false}>
+        <ScrollArea.Content>
+          <Options {...props} layout={mobile ? "drawer" : "popover"} />
+          <PopoverSeparator className="mx-0 my-1" />
+          <TaskSwitch signals={signals} task={task} />
+          <PopoverItem
+            className="min-h-11 gap-3 text-muted-foreground"
+            onClick={() => {
+              selectTask(null);
+            }}
+          >
+            <X aria-hidden />
+            {t(
+              ($) => {
+                return $.chat.taskChips.removeTask;
+              },
+              { task: label },
+            )}
+          </PopoverItem>
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar />
+    </ScrollArea.Root>
   );
   if (mobile) {
     return (
