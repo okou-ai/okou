@@ -2141,7 +2141,15 @@
           "name": "Team einladen",
           "unit": "pro Mitglied"
         },
+        "messaging": {
+          "description": "Wähle eine Option. Die Belohnung gibt es nur einmal. Bei iMessage erhältst du die Credits, bei Slack dein Workspace.",
+          "name": "Zu iMessage oder Slack hinzufügen"
+        },
         "pendingState": "{{amount}} ausstehend",
+        "presentation": {
+          "action": "Erstellen",
+          "name": "Präsentation erstellen"
+        },
         "rewardsNote": "Nach Abschluss einer prämienberechtigten Aufgabe werden die Credits in der Regel innerhalb von 10 Minuten gutgeschrieben. Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
         "slack": {
           "action": "Hinzufügen",
@@ -2152,6 +2160,10 @@
         "streak": "{{amount}} Tage in Folge",
         "title": "Mehr Guthaben erhalten",
         "toGo": "Noch {{amount}}",
+        "website": {
+          "action": "Erstellen",
+          "name": "Website erstellen"
+        },
         "workflow": {
           "action": "Bauen",
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",

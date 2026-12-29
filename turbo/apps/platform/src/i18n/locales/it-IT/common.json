@@ -2158,7 +2158,15 @@
           "name": "Invita il tuo team",
           "unit": "per membro"
         },
+        "messaging": {
+          "description": "Scegli un’opzione. Puoi ricevere il premio una sola volta. Con iMessage i crediti spettano a te, con Slack al tuo spazio di lavoro.",
+          "name": "Aggiungi a iMessage o Slack"
+        },
         "pendingState": "{{amount}} in sospeso",
+        "presentation": {
+          "action": "Crea",
+          "name": "Crea una presentazione"
+        },
         "rewardsNote": "Di solito i crediti compaiono nel saldo entro 10 minuti dal completamento di un’attività idonea. I premi delle attività scadono 7 giorni dopo l’assegnazione. Il check-in si reimposta alle 00:00 UTC. Quelli di Slack vanno all’organizzazione; gli altri al tuo saldo personale.",
         "slack": {
           "action": "Aggiungi",
@@ -2169,6 +2177,10 @@
         "streak": "{{amount}} giorni di fila",
         "title": "Ottieni più crediti",
         "toGo": "Mancano {{amount}}",
+        "website": {
+          "action": "Crea",
+          "name": "Crea un sito web"
+        },
         "workflow": {
           "action": "Crea",
           "description": "Trasforma un'attività ricorrente in una competenza riutilizzabile",

@@ -21,6 +21,10 @@ import {
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
+import {
+  taskProgress,
+  useCreationRewards,
+} from "./helpers/get-started-progress";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -268,3 +272,30 @@ test(
     expect(done.status).toBe(200);
   },
 );
+
+test("credits a published website once and distinguishes it from a slide deck", async () => {
+  const owner = await publicChatActor(context);
+  storage();
+  const { bearer } = await publishInput(owner, "Build a website");
+  useCreationRewards(context);
+  const html = "<main>Release</main>";
+  const staged = await host.prepareHostedSite(bearer, requestBody(html));
+  await expect(
+    taskProgress(context, owner.actor, "website"),
+  ).resolves.toMatchObject({ completedCount: 0, rewardAmount: 200 });
+  await uploadHostedTextFiles(staged, { "/index.html": html });
+  await host.completeHostedSite(bearer, staged.deploymentId);
+  await expect(
+    taskProgress(context, owner.actor, "website"),
+  ).resolves.toMatchObject({
+    completedCount: 1,
+    canEarnMore: false,
+    earnedCredits: 0,
+  });
+  await expect(
+    taskProgress(context, owner.actor, "presentation"),
+  ).resolves.toMatchObject({ completedCount: 0 });
+  await expect(
+    taskProgress(context, owner.actor, "connector"),
+  ).resolves.toBeUndefined();
+});

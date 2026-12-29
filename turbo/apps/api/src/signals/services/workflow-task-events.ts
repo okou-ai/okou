@@ -3,6 +3,7 @@ import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
+import { env } from "../../lib/env";
 import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 import {
   LEGACY_TASK_EVENT_JOB_KIND,
@@ -99,6 +100,10 @@ function linkedFactInsert(
   const changes = {
     id,
     type: args.type,
+    catalogProductId:
+      args.stage === "completed"
+        ? env("OKOU_REWARD_CATALOG_PRODUCT_ID")
+        : undefined,
     runId: args.runId,
     occurredAt: args.occurredAt.toISOString(),
   };

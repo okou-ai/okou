@@ -2136,7 +2136,15 @@
           "name": "邀請你的團隊",
           "unit": "每位成員"
         },
+        "messaging": {
+          "description": "任選一個即可，獎勵只能領一次。選 iMessage，點數會發給你個人。選 Slack，點數會發給工作區。",
+          "name": "加入 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待發放",
+        "presentation": {
+          "action": "製作",
+          "name": "製作簡報"
+        },
         "rewardsNote": "完成符合獎勵條件的任務後，積分通常會在 10 分鐘內入帳。任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
         "slack": {
           "action": "新增",
@@ -2147,6 +2155,10 @@
         "streak": "連續 {{amount}} 天",
         "title": "獲得更多積分",
         "toGo": "還差 {{amount}}",
+        "website": {
+          "action": "建立",
+          "name": "建立網站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重複的任務變成可複用的技能",

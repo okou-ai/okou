@@ -2158,7 +2158,15 @@
           "name": "Convide seu time",
           "unit": "por membro"
         },
+        "messaging": {
+          "description": "Escolha uma opção. A recompensa só pode ser recebida uma vez. No iMessage, os créditos vão para você. No Slack, vão para seu espaço de trabalho.",
+          "name": "Adicionar ao iMessage ou Slack"
+        },
         "pendingState": "{{amount}} pendentes",
+        "presentation": {
+          "action": "Criar",
+          "name": "Criar uma apresentação"
+        },
         "rewardsNote": "Os créditos costumam cair em até 10 minutos após a conclusão de uma tarefa elegível. As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
         "slack": {
           "action": "Adicionar",
@@ -2169,6 +2177,10 @@
         "streak": "Sequência de {{amount}} dias",
         "title": "Obtenha mais créditos",
         "toGo": "Faltam {{amount}}",
+        "website": {
+          "action": "Criar",
+          "name": "Criar um site"
+        },
         "workflow": {
           "action": "Criar",
           "description": "Transforme uma tarefa repetida em uma habilidade reutilizável",

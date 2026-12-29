@@ -2136,7 +2136,15 @@
           "name": "팀 초대하기",
           "unit": "멤버당"
         },
+        "messaging": {
+          "description": "둘 중 하나를 선택하세요. 보상은 한 번만 받을 수 있어요. iMessage를 선택하면 개인 계정에, Slack을 선택하면 워크스페이스에 크레딧이 지급돼요.",
+          "name": "iMessage 또는 Slack에 추가"
+        },
         "pendingState": "{{amount}}명 대기 중",
+        "presentation": {
+          "action": "만들기",
+          "name": "프레젠테이션 만들기"
+        },
         "rewardsNote": "보상 대상 작업을 완료하면 보통 10분 안에 크레딧이 지급돼요. 작업 보상은 지급 후 7일이 지나면 만료돼요. 출석은 UTC 00:00에 초기화됩니다. Slack 보상은 조직에, 나머지는 개인 잔액에 지급돼요.",
         "slack": {
           "action": "추가",
@@ -2147,6 +2155,10 @@
         "streak": "{{amount}}일 연속",
         "title": "크레딧 더 받기",
         "toGo": "{{amount}} 남음",
+        "website": {
+          "action": "만들기",
+          "name": "웹사이트 만들기"
+        },
         "workflow": {
           "action": "만들기",
           "description": "반복 작업을 재사용 가능한 스킬로 만들기",
