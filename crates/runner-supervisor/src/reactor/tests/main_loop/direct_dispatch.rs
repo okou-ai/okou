@@ -194,7 +194,7 @@ async fn supplied_http_during_initial_running_heartbeat_follows_startup_outcome(
             env.handle.completions.lock().unwrap().len(),
             usize::from(!cancel_startup)
         );
-        assert!(env.cancel_tokens.handle(run_id).await.is_none());
+        assert!(env.run_registry.handle(run_id).await.is_none());
         assert!(!socket.exists());
     }
 }
@@ -233,7 +233,7 @@ async fn supplied_http_caller_disconnect_does_not_cancel_accepted_execution() {
         "accepted"
     );
     assert!(
-        !env.cancel_tokens
+        !env.run_registry
             .handle(run_id)
             .await
             .unwrap()
@@ -330,7 +330,7 @@ async fn assert_supplied_panic(point: OuterJobPanicPoint) {
     );
     assert_eq!(completion.sandbox_id, None);
     assert_eq!(env.handle.completions.lock().unwrap().len(), 1);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     peer.shutdown().await;
     if let Some(runner) = live_runner {
@@ -389,7 +389,7 @@ async fn supplied_http_returns_429_before_body_intake_and_retries_after_slot_rec
         serde_json::from_str::<Value>(response_body).unwrap()["disposition"],
         "busy"
     );
-    assert!(env.cancel_tokens.handle(run_id).await.is_none());
+    assert!(env.run_registry.handle(run_id).await.is_none());
     env.handle.unblock_claims();
     for id in local_runs {
         assert_eq!(
@@ -477,7 +477,7 @@ async fn supplied_http_reclaims_idle_budget_and_keeps_cancellation_through_drain
         .2["disposition"],
         "rejected"
     );
-    let handle = env.cancel_tokens.handle(run_id).await.unwrap();
+    let handle = env.run_registry.handle(run_id).await.unwrap();
     handle.request_hard_cancellation().await;
     gate.release_one();
     let completion = env
@@ -488,7 +488,7 @@ async fn supplied_http_reclaims_idle_budget_and_keeps_cancellation_through_drain
     assert_ne!(completion.exit_code, 0);
     peer.shutdown().await;
     shutdown(&env, runner).await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
 }
 
@@ -567,7 +567,7 @@ async fn supplied_http_executes_once_and_survives_caddy_loss_and_changed_replays
     }
     gate.wait_entered(1, Duration::from_secs(5)).await.unwrap();
     peer.shutdown().await;
-    let handle = env.cancel_tokens.handle(run_id).await.unwrap();
+    let handle = env.run_registry.handle(run_id).await.unwrap();
     assert!(!handle.is_cancelled());
     let mut changed = input.clone();
     changed["futureDispatchMetadata"]["version"] = json!(2);
@@ -613,7 +613,7 @@ async fn supplied_http_executes_once_and_survives_caddy_loss_and_changed_replays
             .exit_code,
         0
     );
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     assert_eq!(
         client(&socket, identity, run_id, &body).await.2["disposition"],
         "accepted"
@@ -656,7 +656,7 @@ async fn supplied_http_rejects_profile_and_resource_refusal_without_leaking_owne
         client(&socket, identity, run_id, &body).await.2["disposition"],
         "rejected"
     );
-    assert!(env.cancel_tokens.handle(run_id).await.is_none());
+    assert!(env.run_registry.handle(run_id).await.is_none());
     let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
     let full_run = RunId::new_v4();
     let body = envelope(&env, identity, full_run).to_string();
@@ -670,7 +670,7 @@ async fn supplied_http_rejects_profile_and_resource_refusal_without_leaking_owne
         "rejected",
         "resource recovery does not alter a recorded rejection"
     );
-    assert!(env.cancel_tokens.handle(full_run).await.is_none());
+    assert!(env.run_registry.handle(full_run).await.is_none());
     assert!(env.handle.completions.lock().unwrap().is_empty());
     peer.shutdown().await;
     shutdown(&env, runner).await;

@@ -647,7 +647,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "realtime",
-    contracts: ["platformRealtimeTokenContract", "runnerRealtimeTokenContract"],
+    contracts: ["platformRealtimeTokenContract"],
   },
   {
     module: "registry-resources",

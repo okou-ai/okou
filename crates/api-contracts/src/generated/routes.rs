@@ -67,19 +67,6 @@ pub mod runners {
         };
     }
 
-    /// Generated route bindings under `runners::realtime`.
-    pub mod realtime {
-        /// Generated route bindings under `runners::realtime::token`.
-        pub mod token {
-            /// Get Ably token for runner group control notifications.
-            /// Route contract: `POST /api/runners/realtime/token`.
-            pub const CREATE: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/runners/realtime/token",
-            };
-        }
-    }
-
     /// Generated route bindings under `runners::runs`.
     pub mod runs {
         /// Generated route bindings under `runners::runs::by_run_id`.

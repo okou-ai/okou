@@ -118,7 +118,7 @@ import {
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimesBestEffort$ } from "./connector-runtime-wakeup.service";
 import {
   publishCustomConnectorChanged$,
   type CapturedConnectorClientInvalidationAbort,
@@ -1213,10 +1213,9 @@ const commitAutomaticNoAuthConnection$ = command(
     }
     await Promise.all([
       set(publishCustomConnectorChanged$, args, connector.id),
-      set(publishBestEffortConnectorRuntimeWakeups$, {
+      set(wakeConnectorRuntimesBestEffort$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],
-        dbMode: "write",
       }),
     ]);
     signal.throwIfAborted();

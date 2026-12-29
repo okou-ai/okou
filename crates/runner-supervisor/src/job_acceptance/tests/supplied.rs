@@ -23,9 +23,9 @@ async fn existing_run_registration_guards_supplied_work_without_http_history() {
     })));
     let (provider, handle) = MockJobProvider::new(CancellationToken::new());
     let (_mode_tx, mode_rx) = watch::channel(RunnerMode::Running);
-    let cancel_tokens = RunCancellationRegistry::new();
+    let run_registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
-    let existing = cancel_tokens.register(run_id).await.unwrap();
+    let existing = run_registry.register(run_id).await.unwrap();
     let notify = Arc::new(Notify::new());
     let tracker = IdleDestroyTracker::new(Arc::clone(&notify));
     let diagnostics =
@@ -37,7 +37,7 @@ async fn existing_run_registration_guards_supplied_work_without_http_history() {
         idle_pool: &pool,
         status: &status,
         mode_rx: &mode_rx,
-        cancel_tokens: &cancel_tokens,
+        run_registry: &run_registry,
         provider: provider.as_ref(),
         budget: &budget,
         idle_destroy_tracker: &tracker,
@@ -70,7 +70,7 @@ async fn existing_run_registration_guards_supplied_work_without_http_history() {
     .await
     .expect("a registered Run must not wait for resource acceptance again");
     assert!(matches!(outcome, SuppliedAcceptance::Unknown));
-    assert!(cancel_tokens.handle(run_id).await.is_some());
+    assert!(run_registry.handle(run_id).await.is_some());
     assert!(!existing.handle().is_cancelled());
     assert_eq!(budget.allocated(), (0, 0, 0));
     assert!(handle.claim_candidates().is_empty());

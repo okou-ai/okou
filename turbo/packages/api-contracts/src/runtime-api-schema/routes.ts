@@ -1,6 +1,5 @@
 import { runDataRouterRequestContract } from "../contracts/data-router";
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
-import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import {
@@ -61,11 +60,6 @@ const runtimeServiceRouteBindings = [
     id: "runners.heartbeat",
     owner: "runner",
     route: runnersHeartbeatContract.heartbeat,
-  },
-  {
-    id: "runners.realtime.token",
-    owner: "runner",
-    route: runnerRealtimeTokenContract.create,
   },
   {
     id: "runners.builtinFirewalls.get",

@@ -13,7 +13,7 @@ use hyper::upgrade::OnUpgrade;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use runner_lifecycle::active_runs::{ActiveRunReuseState, ActiveRuns};
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use runner_types::ids::RunId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -102,7 +102,7 @@ impl Drop for RunConnection<'_> {
 
 pub(super) struct RunWebSocket {
     active_runs: ActiveRuns,
-    cancellations: RunCancellationRegistry,
+    cancellations: RunControlRegistry,
     tickets: Mutex<HashMap<TicketDigest, PendingTicket>>,
     handshakes: Arc<Semaphore>,
     connections: Mutex<HashMap<RunId, usize>>,
@@ -113,7 +113,7 @@ pub(super) struct RunWebSocket {
 impl RunWebSocket {
     pub(super) fn new(
         active_runs: ActiveRuns,
-        cancellations: RunCancellationRegistry,
+        cancellations: RunControlRegistry,
         cancel: CancellationToken,
     ) -> Self {
         Self {

@@ -497,19 +497,15 @@ export function createRunCompletionFixture(context: TestContext) {
   return {
     SESSION_HEADERS,
     CLAUDE_MODEL,
-    bdd,
     runnersHeartbeatApi,
     runsCancelApi,
     webhooksAgentCompleteApi,
     userPreferencesApi,
     setDebugSwitch,
     enableDebugRun,
-    officialRunnerHeaders,
     sandboxHeaders,
     signIn,
-    initRuntimeMocks,
     heartbeatPayload,
-    provisionOrg,
     setupNativeRunMember,
   };
 }

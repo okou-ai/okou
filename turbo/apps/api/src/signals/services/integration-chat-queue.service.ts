@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import {
   threadModelReplacementWritePlan,
   resolveEnqueuedChatInputModel$,
@@ -497,7 +497,7 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
       await joinAllInOrder(
         [
           set(runFollowUp$, args, signal),
-          set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
+          set(wakeThreadInput$, args.chatThreadId, signal),
         ],
         signal,
       );
