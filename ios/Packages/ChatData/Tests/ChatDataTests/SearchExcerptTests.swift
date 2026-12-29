@@ -63,10 +63,52 @@ final class SearchExcerptTests: XCTestCase {
     XCTAssertEqual(highlights(result), ["Sales"])
   }
 
-  func testHiddenSVGPathDoesNotHideTheNextChartLabel() async throws {
+  func testOnlyActiveStylesAffectPreviewTextEvenAfterTheMatch() async throws {
     let source = """
       ~~~html-preview
-      <svg><path id="Sales" style="display:none" d="M0,0 L1,1"/><text>Sales</text></svg>
+      <!-- <style>p { display:none }</style> -->
+      <script>const example = "<style>p {display:none}</style>"</script>
+      <div class="draft">Sales</div><p id="total">📈 Sales</p>
+      <style media="print">p { display:none }</style>
+      <style>
+        /* internal */ .draft { display: none }
+        #total { /* display:none */ visibility:visible }
+        p { visibility:hidden }
+        @media print { p { display:none } }
+      </style>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… 📈 Sales …")
+    XCTAssertEqual(highlights(result), ["Sales"])
+  }
+
+  func testDisplayRemovesDescendantsButVisibilityCanBeRestored() async throws {
+    let source = """
+      ~~~html-preview
+      <style>
+        .draft { display:none !important }
+        .private { visibility:hidden }
+        .published { visibility:visible }
+      </style>
+      <div class="draft" style="display:block"><span style="visibility:visible">Sales</span></div>
+      <p class="private">Sales <b style="visibility:visible">Final Sales</b></p>
+      <p class="published private" style="display:none;display:block">Report</p>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… Final Sales Report …")
+    XCTAssertEqual(highlights(result), ["Sales"])
+  }
+
+  func testOnlyVisibleSVGLabelsAreHighlighted() async throws {
+    let source = """
+      ~~~html-preview
+      <svg>
+        <g display="none"><text>Sales</text></g>
+        <text visibility="hidden">Sales</text>
+        <path id="Sales" style="display:none" d="M0,0 L1,1"/><text>Sales</text>
+      </svg>
       ~~~
       """
     let result = try await search("Sales", in: source)
