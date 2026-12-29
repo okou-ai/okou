@@ -2649,6 +2649,7 @@
     },
     "taskChips": {
       "colorPlay": "रंगों का खेल",
+      "imageModel": "इमेज मॉडल",
       "inMotion": "गतिमान दृश्य",
       "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
@@ -2660,7 +2661,9 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "shortPresentation": "स्लाइड",
       "signatureStyles": "चुनिंदा शैलियाँ",
+      "switchTask": "टास्क बदलें",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",
@@ -2669,6 +2672,7 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "taskSettings": "{{task}} की सेटिंग",
       "visualization": {
         "allCharts": "सभी चार्ट",
         "back": "चार्ट के विकल्पों पर वापस जाएँ",
@@ -4434,6 +4438,7 @@
       "backToWorkflows": "वर्कफ़्लो पर वापस जाएँ",
       "disabledAt": "{{time}} को रोका गया",
       "enable": "चालू करें",
+      "enabledTitle": "ऑटोमेशन चालू किया गया",
       "loadFailed": "यह ऑटोमेशन लोड नहीं हो सका",
       "loadingAutomation": "ऑटोमेशन लोड हो रहा है",
       "otherWorkspace": "यह ऑटोमेशन {{workspace}} में है। इसे देखने के लिए वर्कस्पेस बदलें।",
@@ -4451,12 +4456,12 @@
     },
     "creditExpiry": {
       "acknowledge": "ठीक है",
-      "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
       "expiresAt": "समाप्ति का समय",
       "expiringCredits": "समाप्त होने वाले क्रेडिट",
       "lastDay": "खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे",
       "week": "खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे"
     },
+    "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
     "retry": "फिर कोशिश करें"
   },
   "friendReferrals": {
@@ -5009,8 +5014,8 @@
       },
       "experience": {
         "copy": "सीधे Okou के साथ शुरू करें, या अपना मौजूदा Codex या Claude Code प्लान जोड़ें।",
-        "developerCopy": "अपने प्लान से काम करने के लिए अपना मौजूदा सब्सक्रिप्शन जोड़ें। आप इसे बाद में भी जोड़ सकते हैं।",
-        "developerTitle": "आप किस कोडिंग एजेंट का इस्तेमाल करते हैं?",
+        "credits": "Okou क्रेडिट",
+        "creditsCopy": "किसी सदस्यता की ज़रूरत नहीं है।",
         "no": "Okou के साथ शुरू करें",
         "noCopy": "अपने पहले काम में मदद पाएं।",
         "title": "आप Okou के साथ कैसे शुरू करना चाहेंगे?",

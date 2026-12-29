@@ -2629,6 +2629,7 @@
     },
     "taskChips": {
       "colorPlay": "隨心換色",
+      "imageModel": "圖片模型",
       "inMotion": "流動光影",
       "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
@@ -2640,7 +2641,9 @@
         "previousPage": "上一頁",
         "website": "網站模板"
       },
+      "shortPresentation": "簡報",
       "signatureStyles": "風格精選",
+      "switchTask": "切換任務",
       "tasks": {
         "document": "文件",
         "image": "圖片生成",
@@ -2649,6 +2652,7 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "taskSettings": "{{task}}設定",
       "visualization": {
         "allCharts": "全部圖表",
         "back": "返回圖表選項",
@@ -4412,6 +4416,7 @@
       "backToWorkflows": "返回工作流程",
       "disabledAt": "{{time}} 暫停",
       "enable": "啟用",
+      "enabledTitle": "自動化已啟用",
       "loadFailed": "無法載入此自動化",
       "loadingAutomation": "正在載入自動化",
       "otherWorkspace": "此自動化位於 {{workspace}}。請切換工作區以查看。",
@@ -4429,12 +4434,12 @@
     },
     "creditExpiry": {
       "acknowledge": "知道了",
-      "dismissFailed": "無法關閉提醒，請再試一次。",
       "expiresAt": "到期時間",
       "expiringCredits": "即將到期的點數",
       "lastDay": "已購點數將在 24 小時內到期",
       "week": "已購點數將在 7 天內到期"
     },
+    "dismissFailed": "無法關閉提醒，請再試一次。",
     "retry": "重試"
   },
   "friendReferrals": {
@@ -4985,8 +4990,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
-        "developerCopy": "連結現有訂閱，即可使用方案額度執行任務。也可以稍後再連結。",
-        "developerTitle": "你使用哪個程式設計助手？",
+        "credits": "Okou 點數",
+        "creditsCopy": "無需連接訂閱。",
         "no": "直接使用 Okou",
         "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",

@@ -139,9 +139,13 @@ function commandWAction(input, contents, origin) {
     input.key.toLowerCase() !== "w"
   )
     return null;
+  const action = chatCloseAction(contents, origin);
+  return action && input.isAutoRepeat ? "ignore" : action;
+}
+
+function chatCloseAction(contents, origin) {
   const url = contents.getURL();
   if (!internal(url, origin)) return null;
-  if (input.isAutoRepeat) return "ignore";
   return new URL(url).pathname === "/" ? "close" : "home";
 }
 
@@ -348,6 +352,7 @@ module.exports = {
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  chatCloseAction,
   commandWAction,
   canRefresh,
   isNewVersion,

@@ -13,31 +13,6 @@ final class ComposerDraftStore {
   private static let saveInterval = Duration.milliseconds(500)
   private let lifecycleTasks: LifecycleTasks
 
-  struct SubmittedDraft: Codable, Sendable {
-    let eventID: String
-    var accepted = false
-  }
-
-  struct LocalRecord: Codable, Sendable {
-    var value: ComposerDraft
-    var files: [AttachmentDraftStore.SavedItem]
-    var baseline: ComposerDraft?
-    var dirty: Bool
-    var cleared: Bool
-    var consumedVoiceID: UUID?
-    var submitted: SubmittedDraft?
-  }
-
-  typealias LocalRead = Result<LocalRecord?, Error>
-
-  @concurrent
-  nonisolated static func readWorkspaceDraft(from storage: ChatDraftStorage) async -> LocalRead {
-    LocalRead {
-      try Task.checkCancellation()
-      return try storage.load(ChatDraftTarget.workspace.key, as: LocalRecord.self)
-    }
-  }
-
   var text: String {
     get { document.text }
     set {
@@ -197,7 +172,8 @@ final class ComposerDraftStore {
   private let didFail: @MainActor (Error) -> Void
   private var metadata: [ComposerDraft.DraftAttachment] = []
   private var baseline: ComposerDraft?
-  // While a message owns the draft, baseline holds its exact signed snapshot.
+  // A submission owns the signed baseline until it is cleared or replaced. While dirty,
+  // the editor holds independent input, never an edit of that submitted document.
   private var submitted: SubmittedDraft?
   var hasLiveDraft: Bool { baseline?.sync != nil }
   private var dirty = false
@@ -283,45 +259,20 @@ final class ComposerDraftStore {
       guard let self else { return }
       document.parts = document.parts.compactMap { part in
         guard part["type"]?.string == "file", part["fileId"]?.string == fileID else { return part }
-        return replacement.map(Self.filePart)
+        return replacement.map(ComposerDraft.filePart)
       }
       metadata.removeAll { $0.id == fileID }
     }
   }
 
-  private static func filePart(_ file: ChatAttachment) -> MessageJSON {
-    .object([
-      "type": .string("file"), "fileId": .string(file.id),
-      "filenameSnapshot": .string(file.filename), "contentType": .string(file.contentType)
-    ])
-  }
-
   var value: ComposerDraft {
-    var result = document
-    let files = attachments.savedItems.compactMap(\.uploaded)
-    let existing = Set(
-      result.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
-    for file in files where !existing.contains(file.id) {
-      result.parts.append(Self.filePart(file))
-    }
-    var persisted = metadata
-    for file in files {
-      guard let url = file.url else { continue }
-      persisted.removeAll { $0.id == file.id }
-      persisted.append(ComposerDraft.DraftAttachment(attachment: file, url: url))
-    }
-    let whitespaceOnly = result.parts.allSatisfy {
-      guard $0["type"]?.string == "text", let text = $0["text"]?.string else { return false }
-      return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-    return ComposerDraft(
-      document: result.parts.isEmpty || (whitespaceOnly && persisted.isEmpty) ? nil : result,
-      attachments: persisted.isEmpty ? nil : persisted)
+    ComposerDraft(
+      persisting: document, files: attachments.savedItems.compactMap(\.uploaded), metadata: metadata
+    )
   }
 
   private func changed() {
     guard !closed, !applying else { return }
-    submitted = nil
     revision += 1
     dirty = true
     if hasContent { cleared = false }
@@ -359,13 +310,21 @@ final class ComposerDraftStore {
   func prependSuggestion(_ suggestion: ComposerDraft) async throws {
     await synchronize()
     try Task.checkCancellation()
-    guard canEditDocument, syncWarning == nil, error == nil,
-      let incoming = suggestion.draftUserMessage, incoming.isSupported
-    else { throw ChatError.composerUnavailable }
+    guard canEditDocument, syncWarning == nil, error == nil else {
+      throw ChatError.composerUnavailable
+    }
+    resetEditors(with: try prepending(suggestion))
+    changed()
+  }
+
+  private func prepending(_ draft: ComposerDraft) throws -> ChatDraftDocument {
+    guard let incoming = draft.draftUserMessage, incoming.isSupported else {
+      throw ChatError.composerUnavailable
+    }
     let existing = value
     let files = existing.draftAttachments ?? []
     let existingIDs = Set(files.map(\.id))
-    let added = (suggestion.draftAttachments ?? []).filter { !existingIDs.contains($0.id) }
+    let added = (draft.draftAttachments ?? []).filter { !existingIDs.contains($0.id) }
     let referenced = Set(
       incoming.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
     guard referenced.isSubset(of: Set((files + added).map(\.id))) else {
@@ -375,8 +334,18 @@ final class ComposerDraftStore {
       incoming)
     try attachments.appendRemoteFiles(added)
     metadata = files + added
-    resetEditors(with: merged)
-    changed()
+    return merged
+  }
+
+  /// The competing draft becomes the next editing base. Keep the local input below it.
+  private func joinIndependentInput(to remote: ComposerDraft) throws {
+    guard remote.draftUserMessage != nil else { return }
+    let combined = try prepending(remote)
+    if combined.parts.allSatisfy({ $0["type"]?.string == "text" }) {
+      document = combined
+    } else {
+      resetEditors(with: combined)
+    }
   }
 
   private func apply(_ remote: ComposerDraft) {
@@ -393,6 +362,7 @@ final class ComposerDraftStore {
     revision += 1
     apply(remote)
     baseline = remote
+    submitted = nil
     dirty = false
     conflictingRemote = nil
     syncError = nil
@@ -402,6 +372,7 @@ final class ComposerDraftStore {
   func keepLocal() {
     guard let remote = conflictingRemote else { return }
     baseline = remote
+    submitted = nil
     conflictingRemote = nil
     syncError = nil
     changed()
@@ -423,7 +394,10 @@ final class ComposerDraftStore {
     metadata = []
     attachments.reset()
     applying = false
-    if let conflictingRemote { baseline = conflictingRemote }
+    if let conflictingRemote {
+      baseline = conflictingRemote
+      submitted = nil
+    }
     conflictingRemote = nil
     if let eventID, case .thread = target, hasLiveDraft || baseline == nil {
       // The pending bubble owns the input. An empty editor is not an autosave.
@@ -492,20 +466,11 @@ extension ComposerDraftStore {
     document.removeVoiceClips()
     changed()
   }
-
-  static func removeStoredDraft(_ id: String, from storage: ChatDraftStorage) throws {
-    // A released conversation can still own imported files outside its serialized draft.
-    let key = ChatDraftTarget.thread(id).key
-    if let record = try? storage.load(key, as: LocalRecord.self) {
-      for item in record.files { item.file.remove() }
-    }
-    try storage.removeThreadDraft(id)
-  }
 }
 
 extension ComposerDraftStore {
   func confirmSubmission(in eventIDs: Set<String>) {
-    guard !closed, let submitted, !submitted.accepted, eventIDs.contains(submitted.eventID)
+    guard !closed, !dirty, let submitted, !submitted.accepted, eventIDs.contains(submitted.eventID)
     else { return }
     self.submitted?.accepted = true
     persist()
@@ -518,7 +483,7 @@ extension ComposerDraftStore {
     let result = try await repository.clearSubmittedDraft(threadID: threadID, base: base)
     try Task.checkCancellation()
     guard !closed else { return }
-    if submitted?.eventID == eventID { submitted = nil }
+    if submitted?.eventID == eventID, !dirty || !result.refresh { submitted = nil }
     if result.refresh {
       reads.invalidate()
     } else {
@@ -694,9 +659,26 @@ extension ComposerDraftStore {
     guard !closed, !sendingDraft else { return false }
     readDuration = started.duration(to: .now)
     syncWarning = nil
-    if submitted != nil, let sync = remote.sync, sync.signature == baseline?.sync?.signature {
-      reads.confirm(sync)
-      return true
+    if submitted != nil, let sync = remote.sync {
+      if sync.signature == baseline?.sync?.signature {
+        reads.confirm(sync)
+        return true
+      }
+      if dirty {
+        guard editor.view?.markedTextRange == nil else { return false }
+        do {
+          try joinIndependentInput(to: remote)
+        } catch {
+          conflictingRemote = remote
+          syncError = "This draft changed on another device. Choose which draft to keep."
+          return false
+        }
+        baseline = remote
+        submitted = nil
+        reads.confirm(sync)
+        persist()
+        return true
+      }
     }
     // A different version belongs to the editor, even when its text is identical.
     let editorRevision = submitted == nil ? startedRevision : revision
@@ -719,7 +701,7 @@ extension ComposerDraftStore {
         }
         readFirst = false
         guard !closed, !sendingDraft else { return }
-        if let submitted, submitted.accepted, let base = baseline?.sync,
+        if !dirty, let submitted, submitted.accepted, let base = baseline?.sync,
           case .thread(let id) = target
         {
           try await clearSubmittedDraft(
@@ -773,9 +755,23 @@ extension ComposerDraftStore {
     let sentRevision = revision
     var sent = value
     if let base = baseline?.sync {
-      let result = try await repository.commit(sent, to: target, base: base, sent: false)
+      let replacement = submitted?.eventID
+      let result: DraftReceipt
+      if replacement != nil, case .thread(let id) = target {
+        result = try await repository.replaceSubmittedDraft(sent, threadID: id, base: base)
+      } else {
+        result = try await repository.commit(sent, to: target, base: base, sent: false)
+      }
       try Task.checkCancellation()
       guard !closed else { return }
+      if let replacement {
+        // A stale conditional write committed nothing. Keep the local edit and its base.
+        if result.refresh {
+          reads.invalidate()
+          return
+        }
+        if submitted?.eventID == replacement { submitted = nil }
+      }
       guard result.sync.epoch == base.epoch else {
         // This PUT was rejected. Only a GET can pair the next epoch with its content.
         reads.invalidate()

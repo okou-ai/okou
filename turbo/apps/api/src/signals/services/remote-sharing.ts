@@ -225,8 +225,8 @@ export const shareConnection$ = command(
   ) => {
     const [target] = await get(db$)
       .select({
-        hostId: hosts.id,
-        supportedCapabilities: hosts.supportedCapabilities,
+        connectionId: hosts.id,
+        hostKind: hosts.hostKind,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)
@@ -283,10 +283,10 @@ export const removeMemberRemoteAccess$ = command(
       .where(and(eq(hosts.orgId, actor.orgId), eq(hosts.userId, actor.userId)));
     const affected = await db
       .select({
-        hostId: hosts.id,
+        connectionId: hosts.id,
         userId: hosts.userId,
         orgId: hosts.orgId,
-        supportedCapabilities: hosts.supportedCapabilities,
+        hostKind: hosts.hostKind,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)

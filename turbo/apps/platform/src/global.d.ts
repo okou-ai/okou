@@ -1,4 +1,7 @@
-import type { DesktopMenu } from "./lib/desktop-menu.ts";
+import type {
+  DesktopApplicationMenu,
+  DesktopMenu,
+} from "./lib/desktop-menu.ts";
 import type { DesktopComputerBridge } from "./lib/desktop-chat.ts";
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import type { ClerkOptions } from "@clerk/shared/types";
@@ -72,6 +75,7 @@ declare global {
       };
       readonly computer?: DesktopComputerBridge;
       readonly contextMenu?: DesktopMenu;
+      readonly applicationMenu?: DesktopApplicationMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
       readonly failed: () => void;
       readonly manageAccount: () => void;

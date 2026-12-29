@@ -361,12 +361,7 @@ class WorkspaceSettingsModel(
     private val conversationOptionsRead =
         CoalescedRead(
             scope = viewModelScope,
-            canRead = {
-                debugRestored &&
-                    authorized() &&
-                    debugObserved &&
-                    visible != SettingsDestination.FeatureSwitches
-            },
+            canRead = ::canReadConversationSwitches,
             onStart = {
                 val before = mutable.value.conversationOptions
                 publishConversationOptions(
@@ -495,13 +490,7 @@ class WorkspaceSettingsModel(
                     .collect { switches ->
                         val debug = switches["_debug"]
                         val usage = switches["usageSubscriptionTokens"]
-                        if (
-                            !authorized() ||
-                                !debugRestored ||
-                                !debugObserved ||
-                                visible == SettingsDestination.FeatureSwitches ||
-                                conversationOptionsRead.running
-                        ) {
+                        if (!canReadConversationSwitches() || conversationOptionsRead.running) {
                             return@collect
                         }
                         if (switches.values.all { it == null }) return@collect
@@ -603,9 +592,7 @@ class WorkspaceSettingsModel(
         if (!conversationVisible) {
             conversationDebugRefreshedForVisit = false
         }
-        if (!debugObserved || visible == SettingsDestination.FeatureSwitches) {
-            conversationOptionsRead.cancel()
-        }
+        if (!canReadConversationSwitches()) conversationOptionsRead.cancel()
         if (!debugRestored && debugRestore == null && debugObserved) {
             val job =
                 viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -663,6 +650,15 @@ class WorkspaceSettingsModel(
             visible == SettingsDestination.ModelAccounts &&
             mutable.value.switching.isEmpty() &&
             mutable.value.resetting.isEmpty()
+
+    private fun canReadConversationSwitches(): Boolean {
+        if (!debugObserved || !debugRestored || !authorized()) return false
+        if (visible != SettingsDestination.FeatureSwitches) return true
+
+        // The catalog owns refreshes here, but a restored page needs debug access to load it.
+        val options = mutable.value.conversationOptions
+        return options.value == null && !options.unavailable
+    }
 
     private fun refreshConversationSwitches() {
         val settingsNeedsRefresh = settingsDebugObserved && !settingsDebugRefreshedForVisit

@@ -43,11 +43,6 @@ private fun withDefaultModel(
     runSettingsApiTest({ fixture.commands.commandResponse(it) }) { api -> block(api, fixture) }
 }
 
-private inline fun TestScope.expectAfter(millis: Long, expectation: () -> Unit) {
-    advanceAndRun(millis)
-    expectation()
-}
-
 private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
     DefaultModelStore(
         PreferenceDataStoreFactory.create(scope = scope) {

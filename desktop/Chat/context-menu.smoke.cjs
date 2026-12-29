@@ -7,8 +7,12 @@ const { readFileSync, mkdtempSync } = require("node:fs");
 const { once } = require("node:events");
 const path = require("node:path");
 const electron = require("electron");
+const { checkActivation } = require("./activation.smoke.cjs");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
+const { installApplicationMenu } = require(
+  path.join(bundle, "application-menu.cjs"),
+);
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
 const {
   configureNavigation,
@@ -102,11 +106,91 @@ async function checkSettingActivation(wc) {
   ]);
 }
 
+const menuItem = (id) => Menu.getApplicationMenu().getMenuItemById(id);
+
+async function checkApplicationMenu(win) {
+  const wc = win.webContents;
+  const update = installApplicationMenu(win, origin, {
+    ready: () => true,
+    settings: settingsMenuItem(() => wc.send("chat:settings")),
+    refresh: refreshMenuItem(wc, origin, BrowserWindow),
+    updates: () => assert.fail("Updates unavailable in preview"),
+    quit: () => assert.fail("Unexpected quit"),
+  });
+  const connected = once(electron.ipcMain, "chat:menu-state");
+  await wc.executeJavaScript(`
+    const menu = window.okouDesktop.applicationMenu;
+    const actions = [];
+    const stopMenu = menu.subscribe(action => {
+      actions.push(action);
+      if (action === "toggleChatList") menu.setChatList("hidden");
+    });
+  `);
+  await connected;
+  const visible = once(electron.ipcMain, "chat:menu-state");
+  await wc.executeJavaScript('menu.setChatList("shown")');
+  await visible;
+  assert.equal(menuItem("toggleChatList").label, "Hide Chat List");
+  assert.equal(menuItem("updates").enabled, false);
+  update({ canCheckForUpdates: true });
+  assert.equal(menuItem("updates").enabled, true);
+  const hidden = once(electron.ipcMain, "chat:menu-state");
+  const commands = [
+    "newChat",
+    "searchWorkspace",
+    "showShortcuts",
+    "toggleChatList",
+  ];
+  for (const id of commands) {
+    assert.ok(menuItem(id).enabled, id);
+    menuItem(id).click();
+  }
+  await hidden;
+  assert.deepEqual(await wc.executeJavaScript("actions"), commands);
+  assert.equal(menuItem("toggleChatList").label, "Show Chat List");
+
+  const navigated = once(wc, "did-navigate-in-page");
+  await wc.executeJavaScript(
+    'history.pushState({}, "", "/chats/example?view=all#notes")',
+  );
+  await navigated;
+  const copy = menuItem("copyLink");
+  assert.ok(!copy.accelerator);
+  await copy.click();
+  assert.equal(
+    await clipboard.readText(),
+    origin + "/chats/example?view=all#notes",
+  );
+  const close = menuItem("close");
+  assert.equal(close.label, "Return Home");
+  const back = once(wc, "did-navigate-in-page");
+  close.click();
+  await back;
+  assert.equal(wc.getURL(), origin + "/");
+  assert.equal(close.label, "Close Window");
+  assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
+
+  const popup = new BrowserWindow({ show: false });
+  const focused = once(popup, "focus");
+  popup.show();
+  await focused;
+  assert.equal(menuItem("newChat").enabled, false);
+  assert.equal(copy.enabled, false);
+  assert.equal(menuItem("refresh").enabled, false);
+  const closed = once(popup, "closed");
+  close.click();
+  await closed;
+  if (!win.isFocused()) {
+    const refocused = once(win, "focus");
+    win.focus();
+    await refocused;
+  }
+  assert.ok(menuItem("refresh").enabled);
+  console.log("Chat menu follows the page, chat list and focused window");
+}
+
 async function checkSettings(wc) {
-  const menu = Menu.buildFromTemplate([
-    settingsMenuItem(() => wc.send("chat:settings")),
-  ]);
-  const item = menu.items[0];
+  const item = menuItem("settings");
   assert.equal(item.label, "Settings…");
   assert.equal(item.accelerator, "Command+,");
   // executeJavaScript can run before pending webContents.send messages.
@@ -169,10 +253,7 @@ async function checkSettings(wc) {
 }
 
 async function checkRefresh(wc) {
-  const menu = Menu.buildFromTemplate([
-    refreshMenuItem(wc, origin, BrowserWindow),
-  ]);
-  const item = menu.items[0];
+  const item = menuItem("refresh");
   assert.equal(item.accelerator, "Command+R");
   await wc.executeJavaScript(`
     document.body.insertAdjacentHTML("beforeend", '<div role="dialog" hidden></div>');
@@ -207,6 +288,8 @@ async function checkVideoFullscreen(win) {
     true,
   );
   await entered;
+  assert.equal(menuItem("fullscreen").label, "Exit Full Screen");
+  assert.equal(menuItem("minimize").enabled, false);
   assert.equal(
     await wc.executeJavaScript("document.fullscreenElement?.tagName"),
     "VIDEO",
@@ -214,12 +297,14 @@ async function checkVideoFullscreen(win) {
   const left = once(win, "leave-full-screen");
   await wc.executeJavaScript("document.exitFullscreen()");
   await left;
+  assert.equal(menuItem("fullscreen").label, "Enter Full Screen");
   assert.equal(await wc.executeJavaScript("document.fullscreenElement"), null);
   console.log("Chat video entered and exited fullscreen");
 }
 
 async function run() {
   await app.whenReady();
+  await checkActivation(bundle);
   const win = new BrowserWindow({
     width: 800,
     height: 600,
@@ -292,6 +377,7 @@ async function run() {
   await wc.loadURL(origin);
   win.focus();
   await checkNavigation(win);
+  await checkApplicationMenu(win);
   await checkSettings(wc);
   await checkRefresh(wc);
   await checkVideoFullscreen(win);

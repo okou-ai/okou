@@ -10,6 +10,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
+/** A queued sync can follow an early failure without restarting an exhausted read. */
+fun rerunWhileRetriesRemain(remainingRetries: Int): Boolean = remainingRetries > 0
+
 /**
  * Runs one coalesced bounded-retry read at a time on a single-threaded caller scope (for example
  * `Dispatchers.Main` / `Dispatchers.Main.immediate`). Overlapping [refresh] calls queue at most one

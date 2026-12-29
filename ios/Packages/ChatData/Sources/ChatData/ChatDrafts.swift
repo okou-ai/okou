@@ -33,7 +33,7 @@ public struct DraftReceipt: Decodable, Sendable {
 public struct ComposerDraft: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey { case draftUserMessage, draftAttachments, sync, sent }
   public var sync: DraftSnapshot?
-  public var sent: Bool?
+  fileprivate var sent: MessageJSON?
   public var draftUserMessage: ChatDraftDocument?
   public var draftAttachments: [DraftAttachment]?
 
@@ -98,7 +98,7 @@ public struct ChatDraftRepository: Sendable {
   ) async throws -> DraftReceipt {
     var request = draft
     request.sync = base
-    request.sent = sent
+    request.sent = .bool(sent)
     let body = try JSONEncoder().encode(request)
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
@@ -113,14 +113,20 @@ public struct ChatDraftRepository: Sendable {
   public func clearSubmittedDraft(
     threadID: String, base: DraftSnapshot
   ) async throws -> DraftReceipt {
-    struct ConditionalClear: Encodable {
-      let sync: DraftSnapshot
-      let sent = "ifUnchanged"
-      let draftUserMessage = MessageJSON.null
-      let draftAttachments = MessageJSON.null
-    }
-    let body = try JSONEncoder().encode(ConditionalClear(sync: base))
-    return try await putThreadDraft(threadID, body: body)
+    var request = ComposerDraft()
+    request.sync = base
+    request.sent = .string("ifUnchanged")
+    return try await putThreadDraft(threadID, body: JSONEncoder().encode(request))
+  }
+
+  /// The blank editor after Send has no shared edits with the submitted document.
+  public func replaceSubmittedDraft(
+    _ draft: ComposerDraft, threadID: String, base: DraftSnapshot
+  ) async throws -> DraftReceipt {
+    var request = draft
+    request.sync = base
+    request.sent = .string("replaceIfUnchanged")
+    return try await putThreadDraft(threadID, body: JSONEncoder().encode(request))
   }
 
   private func putThreadDraft(_ id: String, body: Data) async throws -> DraftReceipt {

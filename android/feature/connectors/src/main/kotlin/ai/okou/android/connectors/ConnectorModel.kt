@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -175,7 +176,10 @@ class ConnectorModel(
             onAccountChanged = onAccountChanged,
             reportSessionFailure = ::reportSessionFailure,
             readReceiptAccounts = ::readReceiptAccounts,
-            publishAccounts = ::publishAccounts,
+            publishAccounts = { target, accounts ->
+                permissions.onAccountChanged(target)
+                publishAccounts(target, accounts)
+            },
             invalidateConnectionReads = ::invalidateConnectionReads,
             pauseAccountReads = ::pauseAccountReads,
             resumeAccountReads = ::resumeAccountReads,
@@ -444,12 +448,13 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                mutableState.update { state ->
+                val previous = mutableState.getAndUpdate { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
                     )
                 }
+                permissions.syncDetailAccess(previous)
             },
             onFailure = { error, denied ->
                 val target = mutableState.value.target ?: return@CoalescedRead
@@ -1974,19 +1979,10 @@ class ConnectorModel(
                 connected = state.connected.copy(data = services),
                 accounts = if (state.target == target) confirmed else state.accounts,
                 cachedAccounts = if (state.target == target) null else state.cachedAccounts,
-                permissionGrants =
-                    if (
-                        state.target == target &&
-                            accounts.isNotEmpty() &&
-                            state.accounts.data.isNullOrEmpty() &&
-                            state.permissionGrants.failure == ConnectorReadFailure.Unavailable
-                    )
-                        ConnectorRead()
-                    else state.permissionGrants,
             )
         }
-        if (accounts.isEmpty()) permissions.forgetGrants(target)
         if (mutableState.value.target == target) permissions.syncAccountAccess()
+        else if (accounts.isEmpty()) permissions.forgetGrants(target)
     }
 
     // A card may lose access after its panel was dismissed. Drop its snapshots without
@@ -2011,9 +2007,8 @@ class ConnectorModel(
         val selected = mutableState.value.target == target
         if (selected) {
             accountsRead.cancel()
-            if (target is ConnectorTarget.Custom) {
-                detailRead.cancel()
-            }
+            detailRead.cancel(keepScheduledRetry = target is ConnectorTarget.Builtin)
+            permissions.onAccountChanged(target)
         }
         mutableState.update { state ->
             val connected = state.connected.data?.minus(target)?.takeIf { it.isNotEmpty() }

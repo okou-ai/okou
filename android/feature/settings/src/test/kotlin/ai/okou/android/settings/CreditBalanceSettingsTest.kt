@@ -4,7 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.*
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.CreditBalanceSettings as BalanceSettings
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.*
@@ -14,7 +14,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
+internal class CreditBalanceSettingsTest : SettingsModelTestFixture() {
     private val WorkspaceSettingsModel.credit
         get() = creditBalance.state.value
 
@@ -40,13 +40,13 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         return awaitCredit { it.usagePack.value != null }
     }
 
-    private fun WorkspaceSession.onBilling(fn: suspend () -> WorkspaceBillingSummary) =
-        object : WorkspaceSession by this {
+    private fun WorkspaceSettingsService.onBilling(fn: suspend () -> WorkspaceBillingSummary) =
+        object : WorkspaceSettingsService by this {
             override suspend fun recoveryBilling() = fn()
         }
 
-    private fun WorkspaceSession.onPack(fn: suspend () -> UsagePackCreditsResponse) =
-        object : WorkspaceSession by this {
+    private fun WorkspaceSettingsService.onPack(fn: suspend () -> UsagePackCreditsResponse) =
+        object : WorkspaceSettingsService by this {
             override suspend fun usagePackCredits() = fn()
         }
 
@@ -147,7 +147,8 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             m.creditBalance.dismissRefreshFailure(personal)
             releaseRole.complete(Unit)
             val failed = m.awaitUnavailableBalances()
-            expectCurrent { assertEquals(label, confirmed.usagePack.value, failed.usagePack.value) }
+            runCurrent()
+            assertEquals(label, confirmed.usagePack.value, failed.usagePack.value)
             assertEquals(label, confirmed.workspaceCredits.value, failed.workspaceCredits.value)
             assertNull(label, m.credit.refreshFailure)
             previousFailure = personal
@@ -162,7 +163,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun aDeniedBalanceIsRemovedFromDiskEvenWhenThePageClosesDuringTheWrite() =
-        withSettingsApi { api, _ ->
+        withSettingsApi { api, fixture ->
             val releaseStore = gate()
             completeOnExit(releaseStore) {
                 val file = settingsFile()
@@ -193,25 +194,36 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 store.clear()
                 releaseStore.complete(Unit)
                 pendingWrite.join()
-                val restored = settings(api, admin = true, cache = cache).openPack()
+
+                // Neither refresh can supply or replace the restored balances.
+                fixture.usagePackStatus = 400
+                fixture.billingStatus = 400
+                val reopened = settings(api, admin = true, cache = cache)
+                reopened.visible(Dest.CreditBalance)
+                val restored = reopened.awaitUnavailableBalances()
                 assertEquals(initial.usagePack.value, restored.usagePack.value)
                 assertNull(restored.workspaceCredits.value)
             }
         }
 
     @Test
-    fun confirmedBalancesRepopulateACorruptSettingsFile() = withSettingsApi { api, _ ->
+    fun confirmedBalancesRepopulateACorruptSettingsFile() = withSettingsApi { api, fixture ->
         val file = settingsFile()
         file.writeBytes(byteArrayOf(0x0a, 0x04, 0x0a))
         val cache = settingsCache(file)
         val store = newStore()
         val confirmed = settings(api, store = store, cache = cache).openPack().usagePack.value
         store.clear()
-        assertEquals(confirmed, settings(api, cache = cache).openPack().usagePack.value)
+
+        fixture.usagePackStatus = 400
+        val reopened = settings(api, cache = cache)
+        reopened.visible(Dest.CreditBalance)
+        val restored = reopened.awaitCredit { it.usagePack.unavailable }
+        assertEquals(confirmed, restored.usagePack.value)
     }
 
     @Test
-    fun restoredCreditRemainsVisibleAndOnlyAStaleReadShowsProgress() = withSettingsSession { api ->
+    fun restoredCreditRemainsVisibleAndOnlyAStaleReadShowsProgress() = withSettingsApi { api, _ ->
         val file = settingsFile()
         val ser = UsagePackCredits.serializer()
         val saved = UsagePackCredits(100, 90, 10)
@@ -238,7 +250,8 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         val reply = CompletableDeferred<UsagePackCreditsResponse>()
         val m = settings(api, cache = cache, service = api.service.onPack(reply::await)) { time }
         assertEquals(saved, m.openPack().usagePack.value)
-        expectCurrent { assertFalse(m.pack.refreshing) }
+        runCurrent()
+        assertFalse(m.pack.refreshing)
         runStep { m.visible(null) }
         time += 1
         m.visible(Dest.CreditBalance)
@@ -251,7 +264,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun staleCreditKeepsProgressThroughTwoRetriesAndKeepsTheBalanceAfterFailure() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val confirmed = UsagePackCredits(860, 800, 60)
             val failedAttempts = mutableListOf<Long>()
             var available = true
@@ -287,7 +300,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         }
 
     @Test
-    fun closingCreditBalanceCancelsItsRetryWait() = withSettingsSession { api ->
+    fun closingCreditBalanceCancelsItsRetryWait() = withSettingsApi { api, _ ->
         val attempts = mutableListOf<Long>()
         val service =
             api.service.onPack {

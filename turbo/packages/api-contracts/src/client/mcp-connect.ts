@@ -10,6 +10,19 @@ import type { ClientDescriptor } from "./types";
 export const mcpConnectContract: ClientDescriptor<
   typeof OriginalMcpConnectContract
 > = {
+  enroll: {
+    method: "POST",
+    path: "/internal/mcp/remote/enroll",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   list: {
     method: "POST",
     path: "/internal/mcp/remote/list",

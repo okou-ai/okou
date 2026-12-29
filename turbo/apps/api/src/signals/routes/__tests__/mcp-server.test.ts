@@ -455,6 +455,22 @@ function enableClerkMcp() {
 }
 
 describe("Clerk MCP migration", () => {
+  it("prepares login on the configured host API without installing before approval", async () => {
+    enableClerkMcp();
+    const token = accessToken(await member(), {
+      claims: { scope: "user:org:read okou:remote:read okou:remote:connect" },
+    });
+    const result = await createMcpWebApi(context).call(token, "remote_enroll");
+    expect(result.structuredContent).toMatchObject({
+      status: "prepare",
+      inspect: expect.stringContaining("--install-only"),
+      login: expect.stringContaining(
+        `login --api-url '${new URL(RESOURCE).origin}'`,
+      ),
+    });
+    expect(result.structuredContent).not.toHaveProperty("install");
+  });
+
   it("discovers and calls the scoped device tools through Clerk without a standalone session", async () => {
     enableClerkMcp();
     const token = accessToken(await member(), {
