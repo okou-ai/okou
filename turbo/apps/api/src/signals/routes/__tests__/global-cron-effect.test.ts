@@ -18,6 +18,7 @@ import {
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
   cronExecuteWorkflowAutomationsContract,
+  cronProcessBackgroundJobsContract,
   cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
@@ -78,6 +79,10 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import {
+  captureCompletionPushes,
+  workerHost,
+} from "../../../__tests__/worker-host";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { MODEL_PROVIDER_TYPES } from "../../../lib/model-provider-config";
 import {
@@ -105,6 +110,7 @@ import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-threa
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
+import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -181,6 +187,8 @@ import {
   type Member,
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
+import { createWebPushProvider } from "./helpers/web-push";
 import {
   configureDataReceipts,
   dataReceiptClient,
@@ -471,34 +479,51 @@ describe("usage compaction", () => {
   );
 
   it(
-    "keeps unpriced usage inside the compaction window and deletes it after the window",
+    "compacts only expired unpriced usage and recovers only the completion push missed by Tail",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       onTestFinished(() => {
         clearMockNow();
       });
-      // Compaction deletes expired rows across every tenant.
-      const compactApi = (
-        await setupApp({
-          context,
-          routes: cronCompactUsageEventsRoutes,
-          isolatePg: true,
-        })
-      )(cronCompactUsageEventsContract);
-      const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
-        chatThreadUsageContract,
-      );
-      const telemetryApi = setupApp({
+      // Both cron jobs can change other tenants' data.
+      const app = await setupApp({
         context,
-        routes: webhooksAgentHealthUsageRoutes,
-      })(runWebhookContract);
+        routes: [
+          ...cronCompactUsageEventsRoutes,
+          ...cronProcessBackgroundJobsRoutes,
+          ...chatThreadUsageRoutes,
+          ...webhooksAgentHealthUsageRoutes,
+        ],
+        isolatePg: true,
+      });
+      const compactApi = app(cronCompactUsageEventsContract);
+      const jobs = app(cronProcessBackgroundJobsContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const usageApi = app(chatThreadUsageContract);
+      const telemetryApi = app(runWebhookContract);
+      const host = workerHost();
+      const trace = captureCompletionPushes();
+      const web = await createWebPushProvider(context);
+      const memberships = createStore();
 
-      const settleUnpricedTurn = async (prompt: string) => {
+      const setupBrowser = async () => {
         const owner = await publicChatActor(context, {
           skipPersonalModel: true,
           stripeTransport: "http",
           clockTime: now,
         });
+        const browser = await web.subscribe(owner.actor);
+        const { userId, orgId } = owner.actor;
+        if (!orgId) {
+          throw new Error("Expected a workspace member");
+        }
+        const identity = { userId, orgId };
+        return { owner, identity, browser };
+      };
+      const settleUnpricedTurn = async (
+        { owner, identity }: Awaited<ReturnType<typeof setupBrowser>>,
+        prompt: string,
+      ) => {
         const turn = await owner.sendChatRun(owner.actor, {
           prompt,
           model: null,
@@ -522,16 +547,25 @@ describe("usage compaction", () => {
           }),
           [200],
         );
-        await callbacks.requestAgentComplete(
-          {
+        const receipt = await host.request("/api/webhooks/run/complete", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${execution.sandboxToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
             runId: turn.runId,
             exitCode: 0,
             completion: {},
-          },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
-        );
-        return { ...turn, actor: owner.actor };
+          }),
+        });
+        expect(receipt.status).toBe(200);
+        await memberships.set(seedOrgMembership$, identity, context.signal);
+        return {
+          ...turn,
+          actor: owner.actor,
+          url: `${env("APP_URL")}/chats/${turn.threadId}`,
+        };
       };
       const readTurnUsage = async (turn: {
         readonly actor: ApiTestUser;
@@ -564,11 +598,15 @@ describe("usage compaction", () => {
 
       // Settle this turn ten days before the database clock, past the window.
       mockNow(now() - 10 * 24 * 60 * 60 * 1000);
+      const first = await setupBrowser();
       const expired = await settleUnpricedTurn(
+        first,
         "Unpriced usage past the window",
       );
       clearMockNow();
+      const second = await setupBrowser();
       const recent = await settleUnpricedTurn(
+        second,
         "Unpriced usage inside the window",
       );
       await expect(readTurnUsage(expired)).resolves.toStrictEqual(
@@ -579,9 +617,7 @@ describe("usage compaction", () => {
       );
 
       const compacted = await accept(
-        compactApi.compact({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
+        compactApi.compact({ headers: cronHeaders }),
         [200],
       );
       // The held-row signal still reports the error row it removes.
@@ -594,6 +630,72 @@ describe("usage compaction", () => {
       await expect(readTurnUsage(recent)).resolves.toStrictEqual(
         unpricedUsage(recent.runId),
       );
+
+      // Hold cron's first push while Tail takes the second pending job.
+      expect(first.browser.readPushUrls()).toStrictEqual([]);
+      expect(second.browser.readPushUrls()).toStrictEqual([]);
+      function recover() {
+        return accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
+      }
+      const paused = first.browser.pauseNextResponse();
+      const sweep = recover();
+      await paused.received;
+      await host.tail([trace]);
+      paused.reply();
+      expect((await sweep).body.processed).toBe(1);
+      expect((await recover()).body.processed).toBe(0);
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([recent.url]);
+
+      // At the deadline the Web push may have been accepted while iOS is
+      // still checking the session. Neither should hold the cron or retry.
+      const interrupted = await settleUnpricedTurn(second, "Cron deadline");
+      const sending = second.browser.pauseNextResponse();
+      const apns = createApnsFixture(context);
+      await registerIosPush(context, second.identity);
+      const deadline = new AbortController();
+      const bounded = setupApp({
+        context,
+        routes: cronProcessBackgroundJobsRoutes,
+        signal: AbortSignal.any([context.signal, deadline.signal]),
+        rethrowErrors: true,
+      })(cronProcessBackgroundJobsContract);
+      const checking = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      context.mocks.clerk.sessions.getSession.mockImplementationOnce(
+        async (id) => {
+          checking.resolve();
+          await release.promise;
+          return {
+            id,
+            userId: second.identity.userId,
+            status: "active",
+            expireAt: now() + 60_000,
+          };
+        },
+      );
+      const pending = bounded.process({ headers: cronHeaders, query: {} });
+      await Promise.all([sending.received, checking.promise]);
+      const timeout = new DOMException("Cron budget expired", "TimeoutError");
+      deadline.abort(timeout);
+      await expect(pending).rejects.toBe(timeout);
+      sending.reply();
+      release.resolve();
+      await host.tail([trace]);
+      expect((await recover()).body.processed).toBe(0);
+      expect(apns.requests).toHaveLength(0);
+
+      // A late sweep must discard an expired notification without sending it.
+      await settleUnpricedTurn(first, "Missed notification");
+      await withMockNowForTest(now() + 2 * 60 * 60 * 1000, async () => {
+        expect((await recover()).body.processed).toBe(0);
+        await host.tail([trace]);
+      });
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([
+        recent.url,
+        interrupted.url,
+      ]);
     },
   );
 });

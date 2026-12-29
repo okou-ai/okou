@@ -4,20 +4,24 @@ import { http, HttpResponse } from "msw";
 import { channel } from "node:diagnostics_channel";
 import { expect, onTestFinished, test } from "vitest";
 
-import { mockEnv } from "../lib/env";
+import { env, mockEnv } from "../lib/env";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
+import { createWebPushProvider } from "../signals/routes/__tests__/helpers/web-push";
+import { createWebhookCallbackApi } from "../signals/routes/__tests__/helpers/api-bdd-webhooks";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
 import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
   createApnsProvider,
+  reconcileIosNotifications,
   registerIosPush,
 } from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { createRunEstimatesFixture } from "../signals/routes/__tests__/helpers/run-estimates-fixture";
 import {
+  captureNotificationSummaries,
   OPENROUTER_URL,
   openRouterTextRequest,
   openRouterTextResponse,
@@ -25,7 +29,11 @@ import {
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
-import { localHyperdrive, workerHost } from "./worker-host";
+import {
+  captureCompletionPushes,
+  localHyperdrive,
+  workerHost,
+} from "./worker-host";
 import { testContext } from "./test-context";
 
 const context = testContext();
@@ -427,11 +435,7 @@ test("the Auto estimate tail leaves a short prompt's title for completion", asyn
   await expect(run.readThread()).resolves.toMatchObject({
     title: "Quarterly review",
   });
-  expect(run.calls.toSorted()).toStrictEqual([
-    "estimate",
-    "notification",
-    "title",
-  ]);
+  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
 });
 
 test("a rejected Runner cancellation fails the request without rolling back the cancellation", async () => {
@@ -511,6 +515,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
   const signals = captureTerminalSignals();
+  const trace = captureCompletionPushes();
   const hosts = [workerHost(), workerHost()];
   const responses = await Promise.all(
     hosts.map(async (host) => {
@@ -539,11 +544,434 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
     { success: true, status: "completed" },
     { success: true, status: "completed" },
   ]);
+  const markers = rows.filter((row) => {
+    return row.runId === run.runId && row.eventType === "run.completed";
+  });
+  expect(markers).toHaveLength(1);
   expect(
-    rows.filter((row) => {
-      return row.runId === run.runId && row.eventType === "run.completed";
+    trace.diagnosticsChannelEvents.map((event) => {
+      return event.message;
     }),
-  ).toHaveLength(1);
+  ).toStrictEqual([markers[0]?.id]);
+});
+
+async function completeReportForPush(onSummary?: () => Promise<void>) {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const { userId, orgId } = member.actor;
+  if (!orgId) {
+    throw new Error("Expected a workspace member");
+  }
+  const apns = createApnsProvider(context);
+  const host = workerHost({ apnsProvider: apns.handler });
+  const trace = captureCompletionPushes();
+  const summaries = captureNotificationSummaries(onSummary);
+  const prompt = "Prepare the quarterly report for the board";
+  const run = await member.launchChatRun({ prompt });
+  const headers = { authorization: `Bearer ${run.execution.sandboxToken}` };
+  await createWebhookCallbackApi(context).requestAgentEvents(
+    {
+      runId: run.runId,
+      events: ["Original report", "Beyond the watermark"].map(
+        (text, sequenceNumber) => {
+          return {
+            type: "assistant",
+            sequenceNumber,
+            message: { content: [{ type: "text", text }] },
+          };
+        },
+      ),
+    },
+    headers,
+    [200],
+  );
+  const receipt = await host.request("/api/webhooks/run/complete", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      runId: run.runId,
+      exitCode: 0,
+      completion: {},
+      lastEventSequence: 0,
+    }),
+  });
+  expect(receipt.status).toBe(200);
+  run.trackedEntry.done = true;
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+  expect(trace.diagnosticsChannelEvents).toHaveLength(1);
+  return {
+    member,
+    actor: { userId, orgId },
+    run,
+    prompt,
+    host,
+    trace,
+    summaries,
+    apns,
+  };
+}
+
+test("completion skips the notification summary when there are no push subscriptions", async () => {
+  const { actor, host, trace, summaries, apns } = await completeReportForPush();
+  await host.tail([trace]);
+  await registerIosPush(context, actor);
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+});
+
+test("completion skips the summary when only an unconfigured APNs environment has a registration", async () => {
+  const { actor, host, trace, summaries, apns } = await completeReportForPush();
+  await registerIosPush(context, actor, { environment: "sandbox" });
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+});
+
+async function markReply(
+  host: ReturnType<typeof workerHost>,
+  threadId: string,
+  action: "mark-read" | "mark-unread",
+) {
+  const response = await host.request(
+    `/api/chat-threads/${threadId}/${action}`,
+    {
+      method: "POST",
+      headers: { authorization: "Bearer clerk-session" },
+    },
+  );
+  await response.arrayBuffer();
+  expect(response.status).toBe(200);
+}
+
+test("an iOS device without a notification state handshake receives only the alert", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await registerIosPush(context, actor, { supportsNotificationState: false });
+  await host.tail([trace]);
+  await markReply(host, run.threadId, "mark-read");
+  expect(apns.requests).toHaveLength(1);
+  expect(apns.requests[0]?.payload).toHaveProperty("aps.alert");
+  expect(apns.requests[0]?.payload).not.toHaveProperty("aps.badge");
+});
+
+test("a delayed completion does not restore an iOS badge after the reply is read", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await registerIosPush(context, actor);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
+    async () => {
+      checking.resolve();
+      await resume.promise;
+      return { data: [{ publicUserData: { userId: actor.userId } }] };
+    },
+  );
+
+  const delivery = host.tail([trace]);
+  await checking.promise;
+  await markReply(host, run.threadId, "mark-read");
+  resume.resolve();
+  await delivery;
+  expect(apns.requests).toMatchObject([
+    { payload: { aps: { badge: 0 } } },
+    { payload: { aps: { alert: expect.any(Object), badge: 0 } } },
+  ]);
+});
+
+test("a delayed badge-only update respects a later read without sending an alert", async () => {
+  const { actor, host, trace, apns, run } = await completeReportForPush();
+  await host.tail([trace]);
+  await markReply(host, run.threadId, "mark-read");
+  await registerIosPush(context, actor);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.sessions.getSession.mockImplementationOnce(
+    async (id: unknown) => {
+      checking.resolve();
+      await resume.promise;
+      return {
+        id,
+        userId: actor.userId,
+        status: "active",
+        expireAt: now() + 86_400_000,
+      };
+    },
+  );
+
+  const earlier = markReply(host, run.threadId, "mark-unread");
+  await checking.promise;
+  await markReply(host, run.threadId, "mark-read");
+  resume.resolve();
+  await earlier;
+  expect(
+    apns.requests.map(({ payload }) => {
+      return payload;
+    }),
+  ).toStrictEqual([{ aps: { badge: 0 } }, { aps: { badge: 0 } }]);
+});
+
+async function prepareIosPushWithDelayedSummary() {
+  const started = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  const report = await completeReportForPush(() => {
+    started.resolve();
+    return resume.promise;
+  });
+  const device = await registerIosPush(context, report.actor);
+  return { ...report, device, started, resume };
+}
+
+test("completion includes the first Web subscription added during the summary", async () => {
+  const { member, host, trace, summaries, apns, run, started, resume } =
+    await prepareIosPushWithDelayedSummary();
+  const web = await createWebPushProvider(context);
+  const browser = await web.subscribe(createBddApi(context).user());
+  const delivery = host.tail([trace]);
+  await started.promise;
+  await browser.register(member.actor);
+  resume.resolve();
+  await delivery;
+  expect(summaries).toHaveLength(1);
+  expect(browser.readPushUrls()).toStrictEqual([
+    `${env("APP_URL")}/chats/${run.threadId}`,
+  ]);
+  expect(apns.requests).toHaveLength(1);
+});
+
+test("clearing the iOS badge during the summary preserves the alert with a zero badge", async () => {
+  const { actor, host, trace, apns, device, started, resume } =
+    await prepareIosPushWithDelayedSummary();
+  const delivery = host.tail([trace]);
+  await started.promise;
+  const cleared = await reconcileIosNotifications(context, actor, device, {
+    badgeClearSequence: 1,
+  });
+  resume.resolve();
+  await delivery;
+  expect(cleared.body).toMatchObject({ unreadCount: 1, badgeCount: 0 });
+  expect(apns.requests).toMatchObject([
+    { payload: { aps: { alert: expect.any(Object), badge: 0 } } },
+  ]);
+});
+
+test("completion follows a same-account iOS registration refresh but skips a transferred device during the summary", async () => {
+  const {
+    actor,
+    host,
+    trace,
+    summaries,
+    apns,
+    run,
+    device: phone,
+    started,
+    resume,
+  } = await prepareIosPushWithDelayedSummary();
+  const tablet = await registerIosPush(context, actor, {
+    deviceToken: "cd".repeat(32),
+  });
+  const delivery = host.tail([trace]);
+  await started.promise;
+  await registerIosPush(
+    context,
+    { ...actor, userId: `user_${randomUUID()}` },
+    { ...tablet, revision: tablet.revision + 1 },
+  );
+  // Switching workspaces refreshes the binding even with the same APNs token.
+  await registerIosPush(
+    context,
+    { ...actor, orgId: `org_${randomUUID()}` },
+    { ...phone, revision: phone.revision + 1 },
+  );
+  resume.resolve();
+  await delivery;
+  expect(summaries).toHaveLength(1);
+  expect(apns.requests).toMatchObject([
+    {
+      path: `/3/device/${phone.deviceToken}`,
+      payload: {
+        aps: { alert: { body: "Original report ready" } },
+        okou: { workspaceId: actor.orgId, runId: run.runId },
+      },
+    },
+  ]);
+});
+
+test("completion skips a device unregistered during notification summary generation", async () => {
+  const { host, trace, summaries, apns, device, started, resume } =
+    await prepareIosPushWithDelayedSummary();
+  const delivery = host.tail([trace]);
+  await started.promise;
+  const response = await host.request("/api/ios-push-registrations", {
+    method: "DELETE",
+    headers: {
+      authorization: "Bearer clerk-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      installationId: device.installationId,
+      revision: device.revision + 1,
+    }),
+  });
+  resume.resolve();
+  await delivery;
+  expect(response.status).toBe(200);
+  expect(summaries).toHaveLength(1);
+  expect(apns.requests).toHaveLength(0);
+});
+
+test("completion returns before summary generation and delivers the original reply once through the private APNs binding", async () => {
+  const { member, actor, run, prompt, host, trace, summaries, apns } =
+    await completeReportForPush();
+
+  await member.launchChatRun({
+    threadId: run.threadId,
+    prompt: "Now prepare next quarter",
+  });
+  await registerIosPush(context, actor);
+  await host.tail([{ ...trace, scriptName: "other" }]);
+  expect(summaries).toStrictEqual([]);
+  await host.tail([trace, trace]);
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([
+    `User request:\n${prompt}\n\nAssistant reply:\nOriginal report`,
+  ]);
+  expect(
+    apns.requests.map((req) => {
+      return req.payload;
+    }),
+  ).toMatchObject([
+    {
+      aps: { alert: { title: prompt, body: "Original report ready" } },
+      okou: { runId: run.runId, notificationId: `${run.runId}:completed` },
+    },
+  ]);
+});
+
+async function setupWebPushBrowsers() {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const web = await createWebPushProvider(context);
+  const first = await web.subscribe(member.actor);
+  const second = await web.subscribe(member.actor);
+  const host = workerHost();
+  const trace = captureCompletionPushes();
+  async function complete(prompt: string, sender = member) {
+    const run = await sender.launchChatRun({ prompt });
+    const response = await host.request("/api/webhooks/run/complete", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${run.execution.sandboxToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
+    });
+    expect(response.status).toBe(200);
+    run.trackedEntry.done = true;
+    return `${env("APP_URL")}/chats/${run.threadId}`;
+  }
+
+  return {
+    userId: member.actor.userId,
+    first,
+    second,
+    complete,
+    deliver() {
+      return host.tail([trace]);
+    },
+  };
+}
+
+test("completion checks current Web membership and browser ownership after an account switch", async () => {
+  const {
+    userId,
+    first: retained,
+    second: transferred,
+    complete,
+    deliver,
+  } = await setupWebPushBrowsers();
+  const url = await complete("First request");
+  expect(retained.readPushUrls()).toStrictEqual([]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
+    async () => {
+      checking.resolve();
+      await resume.promise;
+      return { data: [{ publicUserData: { userId } }] };
+    },
+  );
+  const delivery = deliver();
+  await checking.promise;
+  await transferred.register(createBddApi(context).user());
+  resume.resolve();
+  await delivery;
+  expect(retained.readPushUrls()).toStrictEqual([url]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
+
+  await complete("Completion after removal");
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+    { data: [] },
+  );
+  await deliver();
+  expect(retained.readPushUrls()).toStrictEqual([url]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
+});
+
+test("a late Web Push 410 preserves a browser that switched accounts during delivery", async () => {
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const original = await complete("Notify both browsers");
+  const gone = first.pauseNextResponse(410);
+  const delivery = deliver();
+  await gone.received;
+  const next = await createRunCompletionFixture(context).setupNativeRunMember();
+  await first.register(next.actor);
+  gone.reply();
+  await delivery;
+
+  const current = await complete("Notify the new account", next);
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([original, current]);
+  expect(second.readPushUrls()).toStrictEqual([original]);
+});
+
+test("a Web Push 404 retires only the missing browser for later completions", async () => {
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const original = await complete("Notify both browsers");
+  const missing = first.pauseNextResponse(404);
+  const delivery = deliver();
+  await missing.received;
+  missing.reply();
+  await delivery;
+
+  const current = await complete("Notify the remaining browser");
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([original]);
+  expect(second.readPushUrls()).toStrictEqual([original, current]);
+});
+
+test("the tail waits for the other browser when one Web push is aborted", async () => {
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const url = await complete("Notify both browsers");
+  const aborted = new DOMException("Web push aborted", "AbortError");
+  const accepted = first.abortReceipt(aborted);
+  const paused = second.pauseNextResponse();
+  let finished = false;
+  async function firstDelivery() {
+    await expect(deliver()).rejects.toBe(aborted);
+    finished = true;
+  }
+  const delivery = firstDelivery();
+  await Promise.all([accepted, paused.received]);
+  // A replay cannot take over a send that is already in flight.
+  await deliver();
+  expect(finished).toBeFalsy();
+  paused.reply();
+  await delivery;
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([url]);
+  expect(second.readPushUrls()).toStrictEqual([url]);
 });
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {

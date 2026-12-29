@@ -12,6 +12,7 @@ import { object, url } from "zod";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
+import { createDeferredPromise } from "../../../utils";
 import type { ApiTestUser } from "./api-bdd";
 import { createUserConfigBddApi } from "./api-bdd-user-config";
 
@@ -55,42 +56,76 @@ function decryptPush(body: Buffer, receiver: ECDH, auth: Buffer) {
   );
 }
 
-export async function captureWebPush(context: TestContext, actor: ApiTestUser) {
+export async function createWebPushProvider(context: TestContext) {
   const webpush = await vi.importActual<typeof import("web-push")>("web-push");
   const vapid = webpush.generateVAPIDKeys();
-  mockOptionalEnv("VAPID_PUBLIC_KEY", vapid.publicKey);
-  mockOptionalEnv("VAPID_PRIVATE_KEY", vapid.privateKey);
   context.mocks.webpush.sendNotification.mockImplementation(
     webpush.sendNotification,
   );
 
-  const receiver = createECDH("prime256v1");
-  const auth = randomBytes(16);
-  const endpoint = `https://push.example.test/send/${randomUUID()}`;
-  const keys = {
-    p256dh: receiver.generateKeys().toString("base64url"),
-    auth: auth.toString("base64url"),
-  };
-  await createUserConfigBddApi(context).requestRegisterPush(
-    actor,
-    { endpoint, keys },
-    [201],
-  );
-  const deliveries: { headers: Headers; body: Buffer }[] = [];
-  server.use(
-    http.post(endpoint, async ({ request }) => {
-      deliveries.push({
-        headers: request.headers,
-        body: Buffer.from(await request.arrayBuffer()),
+  const api = createUserConfigBddApi(context);
+  async function subscribe(actor: ApiTestUser) {
+    const receiver = createECDH("prime256v1");
+    const auth = randomBytes(16);
+    const endpoint = `https://push.example.test/send/${randomUUID()}`;
+    const keys = {
+      p256dh: receiver.generateKeys().toString("base64url"),
+      auth: auth.toString("base64url"),
+    };
+    async function register(user: ApiTestUser) {
+      // Creating a new chat actor disables VAPID. Keep the same sender on account switches.
+      mockOptionalEnv("VAPID_PUBLIC_KEY", vapid.publicKey);
+      mockOptionalEnv("VAPID_PRIVATE_KEY", vapid.privateKey);
+      await api.requestRegisterPush(user, { endpoint, keys }, [201]);
+    }
+    await register(actor);
+    const deliveries: { headers: Headers; body: Buffer }[] = [];
+    let beforeResponse: (() => Promise<number>) | undefined;
+    server.use(
+      http.post(endpoint, async ({ request }) => {
+        deliveries.push({
+          headers: request.headers,
+          body: Buffer.from(await request.arrayBuffer()),
+        });
+        const wait = beforeResponse;
+        beforeResponse = undefined;
+        return new HttpResponse(null, { status: wait ? await wait() : 201 });
+      }),
+    );
+    function readPushUrls() {
+      return deliveries.map(({ headers, body }) => {
+        expect(headers.get("content-encoding")).toBe("aes128gcm");
+        expect(headers.get("authorization")).toContain(`k=${vapid.publicKey}`);
+        return decryptPush(body, receiver, auth).url;
       });
-      return new HttpResponse(null, { status: 201 });
-    }),
-  );
-  return function readPushUrls() {
-    return deliveries.map(({ headers, body }) => {
-      expect(headers.get("content-encoding")).toBe("aes128gcm");
-      expect(headers.get("authorization")).toContain(`k=${vapid.publicKey}`);
-      return decryptPush(body, receiver, auth).url;
-    });
-  };
+    }
+    function pauseNextResponse(status = 201) {
+      const received = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      beforeResponse = async () => {
+        received.resolve();
+        await release.promise;
+        return status;
+      };
+      return { received: received.promise, reply: release.resolve };
+    }
+    // HTTP failures produce WebPushError. Simulate an interrupted SDK receipt
+    // only after the provider has accepted this browser's encrypted request.
+    function abortReceipt(error: DOMException) {
+      const accepted = createDeferredPromise<void>(context.signal);
+      context.mocks.webpush.sendNotification.mockImplementation(
+        async (...args) => {
+          const receipt = await webpush.sendNotification(...args);
+          if (args[0].endpoint === endpoint) {
+            accepted.resolve();
+            throw error;
+          }
+          return receipt;
+        },
+      );
+      return accepted.promise;
+    }
+    return { register, readPushUrls, pauseNextResponse, abortReceipt };
+  }
+  return { subscribe };
 }
