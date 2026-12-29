@@ -4,6 +4,8 @@ Apply these reading rules to replies and [Markdown previews](document-viewers.md
 Keep source editable in user input, [Personal Instructions](settings.md#personal-instructions)
 and workflow editors. Preserve explicit text, including JSON. Keep quota and
 model status in their own controls.
+For whole replies, the copy formatting below applies to Android's
+[`Copy reply`](conversation.md#reply-actions).
 
 ## Markdown formatting
 
@@ -17,7 +19,7 @@ link treatment, including emphasized addresses beside CJK punctuation.
 
 | Content | Presentation |
 | --- | --- |
-| `<time datetime="…">` | Use the app locale, device time zone and system clock. Refresh display, Copy and Find when settings change. Workspace Search uses source text. Keep inner text for a missing or invalid timestamp. |
+| `<time datetime="…">` | Use the app locale, device time zone and system clock format. Keep the inner text for a missing or invalid timestamp. When settings change, refresh the displayed time. On Android, update `Copy reply` and `Find messages` to match. Workspace Search uses source text. |
 | Strikethrough | Strike `~~text~~` including links. Keep a single `~` literal. |
 | Task list | Align read-only checks to the first line, including nested and numbered tasks. Announce `Completed` or `Not completed`, copy as `[x] ` or `[ ] ` and preserve monospaced source markers in Personal Instructions. |
 | Blockquote | Use muted text, a full-height `3`-unit `gray-300` leading rule and `10` gap. Support nested blocks. Omit empty borders around standalone cards. |
