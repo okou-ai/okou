@@ -307,6 +307,55 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun closingPermissionReviewWithAReceiptStopsThePausedRetry() =
+        runTest(timeout = 10.seconds) {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            ConnectorApiFixture(transportDispatcher = dispatcher).use { api ->
+                val receipt = MutableStateFlow<FollowupDelivery?>(null)
+                val policy =
+                    ConnectorPolicyApprovalStore(
+                        api.service,
+                        ConnectorTestContinuation(receipt),
+                        { fail("Unexpected follow-up") },
+                        { throw it },
+                        backgroundScope,
+                    )
+                val request =
+                    ConnectorConversationRequest(
+                        "thread",
+                        "Continue",
+                        Action.Permissions(
+                            listOf(Permission(CONNECTOR_CALENDAR, "读取日历与日程")),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                policy.activate("rules", request)
+                val _ = policy.entries.first { it["rules"]?.phase == Phase.Ready }
+                policy.selectDuration("rules", PermissionDuration.Week)
+                assertEquals(PermissionDuration.Week, policy.currentEntry("rules")?.chosenDuration)
+                var attempts = 0
+                api.onToken = {
+                    attempts++
+                    throw httpError(429, retryAfter = 9)
+                }
+                policy.onChatChanges(resync)
+                advanceTimeBy(1_000)
+                policy.deactivate("rules")
+                receipt.value = FollowupDelivery.Sent
+                policy.clearChosenDuration("rules")
+                runCurrent()
+                assertNull(policy.currentEntry("rules")?.chosenDuration)
+                assertEquals(FollowupState.Sent, policy.currentEntry("rules")?.followup)
+                assertEquals(0, receipt.subscriptionCount.value)
+                policy.activate("rules", request)
+                advanceTimeBy(9_000)
+                assertEquals(1, attempts)
+            }
+        }
+
+    @Test
     fun onlyConfirmationCanContinueSendingAfterTheCardLeaves() {
         val messages = ConnectorTestContinuation().apply { rejectSend = true }
         withAuthorization(messages) { api, auth ->

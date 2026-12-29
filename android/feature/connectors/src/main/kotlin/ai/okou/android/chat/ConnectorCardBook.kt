@@ -135,8 +135,11 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
 
     fun put(id: String, entry: E): E {
         val settled = reconcile(id, entry)
+        // A policy edit can observe a receipt before its collector runs.
+        val interrupted = settled.followup.isReceipt && discardRead(id)
         mutable.update { if (it[id] == settled) it else it + (id to settled) }
         if (reads[id]?.paused != true) cards.markActive(id)
+        if (interrupted) onPrune(id)
         return settled
     }
 
@@ -220,6 +223,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                         }
                     ensureActive()
                 } while (cards.takePending(id))
+                // A follow-up send owns the job once the read has finished.
+                reads.remove(id)
                 // Only the latest access check can make a retained receipt visible again.
                 if (publishRecorded(id, loaded)) return@launchExclusive
                 val current = entries.value[id] ?: return@launchExclusive
@@ -244,6 +249,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     return@launchExclusive
                 }
                 val failed = readFailure(id, current, error)
+                reads.remove(id)
                 if (!publishRecorded(id, failed)) put(id, failed)
                 report(error)
             }
@@ -279,6 +285,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         if (entries.value[id]?.phase != Phase.Reading) return
         cards.cancel(id)
         finishRead(id)
+    }
+
+    private fun discardRead(id: String): Boolean {
+        if (reads.remove(id) == null) return false
+        cards.cancel(id)
+        return true
     }
 
     private fun finishRead(id: String) {
@@ -318,15 +330,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     val entry = entries.value[id] ?: return@collect
                     // A confirmed batch still has to finish applying the user's choices.
                     if (entry.phase == Phase.Applying || !entry.canShowReceipt(id)) return@collect
-                    if (entry.phase == Phase.Reading) {
-                        cancelRead(id)
-                        onPrune(id)
-                    } else {
-                        put(
-                            id,
-                            withOutcome(entry, Phase.Applied, entry.followup.reconcile(delivery)),
-                        )
-                    }
+                    put(id, withOutcome(entry, Phase.Applied, entry.followup.reconcile(delivery)))
                 }
             }
     }
@@ -392,7 +396,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         val entry = entries.value[id] ?: return
         val keep =
             when {
-                // Keep the receipt observer in charge of settling and cancelling a paused read.
+                // Retain the receipt subscription until the paused read settles or is evicted.
                 reads[id]?.paused == true -> true
                 cards.hasJob(id) ||
                     cards.hasPending(id) ||
@@ -406,10 +410,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 }
             }
         val evicted = cards.keyToEvict(id, keep) ?: return
-        if (reads.remove(evicted) != null) {
-            cards.cancel(evicted)
-            receiptJobs.remove(evicted)?.cancel()
-        }
+        if (discardRead(evicted)) receiptJobs.remove(evicted)?.cancel()
         receipts.remove(evicted)
         var removed: E? = null
         mutable.update { current ->
