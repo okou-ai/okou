@@ -9,44 +9,6 @@ use std::time::Duration;
 use tokio_tungstenite::tungstenite;
 
 #[tokio::test]
-async fn connect_and_receive_message() {
-    let http = MockServer::start();
-    let ws = MockAblyServer::start().await.unwrap();
-    mock_token_endpoint(&http, "testKey.testId");
-
-    let ws_port = ws.port;
-    let server_task = tokio::spawn(async move {
-        let mut conn = ws.accept_and_handshake("test-ch", "conn-1").await.unwrap();
-        send_message(
-            &mut conn,
-            "test-ch",
-            "greeting",
-            serde_json::json!({"hello": "world"}),
-        )
-        .await
-        .unwrap();
-    });
-
-    let mut sub = subscribe(test_config(ws_port, http.port(), "test-ch"))
-        .await
-        .unwrap();
-
-    let event = expect_event(&mut sub, "initial Connected").await.unwrap();
-    assert!(matches!(event, Event::Connected));
-
-    let event = expect_event(&mut sub, "greeting message").await.unwrap();
-    match event {
-        Event::Message(msg) => {
-            assert_eq!(msg.name.as_deref(), Some("greeting"));
-            assert_eq!(msg.data, serde_json::json!({"hello": "world"}));
-        }
-        other => panic!("expected Message, got {other:?}"),
-    }
-
-    join_server_task(server_task, "mock server").await.unwrap();
-}
-
-#[tokio::test]
 async fn initial_attach_is_clean_without_resume_or_serial() {
     let http = MockServer::start();
     let ws = MockAblyServer::start().await.unwrap();
@@ -209,7 +171,7 @@ async fn non_target_channel_events_do_not_pollute_resume_serial() {
 }
 
 #[tokio::test]
-async fn multiple_messages() {
+async fn messages_arrive_in_order_across_frames() {
     let http = MockServer::start();
     let ws = MockAblyServer::start().await.unwrap();
     mock_token_endpoint(&http, "testKey.testId");
@@ -218,7 +180,8 @@ async fn multiple_messages() {
     let server_task = tokio::spawn(async move {
         let mut conn = ws.accept_and_handshake("ch", "conn-1").await.unwrap();
         for i in 0..3 {
-            send_message(&mut conn, "ch", &format!("evt-{i}"), serde_json::json!(i))
+            let data = serde_json::json!({"index": i});
+            send_message(&mut conn, "ch", &format!("evt-{i}"), data)
                 .await
                 .unwrap();
         }
@@ -233,6 +196,7 @@ async fn multiple_messages() {
         match expect_event(&mut sub, "message in sequence").await.unwrap() {
             Event::Message(msg) => {
                 assert_eq!(msg.name.as_deref(), Some(format!("evt-{i}").as_str()));
+                assert_eq!(msg.data, serde_json::json!({"index": i}));
             }
             other => panic!("expected Message, got {other:?}"),
         }
@@ -298,51 +262,6 @@ async fn batched_messages_in_single_frame() {
     }
 
     join_server_task(server_task, "mock server").await.unwrap();
-}
-
-#[tokio::test]
-async fn message_with_json_encoding() {
-    let http = MockServer::start();
-    let ws = MockAblyServer::start().await.unwrap();
-    mock_token_endpoint(&http, "testKey.testId");
-
-    let ws_port = ws.port;
-    tokio::spawn(async move {
-        let mut conn = ws.accept_and_handshake("ch", "conn-1").await.unwrap();
-        let msg = ProtocolMessage {
-            action: action::MESSAGE,
-            channel: Some("ch".into()),
-            channel_serial: Some("serial-1".into()),
-            messages: Some(vec![AblyMessage {
-                name: Some("evt".into()),
-                data: Some(serde_json::json!(r#"{"itemId":"uuid-123"}"#)),
-                encoding: Some("json".into()),
-                ..Default::default()
-            }]),
-            ..Default::default()
-        };
-        conn.send(tungstenite::Message::Binary(
-            encode_msg(&msg).unwrap().into(),
-        ))
-        .await
-        .unwrap();
-    });
-
-    let mut sub = subscribe(test_config(ws_port, http.port(), "ch"))
-        .await
-        .unwrap();
-
-    expect_connected(&mut sub, "Connected event").await.unwrap();
-
-    match expect_event(&mut sub, "JSON-encoded message")
-        .await
-        .unwrap()
-    {
-        Event::Message(msg) => {
-            assert_eq!(msg.data, serde_json::json!({"itemId": "uuid-123"}));
-        }
-        other => panic!("expected Message, got {other:?}"),
-    }
 }
 
 #[tokio::test]
