@@ -753,8 +753,8 @@ class StatusChatsWidgetSnapshotTest {
             assertEquals(0, persisted.unreadCount)
         }
 
-        // 2. Store whose cache mutates before cancellation: previously published key A must not
-        // cause subsequent confirmations of A (or clear) to skip after cancelled push/publish.
+        // 2. A cancelled push or publish can mutate the cache before persistence.
+        // The next confirmation or clear must still reconcile it.
         val cacheStore = InMemoryWidgetSnapshotStore()
         val cacheRefreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val cachePublisher =
@@ -796,7 +796,7 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf("t1"), reconciledPushRender?.chats?.map { it.threadId })
         assertEquals(0, reconciledPushRender?.unreadCount)
 
-        // Regular publish cancelled after cache mutation also invalidates lastPublishedKey.
+        // A cancelled regular publish also leaves the cache unconfirmed.
         val publishCacheGate = SuspendGate()
         cacheStore.afterCacheUpdate = { publishCacheGate.hold() }
         var publishCancelled = false
@@ -1099,7 +1099,7 @@ class StatusChatsWidgetSnapshotTest {
         }
         withStore(readFailFile) { reopened -> assertNull(reopened.read()) }
 
-        // Failed write keeps dedup key unset so a subsequent identical publish retries persistence.
+        // An identical publish retries persistence after a failed write.
         val writeFailFile = temp.newFolder().resolve("widget-write-fail.preferences_pb")
         withFaultStore(writeFailFile) { faultStore, snapshotStore ->
             val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
@@ -1433,45 +1433,98 @@ class StatusChatsWidgetSnapshotTest {
             withContext(NonCancellable) { job.cancelAndJoin() }
         }
     }
+}
 
-    private suspend fun TestScope.withFaultStore(
-        file: File,
-        block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
-    ) {
-        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
-        try {
-            val raw =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = scope,
-                    produceFile = { file },
+private suspend fun TestScope.withFaultStore(
+    file: File,
+    block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
+) {
+    val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+    val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+    try {
+        val raw =
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = scope,
+                produceFile = { file },
+            )
+        val faultStore = FaultInjectingDataStore(raw)
+        block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
+    } finally {
+        withContext(NonCancellable) { job.cancelAndJoin() }
+    }
+}
+
+private fun publisher(
+    store: WidgetSnapshotStore,
+    onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
+    clock: () -> Long = System::currentTimeMillis,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    authentication: Authentication? = null,
+) =
+    StatusChatsWidgetPublisher(
+        store,
+        { "New chat" },
+        onChanged,
+        clock,
+        ioDispatcher,
+        authentication,
+    )
+
+class StatusChatsWidgetDisplayRefreshTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun firstConfirmationAfterRestartRefreshesOnceWithTheStoredUpdateTime() = runTest {
+        val file = temp.newFolder().resolve("widget-restart.preferences_pb")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState())
+        val firstUpdate = 1_000L
+        val nextDay = firstUpdate + TimeUnit.DAYS.toMillis(1)
+        fun confirmed(at: Long) =
+            ChatListUiState(
+                threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha")),
+                confirmedAt = at,
+                indicators =
+                    Indicators(
+                        threads = mapOf("t1" to IndicatorsThreadsValue.ACTIVE),
+                        unreadAt = emptyMap(),
+                    ),
+            )
+
+        withFaultStore(file) { _, store ->
+            publisher(
+                    store,
+                    clock = { firstUpdate },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
                 )
-            val faultStore = FaultInjectingDataStore(raw)
-            block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
+                .publish(homeSurfaceIdentity, confirmed(firstUpdate))
+        }
+
+        withFaultStore(file) { writes, store ->
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { nextDay },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+            assertFalse(store.hasCachedValue)
+            assertTrue(subject.clearIfMismatch(homeSurfaceIdentity))
+            subject.publish(homeSurfaceIdentity, confirmed(nextDay))
+            subject.publish(homeSurfaceIdentity, confirmed(nextDay + 1))
+
+            val displayed = checkNotNull(refreshes.single())
+            assertEquals(1, displayed.workingCount)
+            assertEquals(firstUpdate, displayed.updatedAtMillis)
+            assertEquals(displayed, store.read())
+            assertEquals(0, writes.updateCalls)
         }
     }
 
-    private fun publisher(
-        store: WidgetSnapshotStore,
-        onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
-        clock: () -> Long = System::currentTimeMillis,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-        authentication: Authentication? = null,
-    ) =
-        StatusChatsWidgetPublisher(
-            store,
-            { "New chat" },
-            onChanged,
-            clock,
-            ioDispatcher,
-            authentication,
-        )
-}
-
-class StatusChatsWidgetDisplayRefreshTest {
     @Test
     fun dateRolloverClearsUnauthorizedRowsAndAllowsRepublishAfterSignIn() = runTest {
         val store = InMemoryWidgetSnapshotStore()
@@ -1479,9 +1532,8 @@ class StatusChatsWidgetDisplayRefreshTest {
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         var now = 1_000L
         val subject =
-            StatusChatsWidgetPublisher(
+            publisher(
                 store = store,
-                untitledLabel = { "New chat" },
                 onChanged = { refreshes += it },
                 clock = { now },
                 ioDispatcher = StandardTestDispatcher(testScheduler),

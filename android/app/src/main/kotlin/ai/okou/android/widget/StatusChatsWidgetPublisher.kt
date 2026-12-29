@@ -23,30 +23,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val MAX_WIDGET_CHATS = 12
 
-private data class SnapshotContentKey(
-    val userId: String,
-    val sessionId: String,
-    val workspaceId: String,
-    val chats: List<WidgetChatRow>,
-    val unreadThreadIds: Set<String>,
-    val workingThreadIds: Set<String>,
-)
-
 private data class WidgetTimeContext(
     val localDate: LocalDate,
     val zone: ZoneId,
     val is24Hour: Boolean,
 )
-
-private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
-    SnapshotContentKey(
-        userId = userId,
-        sessionId = sessionId,
-        workspaceId = workspaceId,
-        chats = chats,
-        unreadThreadIds = unreadThreadIds,
-        workingThreadIds = workingThreadIds,
-    )
 
 internal fun projectStatusChatsWidgetSnapshot(
     identity: WorkspaceIdentity,
@@ -159,7 +140,7 @@ class StatusChatsWidgetPublisher(
     private val is24HourFormat: () -> Boolean = { false },
 ) {
     private val access = Mutex()
-    private var lastPublishedKey: SnapshotContentKey? = null
+    private var pendingWrite = false
     private var sharedTimeContext: WidgetTimeContext? = null
     private var cleared = false
     private var pendingClear = false
@@ -202,11 +183,19 @@ class StatusChatsWidgetPublisher(
                     untitledLabel = untitledLabel,
                     nowMillis = clock(),
                 )
-            val key = snapshot.contentKey()
             access.withLock {
                 currentCoroutineContext().ensureActive()
-                if (lastPublishedKey != key) {
-                    writeLocked(snapshot, key)
+                // The saved content survives process death. Only the display context is local.
+                val saved =
+                    when {
+                        pendingWrite || pendingClear -> null
+                        store.hasCachedValue -> store.peekCached()
+                        else -> store.read()
+                    }
+                if (
+                    saved == null || snapshot.copy(updatedAtMillis = saved.updatedAtMillis) != saved
+                ) {
+                    writeLocked(snapshot)
                     return@withLock
                 }
 
@@ -316,18 +305,15 @@ class StatusChatsWidgetPublisher(
         return null
     }
 
-    private suspend fun writeLocked(
-        snapshot: StatusChatsWidgetSnapshot,
-        key: SnapshotContentKey = snapshot.contentKey(),
-    ) {
+    private suspend fun writeLocked(snapshot: StatusChatsWidgetSnapshot) {
         currentCoroutineContext().ensureActive()
-        lastPublishedKey = null
+        // A failed or cancelled write can leave an uncommitted snapshot in the cache.
+        pendingWrite = true
         sharedTimeContext = null
         cleared = false
-        val persisted = store.write(snapshot)
-        if (persisted) {
+        if (store.write(snapshot)) {
+            pendingWrite = false
             pendingClear = false
-            lastPublishedKey = key
             sharedTimeContext = timeContext()
         }
         onChanged(snapshot)
@@ -336,7 +322,7 @@ class StatusChatsWidgetPublisher(
     private suspend fun clearLocked(notify: Boolean = true): Boolean =
         withContext(NonCancellable) {
             val persisted = store.clear()
-            lastPublishedKey = null
+            pendingWrite = false
             sharedTimeContext = null
             cleared = persisted
             pendingClear = !persisted
