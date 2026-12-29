@@ -14,6 +14,7 @@ import {
   createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
+import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import {
   serveClaudeLogin,
@@ -357,20 +358,27 @@ function watchHomeCard(card: "research" | "build") {
   };
 }
 
-test("developers can find people and explore topics from the Research card", async () => {
+test("developers can find customers and explore topics from the Research card", async () => {
   const expectClicks = watchHomeCard("research");
   await finishWithComputer(directoryDevice("Studio Mac"));
   const research = await screen.findByRole("region", { name: "Research" });
-  click(await findAction("button", "Find people", research));
+  click(await findAction("button", "Find customers", research));
   await expect(
-    screen.findByText("Potential customers"),
+    screen.findByText("Who would buy my product?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Which creators reach my audience?"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
   click(await findAction("button", "Start research", restored));
-  await expect(
-    screen.findByText("Compare website traffic"),
-  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Compare competitor traffic"));
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      "Compare traffic sources for products like mine",
+    );
+  });
   expectClicks("find_people", "explore");
 });
 
@@ -462,7 +470,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
       .map((heading) => {
         return heading.textContent;
       }),
-  ).toStrictEqual(["Build", "Research", "Create"]);
+  ).toStrictEqual(["Research", "Create", "Build"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(

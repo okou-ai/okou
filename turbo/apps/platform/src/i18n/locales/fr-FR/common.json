@@ -1609,6 +1609,18 @@
       "uncertainDescription": "Le navigateur a peut-être reçu les informations. Demandez à l’agent de vérifier le résultat."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Qui pourrait tester ma bêta ?",
+          "creators": "Quels créateurs touchent mon public ?",
+          "customers": "Qui achèterait mon produit ?",
+          "launch": "Où annoncer mon lancement ?",
+          "pilots": "Quelles équipes pourraient faire un essai pilote ?",
+          "switching": "Qui veut changer d’outil ?"
+        },
+        "prompt": "{{task}} Demande-moi d’abord ce que je crée et pour qui. Propose ensuite une courte liste avec un lien et une explication pour chaque suggestion.",
+        "title": "Trouver des clients"
+      },
       "back": "Toutes les fonctionnalités",
       "build": {
         "description": "Codez avec Okou dans un dossier de votre ordinateur.",
@@ -1623,6 +1635,11 @@
       },
       "explore": "Voir des exemples",
       "research": {
+        "builder": {
+          "description": "Découvrez d’où vient le trafic de produits comme le vôtre.",
+          "traffic": "Comparer les sources de trafic de produits comme le mien",
+          "trafficLabel": "Comparer le trafic des concurrents"
+        },
         "description": "Trafic web, publicités, produits et sujets",
         "items": {
           "ads": "Explorer des créations publicitaires",

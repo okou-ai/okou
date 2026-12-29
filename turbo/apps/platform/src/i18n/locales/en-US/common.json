@@ -1595,6 +1595,18 @@
       "uncertainDescription": "The browser may have received the information. Ask the agent to check the result."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Who could test my beta?",
+          "creators": "Which creators reach my audience?",
+          "customers": "Who would buy my product?",
+          "launch": "Where can I share my launch?",
+          "pilots": "Which teams might try a pilot?",
+          "switching": "Who’s looking to switch?"
+        },
+        "prompt": "{{task}} First ask what I’m building and who it’s for. Then share a shortlist with a link and a reason for each match.",
+        "title": "Find customers"
+      },
       "back": "All capabilities",
       "build": {
         "description": "Code with Okou in a folder on your computer.",
@@ -1609,6 +1621,11 @@
       },
       "explore": "Explore",
       "research": {
+        "builder": {
+          "description": "See what drives traffic to products like yours.",
+          "traffic": "Compare traffic sources for products like mine",
+          "trafficLabel": "Compare competitor traffic"
+        },
         "description": "Traffic, ads, products, topics",
         "items": {
           "ads": "Explore ad creatives",
