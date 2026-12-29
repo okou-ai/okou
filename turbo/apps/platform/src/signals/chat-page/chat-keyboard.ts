@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
 import {
   currentLeftThread$,
@@ -16,6 +16,7 @@ import {
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
+import { writeToClipboard } from "../okou-page/clipboard.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
@@ -27,6 +28,11 @@ import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 
 type ChatThreadPane = "main" | "side";
+
+export const hasCurrentChatLink$ = computed((get) => {
+  const thread = get(currentLeftThread$);
+  return thread !== null && thread.threadId === get(currentChatThreadId$);
+});
 
 function isPlainArrowScroll(event: KeyboardEvent): boolean {
   return matchShortcut("arrowup", event) || matchShortcut("arrowdown", event);
@@ -49,10 +55,13 @@ function isKeyboardScrollBlockedTarget(target: EventTarget | null): boolean {
   return target.closest('[role="dialog"]') !== null;
 }
 
-function isDocumentScrollTarget(root: HTMLElement, target: EventTarget | null) {
+function isChatPageTarget(root: HTMLElement, target: EventTarget | null) {
   const doc = root.ownerDocument;
   return (
-    target === doc || target === doc.body || target === doc.documentElement
+    target === doc ||
+    target === doc.body ||
+    target === doc.documentElement ||
+    containerContainsTarget(root, target)
   );
 }
 
@@ -60,12 +69,8 @@ function isKeyboardScrollAllowedTarget(
   root: HTMLElement,
   target: EventTarget | null,
 ): boolean {
-  if (isKeyboardScrollBlockedTarget(target)) {
-    return false;
-  }
   return (
-    isDocumentScrollTarget(root, target) ||
-    (target instanceof Node && root.contains(target))
+    !isKeyboardScrollBlockedTarget(target) && isChatPageTarget(root, target)
   );
 }
 
@@ -122,6 +127,7 @@ function paneForThread(
 }
 
 interface ChatPageShortcutActions {
+  canCopyLink: (event: KeyboardEvent) => boolean;
   canToggleThreadState: (event: KeyboardEvent) => boolean;
   clearEmoji: () => void | Promise<void>;
   openEmojiMenu: () => void | Promise<void>;
@@ -137,7 +143,7 @@ interface ChatPageShortcutActions {
 }
 
 interface ChatPageShortcutSetup {
-  doc: Document;
+  root: HTMLElement;
   focusedThread: () => ChatPanelSignals | null;
   navigateFocusedThread: (direction: "prev" | "next") => void | Promise<void>;
 }
@@ -155,12 +161,19 @@ function menuThreadId(target: EventTarget | null): string | null {
 const setupChatPageShortcutActions$ = command(
   (
     { get, set },
-    { doc, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
+    { root, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
     rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     setupGlobalShortcut(
       createChatPageShortcutBindings({
+        canCopyLink: (event) => {
+          return (
+            get(hasCurrentChatLink$) &&
+            GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled() &&
+            isChatPageTarget(root, event.target)
+          );
+        },
         canToggleThreadState: (event) => {
           return !event.isComposing && event.keyCode !== 229;
         },
@@ -262,7 +275,7 @@ const setupChatPageShortcutActions$ = command(
         },
       }),
       signal,
-      { doc },
+      { doc: root.ownerDocument },
     );
   },
 );
@@ -296,6 +309,7 @@ function createEmojiShortcutBindings({
 }
 
 function createChatPageShortcutBindings({
+  canCopyLink,
   canToggleThreadState,
   clearEmoji,
   openEmojiMenu,
@@ -316,6 +330,13 @@ function createChatPageShortcutBindings({
     );
   };
   return {
+    [GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding]: {
+      allowInEditableTarget: true,
+      shouldHandle: canCopyLink,
+      run: async () => {
+        await writeToClipboard(window.location.href);
+      },
+    },
     "shift+f2": {
       allowInEditableTarget: true,
       run: openEmojiMenu,
@@ -426,7 +447,7 @@ export function createChatKeyboardScrollRoot(
       set(
         setupChatPageShortcutActions$,
         {
-          doc,
+          root: el,
           focusedThread,
           navigateFocusedThread,
         },
