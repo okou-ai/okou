@@ -14,7 +14,7 @@ import { surfaceVariants } from "./card";
  */
 const Table = React.forwardRef<
   HTMLTableElement,
-  React.TableHTMLAttributes<HTMLTableElement> & {
+  React.HTMLAttributes<HTMLTableElement> & {
     /** Layout of the frame, such as `min-h-0` where the table owns scrolling. */
     readonly containerClassName?: string;
   }
@@ -82,7 +82,7 @@ TableRow.displayName = "TableRow";
 
 const TableHead = React.forwardRef<
   HTMLTableCellElement,
-  React.ThHTMLAttributes<HTMLTableCellElement>
+  React.HTMLAttributes<HTMLTableCellElement>
 >(({ className, ...props }, ref) => {
   return (
     <th
@@ -102,7 +102,7 @@ TableHead.displayName = "TableHead";
 // in the 1px row gap, so it never changes a row's height.
 const TableCell = React.forwardRef<
   HTMLTableCellElement,
-  React.TdHTMLAttributes<HTMLTableCellElement>
+  React.HTMLAttributes<HTMLTableCellElement>
 >(({ className, ...props }, ref) => {
   return (
     <td
