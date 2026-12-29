@@ -25,6 +25,8 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.GoogleDriveOAuthRemediation,
     FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    FeatureSwitchKey.GoogleSheetsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     expect(
@@ -42,6 +44,12 @@ describe("isFeatureEnabled", () => {
     expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
       key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
     );
+    expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSheetsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+    );
   });
 
   it.each([
@@ -57,6 +65,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
+    FeatureSwitchKey.WorkspacePanelToggle,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
@@ -64,7 +73,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
-    FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
     FeatureSwitchKey.ComposerRoundControls,
@@ -118,6 +126,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ComposerVoiceOnly,
     FeatureSwitchKey.ChallengeTemplates,
+    FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {

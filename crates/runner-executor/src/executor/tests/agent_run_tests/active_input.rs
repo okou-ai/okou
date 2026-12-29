@@ -3,6 +3,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use guest_contracts::active_input::{ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input};
+use raw_http_test_support::clock::advance_timer_phase;
+use serde_json::{Map, Value, json};
+use tokio::{sync::watch, time::Instant};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tracing::Level;
 use tracing_subscriber::prelude::*;
 
@@ -17,8 +21,8 @@ use runner_provider::ApiClient;
 use runner_provider::http::{HttpClient, HttpClientConfig};
 use runner_provider::local_queue::{self, ActiveInputEntry, LocalQueue};
 use runner_provider::{
-    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputNotifications, ActiveInputSource,
-    identified_active_input_payload_len, local_active_input_event_id,
+    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputSource, identified_active_input_payload_len,
+    local_active_input_event_id,
 };
 use runner_types::ids::RunId;
 use runner_types::types::SandboxReuseResult;
@@ -28,11 +32,13 @@ const READ_FAILED: &str = "active-input source read failed; waiting for the next
 // Long enough for an unwanted automatic read or forward to reach the fixture.
 const NO_WAKEUP_WINDOW: Duration = Duration::from_millis(300);
 
+fn input_response(input: Value) -> RawHttpAction {
+    let body = Value::Object(Map::from_iter([("input".into(), input)]));
+    RawHttpAction::Respond(json_response("200 OK", &body.to_string()))
+}
+
 fn next_input(prompt: &str) -> RawHttpAction {
-    RawHttpAction::Respond(json_response(
-        "200 OK",
-        &format!(r#"{{"input":{{"eventId":"{EVENT_ID}","prompt":"{prompt}"}}}}"#),
-    ))
+    input_response(json!({ "eventId": EVENT_ID, "prompt": prompt }))
 }
 
 fn next_request_path(run_id: RunId) -> String {
@@ -42,17 +48,21 @@ fn next_request_path(run_id: RunId) -> String {
 /// An API-sourced run whose Guest process stays alive until `finish`.
 struct ApiRun {
     run_id: RunId,
+    server: RawHttpTestServer,
+    wake: watch::Sender<()>,
+    cancel: CancellationToken,
     overrides: Arc<sandbox_mock::MockSandboxOverrides>,
     wait_gate: Arc<tokio::sync::Notify>,
-    task: tokio::task::JoinHandle<RunnerResult<AgentExecutionResult>>,
+    task: AbortOnDropHandle<RunnerResult<AgentExecutionResult>>,
 }
 
 impl ApiRun {
     async fn start(
-        server: &RawHttpTestServer,
-        notifications: &ActiveInputNotifications,
+        actions: Vec<RawHttpAction>,
         control_outcomes: Vec<sandbox::ProcessControlOutcome>,
     ) -> Self {
+        let server = RawHttpTestServer::spawn(actions).await;
+        let cancel = CancellationToken::new();
         let dir = tempfile::tempdir().unwrap();
         let config = test_executor_config(dir.path()).await;
         let wait_gate = Arc::new(tokio::sync::Notify::new());
@@ -65,7 +75,8 @@ impl ApiRun {
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
         let ctx = minimal_context();
         let run_id = ctx.run_id;
-        let source = api_active_input_source(server.url(), run_id, notifications, "api-run-test");
+        let (source, wake) = api_active_input_source(server.url(), run_id);
+        let controls = RunControls::new(cancel.clone(), Some(source));
         let task = tokio::spawn(async move {
             let _dir = dir;
             let mut telemetry = test_telemetry(&config, &ctx);
@@ -81,24 +92,32 @@ impl ApiRun {
                     prev_storage: None,
                 },
                 &mut telemetry,
-                RunControls::new(tokio_util::sync::CancellationToken::new(), Some(source)),
+                controls,
             )
             .await
         });
         Self {
             run_id,
+            server,
+            wake,
+            cancel,
             overrides,
             wait_gate,
-            task,
+            task: AbortOnDropHandle::new(task),
         }
     }
 
-    async fn expect_next_request(&self, server: &mut RawHttpTestServer, description: &str) {
-        let request = server.next_request(description).await;
+    async fn expect_read(&mut self) {
+        let request = self.server.next_request("next steerable input").await;
         assert!(
             request.starts_with(&next_request_path(self.run_id)),
-            "unexpected request for {description}: {request}"
+            "{request}"
         );
+    }
+
+    async fn wake(&mut self) {
+        self.wake.send_replace(());
+        self.expect_read().await;
     }
 
     async fn expect_control_calls(&self, count: usize) {
@@ -110,7 +129,21 @@ impl ApiRun {
         );
     }
 
-    async fn finish(self) -> Arc<sandbox_mock::MockSandboxOverrides> {
+    async fn expect_idle_after(&mut self, calls: usize) {
+        self.expect_control_calls(calls).await;
+        assert!(
+            !self
+                .overrides
+                .wait_for_process_control_calls(calls + 1, NO_WAKEUP_WINDOW)
+                .await,
+            "unexpected delivery without a wake"
+        );
+        if let Ok(request) = self.server.try_next_request() {
+            panic!("unexpected read without a wake: {request}");
+        }
+    }
+
+    async fn finish(self) -> Vec<sandbox_mock::ProcessControlCall> {
         self.wait_gate.notify_one();
         let result = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, self.task)
             .await
@@ -118,26 +151,20 @@ impl ApiRun {
             .unwrap()
             .unwrap();
         assert!(result.failure.is_none());
-        self.overrides
+        self.server.assert_finished().await;
+        self.overrides.process_control_calls()
     }
-}
 
-/// Neither the API nor the Guest sees another attempt until a wakeup.
-async fn assert_idle_without_wakeup(
-    server: &mut RawHttpTestServer,
-    overrides: &sandbox_mock::MockSandboxOverrides,
-) {
-    let control_calls = overrides.process_control_calls().len();
-    tokio::time::sleep(NO_WAKEUP_WINDOW).await;
-    // A fixture that served its last action closes its request channel.
-    if let Ok(request) = server.try_next_request() {
-        panic!("the runner must not read again without a wakeup: {request}");
+    async fn expect_deliveries(self, expected: &[(&str, &str)]) {
+        self.expect_control_calls(expected.len()).await;
+        let calls = self.finish().await;
+        assert_eq!(calls.len(), expected.len());
+        for (call, &(id, text)) in calls.iter().zip(expected) {
+            assert_eq!(call.message_id, id);
+            let frame = guest_contracts::active_input::decode_active_input(&call.payload).unwrap();
+            assert_eq!(frame.into_parts(), (id.into(), text.into()));
+        }
     }
-    assert_eq!(
-        overrides.process_control_calls().len(),
-        control_calls,
-        "the runner must not forward again without a read"
-    );
 }
 
 fn read_failures(captured: &CapturedEvents) -> Vec<CapturedEvent> {
@@ -160,45 +187,16 @@ fn local_queue_with_job(group_dir: &Path, run_id: RunId) -> LocalQueue {
     LocalQueue::new(group_dir.to_path_buf())
 }
 
-async fn receive_http_request_before(
-    deadline: tokio::time::Instant,
-    server: &mut RawHttpTestServer,
-    description: &str,
-) -> Result<String, String> {
-    server.next_request_before(deadline, description).await
-}
-
-async fn reap_spawned_test_task<T>(
-    task: Option<tokio::task::JoinHandle<T>>,
-    description: &str,
-) -> Option<String> {
-    let mut task = task?;
-    match tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, &mut task).await {
-        Ok(Ok(_)) => return None,
-        Ok(Err(error)) if error.is_cancelled() => return None,
-        Ok(Err(error)) => return Some(format!("{description} task cleanup failed: {error}")),
-        Err(_) => task.abort(),
-    }
-    match tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, task).await {
-        Ok(Ok(_)) => None,
-        Ok(Err(error)) if error.is_cancelled() => None,
-        Ok(Err(error)) => Some(format!("{description} task cleanup failed: {error}")),
-        Err(_) => Some(format!("timed out reaping {description} task after abort")),
-    }
-}
-
 fn api_active_input_source(
     api_url: String,
-    run_id: runner_types::ids::RunId,
-    notifications: &ActiveInputNotifications,
-    client_session_id: &str,
-) -> ActiveInputSource {
+    run_id: RunId,
+) -> (ActiveInputSource, watch::Sender<()>) {
     ActiveInputSource::api(
         ApiClient::new(
             HttpClient::new(HttpClientConfig {
                 api_url,
                 vercel_bypass: None,
-                client_session_id: client_session_id.to_string(),
+                client_session_id: "api-run-test".into(),
                 runner_version: env!("CARGO_PKG_VERSION"),
             })
             .unwrap(),
@@ -206,7 +204,6 @@ fn api_active_input_source(
         ),
         run_id,
         "sandbox-token".to_string(),
-        notifications.subscribe(run_id),
     )
 }
 
@@ -399,7 +396,7 @@ async fn run_in_sandbox_forwards_local_active_inputs_in_order() {
     );
     let payloads = calls
         .iter()
-        .map(|call| serde_json::from_slice::<serde_json::Value>(&call.payload).unwrap())
+        .map(|call| serde_json::from_slice::<Value>(&call.payload).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(payloads[0]["text"], "first");
     assert_eq!(payloads[1]["text"], "duplicate");
@@ -423,74 +420,56 @@ async fn run_in_sandbox_does_not_reread_after_read_failure_until_a_wakeup() {
     let captured = CapturedEvents::default();
     let _subscriber =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-        RawHttpAction::Respond(json_response(
-            "503 Service Unavailable",
-            r#"{"error":"transient"}"#,
-        )),
-        next_input("delivered after wakeup"),
-    ])
+    let mut run = ApiRun::start(
+        vec![
+            input_response(Value::Null),
+            RawHttpAction::Respond(json_response(
+                "503 Service Unavailable",
+                r#"{"error":"transient"}"#,
+            )),
+            next_input("delivered after wakeup"),
+        ],
+        vec![],
+    )
     .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-
-    run.expect_next_request(&mut server, "initial next").await;
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "notified next").await;
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
+    run.expect_read().await;
+    run.wake().await;
+    run.expect_idle_after(0).await;
     let failures = read_failures(&captured);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].level, Level::ERROR);
 
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after a later wakeup")
+    run.wake().await;
+    run.expect_deliveries(&[(EVENT_ID, "delivered after wakeup")])
         .await;
-    run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].message_id, EVENT_ID);
-    let payload = serde_json::from_slice::<serde_json::Value>(&calls[0].payload).unwrap();
-    assert_eq!(payload["eventId"], EVENT_ID);
-    assert_eq!(payload["text"], "delivered after wakeup");
     assert_eq!(read_failures(&captured).len(), 1);
 }
 
 #[tokio::test]
 async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake() {
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-        next_input("delivered after missed wake"),
+    let first_id = uuid::Uuid::new_v4().to_string();
+    let mut run = ApiRun::start(
+        vec![
+            input_response(json!({ "eventId": first_id, "prompt": "initial" })),
+            next_input("delivered after missed wake"),
+        ],
+        vec![],
+    )
+    .await;
+    run.expect_read().await;
+    // Guest delivery confirms the first HTTP read finished before the clock advances.
+    run.expect_control_calls(1).await;
+
+    // Elapsed time alone must not trigger another read.
+    advance_timer_phase(Duration::from_secs(10 * 60)).await;
+    run.expect_idle_after(1).await;
+
+    run.wake().await;
+    run.expect_deliveries(&[
+        (&first_id, "initial"),
+        (EVENT_ID, "delivered after missed wake"),
     ])
     .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "initial next").await;
-
-    // Leave the pending input unannounced. Neither time nor a different Run wakes it.
-    tokio::time::pause();
-    tokio::task::yield_now().await;
-    tokio::time::advance(Duration::from_secs(10 * 60)).await;
-    tokio::time::resume();
-    notifications.notify(RunId::new_v4());
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
-
-    // Simulate the API sweep reissuing the missed wake for this Run.
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after scheduled wake")
-        .await;
-    run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].message_id, EVENT_ID);
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&calls[0].payload).unwrap()["text"],
-        "delivered after missed wake"
-    );
 }
 
 #[tokio::test]
@@ -574,29 +553,30 @@ async fn run_in_sandbox_retries_local_active_input_with_same_id_after_uncertain_
 }
 
 #[tokio::test]
-async fn run_in_sandbox_rereads_next_after_not_found_only_on_wakeup() {
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response("404 Not Found", r#"{"error":"not found"}"#)),
-        next_input("next delivered"),
-    ])
+async fn run_in_sandbox_rereads_after_consecutive_failures_only_on_wakeup() {
+    let missing =
+        || RawHttpAction::Respond(json_response("404 Not Found", r#"{"error":"not found"}"#));
+    let mut run = ApiRun::start(
+        vec![
+            missing(),
+            RawHttpAction::Respond(json_response(
+                "503 Service Unavailable",
+                r#"{"error":"transient"}"#,
+            )),
+            missing(),
+            next_input("next delivered"),
+        ],
+        vec![],
+    )
     .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "initial next").await;
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
+    run.expect_read().await;
+    run.expect_idle_after(0).await;
+    run.wake().await;
+    run.wake().await;
+    run.expect_idle_after(0).await;
 
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after wakeup")
-        .await;
-    run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].message_id, EVENT_ID);
-    let payload = serde_json::from_slice::<serde_json::Value>(&calls[0].payload).unwrap();
-    assert_eq!(payload["eventId"], EVENT_ID);
-    assert_eq!(payload["text"], "next delivered");
+    run.wake().await;
+    run.expect_deliveries(&[(EVENT_ID, "next delivered")]).await;
 }
 
 #[tokio::test]
@@ -605,26 +585,17 @@ async fn run_in_sandbox_logs_lost_next_response_and_rereads_on_wakeup() {
     let _subscriber =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     tracing::callsite::rebuild_interest_cache();
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Disconnect,
-        next_input("retrieved delivery"),
-    ])
+    let mut run = ApiRun::start(
+        vec![RawHttpAction::Disconnect, next_input("retrieved delivery")],
+        vec![],
+    )
     .await;
-    let api_url = server.url();
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "initial next").await;
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
-
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after wakeup")
+    let api_url = run.server.url();
+    run.expect_read().await;
+    run.expect_idle_after(0).await;
+    run.wake().await;
+    run.expect_deliveries(&[(EVENT_ID, "retrieved delivery")])
         .await;
-    run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].message_id, EVENT_ID);
     let failures = read_failures(&captured);
     assert_eq!(failures.len(), 1);
     let event = &failures[0];
@@ -639,38 +610,9 @@ async fn run_in_sandbox_logs_lost_next_response_and_rereads_on_wakeup() {
 }
 
 #[tokio::test]
-async fn run_in_sandbox_keeps_reading_next_on_wakeups_after_failures() {
-    let mut server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(json_response(
-            "503 Service Unavailable",
-            r#"{"error":"transient"}"#,
-        )),
-        RawHttpAction::Respond(json_response("404 Not Found", r#"{"error":"not found"}"#)),
-    ])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "initial next").await;
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after wakeup")
-        .await;
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    assert!(overrides.process_control_calls().is_empty());
-}
-
-#[tokio::test]
 async fn run_in_sandbox_reforwards_not_written_delivery_only_after_a_wakeup() {
-    let mut server = RawHttpTestServer::spawn(vec![
-        next_input("exact delivery"),
-        next_input("exact delivery"),
-    ])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(
-        &server,
-        &notifications,
+    let mut run = ApiRun::start(
+        vec![next_input("exact delivery"), next_input("exact delivery")],
         vec![sandbox::ProcessControlOutcome::Failed {
             kind: sandbox::ProcessControlFailureKind::Operation,
             write_state: sandbox::ProcessControlWriteState::NotWritten,
@@ -678,19 +620,14 @@ async fn run_in_sandbox_reforwards_not_written_delivery_only_after_a_wakeup() {
         }],
     )
     .await;
-    run.expect_next_request(&mut server, "initial next").await;
-    run.expect_control_calls(1).await;
-    assert_idle_without_wakeup(&mut server, &run.overrides).await;
+    run.expect_read().await;
+    run.expect_idle_after(1).await;
 
     // The unforwarded input is not recorded as forwarded, so the next read
     // offers it again with the same identity.
-    notifications.notify(run.run_id);
-    run.expect_next_request(&mut server, "next after wakeup")
-        .await;
+    run.wake().await;
     run.expect_control_calls(2).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
+    let calls = run.finish().await;
     assert_eq!(calls.len(), 2);
     assert!(calls.iter().all(|call| call.message_id == EVENT_ID));
     assert_eq!(calls[0].payload, calls[1].payload);
@@ -705,16 +642,12 @@ async fn run_in_sandbox_forwards_guest_backpressured_input_once_per_read() {
         expected_payload.len(),
         ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES
     );
-    let mut server = RawHttpTestServer::spawn(vec![
-        next_input(&prompt),
-        next_input(&prompt),
-        next_input(&prompt),
-    ])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(
-        &server,
-        &notifications,
+    let mut run = ApiRun::start(
+        vec![
+            next_input(&prompt),
+            next_input(&prompt),
+            next_input(&prompt),
+        ],
         [
             sandbox::ProcessControlGuestStatus::QueueFull,
             sandbox::ProcessControlGuestStatus::SinkUnavailable,
@@ -728,18 +661,13 @@ async fn run_in_sandbox_forwards_guest_backpressured_input_once_per_read() {
     )
     .await;
 
-    run.expect_next_request(&mut server, "initial next").await;
+    run.expect_read().await;
     for attempt in 1..=2 {
-        run.expect_control_calls(attempt).await;
-        assert_idle_without_wakeup(&mut server, &run.overrides).await;
-        notifications.notify(run.run_id);
-        run.expect_next_request(&mut server, "next after wakeup")
-            .await;
+        run.expect_idle_after(attempt).await;
+        run.wake().await;
     }
     run.expect_control_calls(3).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
+    let calls = run.finish().await;
     assert_eq!(calls.len(), 3);
     assert!(calls.iter().all(|call| call.message_id == EVENT_ID));
     assert!(
@@ -772,162 +700,81 @@ async fn run_in_sandbox_suppresses_delivery_when_control_sink_closed() {
 }
 
 async fn assert_uncertain_delivery_is_suppressed(outcome: sandbox::ProcessControlOutcome) {
-    let dir = tempfile::tempdir().unwrap();
-    let config = test_executor_config(dir.path()).await;
-    let wait_gate = Arc::new(tokio::sync::Notify::new());
-    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::with_wait_process_gate(
-        Arc::clone(&wait_gate),
-    ));
-    overrides.push_process_control_outcome(outcome);
-    let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
-    let ctx = minimal_context();
-    let run_id = ctx.run_id;
-    let next_input = json_response(
-        "200 OK",
-        &format!(r#"{{"input":{{"eventId":"{EVENT_ID}","prompt":"uncertain delivery"}}}}"#,),
-    );
-    let server = RawHttpTestServer::spawn(vec![
-        RawHttpAction::Respond(next_input.clone()),
-        RawHttpAction::Respond(next_input),
-        RawHttpAction::Respond(json_response("200 OK", r#"{"input":null}"#)),
-    ])
+    let mut run = ApiRun::start(
+        vec![
+            next_input("uncertain delivery"),
+            next_input("uncertain delivery"),
+            input_response(Value::Null),
+        ],
+        vec![outcome],
+    )
     .await;
-    let api_url = server.url();
-    let notifications = ActiveInputNotifications::new();
-    let source = api_active_input_source(
-        api_url,
-        run_id,
-        &notifications,
-        "active-input-possibly-written-test",
-    );
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let run_cancel = cancel.clone();
-    let mut telemetry = test_telemetry(&config, &ctx);
 
-    let mut run_task = Some(tokio::spawn(async move {
-        run_in_sandbox(
-            &*sandbox,
-            &ctx,
-            &config,
-            RunStart {
-                sandbox_startup_path: runner_types::types::SandboxStartupPath::Cold,
-                restore_guest_state: false,
-                reuse_result: SandboxReuseResult::PoolMiss,
-                home_reuse_result: runner_types::types::HomeReuseResult::NotConfigured,
-                prev_storage: None,
-            },
-            &mut telemetry,
-            RunControls::new(run_cancel, Some(source)),
-        )
-        .await
-    }));
-    let mut server = Some(server);
-    let deadline = tokio::time::Instant::now() + RUN_IN_SANDBOX_TEST_TIMEOUT;
-
+    // The third read proves the duplicate was processed before shutdown.
+    let deadline = Instant::now() + RUN_IN_SANDBOX_TEST_TIMEOUT;
     let scenario = async {
-        let process_control_observed = tokio::time::timeout_at(
-            deadline,
-            overrides.wait_for_process_control_calls(1, RUN_IN_SANDBOX_TEST_TIMEOUT),
-        )
-        .await
-        .map_err(|_| {
-            "timed out waiting for the first process-control delivery attempt".to_string()
-        })?;
-        if !process_control_observed {
-            return Err("timed out waiting for the first process-control delivery attempt".into());
-        }
-        let Some(server_fixture) = server.as_mut() else {
-            return Err("active-input server ownership was lost before the first request".into());
-        };
-        receive_http_request_before(deadline, server_fixture, "the first next request").await?;
-        notifications.notify(run_id);
-        let Some(server_fixture) = server.as_mut() else {
-            return Err("active-input server ownership was lost before the second request".into());
-        };
-        receive_http_request_before(
-            deadline,
-            server_fixture,
-            "the second next request after the first notification",
-        )
-        .await?;
-        notifications.notify(run_id);
-        let Some(server_fixture) = server.as_mut() else {
-            return Err("active-input server ownership was lost before the third request".into());
-        };
-        receive_http_request_before(
-            deadline,
-            server_fixture,
-            "the third next request after the second notification",
-        )
-        .await?;
-        wait_gate.notify_one();
-
-        let Some(run_handle) = run_task.as_mut() else {
-            return Err("runner task ownership was lost before completion".into());
-        };
-        let run_outcome = tokio::time::timeout_at(deadline, run_handle)
+        if !run
+            .overrides
+            .wait_for_process_control_calls(1, RUN_IN_SANDBOX_TEST_TIMEOUT)
             .await
-            .map_err(|_| "timed out waiting for the runner task to finish".to_string())?;
-        run_task.take();
-        let result = run_outcome
-            .map_err(|error| format!("runner task failed: {error}"))?
-            .map_err(|error| format!("run_in_sandbox failed: {error}"))?;
-
-        let Some(server_fixture) = server.take() else {
-            return Err("active-input server task ownership was lost before completion".into());
-        };
-        server_fixture.assert_finished().await;
-        Ok::<_, String>(result)
+        {
+            return Err("timed out waiting for the first delivery".to_string());
+        }
+        run.server
+            .next_request_before(deadline, "initial read")
+            .await?;
+        for description in ["duplicate", "empty queue"] {
+            run.wake.send_replace(());
+            run.server
+                .next_request_before(deadline, description)
+                .await?;
+        }
+        run.wait_gate.notify_one();
+        tokio::time::timeout_at(deadline, &mut run.task)
+            .await
+            .map_err(|_| "timed out waiting for the runner".to_string())
     }
     .await;
-
     let result = match scenario {
         Ok(result) => result,
         Err(error) => {
-            cancel.cancel();
-            wait_gate.notify_one();
-            if let Some(server_fixture) = server.take() {
-                server_fixture.cancel_and_reap().await;
-            }
-            let cleanup_errors = reap_spawned_test_task(run_task.take(), "runner")
+            run.cancel.cancel();
+            run.wait_gate.notify_one();
+            run.server.cancel_and_reap().await;
+            if tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, &mut run.task)
                 .await
-                .into_iter()
-                .collect::<Vec<_>>();
-            if cleanup_errors.is_empty() {
-                panic!("{error}");
+                .is_err()
+            {
+                run.task.abort();
+                let _ = tokio::time::timeout(RUN_IN_SANDBOX_TEST_TIMEOUT, run.task)
+                    .await
+                    .expect("reap runner task");
             }
-            panic!("{error}; cleanup errors: {}", cleanup_errors.join("; "));
+            panic!("{error}");
         }
     };
-    assert!(result.failure.is_none());
-    let calls = overrides.process_control_calls();
+    run.server.assert_finished().await;
+    assert!(result.unwrap().unwrap().failure.is_none());
+    let calls = run.overrides.process_control_calls();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].message_id, EVENT_ID);
 }
 
 #[tokio::test]
 async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
-    let voice = serde_json::json!({
+    let voice = json!({
         "fileIds": ["eaad4257-5fc9-46b3-af2d-b88ef97abd21","889aaa05-9ac1-4ea5-b1ff-7f0b81117e1f"],
         "transcribePrompt": "transcribe"
     });
-    let response = serde_json::json!({"input": {
+    let input = json!({
         "eventId": EVENT_ID,
         "prompt": "transcribe and summarize",
         "voice": voice
-    }});
-    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
-        "200 OK",
-        &response.to_string(),
-    ))])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "voice input").await;
+    });
+    let mut run = ApiRun::start(vec![input_response(input)], vec![]).await;
+    run.expect_read().await;
     run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
+    let calls = run.finish().await;
     let mut frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
     assert!(!frame.is_inner_voice());
     assert_eq!(serde_json::to_value(frame.take_voice()).unwrap(), voice);
@@ -939,24 +786,15 @@ async fn active_input_forwards_ordered_voice_metadata_to_guest_control() {
 
 #[tokio::test]
 async fn active_input_preserves_the_identity_of_a_tracked_whisper() {
-    let response = serde_json::json!({"input": {
+    let input = json!({
         "eventId": EVENT_ID,
         "prompt": "Wrap up",
         "innerVoice": true
-    }});
-    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(json_response(
-        "200 OK",
-        &response.to_string(),
-    ))])
-    .await;
-    let notifications = ActiveInputNotifications::new();
-    let run = ApiRun::start(&server, &notifications, Vec::new()).await;
-    run.expect_next_request(&mut server, "budget reminder")
-        .await;
+    });
+    let mut run = ApiRun::start(vec![input_response(input)], vec![]).await;
+    run.expect_read().await;
     run.expect_control_calls(1).await;
-    let overrides = run.finish().await;
-    server.assert_finished().await;
-    let calls = overrides.process_control_calls();
+    let calls = run.finish().await;
     let frame = guest_contracts::active_input::decode_active_input(&calls[0].payload).unwrap();
     assert!(frame.is_inner_voice());
     assert_eq!(frame.into_parts(), (EVENT_ID.into(), "Wrap up".into()));

@@ -73,7 +73,12 @@ def make_app(directory, value):
             {
                 "CFBundleExecutable": "Electron",
                 "CFBundleIdentifier": "ai.okou.desktop.chat",
+                "CFBundleName": "Okou",
+                "CFBundleDisplayName": "Okou",
                 "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": "1.2.3",
+                "CFBundleVersion": "1.2.3",
+                "LSUIElement": True,
             }
         )
     )

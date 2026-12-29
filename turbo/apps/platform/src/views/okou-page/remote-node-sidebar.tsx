@@ -1,4 +1,5 @@
 import { currentCatalogTarget$ } from "../../signals/agent-catalog.ts";
+import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
   thisMac$,
@@ -10,10 +11,11 @@ import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   Panel,
-  PanelHeading,
+  Button,
   PanelBody,
   PanelHeader,
-  PanelTitle,
+  DropdownMenuLabel,
+  DropdownMenuGroup,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -29,12 +31,14 @@ import {
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
-  Activity,
+  Bot,
   Check,
   ChevronDown,
-  Cpu,
+  Ellipsis,
+  ExternalLink,
   Laptop,
-  MemoryStick,
+  type LucideIcon,
+  Minimize,
   Monitor,
   Plus,
   Smartphone,
@@ -43,7 +47,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
-import { usedPercent } from "../../signals/node-resources.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   remoteDeviceDirectory$,
@@ -55,16 +60,15 @@ import {
   type NodeTab,
 } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
-import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
+import {
+  DesktopMenu,
+  RemoteDesktop,
+  RemotePanelActions,
+} from "./remote-desktop.tsx";
+import { SidebarDesktopControls } from "./remote-session-bar.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
 
-function TerminalTab({
-  active,
-  iconClass,
-}: {
-  readonly iconClass: string;
-  readonly active: boolean;
-}) {
+function TerminalTab({ menuOnly = false }: { readonly menuOnly?: boolean }) {
   const { t } = useTranslation();
   const { ids, id, titles, phase } = useGet(nodePanel.terminal.terminalView$);
   const send = useSet(nodePanel.terminal.terminalAction$);
@@ -86,126 +90,80 @@ function TerminalTab({
     : t(($) => {
         return $.webTerminal.title;
       });
-  // Keep the menu slot when inactive so switching tabs doesn't move Desktop.
-  const trigger = (
-    <TabsTrigger
-      value="terminal"
-      className="min-w-16 max-w-24 shrink gap-1 data-active:hover:bg-state-hover @sm:max-w-56 @xl:min-w-24"
-    >
-      <SquareTerminal size={15} className={iconClass} />
-      <TooltipHint
-        disabled={!current}
-        delay={300}
-        className="wrap-anywhere"
-        render={
-          <span className="truncate" dir="auto">
-            {label}
-          </span>
-        }
+  const disabled = phase !== "ready" && phase !== "unavailable";
+  const items = (
+    <>
+      {ids.map((key, i) => {
+        return (
+          <DropdownMenuItem
+            key={key}
+            onClick={() => {
+              send({ type: "attach", id: key });
+            }}
+          >
+            <SquareTerminal />
+            <span className="truncate" dir="auto">
+              {title(key, i)}
+            </span>
+            {key === id && <Check className="ml-auto" />}
+          </DropdownMenuItem>
+        );
+      })}
+      {ids.length > 0 && <DropdownMenuSeparator />}
+      <DropdownMenuItem
+        onClick={() => {
+          send({ type: "create" });
+        }}
       >
-        <span dir="auto">{label}</span>
-      </TooltipHint>
-      <ChevronDown size={14} className={cn("-mr-1", !active && "invisible")} />
-    </TabsTrigger>
+        <Plus />
+        {t(($) => {
+          return $.webTerminal.create;
+        })}
+      </DropdownMenuItem>
+      {id && (
+        <DropdownMenuItem
+          onClick={() => {
+            send({ type: "end", id });
+          }}
+        >
+          <X />
+          {t(($) => {
+            return $.webTerminal.end;
+          })}
+        </DropdownMenuItem>
+      )}
+    </>
   );
-  if (!active) {
-    return trigger;
+  if (menuOnly) {
+    return disabled ? null : items;
   }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={trigger}
-        disabled={phase !== "ready" && phase !== "unavailable"}
+        disabled={disabled}
+        render={
+          <TabsTrigger value="terminal" className="min-w-0 max-w-64 shrink">
+            <SquareTerminal aria-hidden />
+            <TooltipHint
+              disabled={!current}
+              delay={300}
+              className="wrap-anywhere"
+              render={
+                <span className="truncate font-mono" dir="auto">
+                  {label}
+                </span>
+              }
+            >
+              <span dir="auto">{label}</span>
+            </TooltipHint>
+            <ChevronDown aria-hidden />
+          </TabsTrigger>
+        }
       />
       <DropdownMenuContent align="start" localPortal className="w-60">
-        {ids.map((key, i) => {
-          return (
-            <DropdownMenuItem
-              key={key}
-              onClick={() => {
-                send({ type: "attach", id: key });
-              }}
-            >
-              <SquareTerminal />
-              <span className="truncate" dir="auto">
-                {title(key, i)}
-              </span>
-              {key === id && <Check className="ml-auto" />}
-            </DropdownMenuItem>
-          );
-        })}
-        {ids.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          onClick={() => {
-            send({ type: "create" });
-          }}
-        >
-          <Plus />
-          {t(($) => {
-            return $.webTerminal.create;
-          })}
-        </DropdownMenuItem>
-        {id && (
-          <DropdownMenuItem
-            onClick={() => {
-              send({ type: "end", id });
-            }}
-          >
-            <X />
-            {t(($) => {
-              return $.webTerminal.end;
-            })}
-          </DropdownMenuItem>
-        )}
+        {items}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-function NodeStats() {
-  const { t } = useTranslation();
-  const { latency } = useGet(nodePanel.terminal.terminalView$);
-  const data = useGet(nodePanel.dashboard.sample$);
-  const rtt = data?.network?.rttMs;
-  const ms = rtt === undefined ? latency : Math.round(rtt);
-  return (
-    <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground @md:gap-4">
-      {ms !== undefined && (
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          {t(
-            ($) => {
-              return $.remoteDevices.latencyMs;
-            },
-            { ms },
-          )}
-        </span>
-      )}
-      {data && (
-        <>
-          <span
-            title={t(($) => {
-              return $.remoteDevices.usage.cpuUsage;
-            })}
-            className="inline-flex items-center gap-1"
-          >
-            <Cpu size={14} />
-            {100 - data.cpuIdle}%
-          </span>
-          {data.memoryTotal > 0 && (
-            <span
-              title={t(($) => {
-                return $.remoteDevices.usage.memoryUsage;
-              })}
-              className="inline-flex items-center gap-1"
-            >
-              <MemoryStick size={14} />
-              {usedPercent(data.memoryAvailable, data.memoryTotal)}%
-            </span>
-          )}
-        </>
-      )}
-    </div>
   );
 }
 
@@ -218,8 +176,39 @@ function Dashboard({
 }) {
   const { t } = useTranslation();
   const data = useGet(nodePanel.dashboard.sample$);
+  const { latency } = useGet(nodePanel.terminal.terminalView$);
+  const fullscreen = useGet(sidebarViewport.active$);
+  const rtt = data?.network?.rttMs;
+  const ms = rtt === undefined ? latency : Math.round(rtt);
   return (
     <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2",
+          fullscreen && "me-12",
+        )}
+      >
+        <h2 className="text-sm font-medium">
+          {t(($) => {
+            return $.remoteDevices.dashboard;
+          })}
+        </h2>
+        {ms !== undefined && (
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <span>
+              {t(($) => {
+                return $.remoteDesktop.latency;
+              })}
+            </span>
+            {t(
+              ($) => {
+                return $.remoteDevices.latencyMs;
+              },
+              { ms },
+            )}
+          </span>
+        )}
+      </div>
       {!supported || data === null ? (
         <p role="status">
           {t(($) => {
@@ -325,56 +314,358 @@ function isNodeTab(value: unknown): value is NodeTab {
   );
 }
 
+interface Navigation {
+  readonly title: string;
+  readonly Device: LucideIcon;
+  readonly dashboard: string;
+  readonly tab: NodeTab;
+  readonly others: readonly {
+    readonly value: NodeTab;
+    readonly Icon: LucideIcon;
+    readonly label: string;
+  }[];
+  readonly desktopMenu: ReactNode;
+}
+function NodeTabs({
+  title,
+  Device,
+  dashboard,
+  tab,
+  others,
+  desktopMenu,
+}: Navigation) {
+  const { t } = useTranslation();
+  const desktop = t(($) => {
+    return $.remoteDesktop.title;
+  });
+  const connected = !!desktopMenu;
+  const desktopTab = (
+    <TabsTrigger
+      value="desktop"
+      aria-label={desktop}
+      className="min-w-0 max-w-36"
+    >
+      <Monitor aria-hidden />
+      <span className="hidden truncate @md:block">{desktop}</span>
+      {connected && <ChevronDown aria-hidden />}
+    </TabsTrigger>
+  );
+  return (
+    <TabsList
+      aria-label={title}
+      variant="plain"
+      className={cn(
+        "h-8 min-w-0 flex-1 justify-start [&>[role=tab]]:px-2 [&>[role=tab]]:text-[13px] [&>[role=tab][data-active]]:bg-transparent [&>[role=tab][data-active]:hover]:bg-state-hover @max-md:[&>[role=tab]]:gap-1 @max-md:[&>[role=tab]]:px-1",
+        tab !== "dashboard" &&
+          "text-on-filled/40 [&>[role=tab]]:text-on-filled/70 [&>[role=tab][data-active]]:text-on-filled [&>[role=tab]:hover]:bg-on-filled/10 [&>[role=tab]:hover]:text-on-filled",
+      )}
+    >
+      <TooltipHint
+        delay={300}
+        side="bottom"
+        render={
+          <TabsTrigger
+            value="dashboard"
+            aria-label={title + " · " + dashboard}
+            className={cn(
+              "min-w-0 shrink",
+              tab !== "dashboard" && "max-w-[42%] shrink-2 @lg:max-w-[34%]",
+            )}
+          >
+            <Device
+              aria-hidden
+              className={cn(tab !== "dashboard" && "hidden @md:block")}
+            />
+            <span dir="auto" className="truncate">
+              {title}
+            </span>
+          </TabsTrigger>
+        }
+      >
+        {title} · {dashboard}
+      </TooltipHint>
+      {tab !== "dashboard" && <span aria-hidden>/</span>}
+      {tab === "terminal" && <TerminalTab />}
+      {tab === "agent" && <AgentTab />}
+      {tab === "desktop" &&
+        (connected ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={desktopTab} />
+            <DropdownMenuContent localPortal align="start" className="min-w-52">
+              {desktopMenu}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          desktopTab
+        ))}
+      <span className="flex-1" />
+      {others.map(({ value, Icon, label }) => {
+        return (
+          <TooltipHint
+            key={value}
+            delay={300}
+            side="bottom"
+            render={
+              <TabsTrigger
+                value={value}
+                aria-label={label}
+                className={
+                  connected
+                    ? "hidden @xl:inline-flex"
+                    : "hidden @lg:inline-flex"
+                }
+              >
+                <Icon aria-hidden />
+                <span
+                  className={cn(
+                    "max-w-24 truncate",
+                    connected ? "hidden @4xl:block" : "hidden @2xl:block",
+                  )}
+                >
+                  {label}
+                </span>
+              </TabsTrigger>
+            }
+          >
+            {label}
+          </TooltipHint>
+        );
+      })}
+    </TabsList>
+  );
+}
+
+interface WindowActions {
+  readonly fullscreen: boolean;
+  readonly popout: ReturnType<typeof usePopout>;
+  readonly onClose: () => void;
+}
+function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
+  const { t } = useTranslation();
+  const toggle = useSet(sidebarViewport.toggle$);
+  const view = useViewSignal();
+  return (
+    <>
+      {(fullscreen || popout) && <DropdownMenuSeparator />}
+      {fullscreen && (
+        <DropdownMenuItem
+          onClick={() => {
+            toggle(view);
+          }}
+        >
+          <Minimize />
+          {t(($) => {
+            return $.artifacts.actions.exitFullscreen;
+          })}
+        </DropdownMenuItem>
+      )}
+      {popout && (
+        <DropdownMenuItem
+          render={
+            typeof popout === "string" ? (
+              <a href={popout} target="_blank" rel="noopener noreferrer" />
+            ) : undefined
+          }
+          onClick={typeof popout === "function" ? popout : undefined}
+        >
+          <ExternalLink />
+          {t(($) => {
+            return $.artifacts.actions.openNewWindow;
+          })}
+        </DropdownMenuItem>
+      )}
+      {fullscreen && (
+        <DropdownMenuItem onClick={onClose}>
+          <X />
+          {t(($) => {
+            return $.actions.close;
+          })}
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+}
+
+function NodeOverflow({
+  title,
+  Device,
+  dashboard,
+  tab,
+  others,
+  desktopMenu,
+  fullscreen,
+  popout,
+  onClose,
+}: Navigation & WindowActions) {
+  const { t } = useTranslation();
+  const select = useSet(nodePanel.select$);
+  const connected = !!desktopMenu;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="quiet"
+            className={cn(
+              !fullscreen && (connected ? "@xl:hidden" : "@lg:hidden"),
+              (fullscreen || tab !== "dashboard") &&
+                "text-on-filled/70 hover:bg-on-filled/10 hover:text-on-filled",
+            )}
+            aria-label={t(($) => {
+              return $.settings.shared.moreOptions;
+            })}
+          />
+        }
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent localPortal align="end" className="w-64">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate">{title}</DropdownMenuLabel>
+          {fullscreen && tab !== "dashboard" && (
+            <DropdownMenuItem
+              onClick={() => {
+                select("dashboard");
+              }}
+            >
+              <Device />
+              {dashboard}
+            </DropdownMenuItem>
+          )}
+          {others.map(({ value, Icon, label }) => {
+            return (
+              <DropdownMenuItem
+                key={value}
+                onClick={() => {
+                  select(value);
+                }}
+              >
+                <Icon />
+                {label}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
+        {fullscreen && tab !== "dashboard" && (
+          <>
+            <DropdownMenuSeparator />
+            {tab === "terminal" && <TerminalTab menuOnly />}
+            {tab === "agent" && <AgentTab menuOnly />}
+            {desktopMenu}
+          </>
+        )}
+
+        <WindowMenuItems
+          fullscreen={fullscreen}
+          popout={popout}
+          onClose={onClose}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function NodeControls({
   node,
   tab,
-}: {
+  connectionId,
+  onClose,
+}: SidebarProps & {
   readonly node: ReturnType<typeof useNode>;
   readonly tab: NodeTab;
 }) {
   const { t } = useTranslation();
-  const { title, terminal, desktop, agent } = node;
-  const iconClass = agent ? "hidden @xl:block" : "hidden @sm:block";
+  const { title, kind } = node;
+  const fullscreen = useGet(sidebarViewport.active$);
+  const popout = usePopout(tab, connectionId, onClose);
+  const disconnect = useSet(nodePanel.disconnect$);
+  const phase = useGet(nodePanel.desktop.phase$);
+  const controlling = phase === "controlling";
+  const connected = tab === "desktop" && (controlling || phase === "watching");
+  const Device = kind === "android" ? Smartphone : Laptop;
+  const dashboard = t(($) => {
+    return $.remoteDevices.dashboard;
+  });
+  const desktop = t(($) => {
+    return $.remoteDesktop.title;
+  });
+  const views = [
+    {
+      value: "terminal",
+      Icon: SquareTerminal,
+      label: t(($) => {
+        return $.webTerminal.title;
+      }),
+    },
+    { value: "desktop", Icon: Monitor, label: desktop },
+    {
+      value: "agent",
+      Icon: Bot,
+      label: t(($) => {
+        return $.localAgent.title;
+      }),
+    },
+  ] as const;
+  const others = views.filter(({ value }) => {
+    return node[value] && tab !== value;
+  });
+  const desktopMenu = connected && (
+    <DesktopMenu
+      connectionId={connectionId}
+      signals={nodePanel.desktop}
+      active={controlling}
+      onClose={disconnect}
+    />
+  );
+
+  const navigation = { title, Device, dashboard, tab, others, desktopMenu };
   return (
-    <div className="relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4">
-      <TabsList
-        aria-label={title}
-        variant="plain"
-        className={cn(
-          "max-w-full justify-start overflow-x-auto [scrollbar-width:none] @max-xl:[&>[role=tab]]:px-1.5",
-          agent && "@max-md:[&>[role=tab]]:text-xs",
-        )}
-      >
-        <TabsTrigger value="dashboard" className="min-w-0 @max-sm:shrink">
-          <Activity size={15} className={iconClass} />
-          <span className="truncate">
-            {t(($) => {
-              return $.remoteDevices.dashboard;
-            })}
-          </span>
-        </TabsTrigger>
-        {terminal && (
-          <TerminalTab active={tab === "terminal"} iconClass={iconClass} />
-        )}
-        {desktop && (
-          <TabsTrigger value="desktop" className="min-w-0 @max-sm:shrink">
-            <Monitor size={15} className={iconClass} />
-            <span className="truncate">
-              {t(($) => {
-                return $.remoteDesktop.title;
-              })}
-            </span>
-          </TabsTrigger>
-        )}
-        {agent && <AgentTab active={tab === "agent"} />}
-      </TabsList>
-    </div>
+    <PanelHeader
+      className={cn(
+        "z-20 h-11 min-h-11 gap-1 border-divider px-2 py-1 text-foreground @max-md:gap-0 @max-md:px-1",
+        tab !== "dashboard" && "border-on-filled/15 bg-[#000000]",
+        fullscreen &&
+          "absolute end-3 top-3 rounded-xl border border-on-filled/15 bg-[#242321]/95 px-1 shadow-md",
+      )}
+    >
+      {!fullscreen && <NodeTabs {...navigation} />}
+      {connected && (
+        <SidebarDesktopControls
+          signals={nodePanel.desktop}
+          controlling={controlling}
+        />
+      )}
+      {(fullscreen || others.length > 0 || popout) && (
+        <NodeOverflow
+          {...navigation}
+          fullscreen={fullscreen}
+          popout={popout}
+          onClose={onClose}
+        />
+      )}
+      {!fullscreen && (
+        <div
+          className={cn(
+            "@lg:ms-1 @lg:border-s @lg:ps-1",
+            tab === "dashboard"
+              ? "border-divider"
+              : "border-on-filled/15 [&_:is(a,button)]:text-on-filled/70 [&_:is(a,button):hover]:bg-on-filled/10 [&_:is(a,button):hover]:text-on-filled",
+            connected
+              ? "@max-xl:[&_[data-slot=panel-open-window]]:hidden"
+              : "@max-lg:[&_[data-slot=panel-open-window]]:hidden",
+          )}
+        >
+          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
+        </div>
+      )}
+    </PanelHeader>
   );
 }
 
 function NodePanel({ connectionId, onClose }: SidebarProps) {
   const node = useNode(connectionId);
-  const { title, terminal, desktop, agent, device, kind, native } = node;
+  const { title, terminal, desktop, agent, device, native } = node;
   const requested = useGet(nodePanel.tab$);
   const agentOpen = useGet(nodePanel.agentOpen$);
   const select = useSet(nodePanel.select$);
@@ -383,7 +674,6 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
-  const popout = usePopout(tab, connectionId, onClose);
   if (
     native &&
     ((requested === "terminal" && (!terminalOpen || !terminal)) ||
@@ -404,18 +694,6 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   }
   return (
     <RemoteViewport sidebar label={title}>
-      <PanelHeader className="border-b-0">
-        {kind === "android" ? (
-          <Smartphone size={18} className="shrink-0" />
-        ) : (
-          <Laptop size={18} className="shrink-0" />
-        )}
-        <PanelHeading className="flex items-center gap-2">
-          <PanelTitle title={title}>{title}</PanelTitle>
-          <NodeStats />
-        </PanelHeading>
-        <RemotePanelActions sidebar popout={popout} onClose={onClose} />
-      </PanelHeader>
       <Tabs
         value={tab}
         onValueChange={(next) => {
@@ -424,9 +702,14 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           }
         }}
         render={<PanelBody scrollable={false} />}
-        className="flex flex-col"
+        className="relative flex flex-col"
       >
-        <NodeControls node={node} tab={tab} />
+        <NodeControls
+          node={node}
+          tab={tab}
+          connectionId={connectionId}
+          onClose={onClose}
+        />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
           <Dashboard name={title} supported={!!device?.supportsResources} />
         </TabsContent>

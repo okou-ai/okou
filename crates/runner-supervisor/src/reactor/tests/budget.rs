@@ -31,7 +31,7 @@ async fn budget_full_skips_then_resumes() {
     let id1 = RunId::new_v4();
     push_job(&env, id1, "vm0/default", Some(minimal_context(id1)));
 
-    let _token_1 = wait_cancel_token(&env.cancel_tokens, id1, Duration::from_secs(5)).await;
+    let _token_1 = wait_cancel_token(&env.run_registry, id1, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 1, Duration::from_secs(5)).await;
 
     // Second job: pushed while budget is full. It must remain queued until
@@ -49,7 +49,7 @@ async fn budget_full_skips_then_resumes() {
 
     // After budget is freed, the main loop re-enters the normal select!
     // and discovers job 2 from the channel.
-    let _token_2 = wait_cancel_token(&env.cancel_tokens, id2, Duration::from_secs(5)).await;
+    let _token_2 = wait_cancel_token(&env.run_registry, id2, Duration::from_secs(5)).await;
     gate.notify_one();
     let c2 = env
         .handle
@@ -79,7 +79,7 @@ async fn budget_exhausted_buffers_discovery_until_budget_frees() {
 
     let id1 = RunId::new_v4();
     push_job(&env, id1, "vm0/default", Some(minimal_context(id1)));
-    let _token_1 = wait_cancel_token(&env.cancel_tokens, id1, Duration::from_secs(5)).await;
+    let _token_1 = wait_cancel_token(&env.run_registry, id1, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 1, Duration::from_secs(5)).await;
 
     let id2 = RunId::new_v4();
@@ -91,7 +91,7 @@ async fn budget_exhausted_buffers_discovery_until_budget_frees() {
         "discovery must not be polled while budget is exhausted"
     );
     assert!(
-        env.cancel_tokens.handle(id2).await.is_none(),
+        env.run_registry.handle(id2).await.is_none(),
         "queued job must not be claimed while budget is exhausted",
     );
     assert!(
@@ -111,7 +111,7 @@ async fn budget_exhausted_buffers_discovery_until_budget_frees() {
         .await;
     assert!(c1.is_some(), "first job should complete");
 
-    let _token_2 = wait_cancel_token(&env.cancel_tokens, id2, Duration::from_secs(5)).await;
+    let _token_2 = wait_cancel_token(&env.run_registry, id2, Duration::from_secs(5)).await;
     gate.notify_one();
     let c2 = env
         .handle

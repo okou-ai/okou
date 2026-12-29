@@ -58,7 +58,7 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
     assert_ne!(completion.exit_code, 0);
     assert!(completion.error.is_some());
     assert_eq!(completion.sandbox_id, None);
-    assert!(env.cancel_tokens.handle(run_id).await.is_some());
+    assert!(env.run_registry.handle(run_id).await.is_some());
     assert!(env.active_runs.contains(source));
     assert!(!env.active_runs.contains(run_id));
     assert_eq!(budget.allocated(), (2, 4096, 1));
@@ -66,7 +66,7 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
     assert_eq!(overrides.unpark_call_count(), 0);
     assert_eq!(overrides.destroy_call_count(), 0);
     env.handle.unblock_completions();
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     assert_eq!(env.handle.completions.lock().unwrap().len(), 1);
     drop(predecessor);
     drop(occupied);
@@ -116,7 +116,7 @@ async fn cancelled_finalizing_handoff_completes_without_executor() {
     env.start_observer
         .wait_finalizing_handoff_requested(predecessor_run_id, run_id, Duration::from_secs(5))
         .await;
-    let cancellation = wait_cancel_handle(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancellation = wait_cancel_handle(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     cancellation.request_hard_cancellation().await;
     let completion = env
@@ -212,7 +212,7 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     env.start_observer
         .wait_finalizing_handoff_requested(predecessor_run_id, run_id, Duration::from_secs(5))
         .await;
-    let cancellation = wait_cancel_handle(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancellation = wait_cancel_handle(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     if direct_handoff {
         assert!(
@@ -265,7 +265,7 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     assert_eq!(overrides.destroy_call_count(), 1);
 
     env.handle.unblock_completions();
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     drop(predecessor);
     peer.shutdown().await;

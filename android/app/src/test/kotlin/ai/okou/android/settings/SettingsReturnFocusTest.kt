@@ -404,6 +404,62 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
+    fun restoredFeatureSwitchesLoadsCatalogAfterDebugAccessIsConfirmed() {
+        withRestoredFeatureSwitches(listOf("_debug")) {
+            awaitLabel("futureFeature", 5_000)
+            desc("Search feature switches").assertIsEnabled()
+            text("Maintainer: All maintainers").assertIsEnabled()
+            assertEquals(2, app.settings.labReads.get())
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun restoredFeatureSwitchesReturnsToAccountWhenDebugAccessIsRevoked() {
+        withRestoredFeatureSwitches(emptyList()) {
+            waitExists(hasText("Account and security") and isFocused(), 5_000)
+            assertMissing("Developer options", "Feature switches")
+            assertEquals(1, app.settings.labReads.get())
+        }
+    }
+
+    private fun withRestoredFeatureSwitches(enabled: List<String>, verify: () -> Unit) {
+        val settings = app.settings
+        settings.enabledFeatureSwitches = listOf("_debug")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            val enabledReads = settings.featureSwitchReads.get()
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Feature switches", 5_000))
+            awaitLabel("futureFeature", 5_000)
+            assertEquals(enabledReads, settings.featureSwitchReads.get())
+            assertEquals(1, settings.labReads.get())
+
+            val gate = LatchGate()
+            app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+                gate.hold(10)
+                null
+            }
+            releaseLatches(gate.release) {
+                replaceSession()
+                waitMainIdle("Restored Feature switches checks debug access", 5_000) {
+                    gate.started.count == 0L
+                }
+                assertDisplayedWithout("Feature switches", "futureFeature")
+                desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
+                text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
+                advance(ContentReadFeedbackDelayMillis + 48)
+                tag("feature-switches-skeleton").assertIsDisplayed()
+                assertEquals(1, settings.labReads.get())
+                settings.enabledFeatureSwitches = enabled
+            }
+            verify()
+            tag("feature-switches-skeleton").assertDoesNotExist()
+            assertEquals(enabledReads + 1, settings.featureSwitchReads.get())
+        }
+    }
+
+    @Test
+    @KeyboardInput
     fun delayedDeveloperOptionsRetiresOnDeliberateFocusAndUnavailableOrigin() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val switchGate = AtomicReference<LatchGate?>(null)
@@ -462,6 +518,92 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             awaitLabel("Account and security", 5_000)
             waitGone(hasText("Developer options"), 5_000)
             assertReturnFocus("Account and security", InputMode.Touch, setMode)
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun restoredDeveloperOptionsWaitsForAccessAndReturnsToAccountOnRevocation() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            awaitLabel("Feature switches", 5_000)
+
+            val loading = desc("Refreshing feature switches")
+            fun checkPending() {
+                assertDisplayedWithout("Developer options", "Build commit", "Feature switches")
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            awaitLabel("Feature switches", 5_000).assertIsEnabled()
+            loading.assertDoesNotExist()
+
+            app.settings.enabledFeatureSwitches = emptyList()
+            restoreWithPendingAccess(replaceSession, pending = ::checkPending)
+            waitExists(hasText("Account and security") and isFocused(), 5_000)
+            assertMissing("Developer options", "Feature switches")
+            loading.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun restoredModelUsageKeepsLoadingUntilDataArrivesAndReturnsToSubscriptionsOnCheckFailure() {
+        app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Model usage", 5_000))
+            awaitLabel("170K", 5_000)
+
+            val loading = desc("Refreshing model usage")
+            fun checkPending() {
+                assertDisplayedWithout("Model usage", "170K", "Total tokens")
+                text("Today").assertIsDisplayed().assertIsNotEnabled()
+                loading.assertIsDisplayed().assertHasNoClickAction()
+            }
+            val usage = LatchGate()
+            app.transport.interceptCommandPath("/api/usage/subscription-tokens") {
+                usage.hold(10)
+                null
+            }
+            releaseLatches(usage.release) {
+                restoreWithPendingAccess(replaceSession) {
+                    checkPending()
+                    assertEquals(1L, usage.started.count)
+                }
+                waitMainIdle("Granted access starts the usage read", 5_000) {
+                    usage.started.count == 0L
+                }
+                text("Today").assertIsEnabled()
+                loading.assertIsDisplayed()
+            }
+            awaitLabel("170K", 5_000)
+            loading.assertDoesNotExist()
+
+            val reads = app.settings.modelUsageReads.size
+            restoreWithPendingAccess(replaceSession, failCheck = true, pending = ::checkPending)
+            waitExists(hasText("Subscriptions") and isFocused(), 5_000)
+            assertMissing("Model usage", "170K")
+            loading.assertDoesNotExist()
+            assertEquals(reads, app.settings.modelUsageReads.size)
+        }
+    }
+
+    private fun restoreWithPendingAccess(
+        replaceSession: () -> Unit,
+        failCheck: Boolean = false,
+        pending: () -> Unit,
+    ) {
+        val gate = LatchGate()
+        app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+            gate.hold(10)
+            if (failCheck) errorResponse("BAD_REQUEST", "Unavailable", 400) else null
+        }
+        releaseLatches(gate.release) {
+            replaceSession()
+            waitMainIdle("Restored Settings page checks access", 5_000) { gate.started.count == 0L }
+            desc("Back").assertIsDisplayed().assertIsEnabled()
+            advance(ContentReadFeedbackDelayMillis + 48)
+            pending()
         }
     }
 

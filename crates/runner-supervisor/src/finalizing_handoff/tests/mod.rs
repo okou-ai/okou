@@ -8,7 +8,7 @@ use runner_lifecycle::active_runs::{ActiveRunHandoffDeliveryResult, ActiveRuns};
 use runner_lifecycle::idle_pool::{
     IdlePool, IdlePoolConfig, ParkedIdleCandidate, test_support::ParkedIdleCandidateBuilder,
 };
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use sandbox_mock::{MockSandbox, MockSandboxFactory, MockSandboxOverrides};
 
 #[test]
@@ -139,10 +139,7 @@ async fn released_predecessor_selects_fresh_capacity_without_double_ownership() 
     let notify = Arc::new(Notify::new());
     let destroy_tracker = IdleDestroyTracker::new(Arc::clone(&notify));
     let run_id = RunId::new_v4();
-    let cancellation = RunCancellationRegistry::new()
-        .register(run_id)
-        .await
-        .unwrap();
+    let cancellation = RunControlRegistry::new().register(run_id).await.unwrap();
     let mut timing =
         RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
     let mut reserved_exact = None;
@@ -215,10 +212,7 @@ async fn assert_pending_fallback(
     let notify = Arc::new(Notify::new());
     let destroy_tracker = IdleDestroyTracker::new(Arc::clone(&notify));
     let run_id = RunId::new_v4();
-    let cancellation = RunCancellationRegistry::new()
-        .register(run_id)
-        .await
-        .unwrap();
+    let cancellation = RunControlRegistry::new().register(run_id).await.unwrap();
     let mut timing =
         RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
     let mut reserved_exact = None;
@@ -304,10 +298,7 @@ async fn cancelled_successor_does_not_reserve_fallback_capacity() {
     let notify = Arc::new(Notify::new());
     let destroy_tracker = IdleDestroyTracker::new(Arc::clone(&notify));
     let run_id = RunId::new_v4();
-    let cancellation = RunCancellationRegistry::new()
-        .register(run_id)
-        .await
-        .unwrap();
+    let cancellation = RunControlRegistry::new().register(run_id).await.unwrap();
     cancellation.handle().request_hard_cancellation().await;
     let mut timing =
         RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
@@ -361,10 +352,7 @@ async fn fallback_capacity_wait_wakes_when_budget_is_released() {
         let notify = Arc::new(Notify::new());
         let destroy_tracker = IdleDestroyTracker::new(Arc::clone(&notify));
         let run_id = RunId::new_v4();
-        let cancellation = RunCancellationRegistry::new()
-            .register(run_id)
-            .await
-            .unwrap();
+        let cancellation = RunControlRegistry::new().register(run_id).await.unwrap();
         let mut timing =
             RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
         let mut reserved_exact = None;
@@ -478,10 +466,7 @@ async fn assert_fallback_budget_wakeup_reuses_published(publication: FallbackPub
         let notify = Arc::new(Notify::new());
         let destroy_tracker = IdleDestroyTracker::new(Arc::clone(&notify));
         let run_id = RunId::new_v4();
-        let cancellation = RunCancellationRegistry::new()
-            .register(run_id)
-            .await
-            .unwrap();
+        let cancellation = RunControlRegistry::new().register(run_id).await.unwrap();
         let mut timing =
             RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
         let mut reserved_exact = None;

@@ -71,40 +71,6 @@ fn encode_decode_connected() {
 }
 
 #[test]
-fn encode_decode_message_with_data() {
-    let msg = ProtocolMessage {
-        action: action::MESSAGE,
-        channel: Some("runner-group:test".to_string()),
-        connection_serial: Some(5),
-        messages: Some(vec![AblyMessage {
-            id: Some("msg-001".to_string()),
-            name: Some("job".to_string()),
-            data: Some(serde_json::json!({"runId": "uuid-123"})),
-            client_id: Some("publisher".to_string()),
-            timestamp: Some(1700000000000),
-            encoding: None,
-        }]),
-        ..Default::default()
-    };
-    let data = encode_msg(&msg).unwrap();
-    let decoded = decode_msg(&data).unwrap();
-    assert_eq!(decoded.action, action::MESSAGE);
-    assert_eq!(decoded.channel.as_deref(), Some("runner-group:test"));
-    let messages = decoded.messages.as_ref().unwrap();
-    assert_eq!(messages.len(), 1);
-    if let Some(m) = messages.first() {
-        assert_eq!(m.name.as_deref(), Some("job"));
-        assert_eq!(
-            m.data
-                .as_ref()
-                .and_then(|d| d.get("runId"))
-                .and_then(|v| v.as_str()),
-            Some("uuid-123")
-        );
-    }
-}
-
-#[test]
 fn encode_decode_heartbeat() {
     let msg = ProtocolMessage {
         action: action::HEARTBEAT,

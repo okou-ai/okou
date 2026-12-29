@@ -121,7 +121,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
         "enabled": .array(org == "org_a"
           ? [
             .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"), .string("desktopOnboarding"), .string("desktopWebChat"),
+            .string("desktopComputers"), .string("desktopWebChat"),
           ]
           : []),
       ]))
@@ -157,6 +157,22 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatAccountRequestsRequireOneCurrentWorkspaceAndAnExplicitSwitchTarget() {
+    let change = #"{"action":"switchWorkspace","currentOrgId":"org_A","organizationId":"org_B"}"#
+    let request = DesktopChatRequest.parse(change)
+    XCTAssertEqual(request?.action, .switchWorkspace)
+    XCTAssertEqual(request?.currentOrgId, "org_A")
+    XCTAssertEqual(request?.organizationId, "org_B")
+    for invalid in ["org_A", "org_", "user_B", "../org_B", "org_" + String(repeating: "a", count: 65)] {
+      XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "org_B", with: invalid)))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","currentOrgId":"org_A"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","organizationId":"org_B"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "switchWorkspace", with: "signOut")))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"logs","currentOrgId":"org_A"}"#))
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"signOut","currentOrgId":"org_A"}"#)?.action, .signOut)
+  }
+
   func testConnectorReturnsRequireTheExactAppAttemptAndTicket() throws {
     let attempt = "8811e9e3-91d2-4d3f-8ef2-b6b3fc03d097"
     let ticket = String(repeating: "x", count: 43)
@@ -235,12 +251,10 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api,
       stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
-    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
     await coordinator.start()
-    XCTAssertTrue(view.state.onboardingAvailable)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
@@ -253,7 +267,6 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       }
     }
     await coordinator.synchronize()
-    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)

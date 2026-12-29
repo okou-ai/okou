@@ -215,17 +215,8 @@ impl Batch {
     async fn admit(self, control: &RunControl) -> Result<Vec<RunId>, StatusCode> {
         let mut unresolved = Vec::new();
         match self.action {
-            Action::Cancel(mode) => {
-                let handles = control.cancellations.handles_for(&self.runs).await;
-                for handle in handles.values() {
-                    handle.observe_stop_intent(mode);
-                }
-            }
-            Action::ActiveInput => {
-                for run in self.runs {
-                    control.input.notify(run);
-                }
-            }
+            Action::Cancel(mode) => control.runs.stop(&self.runs, mode).await,
+            Action::ActiveInput => control.runs.wake_inputs(&self.runs).await,
             Action::Browser(scope) => {
                 if let Some(browser) = &control.browser {
                     for run in self.runs {
@@ -238,7 +229,7 @@ impl Batch {
             Action::Connector(targets) => {
                 if !control
                     .connectors
-                    .notify_connector_runtime_batch(&self.runs, &targets, &control.shutdown)
+                    .wake(&self.runs, &targets, &control.shutdown)
                     .await
                 {
                     return Err(StatusCode::SERVICE_UNAVAILABLE);

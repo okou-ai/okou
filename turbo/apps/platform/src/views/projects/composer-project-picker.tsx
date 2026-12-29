@@ -286,6 +286,8 @@ function ProjectPicker({
             className={cn(
               "min-w-0 max-w-48 justify-start gap-1.5 px-2 font-normal data-[popup-open]:bg-state-hover data-[popup-open]:text-foreground",
               shape === "round" && "px-2.5",
+              compact &&
+                "shrink-0 @max-[20rem]/composer:px-1 composer-wide:shrink",
               project && "text-foreground",
             )}
           />
@@ -340,7 +342,7 @@ export function ComposerProjectRow({
   const picker = signals.project;
   if (project?.connectionId && project.path) {
     return (
-      <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground">
+      <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground @max-[20rem]/composer:gap-0">
         <BoundLocation
           projectId={project.id}
           connectionId={project.connectionId}
@@ -351,6 +353,7 @@ export function ComposerProjectRow({
           <ProjectPicker
             picker={picker}
             project={project}
+            compact={compact}
             withDevice
             shape={shape}
           />

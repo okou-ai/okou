@@ -101,12 +101,6 @@ const expectedBindings = [
   },
   {
     method: "POST",
-    path: "/api/runners/realtime/token",
-    rustModulePath: ["runners", "realtime", "token"],
-    rustConstName: "CREATE",
-  },
-  {
-    method: "POST",
     path: "/api/webhooks/run/events",
     rustModulePath: ["webhooks", "run", "events"],
     rustConstName: "SEND",

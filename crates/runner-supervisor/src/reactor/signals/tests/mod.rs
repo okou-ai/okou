@@ -97,7 +97,7 @@ async fn stopping_signal_repeat_is_idempotent() {
     let (tx, _rx) = tokio::sync::watch::channel(RunnerMode::Running);
     let lifecycle = LifecycleController::new(tx, gate.clone());
     let cancel = CancellationToken::new();
-    let tokens = RunCancellationRegistry::new();
+    let tokens = RunControlRegistry::new();
 
     // First call: transitions, cancels main cancel.
     handle_stopping_signal("SIGTERM", &cancel, &tokens, &lifecycle).await;

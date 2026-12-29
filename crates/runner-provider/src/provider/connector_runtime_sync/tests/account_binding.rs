@@ -298,9 +298,9 @@ async fn assert_account_replacement(custom: bool) {
             refreshes: None,
         })
         .await;
-    handle
-        .notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    let cancel = CancellationToken::new();
+    let targets = std::slice::from_ref(&target);
+    assert!(handle.wake(&[run_id], targets, &cancel).await);
     observe_current_successful_sync(&handle, run_id, target.clone())
         .await
         .wait()
@@ -372,9 +372,7 @@ async fn assert_account_replacement(custom: bool) {
         then.status(200)
             .json_body(response(&firewall_b, &vars_b, false));
     });
-    handle
-        .notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    assert!(handle.wake(&[run_id], targets, &cancel).await);
     observe_current_successful_sync(&handle, run_id, target)
         .await
         .wait()

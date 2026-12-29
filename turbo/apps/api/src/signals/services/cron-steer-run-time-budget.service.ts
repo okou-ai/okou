@@ -8,10 +8,7 @@ import {
   persistRunBudgetInput$,
   type RunBudgetCandidate,
 } from "./run-budget-input.service";
-import {
-  notifyRunningChatRunOfPendingInput$,
-  reannouncePendingInputs$,
-} from "./pending-input-notification.service";
+import { wakeThreadInput$, wakePendingInputs$ } from "./runner-input.service";
 
 const RUN_TIME_BUDGET_LIMIT_MS = 120 * 60 * 1000;
 const RUN_TIME_BUDGET_REMAINING_MS = 5 * 60 * 1000;
@@ -71,11 +68,7 @@ export const steerRunNearTimeBudget$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await set(
-      notifyRunningChatRunOfPendingInput$,
-      candidate.chatThreadId,
-      signal,
-    );
+    await set(wakeThreadInput$, candidate.chatThreadId, signal);
     signal.throwIfAborted();
     return inserted;
   },
@@ -117,7 +110,7 @@ export const steerRunsNearTimeBudget$ = command(
       signal.throwIfAborted();
     }
 
-    await set(reannouncePendingInputs$, signal);
+    await set(wakePendingInputs$, signal);
     return { scanned: candidates.length, steered };
   },
 );

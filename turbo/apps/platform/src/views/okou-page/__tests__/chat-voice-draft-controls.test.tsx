@@ -170,10 +170,13 @@ async function findEnabledControl(name: string): Promise<HTMLElement> {
 }
 
 /** Starts recording and returns the microphone's PCM feed. */
-async function startRecording(): Promise<(samples: Float32Array) => void> {
+async function startRecording(
+  onTrackStop?: () => void,
+): Promise<(samples: Float32Array) => void> {
   const microphone: { emit?: (samples: Float32Array) => void } = {};
   context.mocks.browser.voiceInput({
     rms: 0.2,
+    onTrackStop,
     onPcmCapture(emit) {
       microphone.emit = emit;
     },
@@ -192,6 +195,18 @@ async function startRecording(): Promise<(samples: Float32Array) => void> {
   await findEnabledControl("Transcribe");
   return emit;
 }
+
+test("A failed write stops the microphone and keeps the audio already saved without waiting for Stop", async () => {
+  const stopped = vi.fn<() => void>();
+  const emit = await startRecording(stopped);
+  context.mocks.browser.indexedDbUnavailable();
+  act(() => {
+    emit(new Float32Array(4096).fill(0.25));
+  });
+
+  await findEnabledControl("Remove voice draft");
+  expect(stopped).toHaveBeenCalledOnce();
+});
 
 test("Keep recording data after a transcription segment fails", async () => {
   const unavailable =

@@ -124,6 +124,8 @@ export const swiftRouteBindings = [
     swiftName: "personalModelProviderUpsert",
     route: personalModelProvidersMainContract.upsert,
   },
+  // Keep the former setup routes in the compatibility inventory until the
+  // supported Desktop floor excludes builds that call them (#61129).
   {
     swiftName: "personalSubscriptions",
     route: thirdPartySubscriptionsMainContract.list,

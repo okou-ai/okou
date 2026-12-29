@@ -31,6 +31,8 @@ export interface AdmittedExecutionFacts {
   readonly workspaceMcpOnly?: boolean;
   readonly driveMcpOnly?: boolean;
   readonly slidesMcpOnly?: boolean;
+  readonly docsMcpOnly?: boolean;
+  readonly sheetsMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;

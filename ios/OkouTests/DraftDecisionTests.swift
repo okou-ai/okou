@@ -50,6 +50,63 @@ final class DraftDecisionTests: XCTestCase {
     XCTAssertTrue(empty.parts.isEmpty)
   }
 
+  private func planReference(_ index: Int) -> MessageJSON {
+    ComposerMentionSuggestion(
+      referenceID: MentionNavigationFixture.thread(index), title: "Plan", kind: .chat
+    ).part
+  }
+
+  func testEditingLongTextBetweenChatReferencesKeepsBothTargetsInOrder() {
+    let first = planReference(1)
+    let second = planReference(2)
+    let note = String(repeating: "北区 👨‍👧 café\n", count: 1_600)
+    let original = ChatDraftDocument(parts: [
+      first, .object(["type": .string("text"), "text": .string(note)]), second
+    ])
+    let input = NSMutableAttributedString(
+      attributedString: ComposerAttributedDocument.attributed(original))
+    input.insert(NSAttributedString(string: "明天 👍🏽"), at: input.length - 1)
+    let edited = ComposerAttributedDocument.document(input, preserving: original)
+    XCTAssertEqual(
+      edited.parts,
+      [first, .object(["type": .string("text"), "text": .string(note + "明天 👍🏽")]), second])
+  }
+
+  func testEquivalentTextKeepsMetadataButReplacingOnlyTheChatChangesItsTarget() {
+    let chat = planReference(1)
+    let original = ChatDraftDocument(parts: [
+      .object(["type": .string("text"), "text": .string("café"), "language": .string("fr")]),
+      chat
+    ])
+    let input = NSMutableAttributedString(string: "café".decomposedStringWithCanonicalMapping)
+    input.append(ComposerAttributedDocument.attributed(.init(parts: [chat])))
+    let unchanged = ComposerAttributedDocument.document(input, preserving: original)
+    XCTAssertEqual(unchanged, original)
+
+    let replacement = planReference(2)
+    input.replaceCharacters(
+      in: NSRange(location: input.length - 1, length: 1),
+      with: ComposerAttributedDocument.attributed(.init(parts: [replacement])))
+    let edited = ComposerAttributedDocument.document(input, preserving: unchanged)
+    XCTAssertEqual(edited.text, original.text)
+    XCTAssertEqual(
+      edited.parts.compactMap { $0["threadId"]?.string }, [MentionNavigationFixture.thread(2)])
+  }
+
+  func testUndoRestoresFileAndSourcePositionsAroundAChatReference() {
+    let chat = planReference(1)
+    let file = MessageJSON.object(["type": .string("file"), "fileId": .string(storeEventID(4))])
+    let source = MessageJSON.object(["type": .string("additional_info"), "text": .string("Notes")])
+    let original = ChatDraftDocument(parts: [
+      source, chat, file, .object(["type": .string("text"), "text": .string("Résumé")])
+    ])
+    let snapshot = ComposerAttributedDocument.attributed(original)
+    let cut = ComposerAttributedDocument.document(
+      NSAttributedString(string: ""), preserving: original)
+    XCTAssertEqual(cut.parts, [source, file])
+    XCTAssertEqual(ComposerAttributedDocument.document(snapshot, preserving: cut), original)
+  }
+
   func testTypingDuringTheFirstReadCannotBeReplacedByAStaleResponse() async throws {
     let read = DraftRequest(expectation(description: "Draft read started"))
     let server = DraftServer(remote: note("previous"), onRead: { await read.intercept() })

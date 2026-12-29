@@ -51,11 +51,19 @@ public struct OkouWidgetSnapshot: Codable, Equatable, Sendable {
   public let greetings: Greetings
   /// Working and finished chats first, then pinned and recent ones, newest first in each.
   public let chats: [Chat]
+  /// Set only on publication. Older snapshots have no known publication time.
+  public private(set) var publishedAt: Date?
 
   public init(workspaceID: String, greetings: Greetings, chats: [Chat]) {
     self.workspaceID = workspaceID
     self.greetings = greetings
     self.chats = chats
+  }
+
+  public func published(at date: Date) -> Self {
+    var copy = self
+    copy.publishedAt = date
+    return copy
   }
 }
 
@@ -69,7 +77,11 @@ public struct OkouWidgetSnapshotStore: Sendable {
       let container = FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: appGroup)
     else { return nil }
-    url = container.appendingPathComponent("okou-widget-snapshot.json")
+    self.init(directory: container)
+  }
+
+  init(directory: URL) {
+    url = directory.appendingPathComponent("okou-widget-snapshot.json")
   }
 
   /// Nil when the App has not published a snapshot (signed out, or never opened).
@@ -80,7 +92,8 @@ public struct OkouWidgetSnapshotStore: Sendable {
   }
 
   public func write(_ snapshot: OkouWidgetSnapshot) throws {
-    let data = try JSONEncoder().encode(snapshot)
+    // Keep the clock out of the app's content comparison and in the same atomic write as the chats.
+    let data = try JSONEncoder().encode(snapshot.published(at: .now))
     try data.write(
       to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }

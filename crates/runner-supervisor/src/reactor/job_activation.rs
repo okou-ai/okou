@@ -39,7 +39,7 @@ use crate::resource_budget::ResourceBudget;
 use crate::status::StatusTracker;
 use crate::telemetry::JobTelemetry;
 use runner_provider::{ExecutionJob, JobCandidate};
-use runner_provider::{RunCancellationRegistration, RunCancellationRegistry};
+use runner_provider::{RunControlRegistry, RunRegistration};
 use runner_types::ids::RunId;
 
 pub(super) struct LocalJob {
@@ -66,14 +66,14 @@ pub(super) struct SandboxAcceptedJob {
     pub(super) preferred_home_source: Option<RunId>,
     pub(super) job: ExecutionJob,
     pub(super) resource: SandboxAcceptedResource,
-    pub(super) cancellation: RunCancellationRegistration,
+    pub(super) cancellation: RunRegistration,
     pub(super) accepted_at: Instant,
     pub(super) blank_pool_selection: Option<BlankPoolSelection>,
 }
 
 pub(super) struct AcceptanceContext {
     pub(super) mode_rx: tokio::sync::watch::Receiver<RunnerMode>,
-    pub(super) cancel_tokens: RunCancellationRegistry,
+    pub(super) run_registry: RunControlRegistry,
     pub(super) spawn_ctx: SpawnContext,
 }
 
@@ -84,7 +84,7 @@ impl AcceptanceContext {
             idle_pool: &self.spawn_ctx.idle_pool,
             status: &self.spawn_ctx.status,
             mode_rx: &self.mode_rx,
-            cancel_tokens: &self.cancel_tokens,
+            run_registry: &self.run_registry,
             provider: self.spawn_ctx.provider.as_ref(),
             budget: &self.spawn_ctx.budget,
             idle_destroy_tracker: &self.spawn_ctx.idle_destroy_tracker,
@@ -99,7 +99,7 @@ pub(super) struct JobActivationContext<'a> {
     pub(super) idle_pool: &'a SharedIdlePool,
     pub(super) status: &'a Arc<StatusTracker>,
     pub(super) mode_rx: &'a tokio::sync::watch::Receiver<RunnerMode>,
-    pub(super) cancel_tokens: &'a RunCancellationRegistry,
+    pub(super) run_registry: &'a RunControlRegistry,
     pub(super) spawn_ctx: &'a SpawnContext,
 }
 
@@ -168,7 +168,7 @@ fn acceptance_resources<'a>(ctx: &'a JobActivationContext<'_>) -> AcceptanceReso
         idle_pool: ctx.idle_pool,
         status: ctx.status,
         mode_rx: ctx.mode_rx,
-        cancel_tokens: ctx.cancel_tokens,
+        run_registry: ctx.run_registry,
         provider: ctx.spawn_ctx.provider.as_ref(),
         budget: ctx.budget,
         idle_destroy_tracker: &ctx.spawn_ctx.idle_destroy_tracker,
@@ -586,7 +586,7 @@ pub(super) fn finish_spawn_job_request(
 
 async fn complete_without_sandbox(
     job: ExecutionJob,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     resource: SandboxAcceptedResource,
     diagnostics: ActivationFailureDiagnostics,
     failure: crate::executor::ExecutionFailure,
@@ -625,7 +625,7 @@ impl ActivationFailureCompletion {
 
 async fn complete_execution_failure(
     job: ExecutionJob,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     diagnostics: ActivationFailureDiagnostics,
     failure: crate::executor::ExecutionFailure,
     ctx: &SpawnContext,

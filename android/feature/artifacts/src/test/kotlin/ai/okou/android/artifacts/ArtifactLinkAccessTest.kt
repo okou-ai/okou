@@ -603,14 +603,7 @@ class ArtifactLinkAccessTest {
             val id = artifactId(111)
             val source = ArtifactLinkSource.File(id)
             api.onVisibility(id) { filePolicy(id, "public", "viewer") }
-            val workspaceArtifacts =
-                ArtifactCatalogModel(
-                    api.artifacts,
-                    sharedInlineImages = chatArtifacts.inlineImages,
-                    sharedLinkEditors = chatArtifacts.linkEditors,
-                ) {
-                    throw it
-                }
+            val workspaceArtifacts = chatArtifacts.directory()
             owners.put("artifacts", workspaceArtifacts)
 
             val chatEditor = chatArtifacts.linkEditor(source)

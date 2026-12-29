@@ -6,6 +6,7 @@ import {
   resetSignal,
   settle,
   waitForBrowserPaint,
+  withCleanup,
 } from "../utils.ts";
 import {
   openMedia,
@@ -116,7 +117,13 @@ export function createVoiceDraftCaptureSignals() {
             signal,
           );
           signal.throwIfAborted();
-          detach(pcm.completed, Reason.Daemon, "voice draft recording");
+          // eslint-disable-next-line ccstate/no-with-cleanup -- 20261229: A failed PCM write must stop the microphone and prevent unbounded buffering.
+          const completed = withCleanup(pcm.completed, () => {
+            if (get(acquisition$)?.signal === signal) {
+              set(resetAcquisition$);
+            }
+          });
+          detach(completed, Reason.Daemon, "voice draft recording");
           const startedAt = now();
           // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
           const monitored = await settle(
@@ -174,9 +181,6 @@ export function createVoiceDraftCaptureSignals() {
     }
     await capture.pcm.finish(signal);
     signal.throwIfAborted();
-    if (get(acquisition$)?.signal === acquisition.signal) {
-      set(resetAcquisition$);
-    }
     return true;
   });
 
