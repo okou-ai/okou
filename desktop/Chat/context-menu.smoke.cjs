@@ -14,9 +14,12 @@ const { installApplicationMenu } = require(
   path.join(bundle, "application-menu.cjs"),
 );
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
-const { configureNavigation, canNavigate } = require(
-  path.join(bundle, "policy.cjs"),
-);
+const {
+  configureNavigation,
+  canNavigate,
+  refreshMenuItem,
+  settingsMenuItem,
+} = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
 const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
 <img src="/thumb.png" draggable="false">
@@ -72,7 +75,8 @@ async function checkApplicationMenu(win) {
   const wc = win.webContents;
   const update = installApplicationMenu(win, origin, {
     ready: () => true,
-    settings: () => wc.send("chat:settings"),
+    settings: settingsMenuItem(() => wc.send("chat:settings")),
+    refresh: refreshMenuItem(wc, origin, BrowserWindow),
     updates: () => assert.fail("Updates unavailable in preview"),
     quit: () => assert.fail("Unexpected quit"),
   });
@@ -96,7 +100,6 @@ async function checkApplicationMenu(win) {
   const hidden = once(electron.ipcMain, "chat:menu-state");
   const commands = [
     "newChat",
-    "copyLink",
     "searchWorkspace",
     "showShortcuts",
     "toggleChatList",
@@ -110,8 +113,17 @@ async function checkApplicationMenu(win) {
   assert.equal(menuItem("toggleChatList").label, "Show Chat List");
 
   const navigated = once(wc, "did-navigate-in-page");
-  await wc.executeJavaScript('history.pushState({}, "", "/chats/example")');
+  await wc.executeJavaScript(
+    'history.pushState({}, "", "/chats/example?view=all#notes")',
+  );
   await navigated;
+  const copy = menuItem("copyLink");
+  assert.ok(!copy.accelerator);
+  await copy.click();
+  assert.equal(
+    await clipboard.readText(),
+    origin + "/chats/example?view=all#notes",
+  );
   const close = menuItem("close");
   assert.equal(close.label, "Return Home");
   const back = once(wc, "did-navigate-in-page");
@@ -126,6 +138,7 @@ async function checkApplicationMenu(win) {
   popup.show();
   await focused;
   assert.equal(menuItem("newChat").enabled, false);
+  assert.equal(copy.enabled, false);
   assert.equal(menuItem("refresh").enabled, false);
   const closed = once(popup, "closed");
   close.click();

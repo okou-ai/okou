@@ -6,6 +6,8 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  settingsMenuItem,
+  refreshMenuItem,
   configureNavigation,
   secure,
   internal,
@@ -188,18 +190,6 @@ async function openChat(config, lines) {
     wantsSettings = true;
     show();
   };
-  contents.on("did-start-navigation", (event) => {
-    if (event.isMainFrame && !event.isSameDocument) {
-      ready = false;
-      setVersion(null);
-    }
-  });
-  const updateMenu = installApplicationMenu(win, origin, {
-    ready: () => ready && !exiting,
-    settings: openSettings,
-    updates: () => process.stdout.write('{"action":"updates"}\n'),
-    quit: () => finish("closed"),
-  });
   installContextMenu(win, origin, () => ready && !exiting, require("electron"));
 
   // The host starts us as an agent and grants the Dock and menu together.
@@ -265,6 +255,19 @@ async function openChat(config, lines) {
   contents.on("render-process-gone", fail);
   contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
     if (mainFrame && code !== -3) fail();
+  });
+  contents.on("did-start-navigation", (event) => {
+    if (event.isMainFrame && !event.isSameDocument) {
+      ready = false;
+      setVersion(null);
+    }
+  });
+  const updateMenu = installApplicationMenu(win, origin, {
+    ready: () => ready && !exiting,
+    settings: settingsMenuItem(openSettings),
+    refresh: refreshMenuItem(contents, origin, BrowserWindow),
+    updates: () => process.stdout.write('{"action":"updates"}\n'),
+    quit: () => finish("closed"),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
     if (!trusted(event) || exiting) return false;

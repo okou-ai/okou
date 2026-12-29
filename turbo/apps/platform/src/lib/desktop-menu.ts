@@ -1,9 +1,5 @@
 export type DesktopMenuCommand =
-  | "newChat"
-  | "copyLink"
-  | "toggleChatList"
-  | "searchWorkspace"
-  | "showShortcuts";
+  "newChat" | "toggleChatList" | "searchWorkspace" | "showShortcuts";
 
 export interface DesktopApplicationMenu {
   readonly subscribe: (

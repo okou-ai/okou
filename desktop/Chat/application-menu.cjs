@@ -1,5 +1,12 @@
 "use strict";
-const { app, BrowserWindow, ipcMain, Menu } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+} = require("electron");
 const {
   chatCloseAction,
   commandWAction,
@@ -12,7 +19,7 @@ const {
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, updates, quit },
+  { ready, settings, refresh, updates, quit },
 ) {
   const contents = win.webContents;
   let subscribed = false;
@@ -23,8 +30,13 @@ function installApplicationMenu(
     ready() &&
     win.isFocused() &&
     internal(contents.getURL(), origin);
-  const canReload = () =>
-    active() && BrowserWindow.getAllWindows().length === 1;
+  const chatItem = (id, action) => ({
+    ...action,
+    id,
+    click() {
+      if (active() && item(id).enabled) return action.click();
+    },
+  });
   const pageItem = (id, label, accelerator) => ({
     id,
     label,
@@ -53,14 +65,7 @@ function installApplicationMenu(
           },
         },
         separator,
-        {
-          id: "settings",
-          label: "Settings…",
-          accelerator: "Command+,",
-          click: () => {
-            if (active()) settings();
-          },
-        },
+        chatItem("settings", settings),
         separator,
         { role: "hide" },
         { role: "hideOthers" },
@@ -73,7 +78,19 @@ function installApplicationMenu(
       label: "File",
       submenu: [
         pageItem("newChat", "New Chat", "Shift+Command+O"),
-        pageItem("copyLink", "Copy Current Link", "Command+L"),
+        // Keep Command-L in the page so a focused terminal or remote
+        // desktop can receive it. An explicit menu click copies this URL.
+        chatItem("copyLink", {
+          label: "Copy Current Link",
+          toolTip: "⌘L in a chat",
+          click: () =>
+            clipboard.writeText(contents.getURL()).catch(() => {
+              if (!win.isDestroyed())
+                void dialog.showMessageBox(win, {
+                  message: "Could not copy the link.",
+                });
+            }),
+        }),
         separator,
         {
           id: "close",
@@ -106,14 +123,7 @@ function installApplicationMenu(
       label: "View",
       submenu: [
         pageItem("toggleChatList", "Show Chat List", "Command+B"),
-        {
-          id: "refresh",
-          label: "Refresh Okou",
-          accelerator: "Command+R",
-          click() {
-            if (canReload()) contents.reload();
-          },
-        },
+        chatItem("refresh", refresh),
         separator,
         { role: "resetZoom" },
         { role: "zoomIn" },
@@ -151,7 +161,8 @@ function installApplicationMenu(
     const full = focused?.isFullScreen();
     item("settings").enabled = chat;
     item("updates").enabled = chat && canUpdate;
-    item("refresh").enabled = canReload();
+    item("refresh").enabled =
+      chat && BrowserWindow.getAllWindows().length === 1;
     item("close").enabled = focused === win ? chat : !!focused;
     item("close").label =
       chat && chatCloseAction(contents, origin) === "home"

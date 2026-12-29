@@ -62,9 +62,6 @@ export const setupGlobalKeyboardShortcuts$ = command(
         }
         set(detachedNavigateTo$, destination.pathname, destination.options);
       },
-      copyLink: async () => {
-        await writeToClipboard(window.location.href);
-      },
       searchWorkspace: () => {
         set(openThreeColumnSearchDialog$);
       },
@@ -107,7 +104,9 @@ export const setupGlobalKeyboardShortcuts$ = command(
         [GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding]: {
           allowInEditableTarget: true,
           shouldHandle: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled,
-          run: actions.copyLink,
+          run: async () => {
+            await writeToClipboard(window.location.href);
+          },
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
           allowInEditableTarget: true,

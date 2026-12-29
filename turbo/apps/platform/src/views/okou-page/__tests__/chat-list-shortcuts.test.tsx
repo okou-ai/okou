@@ -434,6 +434,63 @@ test("chat-pin-shortcuts-015 Windows exposes both pin hints and the shortcuts di
   await order(titles);
 });
 
+test("Mac menu actions follow the current page, dialog and chat list", async () => {
+  let select: ((action: DesktopMenuCommand) => void) | undefined;
+  let list: "shown" | "hidden" | null = null;
+  const applicationMenu: DesktopApplicationMenu = {
+    subscribe(run) {
+      select = run;
+      return () => {
+        select = undefined;
+      };
+    },
+    setChatList(state) {
+      list = state;
+    },
+  };
+  vi.stubGlobal("okouDesktop", { ...desktop(), applicationMenu });
+  const choose = (action: DesktopMenuCommand) => {
+    if (!select) {
+      throw new Error("Chat menu is unavailable");
+    }
+    const run = select;
+    act(() => {
+      run(action);
+    });
+  };
+  const path =
+    completedMarkdownReply(context, "Trip details") + "?view=all#notes";
+  await setupPage({ context, path });
+  const editor = await findComposerEditor();
+  editor.focus();
+  expect(list).toBe("shown");
+  choose("toggleChatList");
+  await expect(findAction("button", "Show chat list")).resolves.toBeVisible();
+  expect(list).toBe("hidden");
+  click(await findAction("button", "Show chat list"));
+  await expect(findAction("button", "Hide chat list")).resolves.toBeVisible();
+  expect(list).toBe("shown");
+
+  choose("searchWorkspace");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Search workspace...",
+  });
+  choose("newChat");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(location.pathname + location.search + location.hash).toBe(path);
+  choose("newChat");
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  choose("showShortcuts");
+  await expect(
+    screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
+  ).resolves.toBeInTheDocument();
+});
+
 async function openShortcutHelp() {
   fireEvent.keyDown(document.body, { key: "?", code: "Slash", shiftKey: true });
   return within(
@@ -467,66 +524,6 @@ test.each(["Desktop", "standalone PWA"])(
     expect(help.getByText("Copy link").parentElement).toHaveTextContent(/⌘L/i);
   },
 );
-
-test("Mac menu actions follow the current page, dialog and chat list", async () => {
-  let select: ((action: DesktopMenuCommand) => void) | undefined;
-  let list: "shown" | "hidden" | null = null;
-  const applicationMenu: DesktopApplicationMenu = {
-    subscribe(run) {
-      select = run;
-      return () => {
-        select = undefined;
-      };
-    },
-    setChatList(state) {
-      list = state;
-    },
-  };
-  vi.stubGlobal("okouDesktop", { ...desktop(), applicationMenu });
-  const choose = (action: DesktopMenuCommand) => {
-    if (!select) {
-      throw new Error("Chat menu is unavailable");
-    }
-    const run = select;
-    act(() => {
-      run(action);
-    });
-  };
-  const clipboard = context.mocks.browser.clipboardWriteText();
-  const path =
-    completedMarkdownReply(context, "Trip details") + "?view=all#notes";
-  await setupPage({ context, path });
-  const editor = await findComposerEditor();
-  editor.focus();
-  choose("copyLink");
-  expect(clipboard.writes).toStrictEqual([location.origin + path]);
-  expect(list).toBe("shown");
-  choose("toggleChatList");
-  await expect(findAction("button", "Show chat list")).resolves.toBeVisible();
-  expect(list).toBe("hidden");
-  click(await findAction("button", "Show chat list"));
-  await expect(findAction("button", "Hide chat list")).resolves.toBeVisible();
-  expect(list).toBe("shown");
-
-  choose("searchWorkspace");
-  const dialog = await screen.findByRole("dialog", {
-    name: "Search workspace...",
-  });
-  choose("newChat");
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
-  expect(location.pathname + location.search + location.hash).toBe(path);
-  choose("newChat");
-  await waitFor(() => {
-    expect(location.pathname).toBe("/");
-  });
-  choose("showShortcuts");
-  await expect(
-    screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
-  ).resolves.toBeInTheDocument();
-});
 
 test("a browser tab keeps Command-L for its address bar", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
