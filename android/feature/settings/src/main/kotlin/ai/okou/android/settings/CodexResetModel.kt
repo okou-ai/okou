@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 
-data class CodexResetRequest(val accountId: String, val idempotencyKey: String)
+data class CodexResetRequest(val accountId: String, val idempotencyKey: String) : CodexResetLink
 
 interface CodexResetService {
     suspend fun subscription(accountId: String): ModelAccountSubscription

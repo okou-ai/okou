@@ -39,7 +39,7 @@ data class BrowserAuthorizationTarget(
     val token: String,
     val threadId: String,
     val prompt: String?,
-) {
+) : BrowserAuthorizationLink {
     override fun toString() = "BrowserAuthorizationTarget"
 }
 

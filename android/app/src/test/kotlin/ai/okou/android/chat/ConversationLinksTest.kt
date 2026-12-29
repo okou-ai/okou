@@ -30,6 +30,20 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     }
 
     @Test
+    fun onlyTrustedCurrentThreadBrowserPathsBecomeCards() {
+        val path = "/browsers/$threadId"
+        for (value in listOf(path, "https://app.okou.ai$path?mode=view#screen")) {
+            assertEquals(
+                ExternalConversationActionBlock.BrowserSession(value, threadId),
+                action(value),
+            )
+        }
+        assertNull(action("/browsers/$otherThreadId"))
+        assertNull(action("https://example.org$path"))
+        assertNull(action("https://app.okou.ai.evil.test$path"))
+    }
+
+    @Test
     fun streamingPartialBankingLinksWaitForATerminatingBoundary() {
         val url = bankingBlock.originalUrl
         assertFalse(bareLinks("Approve at $url").single().terminated)
