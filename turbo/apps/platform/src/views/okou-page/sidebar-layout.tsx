@@ -23,6 +23,8 @@ import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
+import { panelStartOpen$ } from "../../signals/chat-page/panel-location.ts";
+import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
 import { ImagePanel } from "./image-panel.tsx";
 import {
   imageFullscreen$,
@@ -553,6 +555,13 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
+  const start = useGet(panelStartOpen$);
+  if (start) {
+    return {
+      open: true,
+      content: <WorkspacePanelStart onClose={close} />,
+    };
+  }
   if (library) {
     return {
       open: true,

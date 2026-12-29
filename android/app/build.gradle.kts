@@ -784,6 +784,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
+    implementation(project(":core:action-cards"))
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:chat"))

@@ -17,7 +17,7 @@ export function OnboardingIllustration() {
     <img
       src={`${ILLUSTRATION_BASE}v4-choice-new-fit_480.png`}
       alt=""
-      className="h-[96px] max-w-[176px] shrink-0 object-contain max-sm:h-7 max-sm:max-w-7"
+      className="h-[96px] max-w-full object-contain max-sm:h-7 max-sm:max-w-7"
     />
   );
 }
@@ -76,9 +76,9 @@ export function OnboardingPosterCard({
     <label
       className={cn(
         surfaceVariants({ interactive: true }),
-        "relative flex min-h-[300px] cursor-default flex-col overflow-hidden text-center",
-        // A phone lists the answers as rows, so all three fit one screen.
-        "max-sm:min-h-0 max-sm:flex-row max-sm:items-center max-sm:gap-3.5 max-sm:p-4 max-sm:text-left",
+        // Share the mark and copy rows so wrapped descriptions cannot move the titles.
+        "relative cursor-default overflow-hidden text-center sm:row-span-2 sm:grid sm:grid-cols-1 sm:grid-rows-subgrid",
+        "max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:p-4 max-sm:text-left",
         selected && "border-primary",
       )}
     >
@@ -101,10 +101,10 @@ export function OnboardingPosterCard({
           aria-hidden="true"
         />
       )}
-      <span className="flex flex-1 items-center justify-center px-8 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0">
+      <span className="flex items-center justify-center px-4 pb-7 pt-12 max-sm:size-11 max-sm:flex-none max-sm:rounded-xl max-sm:bg-gray-50 max-sm:p-0">
         {mark}
       </span>
-      <span className="block px-8 pb-9 max-sm:min-w-0 max-sm:flex-1 max-sm:p-0">
+      <span className="block px-8 pb-9 max-sm:min-w-0 max-sm:flex-1 max-sm:p-0 lg:max-xl:px-4">
         <span className="block text-sm font-medium text-foreground max-sm:text-base">
           {mobile ? (mobileTitle ?? title) : title}
         </span>

@@ -28,7 +28,7 @@ async fn drain_then_resume_keeps_jobs_running() {
     // Claim a job and let it reach the gated wait.
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     // Enter Draining. The job keeps running; no cancellation is fired.
     env.drain();
@@ -59,7 +59,7 @@ async fn drain_then_resume_keeps_jobs_running() {
         "vm0/default",
         Some(minimal_context(run_id_2)),
     );
-    let _token_2 = wait_cancel_token(&env.cancel_tokens, run_id_2, Duration::from_secs(5)).await;
+    let _token_2 = wait_cancel_token(&env.run_registry, run_id_2, Duration::from_secs(5)).await;
 
     // Tear down hard — the shared gate would otherwise block the
     // second job's natural completion during Draining.
@@ -96,7 +96,7 @@ async fn drain_resume_then_second_drain_drains_idle_pool() {
         "vm0/default",
         Some(context_with_session(run_id, "sess-second-drain")),
     );
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     env.drain();
     wait_parking_state(
@@ -175,7 +175,7 @@ async fn repeated_drain_while_draining_keeps_active_job_running() {
 
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
@@ -204,7 +204,7 @@ async fn repeated_drain_while_draining_keeps_active_job_running() {
         .expect("job should complete after the gate is released");
     assert_eq!(completion.exit_code, 0, "job ran to normal completion");
     assert!(completion.error.is_none(), "no cancellation error");
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     assert_run_exits_within(
         run_handle,
@@ -291,7 +291,7 @@ async fn drain_with_jobs_transitions_to_stopping_when_empty() {
         .await;
 
     // Wait for the main loop to reap the completed job, then drain.
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     env.drain();
 
     // Draining mode should observe jobs.is_empty() and self-send
@@ -394,7 +394,7 @@ async fn draining_auto_stop_preserves_concurrent_resume() {
         .expect("runner should claim and complete subsequent work after resume");
     assert_eq!(completion.exit_code, 0, "job ran to normal completion");
     assert!(completion.error.is_none(), "no cancellation error");
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     // Tear down cleanly.
     env.trigger_stopping().await;

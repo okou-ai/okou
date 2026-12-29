@@ -29,11 +29,11 @@ export function RemoteViewport({
         "@container",
         !sidebar && "flex-1",
         fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
-        // The expanded panel covers the Mac navigation rail. Below md, p-safe
-        // already places the header under the window controls.
+        // The panel covers the rail that normally clears the window controls.
+        // Restore the title bar inset for p-safe without adding it twice.
         fullscreen &&
           sidebar &&
-          "mac-window:md:[&>[data-slot=panel-header]]:ml-[env(titlebar-area-x,0px)]",
+          "mac-window:[--sat:env(titlebar-area-height,0px)]",
       )}
     >
       {children}

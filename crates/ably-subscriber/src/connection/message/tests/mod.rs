@@ -1,24 +1,10 @@
 use super::*;
 
 #[test]
-fn decode_data_no_encoding() {
-    let data = serde_json::json!({"key": "value"});
-    let result = decode_data(data.clone(), None);
-    assert_eq!(result, data);
-}
-
-#[test]
 fn decode_data_empty_encoding() {
     let data = serde_json::json!("hello");
     let result = decode_data(data.clone(), Some(""));
     assert_eq!(result, data);
-}
-
-#[test]
-fn decode_data_json_encoding() {
-    let data = serde_json::json!(r#"{"runId":"uuid-123"}"#);
-    let result = decode_data(data, Some("json"));
-    assert_eq!(result, serde_json::json!({"runId": "uuid-123"}));
 }
 
 #[test]

@@ -76,10 +76,10 @@ async fn claim_behind_retained_publication(reuse: bool, hard_stop: bool) {
 
     if hard_stop {
         let cancel = env.cancel.clone();
-        let cancel_tokens = env.cancel_tokens.clone();
+        let run_registry = env.run_registry.clone();
         let lifecycle = env.lifecycle.clone();
         let stopping = tokio::spawn(async move {
-            handle_stopping_signal("TEST", &cancel, &cancel_tokens, &lifecycle).await;
+            handle_stopping_signal("TEST", &cancel, &run_registry, &lifecycle).await;
         });
         env.start_observer
             .wait_for(Duration::from_secs(2), "claim-task drain", |event| {
@@ -97,7 +97,7 @@ async fn claim_behind_retained_publication(reuse: bool, hard_stop: bool) {
             .await
             .unwrap();
         assert_ne!(completion.exit_code, 0);
-        wait_cancel_token_removed(&env.cancel_tokens, first, Duration::from_secs(5)).await;
+        wait_cancel_token_removed(&env.run_registry, first, Duration::from_secs(5)).await;
         // Stopping is published inline while this writer is retained. Preserve
         // that pre-existing terminal error, rather than require a healthy exit.
         let error = tokio::time::timeout(Duration::from_secs(10), runner)
@@ -181,7 +181,7 @@ async fn claim_behind_retained_publication(reuse: bool, hard_stop: bool) {
             .unwrap();
         assert_eq!(completion.exit_code, 0);
         assert!(completion.error.is_none());
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     }
     shutdown(&env, runner).await;
     assert!(

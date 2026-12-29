@@ -127,23 +127,105 @@ data class ArtifactCatalogState(
         get() = catalog?.page
 }
 
-/** One authorized workspace owns catalog reads, recent document content and image cache keys. */
-class ArtifactCatalogModel(
+/** Notifications for search results that keep their own first page and cursor. */
+interface ArtifactCatalogSearch {
+    fun catalogRefreshed(query: ArtifactQuery)
+
+    fun artifactsUnavailable(ids: Set<String>)
+
+    fun evictDeniedArtifacts()
+}
+
+/** One catalog's reads, paging, previews and cache policy within an authorized workspace. */
+class ArtifactCatalogModel
+private constructor(
     internal val service: ArtifactService,
-    private val cache: ArtifactCatalogCache? = null,
-    catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
-    private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
-    private val wallMillis: () -> Long = System::currentTimeMillis,
-    internal val snapshotClock: TimeSource = MemorySnapshotClock,
-    private val onCatalogDenied: (() -> Unit)? = null,
-    private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
-    sharedInlineImages: InlineArtifactImages? = null,
-    sharedLinkEditors: ArtifactLinkCache? = null,
-    sharedActions: ArtifactActions? = null,
-    onArtifactsUnavailable: (Set<String>) -> Unit = {},
-    private val authorized: () -> Boolean = { true },
+    private val cache: ArtifactCatalogCache?,
+    catalogChanges: Flow<ArtifactCatalogChanges>,
+    unavailableThreads: Flow<Set<String>>,
+    private val wallMillis: () -> Long,
+    internal val snapshotClock: TimeSource,
+    private val authorized: () -> Boolean,
     private val sessionFailure: (Exception) -> Unit,
+    shared: SharedResources?,
+    private val search: ArtifactCatalogSearch? = null,
 ) : ViewModel() {
+    constructor(
+        service: ArtifactService,
+        cache: ArtifactCatalogCache? = null,
+        catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+        unavailableThreads: Flow<Set<String>> = emptyFlow(),
+        wallMillis: () -> Long = System::currentTimeMillis,
+        snapshotClock: TimeSource = MemorySnapshotClock,
+        authorized: () -> Boolean = { true },
+        sessionFailure: (Exception) -> Unit,
+    ) : this(
+        service,
+        cache?.let(::SessionArtifactCache),
+        catalogChanges,
+        unavailableThreads,
+        wallMillis,
+        snapshotClock,
+        authorized,
+        sessionFailure,
+        shared = null,
+    )
+
+    /** The directory shares the workspace lifetime but has no chat cache or history feed. */
+    fun directory(
+        catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+        search: ArtifactCatalogSearch? = null,
+    ): ArtifactCatalogModel =
+        ArtifactCatalogModel(
+            service,
+            cache = null,
+            catalogChanges = catalogChanges,
+            unavailableThreads = emptyFlow(),
+            wallMillis = wallMillis,
+            snapshotClock = snapshotClock,
+            authorized = authorized,
+            sessionFailure = sessionFailure,
+            shared = resources,
+            search = search,
+        )
+
+    private class SharedResources(private val owner: ArtifactCatalogModel) {
+        private val catalogs = mutableSetOf<ArtifactCatalogModel>()
+        val actions = ArtifactActions(owner, catalogs)
+        val linkEditors =
+            ArtifactLinkCache(
+                owner.service.links,
+                owner.scope,
+                owner::handleSessionFailure,
+                beginLinkLookup = actions::beginLinkLookup,
+            )
+        val inlineImages =
+            InlineArtifactImages(owner.service, owner.scope) { error ->
+                val failure = owner.problem(error)
+                if (error.isWorkspaceSessionFailure()) ArtifactProblem.Denied else failure
+            }
+
+        fun attach(catalog: ArtifactCatalogModel) {
+            catalogs.add(catalog)
+        }
+
+        fun detach(catalog: ArtifactCatalogModel) {
+            catalogs.remove(catalog)
+            if (catalog === owner) clear()
+        }
+
+        fun denyAccess() {
+            clear()
+            catalogs.forEach { it.evictDeniedCatalog() }
+        }
+
+        private fun clear() {
+            actions.clear()
+            linkEditors.clear()
+            inlineImages.invalidate()
+        }
+    }
+
     private data class CachedCatalog(
         val catalog: ConfirmedArtifactCatalog,
         val cachedAt: TimeMark,
@@ -164,16 +246,10 @@ class ArtifactCatalogModel(
     private var workflowRevision = 0L
     private var workflowReadOrder = 0L
 
-    val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
-    private val ownsLinkEditors = sharedLinkEditors == null
-    val linkEditors =
-        sharedLinkEditors
-            ?: ArtifactLinkCache(
-                service.links,
-                viewModelScope,
-                ::handleSessionFailure,
-                beginLinkLookup = actions::beginLinkLookup,
-            )
+    private val resources = shared ?: SharedResources(this)
+    internal val actions = resources.actions
+    internal val linkEditors = resources.linkEditors
+    val inlineImages = resources.inlineImages
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -188,13 +264,6 @@ class ArtifactCatalogModel(
     var thumbnailRevision by mutableStateOf(0L)
         private set
 
-    private val ownsInlineImages = sharedInlineImages == null
-    val inlineImages =
-        sharedInlineImages
-            ?: InlineArtifactImages(service, viewModelScope) { error ->
-                val failure = problem(error)
-                if (error.isWorkspaceSessionFailure()) ArtifactProblem.Denied else failure
-            }
     var active by mutableStateOf(false)
         private set
 
@@ -206,10 +275,15 @@ class ArtifactCatalogModel(
 
     private var catalogVisible = false
     private var catalogJob: Job? = null
-    private var catalogRefreshPending = false
+    private val catalogRefresh = PendingArtifactRefresh()
     private var catalogWrite: Job? = null
-    private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
-    private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
+    private val createdRefresh = PendingArtifactRefresh()
+    private val communicatingRefresh = PendingArtifactRefresh()
+    private val workflowListRefresh = PendingArtifactRefresh()
+    private val relatedRefresh =
+        ResourceRefresh(viewModelScope, ::isAuthorized, createdRefresh, communicatingRefresh)
+    private val workflowRefresh =
+        ResourceRefresh(viewModelScope, ::isAuthorized, workflowListRefresh)
     var historyUnavailableThreads: Set<String> = emptySet()
         private set
 
@@ -241,7 +315,7 @@ class ArtifactCatalogModel(
 
     override fun onCleared() {
         cleared = true
-        actions.detach(this)
+        resources.detach(this)
         active = false
         catalogVisible = false
         cancelCatalogRead()
@@ -258,27 +332,24 @@ class ArtifactCatalogModel(
         workspaceCatalogDenied = false
         catalogs.clear()
         relatedChatsCache.clear()
-        if (ownsLinkEditors) linkEditors.clear()
         thumbnails.evictAll()
         activeCatalogState = ArtifactCatalogState()
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
     }
 
     init {
-        actions.attach(this)
+        resources.attach(this)
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (!isAuthorized()) return@collect
-                if (ownsInlineImages) {
+                if (shared == null) {
                     if (changes.artifactThreads.isNotEmpty())
                         inlineImages.invalidate(changes.artifactThreads, discardActive = false)
                     if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 }
                 if (!active || !foreground) return@collect
                 if (changes.resync || changes.artifactThreads.isNotEmpty()) {
-                    previewStore.refreshActivePreviews(
-                        changes.artifactThreads.takeUnless { changes.resync },
-                    )
+                    previewStore.refreshActivePreviews(changes.artifactThreads, changes.resync)
                 }
                 if (!catalogVisible) return@collect
                 val threadId = activeCatalogState.query.chatThreadId
@@ -286,14 +357,14 @@ class ArtifactCatalogModel(
                     if (threadId == null) changes.artifactThreads.isNotEmpty()
                     else threadId in changes.artifactThreads
                 if (changes.resync || artifactsChanged) {
-                    if (catalogJob?.isActive == true) catalogRefreshPending = true
+                    if (catalogJob?.isActive == true) catalogRefresh.request(artifactsChanged)
                     else readCatalog()
                 }
                 if (threadId == null) return@collect
-                if (changes.resync || changes.list || threadId in changes.messageThreads) {
-                    refreshRelatedChats()
-                }
-                if (changes.resync || threadId in changes.workflowThreads) refreshWorkflows()
+                val relatedChanged = changes.list || threadId in changes.messageThreads
+                if (changes.resync || relatedChanged) refreshRelatedChats(relatedChanged)
+                val workflowsChanged = threadId in changes.workflowThreads
+                if (changes.resync || workflowsChanged) refreshWorkflows(workflowsChanged)
             }
         }
         viewModelScope.launch {
@@ -327,9 +398,7 @@ class ArtifactCatalogModel(
                     }
                 }
                 for (threadId in added) {
-                    if (ownsInlineImages) {
-                        inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
-                    }
+                    inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
                     evictChatCatalog(threadId, ArtifactCatalogFailure.ChatUnavailable)
                 }
             }
@@ -493,7 +562,7 @@ class ArtifactCatalogModel(
     private fun cancelCatalogRead() {
         catalogJob?.cancel()
         catalogJob = null
-        catalogRefreshPending = false
+        catalogRefresh.clear()
     }
 
     private fun stopCatalogReads() {
@@ -661,6 +730,7 @@ class ArtifactCatalogModel(
         cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()
+        search?.artifactsUnavailable(ids)
     }
 
     private fun updateRows(ids: Set<String>, removeFavorite: Boolean) {
@@ -765,7 +835,7 @@ class ArtifactCatalogModel(
 
     fun save(id: String, destination: () -> OutputStream) = previewStore.save(id, destination)
 
-    private fun refreshRelatedChats() {
+    private fun refreshRelatedChats(changed: Boolean = true) {
         val threadId = activeCatalogState.query.chatThreadId ?: return
         if (
             !isAuthorized() ||
@@ -776,7 +846,7 @@ class ArtifactCatalogModel(
             return
         val children = RelatedChatRead(threadId, communicating = false)
         val communications = RelatedChatRead(threadId, communicating = true)
-        relatedRefresh.request {
+        relatedRefresh.request(changed) {
             if (!isAuthorized()) return@request
             val startedAt = wallMillis()
             val previous = activeCatalogState.relatedChats
@@ -801,7 +871,6 @@ class ArtifactCatalogModel(
                         val communicating = async { communications.read() }
                         created.await() to communicating.await()
                     }
-                if (children.current && communications.current) relatedRefresh.discardPending()
                 val updated =
                     ConfirmedRelatedChats(
                             createdResult.getOrNull() ?: base?.created,
@@ -855,7 +924,7 @@ class ArtifactCatalogModel(
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
                     storeCatalog(allowUnauthorized = true) {
-                        lease.saveRelatedResources(threadId, null)
+                        lease.deleteRelatedResources(threadId)
                     }
                 }
                 if (!cleared) {
@@ -875,19 +944,16 @@ class ArtifactCatalogModel(
     // The two sources retry independently. A retry can cover a new invalidation for one
     // source while the other still needs a follow-up, even if it already succeeded.
     private inner class RelatedChatRead(val threadId: String, val communicating: Boolean) {
-        private var dispatchedAt = -1L
+        private val refresh = if (communicating) communicatingRefresh else createdRefresh
         private var result: Result<ConfirmedRelatedChatRead>? = null
 
-        val current: Boolean
-            get() = dispatchedAt == relatedRefresh.revision
-
         suspend fun read(): Result<ConfirmedRelatedChatRead> {
-            if (current) return checkNotNull(result)
+            val previous = result
+            if (previous != null && !refresh.pending) return previous
             val next: Result<ConfirmedRelatedChatRead> =
                 try {
                     val rows =
-                        retryArtifactOperation(canRetry = ::isAuthorized) {
-                            dispatchedAt = relatedRefresh.revision
+                        retryArtifactOperation(canRetry = ::isAuthorized, refresh = refresh) {
                             service.relatedChats(threadId, communicating)
                         }
                     Result.success(ConfirmedRelatedChatRead(rows, wallMillis()))
@@ -920,7 +986,7 @@ class ArtifactCatalogModel(
             null
         }
 
-    private fun refreshWorkflows() {
+    private fun refreshWorkflows(changed: Boolean = true) {
         val current = activeCatalogState
         val threadId = current.query.chatThreadId ?: return
         val ids = workflowReferences[threadId]?.ids ?: return
@@ -933,7 +999,7 @@ class ArtifactCatalogModel(
                 current.failedRead == ArtifactCatalogFailure.ChatUnavailable
         )
             return
-        workflowRefresh.request { readWorkflows(threadId, ids) }
+        workflowRefresh.request(changed) { readWorkflows(threadId, ids) }
     }
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
@@ -973,8 +1039,7 @@ class ArtifactCatalogModel(
         val requestStartedOrder = ++workflowReadOrder
         val items =
             try {
-                retryArtifactOperation(canRetry = ::isAuthorized) {
-                    workflowRefresh.discardPending()
+                retryArtifactOperation(canRetry = ::isAuthorized, refresh = workflowListRefresh) {
                     service.visibleWorkflows()
                 }
             } catch (cancelled: CancellationException) {
@@ -1098,7 +1163,9 @@ class ArtifactCatalogModel(
         // A queued refresh only rechecks the displayed range. Keep the failed tail until
         // its cursor changes or a later trigger retries it.
         val pageFailure =
-            current.failedRead.takeIf { catalogRefreshPending && it == ArtifactCatalogFailure.More }
+            current.failedRead.takeIf {
+                catalogRefresh.pending && it == ArtifactCatalogFailure.More
+            }
         val failedCursor = if (pageFailure != null) current.page?.nextCursor else null
         cancelCatalogRead()
         val startedAt = wallMillis()
@@ -1118,7 +1185,6 @@ class ArtifactCatalogModel(
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
-                catalogWrite?.join()
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch
@@ -1168,9 +1234,8 @@ class ArtifactCatalogModel(
                     8,
                     retain = { previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it) },
                 )
-                val recoveredPolicy =
-                    workspaceCatalogDenied ||
-                        (threadId != null && catalogMissingChats.remove(threadId))
+                val recoveredChat = threadId != null && catalogMissingChats.remove(threadId)
+                val recoveredWorkspace = workspaceCatalogDenied
                 workspaceCatalogDenied = false
                 activeCatalogState =
                     activeCatalogState.copy(
@@ -1180,12 +1245,12 @@ class ArtifactCatalogModel(
                         reading = null,
                         initialReadRound = null,
                     )
-                if (recoveredPolicy) {
+                if (recoveredChat || recoveredWorkspace) {
                     syncAll()
                 } else {
                     catalogObservers.sync(query)
                 }
-                if (!append) onCatalogRefreshed(query)
+                if (!append) search?.catalogRefreshed(query)
                 actions.pageLoaded(fresh, query.filter == ArtifactFilter.Favorites)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1194,14 +1259,14 @@ class ArtifactCatalogModel(
                 val resolved = problem(error)
                 if (!isAuthorized() && resolved != ArtifactProblem.Denied) return@launch
                 if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure()) {
-                    catalogRefreshPending = false
+                    catalogRefresh.clear()
                 }
                 // Defer only refresh feedback. Page failures and eviction take effect immediately.
-                if (!catalogRefreshPending || append || resolved == ArtifactProblem.Missing) {
+                if (!catalogRefresh.pending || append || resolved == ArtifactProblem.Missing) {
                     failCatalog(query, append, resolved)
                 }
             }
-            if (isActive && catalogRefreshPending) {
+            if (isActive && catalogRefresh.pending) {
                 // An append must finish before we refresh the full displayed range.
                 catalogJob = null
                 readCatalog()
@@ -1226,7 +1291,7 @@ class ArtifactCatalogModel(
 
     private fun failCatalog(query: ArtifactQuery, append: Boolean, problem: ArtifactProblem) {
         if (problem == ArtifactProblem.Denied) {
-            onCatalogDenied?.invoke() ?: evictDeniedCatalogs()
+            evictDeniedCatalogs()
             return
         }
         val removed = problem == ArtifactProblem.Missing
@@ -1274,12 +1339,7 @@ class ArtifactCatalogModel(
 
         previewStore.evictForChat(threadId, evictActiveByCatalog)
 
-        cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog(threadId)
-                it.deleteRelatedResources(threadId)
-            }
-        }
+        deleteCachedResources(threadId)
         if (activeCatalogMatches) {
             cancelCatalogRead()
             relatedRefresh.cancel()
@@ -1293,14 +1353,14 @@ class ArtifactCatalogModel(
         syncAll()
     }
 
-    fun evictDeniedCatalogs() {
+    fun evictDeniedCatalogs() = resources.denyAccess()
+
+    private fun evictDeniedCatalog() {
         workspaceCatalogDenied = true
-        actions.clear()
         cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
-        linkEditors.clear()
         catalogs.clear()
         relatedChatsCache.clear()
         workspaceWorkflows = null
@@ -1309,12 +1369,8 @@ class ArtifactCatalogModel(
         val writeRevision = ++workflowRevision
         thumbnails.evictAll()
         thumbnailRevision++
-        inlineImages.invalidate()
+        deleteCachedResources(null)
         cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog()
-                it.deleteRelatedResources(null)
-            }
             storeCatalog(allowUnauthorized = true) {
                 if (writeRevision == workflowRevision) {
                     it.saveWorkflowResources(null)
@@ -1327,10 +1383,23 @@ class ArtifactCatalogModel(
                 failedRead = ArtifactCatalogFailure.Denied,
             )
         syncAll()
+        search?.evictDeniedArtifacts()
+    }
+
+    private fun deleteCachedResources(threadId: String?) {
+        val store = cache ?: return
+        storeCatalog(allowUnauthorized = true) {
+            try {
+                store.deleteArtifactCatalog(threadId)
+            } finally {
+                store.deleteRelatedResources(threadId)
+            }
+        }
     }
 
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
         return try {
+            catalogWrite?.join()
             cache?.loadArtifactCatalog(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1364,9 +1433,11 @@ class ArtifactCatalogModel(
         forPreview: Boolean,
     ): ArtifactPage {
         val page =
-            retryArtifactOperation(canRetry = ::isAuthorized) {
+            retryArtifactOperation(
+                canRetry = ::isAuthorized,
                 // Appends and preview paging cannot revalidate the beginning of the catalog.
-                if (!forPreview && cursor == null) catalogRefreshPending = false
+                refresh = catalogRefresh.takeIf { !forPreview && cursor == null },
+            ) {
                 service.page(query, cursor)
             }
         currentCoroutineContext().ensureActive()
@@ -1411,39 +1482,59 @@ class ArtifactCatalogModel(
     fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor = linkEditors.editor(source)
 }
 
+/** A reconnect can be coalesced with a rate-limited read. A concrete change still needs a read. */
+internal class PendingArtifactRefresh {
+    private enum class Reason {
+        Resync,
+        Change,
+    }
+
+    private var reason: Reason? = null
+    val pending: Boolean
+        get() = reason != null
+
+    fun request(changed: Boolean) {
+        if (changed) reason = Reason.Change else if (!pending) reason = Reason.Resync
+    }
+
+    fun discardResync() {
+        if (reason == Reason.Resync) clear()
+    }
+
+    fun clear() {
+        reason = null
+    }
+}
+
 /** Coalesces invalidations into one follow-up for the current resource scope. */
 private class ResourceRefresh(
     private val scope: CoroutineScope,
-    private val canContinue: () -> Boolean = { true },
+    private val canContinue: () -> Boolean,
+    private vararg val sources: PendingArtifactRefresh,
 ) {
     private var job: Job? = null
-    private var pending = false
-    var revision = 0L
-        private set
 
     val hasPending: Boolean
-        get() = pending && job?.isActive == true && canContinue()
+        get() = sources.any { it.pending } && job?.isActive == true && canContinue()
 
-    fun request(read: suspend () -> Unit) {
+    fun request(changed: Boolean, read: suspend () -> Unit) {
         if (!canContinue()) return
         if (job?.isActive == true) {
-            revision++
-            pending = true
+            sources.forEach { it.request(changed) }
             return
         }
         val refresh =
             scope.launch(start = CoroutineStart.LAZY) {
                 do {
-                    pending = false
                     read()
-                } while (isActive && pending && canContinue())
+                } while (isActive && hasPending)
             }
         job = refresh
         refresh.start()
     }
 
     fun discardPending() {
-        pending = false
+        sources.forEach { it.clear() }
     }
 
     fun cancel() {
@@ -1463,8 +1554,9 @@ fun artifactProblem(error: Exception): ArtifactProblem =
             else -> ArtifactProblem.Unavailable
         }
 
-suspend fun <T> retryArtifactOperation(
+internal suspend fun <T> retryArtifactOperation(
     canRetry: () -> Boolean = { true },
+    refresh: PendingArtifactRefresh? = null,
     operation: suspend (remainingRetries: Int) -> T,
 ): T {
     var completed: Result<T>? = null
@@ -1480,12 +1572,17 @@ suspend fun <T> retryArtifactOperation(
             },
         ) { remainingRetries ->
             attempted = true
+            refresh?.clear()
             try {
                 completed = Result.success(operation(remainingRetries))
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                if (remainingRetries == 0 && error.artifactHttpStatus == 429) {
+                    currentCoroutineContext().ensureActive()
+                    refresh?.discardResync()
+                }
                 lastError = error
                 error
             }

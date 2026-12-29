@@ -446,7 +446,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 }
             },
         ) { api, ws, _, auth ->
-            SettingsApiFixture(api)
+            api.installSettings()
             val proactiveFixture = api.installProactiveSettings().apply { morningWriteStatus = 429 }
             val dm = ws.defaultModel
             dm.openOverview(requireRecord = true)

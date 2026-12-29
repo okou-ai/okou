@@ -8,20 +8,28 @@ uses Clerk's native macOS SDK.
 
 With `desktopWebChat` enabled for the verified workspace, foreground launch,
 Dock reopen and **Open Okou** go straight to one sandboxed chat window.
-Closing chat leaves the host running. Sign-in, workspace changes, required
-updates and startup recovery stay native. With the switch off, Desktop keeps
+Closing chat leaves the host running. Sign-in, required updates and startup
+recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
+The File menu follows the same rule. The chat and native windows share one
+Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
+in chat quits just the chat window. Use **Quit Okou** in the status menu to
+stop the host as well.
+
+Choose a workspace in the upper-left menu to switch directly. Desktop checks
+membership, drains the previous host and opens the verified workspace. A Mac
+that was manually offline stays offline. **Sign out** in the avatar menu signs
+out of Desktop and closes chat. Neither action opens the native settings panel.
 
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
 - **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, available subscription sync, account
-  controls, version and updates.
+  keep-awake switch, command logs, available subscription sync, version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
   registration. Choose access duration in the native menu.
 - **Chrome extension** appears when enabled. Install the extension, manage
@@ -34,10 +42,11 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Going online or offline, switching workspaces, signing out, syncing a
-subscription and stopping Chrome tasks require native confirmation. Only a
-trusted click can change the keep-awake preference. Chat receives display
-state over the private pipe. It never receives native session credentials.
+Going online or offline, syncing a subscription and stopping Chrome tasks
+require native confirmation. Account actions require a trusted activation of
+the matching menu item. Only a trusted click can change the keep-awake
+preference. Chat receives display state over the private pipe. It never
+receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -46,25 +55,6 @@ Sparkle updates the enclosing app, including the bundled Electron runtime.
 
 Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
 and refresh policy. The packaged smoke test starts the sandbox offline.
-
-## First Mac setup
-
-With native Status, `desktopOnboarding` adds two optional panels between Account
-and Permissions during first setup. It defaults on in staff workspaces and
-off elsewhere. The normal sign-in, workspace picker and permission controls
-remain available without the switch. Macs that have already shown their
-connection guide keep the regular Status view.
-
-- **Connect models** checks the active user's personal subscriptions in the
-  current workspace. Connected accounts need no action. Reconnect an expired
-  account or connect Codex or Claude Code using the provider's browser flow.
-  Google AI also requires `_geminiAntigravity`. Desktop does not read credentials
-  from local tools.
-- **Import local project** remembers one folder for this account and workspace
-  across a macOS permission restart. When online, Desktop reuses a project for
-  the same Mac and path or creates one with that binding. This links a folder
-  rather than uploading its contents. **Open Okou** opens its project composer,
-  or Home without a folder. The user sends the first message.
 
 ## Native remote desktop
 
@@ -435,7 +425,7 @@ Opt-in HTTP task metrics retain bounded
 DNS, connection, TLS, response timing, connection reuse/proxy flags, and protocol
 information. HTTP status and allowlisted headers survive a response-body failure
 when URLSession's task metrics retain them. Missing metrics remain unavailable.
-Raw URLs, host IDs/names, request/response bodies, credentials, cookies, and error
+Raw URLs, connection IDs, host names, request/response bodies, credentials, cookies, and error
 descriptions are excluded. Events use an event-local context, not shared breadcrumbs.
 Retry, authentication, command execution, and cancellation behavior are unchanged.
 The SDK owns delivery and caching; a capture call does not prove ingestion.
@@ -633,7 +623,7 @@ Native Desktop uses the Clerk SDK's current session token for registration,
 presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
-The host ID and generation are ordinary identifiers, not bearer credentials.
+The connection ID and generation identify the registered connection. Requests still require authentication.
 
 SDK reads and HTTP share a bounded deadline. A rejected bearer gets one forced
 SDK refresh; an unavailable provider pauses execution without clearing Keychain.

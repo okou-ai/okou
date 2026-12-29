@@ -419,6 +419,24 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       ],
     ],
     [
+      "google-workspace-docs-mcp",
+      "_googleDocsOAuthRemediation",
+      "Google Docs",
+      [
+        "https://www.googleapis.com/auth/documents",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
+      "google-workspace-sheets-mcp",
+      "_googleSheetsOAuthRemediation",
+      "Google Sheets",
+      [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
       "google-gmail-mcp",
       "_googleOAuthRemediation",
       "Gmail",
@@ -438,6 +456,8 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         _googleOAuthRemediation: true,
         _googleDriveOAuthRemediation: true,
         _googleSlidesOAuthRemediation: true,
+        _googleDocsOAuthRemediation: true,
+        _googleSheetsOAuthRemediation: true,
         [key]: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
@@ -445,6 +465,8 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         _googleOAuthRemediation: false,
         _googleDriveOAuthRemediation: false,
         _googleSlidesOAuthRemediation: false,
+        _googleDocsOAuthRemediation: false,
+        _googleSheetsOAuthRemediation: false,
         [key]: true,
       });
       configureClient("GOOGLE_USER", "user");
@@ -458,6 +480,8 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         _googleOAuthRemediation: true,
         _googleDriveOAuthRemediation: true,
         _googleSlidesOAuthRemediation: true,
+        _googleDocsOAuthRemediation: true,
+        _googleSheetsOAuthRemediation: true,
         [key]: false,
       });
       await expect(
@@ -580,9 +604,16 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     },
   );
 
-  it.each([true, false])(
-    "pins the Drive client through callback when the Drive switch starts %s",
-    async (enabled) => {
+  it.each([
+    ["google-drive", "_googleDriveOAuthRemediation", "drive", true],
+    ["google-drive", "_googleDriveOAuthRemediation", "drive", false],
+    ["google-docs", "_googleDocsOAuthRemediation", "documents", true],
+    ["google-docs", "_googleDocsOAuthRemediation", "documents", false],
+    ["google-sheets", "_googleSheetsOAuthRemediation", "spreadsheets", true],
+    ["google-sheets", "_googleSheetsOAuthRemediation", "spreadsheets", false],
+  ] as const)(
+    "pins the %s client through callback when %s (%s) starts %s",
+    async (slug, key, scope, enabled) => {
       configureClient("GOOGLE", "agent");
       configureClient("GOOGLE_USER", "user");
       mockEnv("ENV", "production");
@@ -590,14 +621,16 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       await updateFeatureSwitchesForUser(context, member, {
         _googleOAuthRemediation: !enabled,
         _googleSlidesOAuthRemediation: !enabled,
-        _googleDriveOAuthRemediation: enabled,
+        [key]: enabled,
       });
       const requests = mockTokenEndpoint(
         "https://oauth2.googleapis.com/token",
         {
           ...tokens,
           scope:
-            "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email",
+            "https://www.googleapis.com/auth/" +
+            scope +
+            " https://www.googleapis.com/auth/userinfo.email",
         },
       );
       mockJson("get", "https://www.googleapis.com/oauth2/v2/userinfo", {
@@ -605,16 +638,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         email: "member@example.test",
         name: "Member",
       });
-      const { url, state } = await start("google-drive");
+      const { url, state } = await start(slug);
       const client = enabled ? "user" : "agent";
       expect(url.searchParams.get("client_id")).toBe(client);
-      expect(url.searchParams.get("redirect_uri")).toBe(
-        appCallback("google-drive"),
-      );
+      expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
       await updateFeatureSwitchesForUser(context, member, {
-        _googleDriveOAuthRemediation: !enabled,
+        [key]: !enabled,
       });
-      const result = await callback("google-drive", {
+      const result = await callback(slug, {
         code: "authorized",
         state,
       });

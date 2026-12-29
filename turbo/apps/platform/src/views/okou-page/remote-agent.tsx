@@ -111,87 +111,88 @@ function Status({ session }: { readonly session: Session }) {
   );
 }
 
-export function AgentTab({ active }: { readonly active: boolean }) {
+export function AgentTab({
+  menuOnly = false,
+}: {
+  readonly menuOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const view = useGet(nodePanel.agent.view$);
   const send = useSet(nodePanel.agent.action$);
   const name = t(($) => {
     return $.localAgent.title;
   });
-  const live = active
-    ? view.sessions.filter((s) => {
-        return s.state !== "ended";
-      })
-    : [];
+  const live = view.sessions.filter((s) => {
+    return s.state !== "ended";
+  });
   const pending = live.some((s) => {
     return s.name !== view.name && s.state === "blocked";
   });
-  const trigger = (
-    <TabsTrigger
-      value="agent"
-      className="min-w-16 gap-1 data-active:hover:bg-state-hover @max-sm:shrink"
-    >
-      <Bot size={15} className="hidden @xl:block" />
-      <span className="truncate">{name}</span>
-      {active && view.name && (
-        <TooltipHint
-          delay={300}
-          className="wrap-anywhere"
-          render={
-            <span className="hidden max-w-24 truncate font-normal text-muted-foreground @2xl:inline @3xl:max-w-36">
-              {" "}
-              · {view.name}
-            </span>
-          }
-        >
-          {view.name}
-        </TooltipHint>
-      )}
-      {pending && (
-        <span
-          aria-label={t(($) => {
-            return $.localAgent.blocked;
-          })}
-          className="size-1.5 shrink-0 rounded-full bg-amber-500"
-        />
-      )}
-      <ChevronDown size={14} className={cn("-mr-1", !active && "invisible")} />
-    </TabsTrigger>
+  const disabled =
+    view.phase !== "ready" &&
+    view.phase !== "empty" &&
+    view.phase !== "unavailable";
+  const items = (
+    <>
+      {live.map((s) => {
+        return (
+          <DropdownMenuItem
+            key={s.name}
+            title={providers[s.agent] + " · " + s.cwd}
+            onClick={() => {
+              if (s.name !== view.name) {
+                send({ type: "attach", name: s.name });
+              }
+            }}
+          >
+            <AgentIcon agent={s.agent} />
+            <span className="flex-1 truncate">{s.name}</span>
+            <Status session={s} />
+            {s.name === view.name ? <Check /> : <span className="size-4" />}
+          </DropdownMenuItem>
+        );
+      })}
+      {live.length > 0 && <DropdownMenuSeparator />}
+      <AgentActions panel={nodePanel.agent} />
+    </>
   );
-  if (!active) {
-    return trigger;
+  if (menuOnly) {
+    return disabled ? null : items;
   }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={trigger}
-        disabled={
-          view.phase !== "ready" &&
-          view.phase !== "empty" &&
-          view.phase !== "unavailable"
+        disabled={disabled}
+        render={
+          <TabsTrigger value="agent" className="min-w-0 max-w-64 shrink">
+            <Bot aria-hidden />
+            <TooltipHint
+              delay={300}
+              className="wrap-anywhere"
+              render={
+                <span className="truncate" dir="auto">
+                  {view.name && <span className="sr-only">{name} · </span>}
+                  {view.name || name}
+                </span>
+              }
+            >
+              {view.name || name}
+            </TooltipHint>
+            {pending && (
+              <span
+                role="img"
+                aria-label={t(($) => {
+                  return $.localAgent.blocked;
+                })}
+                className="size-1.5 shrink-0 rounded-full bg-amber-500"
+              />
+            )}
+            <ChevronDown aria-hidden />
+          </TabsTrigger>
         }
       />
       <DropdownMenuContent align="start" localPortal className="w-72">
-        {live.map((s) => {
-          return (
-            <DropdownMenuItem
-              key={s.name}
-              title={providers[s.agent] + " · " + s.cwd}
-              onClick={() => {
-                if (s.name !== view.name) {
-                  send({ type: "attach", name: s.name });
-                }
-              }}
-            >
-              <AgentIcon agent={s.agent} />
-              <span className="flex-1 truncate">{s.name}</span>
-              <Status session={s} />
-              {s.name === view.name ? <Check /> : <span className="size-4" />}
-            </DropdownMenuItem>
-          );
-        })}
-        {live.length > 0 && <DropdownMenuSeparator />}
-        <AgentActions panel={nodePanel.agent} />
+        {items}
       </DropdownMenuContent>
     </DropdownMenu>
   );

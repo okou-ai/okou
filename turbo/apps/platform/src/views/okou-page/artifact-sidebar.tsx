@@ -1,3 +1,4 @@
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
@@ -17,7 +18,6 @@ import {
   PanelSubtitle,
   PanelBack,
   PanelBody,
-  PanelClose,
   FullscreenPanel,
   useMediaQuery,
 } from "@okouai/ui";
@@ -75,7 +75,6 @@ type ArtifactSidebarContentProps = {
   fullscreenState: ArtifactSidebarFullscreenState;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
-  imagePosition?: string;
   imageThumbnails?: ReactNode;
   item?: ChatArtifactPreviewItem;
   markdownTree$?: MarkdownPreviewTreeComputed;
@@ -184,7 +183,6 @@ export function ArtifactSidebarContent({
   fullscreenState,
   imageCanvasSignals,
   imageNavigation,
-  imagePosition,
   imageThumbnails,
   item,
   markdownTree$,
@@ -251,7 +249,6 @@ export function ArtifactSidebarContent({
         }
         shareUrl={shareUrl}
         title={title}
-        imagePosition={imagePosition}
         filename={filename}
         kind={kind}
         artifactKind={displayKind}
@@ -293,7 +290,6 @@ export function ArtifactSidebarContent({
 
 function ArtifactSidebarHeader({
   windowUrl,
-  imagePosition,
   actionsPending,
   sharePending,
   managementAction,
@@ -318,7 +314,6 @@ function ArtifactSidebarHeader({
   windowUrl: string;
   managementAction: ReactNode;
   shareUrl?: string | null;
-  imagePosition?: string;
   title: string;
   filename: string;
   kind?: ArtifactRef["kind"];
@@ -347,19 +342,9 @@ function ArtifactSidebarHeader({
         />
       )}
       <PanelHeading>
-        <div className="flex items-center gap-2">
-          <PanelTitle>
-            <ArtifactTitle title={title} link={titleLink} />
-          </PanelTitle>
-          {imagePosition && (
-            <span
-              className="shrink-0 text-xs tabular-nums text-muted-foreground"
-              aria-live="polite"
-            >
-              {imagePosition}
-            </span>
-          )}
-        </div>
+        <PanelTitle>
+          <ArtifactTitle title={title} link={titleLink} />
+        </PanelTitle>
         {subtitle && <PanelSubtitle>{subtitle}</PanelSubtitle>}
       </PanelHeading>
       <ArtifactPreviewActionGroup
@@ -394,12 +379,12 @@ function ArtifactSidebarHeader({
           )
         }
         close={
-          <PanelClose
+          <WorkspacePanelClose
+            image={kind === "image"}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;
             })}
-            data-testid="artifact-sidebar-close"
           />
         }
       >

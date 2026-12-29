@@ -1,5 +1,4 @@
 import type { ZodType } from "zod";
-import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import {
   runnersCancellationContract,
   runnersBuiltinFirewallCatalogContract,
@@ -59,11 +58,5 @@ export const rustDecodePathBindings = [
     rustModulePath: ["runners", "builtin_firewalls"],
     rustConstName: "RESPONSE",
     rustDoc: ["Decode-path schema for the builtin firewall catalog response."],
-  },
-  {
-    schema: runnerRealtimeTokenContract.create.responses[200],
-    rustModulePath: ["runners", "realtime", "token"],
-    rustConstName: "RESPONSE",
-    rustDoc: ["Decode-path schema for the runner realtime token response."],
   },
 ] as const satisfies readonly RustDecodePathBinding[];

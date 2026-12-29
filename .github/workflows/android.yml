@@ -27,7 +27,8 @@ concurrency:
 jobs:
   detect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The runner can spend more than five minutes retrying the Gradle action download.
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
@@ -122,21 +123,23 @@ jobs:
             echo 'Android CI reuse lookup failed or timed out; running full Android checks.' >&2
             printf 'reused-ci=false\nreused-run-id=\nreused-sha=\n' >> "$GITHUB_OUTPUT"
           fi
-      - name: Checkout native inputs for R2 probe
+      - name: Checkout Android validation inputs
+        id: android-inputs
         if: >-
           steps.changes.outputs.needed == 'true' &&
           steps.reuse.outputs.reused-ci != 'true' &&
           !(github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
             steps.target.outputs.android == 'false' &&
-            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1')) &&
-          github.actor != 'dependabot[bot]' &&
-          (github.event_name != 'pull_request' ||
-          (github.event.pull_request.user.login != 'dependabot[bot]' &&
-          github.event.pull_request.head.repo.full_name == github.repository))
+            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1'))
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout-cone-mode: false
+          # Include all JARs and non-ASCII names so the validator also sees lookalike
+          # extensions. Keep the native probe sparse on the critical path.
           sparse-checkout: |
+            /.github/actions/validate-android-wrapper/
+            *.jar
+            *[! -~]*
             /rust-toolchain.toml
             /.cargo/**
             /.github/scripts/r2_cache_core.py
@@ -155,14 +158,14 @@ jobs:
             /crates/ably-subscriber/build.rs
             /crates/ably-subscriber/Cargo.toml
           persist-credentials: false
+      # A local composite defers the Gradle action download until a full run is selected.
+      - name: Validate Gradle Wrapper
+        if: steps.android-inputs.outcome == 'success'
+        uses: ./.github/actions/validate-android-wrapper
       - name: Probe prebuilt native libraries in R2
         id: node-r2
         if: >-
-          steps.changes.outputs.needed == 'true' &&
-          steps.reuse.outputs.reused-ci != 'true' &&
-          !(github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
-            steps.target.outputs.android == 'false' &&
-            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1')) &&
+          steps.android-inputs.outcome == 'success' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -219,10 +222,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - &android-gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-provider: external
       - &restore-android-r2
         name: Restore Android dependencies from R2
         id: gradle-r2
@@ -328,7 +327,6 @@ jobs:
     steps:
       - *android-checkout
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
       - name: Verify dependency discovery with shallow history
@@ -354,6 +352,7 @@ jobs:
       - name: Check core JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
+          android/core/action-cards/build/test-results/testDebugUnitTest
           android/core/api/build/test-results/test
           android/core/api-artifacts/build/test-results/test
           android/core/api-banking/build/test-results/test
@@ -402,7 +401,6 @@ jobs:
       - *android-checkout
       - *android-ci-version
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
       - *android-sdk
@@ -447,7 +445,6 @@ jobs:
       - *android-checkout
       - *android-ci-version
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
       - *android-sdk
@@ -500,13 +497,7 @@ jobs:
     steps:
       - *android-checkout
       - *android-ci-version
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-provider: external
+      - *android-java
       - *restore-android-r2
       - *start-r2-gradle-cache
       - name: Authorize a single Instrumentation emulator snapshot download
@@ -635,7 +626,6 @@ jobs:
       - *android-checkout
       - *android-ci-version
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
       - &authorize-release-avd
@@ -747,7 +737,6 @@ jobs:
       - *android-checkout
       - *android-ci-version
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
       - *authorize-release-avd
@@ -873,7 +862,6 @@ jobs:
       - *android-checkout
       - *android-ci-version
       - *android-java
-      - *android-gradle
       - *restore-android-r2
       - *android-sdk
       - *android-kvm

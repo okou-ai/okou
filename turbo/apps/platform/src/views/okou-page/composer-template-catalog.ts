@@ -41,45 +41,42 @@ export const lightPresentationCovers: ReadonlySet<string> = new Set([
 ] satisfies PresentationTemplateEmbedSlug[]);
 
 const ambientStories = [
-  ["ambient-tide", "The Internet Beneath the Sea"],
-  ["ambient-soundings", "One Mountain, Two Climates"],
-  ["ambient-air", "The Three-Point Revolution"],
-  ["ambient-voile", "The Shape of Silence"],
-  ["ambient-canopy", "A City in the Shade"],
-  ["ambient-borealis", "When the Sky Turns Green"],
-  ["ambient-prism", "Why Neon Won’t Print"],
-  ["ambient-groove", "The Night Train"],
-  ["cmf-fluted-glass", "Light & Structure"],
-  ["cmf-cnc-chamfer", "Machined Silence"],
-  ["cmf-celadon-glaze", "Quiet Hospitality"],
-  ["cmf-liquid-metal", "Fluid Interfaces"],
-  ["cmf-anodized-aluminium", "Tactile Instruments"],
-  ["cmf-smoked-titanium", "Caliber Zero"],
-  ["cmf-brushed-steel", "Autonomous Mobility"],
-] as const satisfies readonly (readonly [
-  PresentationTemplateEmbedSlug,
-  string,
-])[];
+  "ambient-tide",
+  "ambient-soundings",
+  "ambient-air",
+  "ambient-voile",
+  "ambient-canopy",
+  "ambient-borealis",
+  "ambient-prism",
+  "ambient-groove",
+  "cmf-fluted-glass",
+  "cmf-cnc-chamfer",
+  "cmf-celadon-glaze",
+  "cmf-liquid-metal",
+  "cmf-anodized-aluminium",
+  "cmf-smoked-titanium",
+  "cmf-brushed-steel",
+] as const satisfies readonly PresentationTemplateEmbedSlug[];
 
 // The live player may run only the bundled list of reviewed publications.
 // A stale catalog (or an unrelated URL) keeps the script-free document viewer.
 export function ambientShowcase(item: BuiltinPresentationTemplateItem) {
-  const story = ambientStories.find(([slug]) => {
+  const slug = ambientStories.find((candidate) => {
     return (
-      slug === item.slug && presentationTemplateEmbedUrl(slug) === item.embedUrl
+      candidate === item.slug &&
+      presentationTemplateEmbedUrl(candidate) === item.embedUrl
     );
   });
-  if (!story) {
+  if (!slug) {
     return undefined;
   }
-  const [slug, title] = story;
   const url = presentationTemplateEmbedUrl(slug);
   // Scripted previews must stay cross-origin from the application.
   if (new URL(url).origin === window.location.origin) {
     return undefined;
   }
   const base = url.replace(/\.html$/u, "");
-  return { title, url: `${base}-preview.html`, clip: `${base}-hover-v2.mp4` };
+  return { slug, url: `${base}-preview.html`, clip: `${base}-hover-v2.mp4` };
 }
 
 export function hasPresentationTemplateThemes(
@@ -151,6 +148,7 @@ export type ComposerTemplatePreview = {
   readonly pages?: readonly string[];
   readonly slug: string;
   readonly title: string;
+  readonly englishTitle: string;
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
@@ -199,7 +197,10 @@ export function illustrationPreview(
   item: Pick<
     BuiltinIllustrationTemplateItem,
     "slug" | "title" | "illustrationStyleId" | "previewImage"
-  > & { readonly previewImages?: readonly string[] },
+  > & {
+    readonly previewImages?: readonly string[];
+    readonly englishTitle: string;
+  },
   size: R2ImageTransformOptions = IMAGE_CARD_PREVIEW_SIZE,
 ): ComposerTemplatePreview {
   const source = item.previewImages?.[0] ?? item.previewImage;
@@ -207,6 +208,7 @@ export function illustrationPreview(
   return {
     slug: item.slug,
     title: item.title,
+    englishTitle: item.englishTitle,
     coverUrl: cover,
     imageUrl: r2ImageTransformUrl(source, IMAGE_DETAIL_PREVIEW_SIZE),
     template: toIllustrationGenerationTemplate(item),
@@ -225,6 +227,7 @@ export function websitePreview(
   return {
     slug: item.slug,
     title: item.title,
+    englishTitle: item.title,
     coverUrl: r2ImageTransformUrl(
       item.previewImageUrl,
       WEBSITE_CARD_PREVIEW_SIZE,

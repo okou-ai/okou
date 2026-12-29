@@ -269,6 +269,7 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
         make_step("Verify generated Android palette"),
         make_step("Select Android checks"),
         make_step("Verify Android CI reuse script"),
+        make_step("Validate Gradle Wrapper"),
     ]
     if node_r2_hit:
         detect_steps.append(make_step("Probe prebuilt native libraries in R2"))
@@ -435,6 +436,7 @@ class GitRepoFixture:
             ".github/workflows/android-release-apk.yml": "name: Android Release APK\n",
             ".github/actions/detect-release/action.yml": "name: Detect release-please\n",
             ".github/actions/setup-r2-sccache/action.yml": "name: Setup R2 sccache\n",
+            ".github/actions/validate-android-wrapper/action.yml": "name: Validate wrapper\n",
             ".github/scripts/artifacts/sign-okou-android-apk.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/artifacts/build-okou-android-aab.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/artifacts/sign-okou-ios.sh": "#!/usr/bin/env bash\n",
@@ -514,6 +516,7 @@ class CiReuseHashTest(unittest.TestCase):
             ".github/workflows/android.yml",
             ".github/workflows/android-node.yml",
             ".github/workflows/android-release-apk.yml",
+            ".github/actions/validate-android-wrapper/action.yml",
             ".github/scripts/artifacts/sign-okou-android-apk.sh",
             ".github/scripts/artifacts/build-okou-android-aab.sh",
             ".github/scripts/download-verified.sh",
@@ -605,6 +608,9 @@ class CiReuseHashTest(unittest.TestCase):
                     self.assertIn(step_name, android_jobs[job_name]["steps"])
 
         self.assertIn(CI_REUSE.SHALLOW_DISCOVERY_STEP, android_jobs["module-tests"]["steps"])
+        for worker in sorted(expected_gated_jobs - {"detect", "node"}):
+            with self.subTest(gradle_worker=worker):
+                self.assertIn("detect", android_jobs[worker]["needs"])
         self.assertIn(CI_REUSE.NODE_PROBE_STEP, android_jobs["detect"]["steps"])
         for consumer in ("release-smoke-apk", "release-smoke-aab", "instrumentation"):
             with self.subTest(native_consumer=consumer):
@@ -1206,27 +1212,6 @@ class CiReuseResolveTest(unittest.TestCase):
             if job["name"] == "feature-tests (1)":
                 job["conclusion"] = "skipped"
 
-        missing_reuse_test_jobs = make_full_jobs()
-        for job in missing_reuse_test_jobs:
-            if job["name"] == "detect":
-                job["steps"] = [
-                    make_step("Verify change detection and scripts"),
-                    make_step("Verify generated Android palette"),
-                    make_step("Select Android checks"),
-                    make_step("Verify Android CI reuse script", conclusion="skipped"),
-                ]
-
-        missing_node_r2_probe_jobs = make_full_jobs(node_r2_hit=True)
-        for job in missing_node_r2_probe_jobs:
-            if job["name"] == "detect":
-                job["steps"] = [
-                    make_step("Verify change detection and scripts"),
-                    make_step("Verify generated Android palette"),
-                    make_step("Select Android checks"),
-                    make_step("Verify Android CI reuse script"),
-                    make_step("Probe prebuilt native libraries in R2", conclusion="skipped"),
-                ]
-
         missing_node_r2_restore_jobs = make_full_jobs(node_r2_hit=True)
         for job in missing_node_r2_restore_jobs:
             if job["name"] == "release-smoke-aab":
@@ -1269,9 +1254,7 @@ class CiReuseResolveTest(unittest.TestCase):
                 ),
             ),
             ("bypass-or-reused-run", {"jobs": make_skipped_build_jobs()}, "false", None),
-            ("missing-reuse-script-test-step", {"jobs": missing_reuse_test_jobs}, "false", None),
             ("missing-jvm-coverage-step", {"jobs": missing_jvm_coverage_jobs}, "false", None),
-            ("missing-node-r2-probe", {"jobs": missing_node_r2_probe_jobs}, "false", None),
             ("missing-node-r2-restore", {"jobs": missing_node_r2_restore_jobs}, "false", None),
             ("missing-node-fetch-step", {"jobs": missing_node_fetch_jobs}, "false", None),
             ("wrong-workflow", {"workflow_path": ".github/workflows/other.yml"}, "false", None),
@@ -1376,6 +1359,22 @@ class CiReuseResolveTest(unittest.TestCase):
             ),
             ("api-outage", {}, "false", lambda st: st.__setitem__("fail_all", True)),
         ]
+
+        for name, conclusion in (
+            ("Verify Android CI reuse script", "skipped"),
+            ("Probe prebuilt native libraries in R2", "skipped"),
+            ("Validate Gradle Wrapper", None),
+            ("Validate Gradle Wrapper", "skipped"),
+            ("Validate Gradle Wrapper", "failure"),
+        ):
+            jobs = make_full_jobs(node_r2_hit=True)
+            steps = next(job["steps"] for job in jobs if job["name"] == "detect")
+            step = next(step for step in steps if step["name"] == name)
+            if conclusion is None:
+                steps.remove(step)
+            else:
+                step["conclusion"] = conclusion
+            cases.append((f"{name} {conclusion}", {"jobs": jobs}, "false", None))
 
         for label, kwargs, shallow, mutator in cases:
             with self.subTest(case=label):

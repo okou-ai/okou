@@ -1,3 +1,4 @@
+import AppKit
 import ClerkKit
 import Darwin
 import Foundation
@@ -21,6 +22,31 @@ final class DesktopChat {
   private var timeout: Task<Void, Never>?
   private var owner: DesktopSessionIdentity?
   private var ready = false
+
+  // A macOS accessory cannot display an application menu. Transfer the
+  // regular activation policy over the same pipe as the window, always
+  // releasing it before granting it to the other process.
+  private var chatMenu = false
+
+  private func giveMenuToChat(_ writer: FileHandle) throws {
+    guard !chatMenu else { return }
+    guard NSApp.setActivationPolicy(.accessory) else {
+      throw DesktopFailure("activation", "Cannot show the chat menu")
+    }
+    try writer.write(contentsOf: Data("chat-menu\n".utf8))
+    chatMenu = true
+  }
+
+  func nativeDidActivate() {
+    guard chatMenu, let input else { return }
+    do {
+      try input.write(contentsOf: Data("native-menu\n".utf8))
+      chatMenu = false
+    } catch {
+      // The process termination handler restores the host's Dock entry.
+      stop()
+    }
+  }
 
   struct Computer: Encodable, Equatable {
     let name: String
@@ -71,11 +97,23 @@ final class DesktopChat {
     }
   }
 
+  func resumeConnector(_ result: DesktopConnectorReturn) {
+    guard ready, let input,
+      let data = try? JSONEncoder().encode(["connectorReturn": result])
+    else { return }
+    try? input.write(contentsOf: data + Data([10]))
+  }
+
   func showThread(_ id: String) {
     guard ready, let input, UUID(uuidString: id) != nil,
       let data = try? JSONEncoder().encode(["threadId": id])
     else { return }
-    try? input.write(contentsOf: data + Data("\nshow\n".utf8))
+    do {
+      try giveMenuToChat(input)
+      try input.write(contentsOf: data + Data("\nshow\n".utf8))
+    } catch {
+      stop()
+    }
   }
 
   private struct Handoff: Encodable {
@@ -133,6 +171,7 @@ final class DesktopChat {
         return
       }
       do {
+        try giveMenuToChat(input)
         try input.write(contentsOf: Data((settings ? "settings\n" : "show\n").utf8))
         onOpened()
       } catch {
@@ -145,6 +184,12 @@ final class DesktopChat {
     let commands = Pipe()
     let events = Pipe()
     let process = Self.process(commands: commands, events: events)
+    process.terminationHandler = { [weak self] finished in
+      Task { @MainActor in
+        guard let self, self.child == nil || self.child === finished else { return }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+      }
+    }
     let writer = commands.fileHandleForWriting
     do {
       guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
@@ -186,8 +231,13 @@ final class DesktopChat {
             timeout?.cancel()
             ready = true
             onOpened()
+            try giveMenuToChat(writer)
             try writer.write(contentsOf: Data((wantsSettings ? "settings\n" : "show\n").utf8))
             wantsSettings = false
+          case "focus" where ready && !NSApp.isActive:
+            try giveMenuToChat(writer)
+          case "native-menu" where ready && !chatMenu:
+            NSApp.setActivationPolicy(.regular)
           case "closed":
             stop()
             return
@@ -196,7 +246,10 @@ final class DesktopChat {
             onFailure()
             return
           default:
-            if ready, let request = DesktopChatRequest.parse(line) { onRequest(request) }
+            if ready, let request = DesktopChatRequest.parse(line) {
+              if let current = request.currentOrgId, current != orgId { continue }
+              onRequest(request)
+            }
           }
         }
       } catch {
@@ -209,6 +262,7 @@ final class DesktopChat {
   }
 
   func stop() {
+    chatMenu = false
     wantsSettings = false
     lastComputer = nil
     owner = nil

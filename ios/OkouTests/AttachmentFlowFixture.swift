@@ -22,6 +22,8 @@ final class AttachmentFlowFixture: Sendable {
     var accepted: [(message: PersistedMessage, body: Data)] = []
     var draft = ComposerDraft()
     var draftReceipts: [DraftSnapshot] = []
+    var replacements: [DraftSnapshot] = []
+    var edits: [DraftSnapshot] = []
     var composerDrafts: [String: ComposerDraft] = [:]
   }
   let state = AttachmentFlowState()
@@ -230,8 +232,11 @@ final class AttachmentFlowFixture: Sendable {
       if clearing {
         XCTAssertNil(change.draftUserMessage)
         value.draftReceipts.append(base)
+      } else if sent == .string("replaceIfUnchanged") {
+        value.replacements.append(base)
       } else {
         XCTAssertEqual(sent, .bool(false))
+        value.edits.append(base)
       }
       guard base == value.draft.sync else { return try draftReceipt(value.draft, refresh: true) }
       change.sync = try liveDraft(

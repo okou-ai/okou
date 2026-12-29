@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsSheet
-import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouFormFooterAllowance
@@ -84,7 +84,7 @@ fun BrowserUserActionSheet(
             entry.problem == BrowserActionProblem.WriteFailed ->
                 ActionStatusNote(BrowserR.string.browser_input_write_failed, error = true)
             entry.problem == BrowserActionProblem.ReadFailed ->
-                ActionStatusNote(UiR.string.conversation_action_check_failed)
+                ActionStatusNote(CardsR.string.conversation_action_check_failed)
             form?.resetFields == true ->
                 ActionStatusNote(BrowserR.string.browser_input_fields_changed)
             else -> null
@@ -105,7 +105,7 @@ fun BrowserUserActionSheet(
                 status = { status?.let { ConversationActionNote(it) } },
             ) {
                 OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.conversation_action_cancel_request),
+                    cancelLabel = stringResource(CardsR.string.conversation_action_cancel_request),
                     confirmLabel = stringResource(confirmLabel),
                     cancel = { model.cancel(request) },
                     confirm = {
@@ -174,6 +174,6 @@ private val browserFormStatusLabels =
         BrowserR.string.browser_input_preflight_failed,
         BrowserR.string.browser_input_files_failed,
         BrowserR.string.browser_input_write_failed,
-        UiR.string.conversation_action_check_failed,
+        CardsR.string.conversation_action_check_failed,
         BrowserR.string.browser_input_fields_changed,
     )

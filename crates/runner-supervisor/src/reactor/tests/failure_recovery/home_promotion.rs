@@ -92,7 +92,7 @@ async fn startup_finalization_classifies_cache_failures_and_preserves_healthy_ca
         drop(file);
         if cancelled {
             let cancel =
-                wait_cancel_handle(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+                wait_cancel_handle(&env.run_registry, run_id, Duration::from_secs(5)).await;
             cancel.request_cooperative_user_cancellation().await;
             if !park {
                 env.drain();

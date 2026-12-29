@@ -6,7 +6,15 @@ import {
   workflowAutomationsContract,
   type WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
-import { afterEach, expect, onTestFinished, test } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -16,7 +24,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { clearMockNow, mockNow } from "../../../lib/time";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { createDeferredPromise } from "../../utils";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -114,9 +122,16 @@ async function setupSchedule(
   };
 
   async function nextExecution() {
-    const execution = await runs.nextReceivedExecution(group);
-    dispatchedRunId = execution.runId;
-    return execution;
+    const { runId, sandboxToken } = await runs.nextReceivedExecution(group);
+    dispatchedRunId = runId;
+    return {
+      runId,
+      sandboxToken,
+      async cancel() {
+        await runs.requestCancelRun(actor, runId, [200]);
+        dispatchedRunId = null;
+      },
+    };
   }
   return {
     actor,
@@ -138,7 +153,7 @@ async function setupSchedule(
   };
 }
 
-async function verifyUnfundedLoopHeldUntilFunded(options: {
+async function startLoopAfterFunding(options: {
   readonly funding: "organization renewal" | "member bonus";
   readonly startIso: string;
   readonly dueIso: string;
@@ -198,22 +213,36 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
   await runs.registerDirectRunner(group);
   const [first, second] = await Promise.all([tick(), tick()]);
   expect(first.body.executed + second.body.executed).toBe(1);
-  await nextExecution();
-  return (await read()).body;
+  const { cancel } = await nextExecution();
+  return { read, cancel };
 }
 
 test(
-  "pf-352 (1/2) holds an unfunded loop until an organization renewal funds one occurrence",
+  "pf-352 (1/2) resumes a loop after renewal and schedules from cancellation of the started Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const dueIso = "2019-05-01T12:00:00.000Z";
-    await expect(
-      verifyUnfundedLoopHeldUntilFunded({
-        funding: "organization renewal",
-        startIso: "2019-01-01T12:00:00.000Z",
-        dueIso,
-      }),
-    ).resolves.toMatchObject({ enabled: true, lastRunAt: dueIso });
+    const { read, cancel } = await startLoopAfterFunding({
+      funding: "organization renewal",
+      startIso: "2019-01-01T12:00:00.000Z",
+      dueIso,
+    });
+    expect((await read()).body).toMatchObject({
+      enabled: true,
+      lastRunAt: dueIso,
+    });
+
+    mockNow(Date.parse("2019-05-01T12:04:00.000Z"));
+    await cancel();
+    expect((await read()).body).toMatchObject({
+      lastOccurrence: {
+        triggeredAt: dueIso,
+        status: "cancelled",
+        started: true,
+      },
+      lastRunAt: dueIso,
+      nextRunAt: "2019-05-01T12:09:00.000Z",
+    });
   },
 );
 
@@ -222,13 +251,15 @@ test(
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const dueIso = "2019-11-01T12:00:00.000Z";
-    await expect(
-      verifyUnfundedLoopHeldUntilFunded({
-        funding: "member bonus",
-        startIso: "2019-07-01T12:00:00.000Z",
-        dueIso,
-      }),
-    ).resolves.toMatchObject({ enabled: true, lastRunAt: dueIso });
+    const { read } = await startLoopAfterFunding({
+      funding: "member bonus",
+      startIso: "2019-07-01T12:00:00.000Z",
+      dueIso,
+    });
+    expect((await read()).body).toMatchObject({
+      enabled: true,
+      lastRunAt: dueIso,
+    });
   },
 );
 
@@ -446,7 +477,12 @@ test("a one-time schedule with expired credits records a single rejection", asyn
 async function recurringSchedule(schedule: WorkflowSchedule) {
   const start = Date.parse("2019-01-01T12:00:00.000Z");
   mockNow(start);
-  const owner = await publicChatActor(context, { stripeTransport: "http" });
+  // Cleanup needs the scenario clock to authenticate unfinished Runs.
+  const owner = await publicChatActor(context, {
+    stripeTransport: "http",
+    skipPersonalModel: true,
+    clockTime: now,
+  });
   const { actor } = owner;
   const workflows = createWorkflowsBddApi(context);
   const runs = createRunsApi(context);
@@ -509,7 +545,7 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       if (outcome === "cancelled") {
         await runs.requestCancelRun(actor, runId, [200]);
       }
-      await callbacks.requestAgentComplete(
+      return await callbacks.requestAgentComplete(
         outcome === "completed"
           ? { runId, exitCode: 0, completion: {} }
           : {
@@ -907,21 +943,39 @@ test(
 );
 
 test(
-  "a successful resaved loop clears earlier failures before the next failure",
+  "a manual success on a resaved loop clears the failure count and preserves the scheduled outcome",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
-    for (const minute of [5, 10, 15, 20]) {
+    for (const minute of [5, 10]) {
       scene.at(minute);
       await scene.tick();
       const finish = await scene.nextRun();
-      if (minute === 15) {
-        await scene.edit(loop);
-        await finish();
-      } else {
-        await finish("failed");
-      }
+      await finish("failed");
     }
+
+    scene.at(12);
+    const manual = await scene.startManual();
+    scene.at(13);
+    await scene.edit(loop);
+    scene.at(15);
+    await expect(manual.finish()).resolves.toMatchObject({
+      body: { success: true, status: "completed" },
+    });
+    await expect(scene.read()).resolves.toMatchObject({
+      lastOccurrence: {
+        triggeredAt: "2019-01-01T12:10:00.000Z",
+        status: "failed",
+        started: true,
+      },
+      lastRunAt: "2019-01-01T12:12:00.000Z",
+      nextRunAt: "2019-01-01T12:20:00.000Z",
+    });
+
+    scene.at(20);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    await finish("failed");
     await expect(scene.read()).resolves.toMatchObject({
       enabled: true,
       nextRunAt: "2019-01-01T12:25:00.000Z",
@@ -934,79 +988,106 @@ test(
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
-    const first = await scene.startManual();
-    await first.finish();
-    const nextRunAt = "2019-01-01T12:05:00.000Z";
+    const nextRunAt = "2019-01-01T12:00:00.000Z";
     expect((await scene.read()).nextRunAt).toBe(nextRunAt);
 
+    scene.at(1);
     const manual = await scene.startManual();
     scene.at(2);
     await manual.finish("cancelled");
     await expect(scene.read()).resolves.toMatchObject({
       enabled: true,
+      lastRunAt: "2019-01-01T12:01:00.000Z",
       nextRunAt,
     });
   },
 );
 
-test.each([
+describe.each([
   { schedule: loop, next: "2019-01-01T12:11:00.000Z" },
   { schedule: cron, next: "2019-01-01T12:10:00.000Z" },
-])(
-  "skipping the queued $schedule.type occurrence schedules just one successor",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async ({ schedule, next }) => {
-    const scene = await recurringSchedule(schedule);
-    const active = await scene.startManual();
-    scene.at(5);
-    await scene.tick();
-    const { skip } = await scene.pending(active.threadId);
-    scene.at(6);
-    await scene.tick();
-    // The first cron tick recovers the start from the manual Run's prompt.
-    const lastRunAt =
-      schedule.type === "cron"
-        ? (await scene.events(active.threadId)).find((event) => {
-            return event.eventType === "input.prompt";
-          })?.createdAt
-        : "2019-01-01T12:00:00.000Z";
-    expect(lastRunAt).toBeDefined();
-    const triggeredAt = "2019-01-01T12:05:00.000Z";
-    await expect(scene.read()).resolves.toMatchObject({
-      lastRunAt,
-      nextRunAt: null,
-      lastOccurrence: { triggeredAt, status: "queued" },
-    });
-    await skip();
-    await expect(scene.read()).resolves.toMatchObject({
-      enabled: true,
-      lastRunAt,
-      lastOccurrence: {
-        triggeredAt,
-        status: "cancelled",
-        ...(schedule.type === "loop" ? { started: false } : {}),
-      },
-      nextRunAt: next,
-    });
-    scene.at(7);
-    await skip();
-    expect((await scene.read()).nextRunAt).toBe(next);
-    scene.at(11);
-    await scene.tick();
-    await active.finish();
-    const finish = await scene.nextRun();
-    expect((await scene.read()).nextRunAt).toBeNull();
-    scene.at(12);
-    await finish();
-    await expect(scene.read()).resolves.toMatchObject({
-      enabled: true,
-      nextRunAt:
-        schedule.type === "loop"
-          ? "2019-01-01T12:17:00.000Z"
-          : "2019-01-01T12:15:00.000Z",
-    });
-  },
-);
+])("skipping the queued $schedule.type occurrence", ({ schedule, next }) => {
+  let scene: Awaited<ReturnType<typeof recurringSchedule>>;
+  let active: Awaited<ReturnType<typeof scene.startManual>>;
+
+  beforeEach(async () => {
+    scene = await recurringSchedule(schedule);
+    active = await scene.startManual();
+  });
+
+  it(
+    "schedules just one successor",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      scene.at(5);
+      await scene.tick();
+      const { skip } = await scene.pending(active.threadId);
+      scene.at(6);
+      await scene.tick();
+      // The first cron tick recovers the start from the manual Run's prompt.
+      const lastRunAt =
+        schedule.type === "cron"
+          ? (await scene.events(active.threadId)).find((event) => {
+              return event.eventType === "input.prompt";
+            })?.createdAt
+          : "2019-01-01T12:00:00.000Z";
+      expect(lastRunAt).toBeDefined();
+      const triggeredAt = "2019-01-01T12:05:00.000Z";
+      await expect(scene.read()).resolves.toMatchObject({
+        lastRunAt,
+        nextRunAt: null,
+        lastOccurrence: { triggeredAt, status: "queued" },
+      });
+
+      const cancelled = {
+        enabled: true,
+        lastRunAt,
+        lastOccurrence: {
+          triggeredAt,
+          status: "cancelled",
+          ...(schedule.type === "loop" ? { started: false } : {}),
+        },
+        nextRunAt: next,
+      };
+      await skip();
+      await expect(scene.read()).resolves.toMatchObject(cancelled);
+      scene.at(7);
+      await skip();
+      await expect(scene.read()).resolves.toMatchObject(cancelled);
+
+      scene.at(11);
+      await scene.tick();
+      // Keep the thread busy for 30 more seconds to distinguish trigger from start.
+      scene.at(11.5);
+      await expect(active.finish()).resolves.toMatchObject({
+        body: { success: true, status: "completed" },
+      });
+      const finish = await scene.nextRun();
+      const queuedAt = "2019-01-01T12:11:00.000Z";
+      const startedAt = "2019-01-01T12:11:30.000Z";
+      await expect(scene.read()).resolves.toMatchObject({
+        lastRunAt: startedAt,
+        lastOccurrence: { triggeredAt: queuedAt, status: "running" },
+        nextRunAt: null,
+      });
+      scene.at(12);
+      await finish();
+      await expect(scene.read()).resolves.toMatchObject({
+        enabled: true,
+        lastRunAt: startedAt,
+        lastOccurrence: { triggeredAt: queuedAt, status: "completed" },
+        nextRunAt:
+          schedule.type === "loop"
+            ? "2019-01-01T12:17:00.000Z"
+            : "2019-01-01T12:15:00.000Z",
+      });
+      const prompts = (await scene.events(active.threadId)).filter((event) => {
+        return event.eventType === "input.prompt";
+      });
+      expect(prompts).toHaveLength(2);
+    },
+  );
+});
 
 test(
   "skipping a queued one-time occurrence ends it without replaying it on enable",

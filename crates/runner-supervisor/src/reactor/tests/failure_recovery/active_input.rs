@@ -108,7 +108,7 @@ async fn assert_active_input_completion(path: CompletionPath) {
         match path {
             CompletionPath::HardCancellation => {
                 let cancellation =
-                    wait_cancel_handle(&env.cancel_tokens, run_id, TEST_TIMEOUT).await;
+                    wait_cancel_handle(&env.run_registry, run_id, TEST_TIMEOUT).await;
                 assert!(cancellation.request_hard_cancellation().await);
                 let result = tokio::time::timeout(TEST_TIMEOUT, &mut socket.cancel_result)
                     .await
@@ -160,7 +160,7 @@ async fn assert_active_input_completion(path: CompletionPath) {
             assert!(socket.client.reserve_external_operation().is_ok());
         }
         destroy_gate.release_one();
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, TEST_TIMEOUT).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, TEST_TIMEOUT).await;
         wait_budget_count(&budget, 0, TEST_TIMEOUT).await;
         assert_eq!(overrides.destroy_call_count(), 1);
         assert_eq!(overrides.park_call_count(), 0);

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Policy
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import androidx.annotation.StringRes
@@ -55,10 +56,10 @@ internal class ConnectorCardStatus(
     fun label(): String =
         stringResource(
             when {
-                loading -> UiR.string.conversation_approval_loading
+                loading -> CardsR.string.conversation_approval_loading
                 note != null -> note.labelRes
                 pending -> UiR.string.composer_sending
-                else -> action ?: UiR.string.conversation_approval_waiting
+                else -> action ?: CardsR.string.conversation_approval_waiting
             },
         )
 }
@@ -74,7 +75,7 @@ internal fun connectorCardStatus(
     val retryFollowup = followup == FollowupState.Failed
     val sendingFollowup = followup == FollowupState.Sending
     val actionLabel =
-        if (retryFollowup || sendingFollowup) UiR.string.conversation_action_continue else button
+        if (retryFollowup || sendingFollowup) CardsR.string.conversation_action_continue else button
     val showButton =
         actionLabel != null &&
             (retryFollowup ||
@@ -87,11 +88,12 @@ internal fun connectorCardStatus(
     val note =
         followupStatusCopy(
             followup,
-            failedRes = UiR.string.chat_connector_followup_failed.takeIf { phase == Phase.Applied },
+            failedRes =
+                CardsR.string.chat_connector_followup_failed.takeIf { phase == Phase.Applied },
         )
             ?: when (phase) {
-                Phase.Reading -> ActionStatusNote(UiR.string.conversation_action_checking)
-                Phase.ReadFailed -> ActionStatusNote(UiR.string.conversation_action_check_failed)
+                Phase.Reading -> ActionStatusNote(CardsR.string.conversation_action_checking)
+                Phase.ReadFailed -> ActionStatusNote(CardsR.string.conversation_action_check_failed)
                 Phase.ApplyFailed ->
                     ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
                 Phase.Applied ->

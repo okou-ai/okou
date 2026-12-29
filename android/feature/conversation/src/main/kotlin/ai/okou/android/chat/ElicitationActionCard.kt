@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatActionCard
 import ai.okou.android.designsystem.components.content.ChatCardActions
@@ -212,7 +213,7 @@ private fun ElicitationFormCard(
         subtitle = payload.source,
         status =
             when {
-                state.isCheckingStatus -> stringResource(UiR.string.conversation_action_checking)
+                state.isCheckingStatus -> stringResource(CardsR.string.conversation_action_checking)
                 note != null -> stringResource(note.labelRes)
                 else -> payload.message
             },
@@ -243,7 +244,7 @@ internal fun ElicitationQuestion(payload: McpElicitationPayload) {
         listOfNotNull(payload.source, payload.toolContext)
             .joinToString(" · ")
             .takeIf { it.isNotEmpty() }
-            ?.let { OkouApprovalDetailRow(stringResource(UiR.string.approval_service), it) }
+            ?.let { OkouApprovalDetailRow(stringResource(CardsR.string.approval_service), it) }
         ConversationApprovalText(payload.message)
     }
 }
@@ -314,7 +315,7 @@ private fun InlineElicitationActions(
                 else -> R.string.elicitation_decline
             },
         )
-    val cancelLabel = stringResource(UiR.string.conversation_action_cancel_request)
+    val cancelLabel = stringResource(CardsR.string.conversation_action_cancel_request)
     ChatCardActions(Modifier.fillMaxWidth()) {
         OkouActionButton(
             label = if (submitPending) submittingLabel else primaryLabel,
@@ -425,7 +426,7 @@ internal fun elicitationNote(
         else ->
             followupStatusCopy(
                 entry,
-                if (savedDecision) UiR.string.chat_connector_followup_failed
+                if (savedDecision) CardsR.string.chat_connector_followup_failed
                 else R.string.elicitation_write_failed,
             )
     }

@@ -324,7 +324,7 @@ class ReplyForkTestApplication : TestOkouApplication() {
         disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
         journalStore = ComposerJournalStore(this, dispatcher = disk)
         DefaultModelApiFixture(fixture.chats)
-        SettingsApiFixture(fixture.chats)
+        fixture.chats.installSettings()
         chatService = fixture.workspace
         recoveryService = fixture.workspace
         composerService = fixture.service

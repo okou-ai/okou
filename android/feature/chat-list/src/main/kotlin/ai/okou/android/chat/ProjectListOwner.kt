@@ -931,7 +931,10 @@ internal class ProjectListOwner(
                     val acknowledgedRenames =
                         if (renameReceipts.isEmpty()) emptySet()
                         else renameReceipts.values.mapTo(hashSetOf()) { it.eventId }
+                    var acknowledgedCreates = emptySet<String>()
                     suspend fun fetch(): ProjectSync.Result {
+                        // A create can finish during retry backoff or while this read is in flight.
+                        acknowledgedCreates = createReceipts.keys.toSet()
                         projectsInvalidated = false
                         return projectSync.synchronize(checkpoint)
                     }
@@ -951,6 +954,11 @@ internal class ProjectListOwner(
                             (selected !== candidate &&
                                 hasProjectReceipt(eventId, candidate.checkpoint))
 
+                    // A nonzero snapshot can cover both creation and deletion without naming
+                    // the Project. Only a catch-up started after acknowledgement proves absence.
+                    if (selected.checkpoint.archive.latestSeqId > 0) {
+                        createReceipts.keys.removeAll(acknowledgedCreates)
+                    }
                     if (createReceipts.isNotEmpty()) {
                         val affected =
                             selected.checkpoint.events.mapTo(hashSetOf()) { it.projectId }

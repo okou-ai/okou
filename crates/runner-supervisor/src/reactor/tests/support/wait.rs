@@ -6,7 +6,7 @@ use std::panic::AssertUnwindSafe;
 
 use crate::home_image_cache::HomeImageCache;
 use crate::idle_pool::ParkingState;
-use runner_provider::{RunCancellationHandle, RunCancellationRegistry};
+use runner_provider::{RunCancellationHandle, RunControlRegistry};
 
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
@@ -273,7 +273,7 @@ pub(in super::super) async fn wait_parking_state(
 }
 
 pub(in super::super) async fn wait_cancel_handle(
-    tokens: &RunCancellationRegistry,
+    tokens: &RunControlRegistry,
     run_id: RunId,
     timeout: Duration,
 ) -> RunCancellationHandle {
@@ -291,7 +291,7 @@ pub(in super::super) async fn wait_cancel_handle(
 }
 
 pub(in super::super) async fn wait_cancel_token(
-    tokens: &RunCancellationRegistry,
+    tokens: &RunControlRegistry,
     run_id: RunId,
     timeout: Duration,
 ) -> CancellationToken {
@@ -299,7 +299,7 @@ pub(in super::super) async fn wait_cancel_token(
 }
 
 pub(in super::super) async fn wait_cancel_token_removed(
-    tokens: &RunCancellationRegistry,
+    tokens: &RunControlRegistry,
     run_id: RunId,
     timeout: Duration,
 ) {

@@ -62,6 +62,8 @@ function createSelection(standalone: boolean) {
 }
 type Catalog = AgentCatalog & { latency?: number };
 
+const maxSessionNameLength = 32;
+
 function sessionNameFromFolder(cwd: string) {
   if (!cwd) {
     return "";
@@ -74,16 +76,19 @@ function sessionNameFromFolder(cwd: string) {
   const name = folder
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/gu, "-")
-    .slice(0, 32);
+    .slice(0, maxSessionNameLength);
   if (!/[a-z0-9]/u.test(name)) {
     return "session";
   }
   return /^[a-z]/u.test(name) && !/^t[0-9]+$/u.test(name)
     ? name
-    : `session-${name}`.slice(0, 32);
+    : `session-${name}`.slice(0, maxSessionNameLength);
 }
 
-function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
+function createSessionDialog(
+  catalog$: State<Catalog>,
+  projectCwd$?: Computed<string | undefined>,
+) {
   const dialog$ = state<Dialog | null>(null);
   const folderBrowser = createDesktopFolderBrowserSignals();
   const cwd$ = state("~");
@@ -109,7 +114,21 @@ function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
       return get(cwd$);
     }),
     defaultName$: computed((get) => {
-      return sessionNameFromFolder(get(cwd$));
+      if (get(dialog$)?.kind !== "new") {
+        return "";
+      }
+      const base = sessionNameFromFolder(get(cwd$));
+      // Ended sessions keep their names for resume.
+      const taken = new Set<string>();
+      for (const session of get(catalog$).sessions) {
+        taken.add(session.name);
+      }
+      let name = base;
+      for (let index = 2; taken.has(name); index++) {
+        const suffix = `-${index}`;
+        name = base.slice(0, maxSessionNameLength - suffix.length) + suffix;
+      }
+      return name;
     }),
     setCwd$: command(({ get, set }, path: string) => {
       set(cwd$, path);
@@ -129,7 +148,7 @@ export function createAgentPanel(
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
-  const dialog = createSessionDialog(projectCwd$);
+  const dialog = createSessionDialog(catalog$, projectCwd$);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
     set(dialog.showDialog$, null);

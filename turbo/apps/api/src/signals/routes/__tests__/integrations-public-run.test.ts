@@ -1145,7 +1145,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         expect.objectContaining({
           channel: waiting.channel,
           thread_ts: waiting.ts,
-          text: expect.stringContaining("https://app.okou.ai/computers"),
+          text: expect.stringContaining("https://app.okou.ai/?pnl_type=queue"),
         }),
       );
       const events = await threadEvents(inbox.owner.actor);

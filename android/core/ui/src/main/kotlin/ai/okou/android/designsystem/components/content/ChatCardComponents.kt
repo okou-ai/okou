@@ -302,10 +302,7 @@ object ChatCardButtonDefaults {
     val minHeight = 44.dp
 }
 
-/**
- * True inside a card's action row ([ChatCardActions], `ConversationActionButtons`), so shared
- * action buttons draw [ChatCardButtonDefaults]'s metrics there.
- */
+/** True inside [ChatCardActions] so shared action buttons use [ChatCardButtonDefaults] there. */
 val LocalChatCardActions = staticCompositionLocalOf { false }
 
 /**

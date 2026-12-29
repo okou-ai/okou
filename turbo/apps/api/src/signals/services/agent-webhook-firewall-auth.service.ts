@@ -1,6 +1,7 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   blocksLegacyFileRoute,
+  isLegacyFileConnector,
   workspaceMcpService,
   permitsGmailEndpoint,
   workspaceMcpOnly,
@@ -3972,8 +3973,7 @@ async function rejectsFirewallSources(
         !permitsGmailEndpoint(args.body.mcpRequest?.endpoint))
     );
   });
-  const legacyFiles = sources.includes("google-drive");
-  if (!legacyGmail && !legacyFiles) {
+  if (!legacyGmail && !sources.some(isLegacyFileConnector)) {
     return false;
   }
   const context = await readFirewallFeatureSwitchContext(
@@ -3983,7 +3983,12 @@ async function rejectsFirewallSources(
   );
   return (
     (legacyGmail && workspaceMcpOnly(context)) ||
-    (legacyFiles && blocksLegacyFileRoute(context, args.body.matchedFirewall))
+    sources.some((slug) => {
+      return (
+        isLegacyFileConnector(slug) &&
+        blocksLegacyFileRoute(context, slug, args.body.matchedFirewall)
+      );
+    })
   );
 }
 

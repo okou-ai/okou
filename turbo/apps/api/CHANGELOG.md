@@ -11,6 +11,38 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.128.0](https://github.com/okou-ai/okou/compare/api-v3.127.1...api-v3.128.0) (2026-12-29)
+
+
+### Features
+
+* **mcp:** guide new hosts through okou-node login and install ([#61010](https://github.com/okou-ai/okou/issues/61010)) ([9824bba](https://github.com/okou-ai/okou/commit/9824bba0abd3b281dbc08f1642353c1693eb7dab))
+
+
+### Bug Fixes
+
+* **api:** guide inline html previews by how much they clarify the answer ([#61083](https://github.com/okou-ai/okou/issues/61083)) ([2f79752](https://github.com/okou-ai/okou/commit/2f797526ee59b8b0e462609d9f217e377c5cb438))
+* **api:** link busy computer notices to the queue panel ([#61091](https://github.com/okou-ai/okou/issues/61091)) ([dceee68](https://github.com/okou-ai/okou/commit/dceee686138ae419b9234f81b028f9ee282be452))
+* **api:** use one connector catalog snapshot per sync ([#61115](https://github.com/okou-ai/okou/issues/61115)) ([e1c02e8](https://github.com/okou-ai/okou/commit/e1c02e847935cd6c67a3fa6fc34fd0024bbe21ac))
+* **app:** reflect codex quota resets and available subscription actions in models ([#61118](https://github.com/okou-ai/okou/issues/61118)) ([85ab10f](https://github.com/okou-ai/okou/commit/85ab10fbcf2869a4829e8174d19d185dd698d4aa))
+* **desktop:** open connector oauth in the default browser ([#61006](https://github.com/okou-ai/okou/issues/61006)) ([9156a00](https://github.com/okou-ai/okou/commit/9156a003ab1d4441936b07dcda431404f64ee3cd))
+
+
+### Refactoring
+
+* **api:** retire project-scoped artifact lookups after the ios upgrade ([#61033](https://github.com/okou-ai/okou/issues/61033)) ([dcc3cfe](https://github.com/okou-ai/okou/commit/dcc3cfe3594a3ddaf40fdebeeaf7b2c98ac15fd7))
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.122.0
+    * @okouai/core bumped to 8.1058.0
+    * @okouai/db bumped to 3.56.4
+    * @okouai/pi-agent-runtime bumped to 1.59.94
+
 ## [3.127.1](https://github.com/okou-ai/okou/compare/api-v3.127.0...api-v3.127.1) (2026-12-29)
 
 

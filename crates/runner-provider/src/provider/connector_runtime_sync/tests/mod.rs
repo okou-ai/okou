@@ -76,6 +76,33 @@ fn api_client_for_url(api_url: String) -> ApiClient {
     )
 }
 
+async fn wake_slack(handle: &ConnectorRuntimeSyncHandle, run_id: RunId) {
+    assert!(
+        handle
+            .wake(
+                &[run_id],
+                &[builtin_target("slack")],
+                &CancellationToken::new()
+            )
+            .await
+    );
+}
+
+async fn wake_target(
+    core: &ConnectorRuntimeSyncCore,
+    run_id: RunId,
+    target: &ConnectorRuntimeTarget,
+) {
+    assert!(
+        core.wake(
+            &[run_id],
+            std::slice::from_ref(target),
+            &CancellationToken::new()
+        )
+        .await
+    );
+}
+
 fn builtin_target(connector_slug: &str) -> ConnectorRuntimeTarget {
     ConnectorRuntimeTarget::Builtin {
         connector_slug: connector_slug.to_string(),
@@ -1117,10 +1144,7 @@ async fn assert_cancelled_publication_preserves_unregister(terminal: bool, cance
                 .await;
         }))
     } else {
-        harness
-            .handle
-            .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-            .await;
+        wake_slack(&harness.handle, run_id).await;
         None
     };
     gate.wait_entered().await;
@@ -1306,9 +1330,7 @@ async fn shutdown_cancels_publications_waiting_for_registry_lock() {
         let before = tokio::fs::read(&registry_path).await.unwrap();
         let guard = runner_host::lock::acquire(lock_path).await.unwrap();
         mock_publication_response(&server, run_id, terminal);
-        handle
-            .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-            .await;
+        wake_slack(&handle, run_id).await;
         tokio::time::timeout(SYNC_PUBLICATION_TEST_TIMEOUT, attempt_rx.recv())
             .await
             .unwrap()
@@ -1363,10 +1385,7 @@ async fn shutdown_cancels_stalled_in_flight_sync() {
         (request, Some((closed, retry_connection_queued)))
     });
 
-    harness
-        .handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&harness.handle, run_id).await;
     tokio::time::timeout(Duration::from_secs(1), request_received_rx)
         .await
         .expect("sync request should reach the server before shutdown")
@@ -1441,25 +1460,17 @@ async fn stalled_run_does_not_block_or_overlap_other_run() {
     let (_dir_a, registry_a) = register_slack_run(&handle, run_a).await;
     let (_dir_b, registry_b) = register_slack_run(&handle, run_b).await;
 
-    handle
-        .notify_connector_runtime_sync(run_a, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_a).await;
     let (mut run_a_socket, run_a_request) =
         tokio::time::timeout(Duration::from_secs(1), accept_http_request(&listener))
             .await
             .expect("run A should reach the API");
     assert_connector_runtime_sync_request(&run_a_request, &run_a);
 
-    handle
-        .notify_connector_runtime_sync(run_a, builtin_target("slack"))
-        .await;
-    handle
-        .notify_connector_runtime_sync(run_a, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_a).await;
+    wake_slack(&handle, run_a).await;
     let run_a_sync = observe_current_successful_sync(&handle, run_a, builtin_target("slack")).await;
-    handle
-        .notify_connector_runtime_sync(run_b, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_b).await;
     let run_b_sync = observe_current_successful_sync(&handle, run_b, builtin_target("slack")).await;
 
     let (mut run_b_socket, run_b_request) =
@@ -1509,9 +1520,7 @@ async fn connector_runtime_sync_bounds_independent_run_concurrency() {
     let mut run_state = Vec::new();
     for run_id in &run_ids {
         run_state.push(register_slack_run(&handle, *run_id).await);
-        handle
-            .notify_connector_runtime_sync(*run_id, builtin_target("slack"))
-            .await;
+        wake_slack(&handle, *run_id).await;
     }
 
     let mut stalled = Vec::new();
@@ -1591,22 +1600,16 @@ async fn reregister_cancels_stalled_sync_before_starting_new_registration() {
     let run_id = RunId::from(uuid::Uuid::nil());
     let (_old_dir, _old_registry) = register_slack_run(&handle, run_id).await;
 
-    handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_id).await;
     let (mut old_socket, old_request) =
         tokio::time::timeout(Duration::from_secs(1), accept_http_request(&listener))
             .await
             .expect("old registration should reach the API");
     assert_connector_runtime_sync_request(&old_request, &run_id);
 
-    handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_id).await;
     let (_new_dir, new_registry) = register_slack_run(&handle, run_id).await;
-    handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_id).await;
 
     let mut byte = [0_u8; 1];
     let old_closed = tokio::time::timeout(Duration::from_secs(1), old_socket.read(&mut byte))
@@ -1652,9 +1655,7 @@ async fn terminal_response_finishes_fail_close_before_cancelling_registration() 
         .await
         .expect("registry lock should be acquired");
 
-    handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&handle, run_id).await;
     let (mut socket, request) =
         tokio::time::timeout(Duration::from_secs(1), accept_http_request(&listener))
             .await
@@ -2020,8 +2021,7 @@ async fn builtin_target_retains_last_known_good_until_runtime_sync_recovers() {
             .is_some()
     );
 
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     for attempt in 1..=2 {
         // The second request must come from the scheduled retry, without a wakeup.
         let request = tokio::time::timeout(Duration::from_secs(5), requests.recv())
@@ -2203,8 +2203,7 @@ async fn builtin_target_becomes_terminally_absent_and_restores_from_wakeup() {
         refreshes: None,
     })
     .await;
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
 
     let (keep_run, events) =
@@ -2264,8 +2263,7 @@ async fn builtin_target_becomes_terminally_absent_and_restores_from_wakeup() {
                 }],
             }));
     });
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
     assert!(
         core.sync_connector_runtime_batch_now(run_id, &request.targets)
@@ -2430,8 +2428,7 @@ async fn batch_keeps_current_target_when_another_generation_is_superseded() {
             }));
     });
 
-    core.notify_connector_runtime_sync(run_id, targets[0].clone())
-        .await;
+    wake_target(&core, run_id, &targets[0]).await;
     assert!(
         core.sync_connector_runtime_batch_now(run_id, &stale_batch)
             .await
@@ -2520,8 +2517,7 @@ async fn batch_drops_target_superseded_while_registry_transaction_waits() {
         .await
         .expect("old publication should reach the registry transaction before timeout")
         .expect("old publication should attempt the registry transaction");
-    core.notify_connector_runtime_sync(run_id, targets[0].clone())
-        .await;
+    wake_target(&core, run_id, &targets[0]).await;
     drop(registry_guard);
 
     assert!(
@@ -2654,8 +2650,7 @@ async fn custom_target_registers_while_absent_and_restores_from_sync() {
                 }],
             }));
     });
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
     assert!(
         core.sync_connector_runtime_batch_now(run_id, &request.targets)
@@ -2846,8 +2841,7 @@ async fn custom_target_forwards_pinned_routing_values_after_wakeup() {
     );
 
     available_sync.delete_async().await;
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
     for (index, (reason, diagnostic_reason)) in [
         ("runtime-configuration-unavailable", "RuntimeConfiguration"),
@@ -3177,8 +3171,7 @@ async fn builtin_response_with_inline_firewall_retains_last_known_good_and_retri
         refreshes: None,
     })
     .await;
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
 
     assert!(
@@ -3232,8 +3225,7 @@ async fn runtime_sync_http_failure_retains_builtin_last_known_good_and_retries()
         refreshes: None,
     })
     .await;
-    core.notify_connector_runtime_sync(run_id, target.clone())
-        .await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
 
     assert!(
@@ -3360,7 +3352,7 @@ async fn terminal_builtin_keeps_policy_without_matching_firewall() {
         refreshes: None,
     })
     .await;
-    core.notify_connector_runtime_sync(run_id, target).await;
+    wake_target(&core, run_id, &target).await;
     let request = recv_sync_request(&mut requests).await;
 
     assert!(
@@ -3379,21 +3371,7 @@ async fn terminal_builtin_keeps_policy_without_matching_firewall() {
 }
 
 #[tokio::test]
-async fn inactive_connector_runtime_notification_is_not_enqueued() {
-    let server = MockServer::start();
-    let (core, mut requests) = core_without_worker(&server);
-
-    core.notify_connector_runtime_sync(RunId::from(uuid::Uuid::nil()), builtin_target("slack"))
-        .await;
-
-    assert!(matches!(
-        requests.try_recv(),
-        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-    ));
-}
-
-#[tokio::test]
-async fn active_connector_runtime_notification_filters_targets_and_schedules_sync() {
+async fn wake_schedules_only_registered_run_target_pairs() {
     let server = MockServer::start();
     let (core, mut requests) = core_without_worker(&server);
     let run_id = RunId::from(uuid::Uuid::nil());
@@ -3408,16 +3386,14 @@ async fn active_connector_runtime_notification_filters_targets_and_schedules_syn
         .await
         .insert(run_id, active_run_connector_runtime_state(registry));
 
-    core.notify_connector_runtime_sync(run_id, builtin_target("github"))
-        .await;
-    assert!(matches!(
-        requests.try_recv(),
-        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-    ));
-
-    core.notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
-
+    assert!(
+        core.wake(
+            &[RunId::new_v4(), run_id],
+            &[builtin_target("github"), builtin_target("slack")],
+            &CancellationToken::new(),
+        )
+        .await
+    );
     let request = recv_sync_request(&mut requests).await;
     assert_eq!(request.run_id, run_id);
     assert_eq!(
@@ -3425,10 +3401,14 @@ async fn active_connector_runtime_notification_filters_targets_and_schedules_syn
         vec!["builtin:slack".to_string()]
     );
     assert_eq!(request.targets[0].generation, 1);
+    assert!(matches!(
+        requests.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 #[tokio::test]
-async fn cancelled_connector_runtime_notification_does_not_wait_for_queue_capacity() {
+async fn cancelled_connector_runtime_wake_does_not_wait_for_queue_capacity() {
     let server = MockServer::start();
     let (core, mut requests) = core_without_worker(&server);
     let run_id = RunId::from(uuid::Uuid::nil());
@@ -3450,16 +3430,13 @@ async fn cancelled_connector_runtime_notification_does_not_wait_for_queue_capaci
     let cancel = CancellationToken::new();
     cancel.cancel();
 
-    tokio::time::timeout(
+    let admitted = tokio::time::timeout(
         Duration::from_secs(1),
-        core.notify_connector_runtime_sync_until_cancelled(
-            run_id,
-            builtin_target("slack"),
-            &cancel,
-        ),
+        core.wake(&[run_id], &[builtin_target("slack")], &cancel),
     )
     .await
-    .expect("cancelled notification should not wait for queue capacity");
+    .expect("cancelled wake should not wait for queue capacity");
+    assert!(!admitted);
 
     let mut queued = 0;
     while requests.try_recv().is_ok() {
@@ -3478,7 +3455,7 @@ async fn cancelled_connector_runtime_notification_does_not_wait_for_queue_capaci
 }
 
 #[tokio::test(start_paused = true)]
-async fn full_queue_notification_preserves_policy_and_retries_without_registry_lock() {
+async fn full_queue_wake_preserves_policy_and_retries_without_registry_lock() {
     let server = MockServer::start();
     let (core, mut requests) = core_without_worker(&server);
     let run_id = RunId::from(uuid::Uuid::nil());
@@ -3505,7 +3482,7 @@ async fn full_queue_notification_preserves_policy_and_retries_without_registry_l
     let _subscriber_guard = tracing::subscriber::set_default(subscriber);
     tokio::time::timeout(
         Duration::from_secs(1),
-        core.notify_connector_runtime_sync(run_id, builtin_target("slack")),
+        wake_target(&core, run_id, &builtin_target("slack")),
     )
     .await
     .expect("notification should not wait for queue capacity or registry lock");
@@ -4216,8 +4193,7 @@ async fn assert_terminal_run_reconciliation(custom_ownership_conflict: bool) {
     .await
     .expect("terminal reconciliation should stop scheduled sync tasks");
 
-    core.notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_target(&core, run_id, &builtin_target("slack")).await;
     tokio::task::yield_now().await;
     sync_mock.assert_calls(1);
 }
@@ -4380,20 +4356,16 @@ async fn delayed_scheduled_producer_preserves_newest_pending_generation() {
     );
 
     tokio::time::timeout(SYNC_PUBLICATION_TEST_TIMEOUT, async {
+        let targets = registrations
+            .each_ref()
+            .map(ConnectorRuntimeTargetRegistration::target);
+        let cancel = CancellationToken::new();
         let old_gate = gate_next_scheduled_enqueue(&handle.core).await;
-        for registration in &registrations {
-            handle
-                .notify_connector_runtime_sync(run_id, registration.target())
-                .await;
-        }
+        assert!(handle.wake(&[run_id], &targets, &cancel).await);
         old_gate.taken.wait().await;
 
         let new_gate = gate_next_scheduled_enqueue(&handle.core).await;
-        for registration in &registrations {
-            handle
-                .notify_connector_runtime_sync(run_id, registration.target())
-                .await;
-        }
+        assert!(handle.wake(&[run_id], &targets, &cancel).await);
         new_gate.taken.wait().await;
         new_gate.release.wait().await;
         new_gate.enqueued.wait().await;
@@ -4445,7 +4417,7 @@ async fn delayed_scheduled_producer_preserves_newest_pending_generation() {
 }
 
 #[tokio::test]
-async fn newer_notification_survives_older_in_flight_sync() {
+async fn newer_wake_survives_older_in_flight_sync() {
     let run_id = RunId::from(uuid::Uuid::nil());
     let first_body = json!({
         "results": [{
@@ -4489,16 +4461,10 @@ async fn newer_notification_survives_older_in_flight_sync() {
     )
     .await;
 
-    harness
-        .handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&harness.handle, run_id).await;
     server.next_request("older generation sync request").await;
 
-    harness
-        .handle
-        .notify_connector_runtime_sync(run_id, builtin_target("slack"))
-        .await;
+    wake_slack(&harness.handle, run_id).await;
     assert_eq!(
         harness.handle.core.inner.active_runs.lock().await[&run_id].connectors
             [&builtin_target("slack")]

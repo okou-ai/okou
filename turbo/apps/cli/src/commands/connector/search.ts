@@ -11,6 +11,9 @@ import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
 import {
   isWorkspaceService,
+  workspaceReplacements,
+} from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
+import {
   requiresWorkspaceService,
   workspaceMcpGuidance,
 } from "./workspace-guidance";
@@ -95,6 +98,14 @@ function legacyWorkspaceGuidance(
   gmailMcp: boolean,
 ) {
   const { driveMcpOnly, slidesMcpOnly, gmailMcpOnly } = matches.access;
+  const editor = workspaceReplacements.get(slug);
+  if (
+    (slug === "google-docs" || slug === "google-sheets") &&
+    editor &&
+    requiresWorkspaceService(editor, matches.access)
+  ) {
+    return `Use ${editor} for agent tasks. Check the selected account with okou mcp list --json. Stop if access is unavailable.`;
+  }
   if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
     return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
   }
@@ -124,8 +135,15 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total, gmailMcpOnly, driveMcpOnly, slidesMcpOnly } =
-    await searchConnectors(keyword, limit);
+  const {
+    connectors,
+    total,
+    gmailMcpOnly,
+    driveMcpOnly,
+    slidesMcpOnly,
+    docsMcpOnly,
+    sheetsMcpOnly,
+  } = await searchConnectors(keyword, limit);
   const run = googleAgentRequirements();
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
@@ -148,6 +166,8 @@ async function searchDefinitions(
       gmailMcpOnly: gmailMcpOnly || run.gmailMcpOnly,
       driveMcpOnly: driveMcpOnly || run.driveMcpOnly,
       slidesMcpOnly: slidesMcpOnly || run.slidesMcpOnly,
+      docsMcpOnly: docsMcpOnly || run.docsMcpOnly,
+      sheetsMcpOnly: sheetsMcpOnly || run.sheetsMcpOnly,
     },
   };
 }

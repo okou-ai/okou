@@ -1876,7 +1876,11 @@ export function ComposerPresentationRecommendations({
     }) ?? panels[0]!;
   const all = activePanel.value === "all";
   const items = activePanel.items.filter((item) => {
-    return matchesTemplateQuery(query, item.title, [item.slug]);
+    return matchesTemplateQuery(
+      query,
+      [item.title, item.englishTitle],
+      [item.slug],
+    );
   });
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
@@ -2486,7 +2490,7 @@ function MicButton({
           size="icon-sm"
           iconSize="md"
           shape={shape}
-          className={cn("relative shrink-0", {
+          className={cn("relative shrink-0 @max-[20rem]/composer:w-7", {
             // Background draft checks should not dim the mic on thread
             // switches. A start dims it until the recording tray takes
             // over, which happens once the microphone begins opening.
@@ -3380,10 +3384,10 @@ function ModelConfigurationWarning({
           type="button"
           onClick={blocker.onAction}
           aria-label={`${blocker.actionLabel}: ${blocker.message}`}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 @max-[20rem]/composer:w-6 @max-[20rem]/composer:px-1 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
         >
           <AlertTriangle size={15} />
-          <span className="hidden composer-wide:inline">
+          <span className="hidden @min-[48rem]/composer:inline">
             {blocker.actionLabel}
           </span>
         </button>
@@ -3433,7 +3437,7 @@ function composerModelPickerTriggerClassName(
   shape: ButtonProps["shape"],
 ): string {
   return cn(
-    "h-8 w-8 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
+    "h-8 w-8 @max-[20rem]/composer:w-7 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
     "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
     "[&>[data-slot=select-icon]]:hidden",
     !iconOnly &&
@@ -3488,7 +3492,9 @@ function ComposerModelPickerControls({
 }
 
 function ComposerModelSlotDivider() {
-  return <div className="mx-0 h-5 w-px bg-divider/60 composer-wide:mx-0.5" />;
+  return (
+    <div className="hidden h-5 w-px bg-divider/60 @min-[24rem]/composer:block composer-wide:mx-0.5" />
+  );
 }
 
 /** The model slot of a member who can only run Auto; see the menu's note. */
@@ -3964,61 +3970,47 @@ function ComposerIdleControls({
   const imageOptions =
     imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
+    <div
+      className={cn(
+        "min-w-0 flex-1 items-center text-muted-foreground composer-wide:flex composer-wide:gap-1.5",
+        task ? "flex @min-[24rem]/composer:gap-1" : "contents",
+      )}
+    >
+      <ComposerAddMenuSlot signals={signals} shape={shape} />
+      <ComposerTemplatePreviewSlot signals={signals} />
+      <ComposerComputerDialog signals={signals} />
+      <ComposerProjectRow
+        project={active}
+        signals={signals}
+        compact={task !== null}
+        shape={shape}
+      />
+      {task && (
+        <ComposerTaskControls
+          task={task}
+          signals={signals}
+          imageOptions={imageOptions}
+        >
+          <ComposerTools signals={signals} />
+        </ComposerTaskControls>
+      )}
       <div
         className={cn(
-          "text-muted-foreground",
-          task
-            ? "flex min-w-0 items-center composer-wide:contents"
-            : "contents",
+          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+          task && "@max-[24rem]/composer:gap-0",
         )}
       >
-        <ComposerAddMenuSlot signals={signals} shape={shape} />
-        <ComposerTemplatePreviewSlot signals={signals} />
-        <ComposerComputerDialog signals={signals} />
-        <ComposerProjectRow
-          project={active}
+        <ComposerModelPickerSlot
           signals={signals}
-          compact={task !== null}
+          shape={shape}
+          iconOnly={imageMode}
+        />
+        <MicButton signals={signals} shape={shape} />
+        <ComposerSendControl
+          signals={signals}
+          actions={actions}
           shape={shape}
         />
-      </div>
-      {/* Wrap Add and Project together before the model picker can crowd the
-          task controls. Keep the tag and Send in one flex item on phones. */}
-      <div
-        className={
-          task
-            ? "flex flex-auto items-center composer-wide:contents"
-            : "contents"
-        }
-      >
-        {task && (
-          <ComposerTaskControls
-            task={task}
-            signals={signals}
-            imageOptions={imageOptions}
-          >
-            <ComposerTools signals={signals} />
-          </ComposerTaskControls>
-        )}
-        <div
-          className={cn(
-            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-            task && "@max-[22rem]/composer:gap-0",
-          )}
-        >
-          <ComposerModelPickerSlot
-            signals={signals}
-            shape={shape}
-            iconOnly={imageMode}
-          />
-          <MicButton signals={signals} shape={shape} />
-          <ComposerSendControl
-            signals={signals}
-            actions={actions}
-            shape={shape}
-          />
-        </div>
       </div>
     </div>
   );
@@ -4037,10 +4029,10 @@ function composerFooterInsetClassName(
   if (shape === "round") {
     // The same rule for a round 32px button: its 16px radius plus an 8px gap
     // is the card's radius.
-    return cn("px-2 pb-2 pt-1", task && "gap-0 composer-wide:gap-2");
+    return "px-2 pb-2 pt-1";
   }
   return task
-    ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
+    ? "px-2 pb-4 pt-1 @max-[20rem]/composer:px-1 composer-wide:px-4"
     : "px-4 pb-4 pt-1";
 }
 

@@ -17,7 +17,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-async function sidebar() {
+async function sidebar(from: "card" | "guide" = "card") {
   const { cdp, viewer } = arrangeNativePage(context);
   context.mocks.api(browserContract.open, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
@@ -44,10 +44,18 @@ async function sidebar() {
     context,
     path: "/chats/" + threadId,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.CloudBrowserPanel]: true,
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+    },
   });
-  const card = await findFastControl("button", /Open .*browser/i);
-  click(card);
+  if (from === "guide") {
+    click(await findFastControl("button", "Toggle right panel"));
+    const panel = screen.getByTestId("chat-thread-sidebar-pane");
+    click(await findFastControl("button", "Cloud browser", panel));
+  } else {
+    click(await findFastControl("button", /Open .*browser/i));
+  }
   await expectStreamingAt("https://example.com");
   return {
     cdp,
@@ -55,6 +63,26 @@ async function sidebar() {
     close: await findFastControl("button", "Close cloud browser"),
   };
 }
+
+test("Folding the browser keeps the live view until the user closes it", async () => {
+  const { close, cdp } = await sidebar("guide");
+  const view = screen.getByRole("img", { name: "Live browser view" });
+  const name = "Toggle right panel";
+  click(await findFastControl("button", name));
+  await waitFor(() => {
+    expect(view).not.toBeVisible();
+  });
+  click(await findFastControl("button", name));
+  await waitFor(() => {
+    expect(view).toBeVisible();
+  });
+  expect(cdp.activeConnections()).toBe(1);
+  click(close);
+  await waitFor(() => {
+    expect(cdp.activeConnections()).toBe(0);
+  });
+});
+
 test("chat-browser-shutdown-004 closing the sidebar releases the button on its original capture", async () => {
   const { cdp, errors, close } = await sidebar();
   const image = screen.getByRole("img", {

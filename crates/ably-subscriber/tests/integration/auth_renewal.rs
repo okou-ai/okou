@@ -247,12 +247,12 @@ async fn delivery_during_renewal(trigger: Trigger, phase: HeldPhase) {
     send_message(
         &mut harness.conn,
         "ch",
-        "cancel",
+        "update",
         serde_json::json!("payload"),
     )
     .await
     .unwrap();
-    expect_named_message(&mut harness.sub, "cancel").await;
+    expect_named_message(&mut harness.sub, "update").await;
     assert!(now_ms() < harness.initial_expires, "initial token expired");
     assert!(
         Instant::now() < harness.initial_expires_at,

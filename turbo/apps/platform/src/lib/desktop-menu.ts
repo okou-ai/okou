@@ -1,3 +1,13 @@
+export type DesktopMenuCommand =
+  "newChat" | "toggleChatList" | "searchWorkspace" | "showShortcuts";
+
+export interface DesktopApplicationMenu {
+  readonly subscribe: (
+    run: (command: DesktopMenuCommand) => void,
+  ) => () => void;
+  readonly setChatList: (state: "shown" | "hidden" | null) => void;
+}
+
 export interface DesktopMenuChoice {
   readonly action: string;
   readonly deliver?: (data: string | Uint8Array) => Promise<boolean>;

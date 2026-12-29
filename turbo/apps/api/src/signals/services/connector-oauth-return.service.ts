@@ -152,6 +152,7 @@ export const stageConnectorReturn$ = command(
     return {
       attemptId: row.id,
       ticket,
+      desktopReturn: row.binding.desktopReturn,
       nativeAppReturn:
         mode === "native" ? connectorHttpsReturn(row) : undefined,
     };
@@ -182,6 +183,7 @@ export const boundConnectorRedirect$ = command(
     url.hash = result
       ? new URLSearchParams({
           ...(native ? {} : { attemptId: result.attemptId }),
+          ...(result.desktopReturn && { platform: "desktop" }),
           ticket: result.ticket,
         }).toString()
       : "error=invalid_return";

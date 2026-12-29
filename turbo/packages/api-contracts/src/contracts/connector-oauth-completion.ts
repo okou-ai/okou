@@ -58,6 +58,7 @@ export const connectorOAuthCompletionContract = c.router({
         attemptId: uuid(),
         ticket,
         nativeAppReturn: connectorNativeAppReturnSchema.optional(),
+        desktopReturn: literal(true).optional(),
       }),
       400: apiErrorSchema,
       409: apiErrorSchema,

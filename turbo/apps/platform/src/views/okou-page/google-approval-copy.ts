@@ -131,6 +131,12 @@ export function approvalConnectorName(
   if (remediation && slug === "google-workspace-slides-mcp") {
     return "Google Slides";
   }
+  if (remediation && slug === "google-workspace-docs-mcp") {
+    return "Google Docs";
+  }
+  if (remediation && slug === "google-workspace-sheets-mcp") {
+    return "Google Sheets";
+  }
   return label ?? slug;
 }
 
@@ -234,6 +240,8 @@ function readsContent(toolName: string) {
     "read_slide_page",
     "read_slide_page_thumbnail",
     "get_document",
+    "read_doc",
+    "get_values",
     "get_spreadsheet",
     "get_presentation",
   ].includes(toolName);
