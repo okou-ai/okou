@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.*
-import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination
@@ -16,7 +15,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() {
+internal class ModelAccountResetModelTest : SettingsModelTestFixture() {
     private val primary = SettingsApiFixture.primaryAccount
     private val alternate = SettingsApiFixture.alternateAccount
     private val shortReset = "2026-12-14T15:00:00Z"
@@ -30,8 +29,8 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     private fun WorkspaceSettingsModel.resetCurrentAccount(id: String) =
         reset(uiState.value.account(id))
 
-    private fun WorkspaceSession.withRefreshFailure(shouldFail: () -> Boolean) =
-        object : WorkspaceSession by this {
+    private fun WorkspaceSettingsService.withRefreshFailure(shouldFail: () -> Boolean) =
+        object : WorkspaceSettingsService by this {
             override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                 if (shouldFail()) throw httpError(400)
                 return this@withRefreshFailure.recoverySubscriptions()
@@ -61,7 +60,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             val continueReset = gate()
             var holdFirstReset = true
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun resetSubscription(
                         accountId: String,
                         idempotencyKey: String,
@@ -360,7 +359,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             val rereadStarted = gate()
             val continueRead = gate()
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         if (fixture.accountReads.get() != 0) {
                             rereadStarted.complete(Unit)

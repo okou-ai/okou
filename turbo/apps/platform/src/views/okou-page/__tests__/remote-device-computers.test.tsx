@@ -121,7 +121,7 @@ test("reconnects after resource EOF and releases the computer on disconnect", as
   expect(subscriptions).toBe(2);
   expect(node.activeConnections()).toBe(1);
 
-  click(await findFastControl("button", "Disconnect"));
+  click(await findFastControl("button", "Close"));
   disconnect();
   await screen.findByText("Offline");
   expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
@@ -163,7 +163,7 @@ test.each(["control dial", "resource stream opening"])(
     await screen.findByText("Resources unavailable");
 
     // Hiding the page immediately would cancel a scheduled redial.
-    await user.hover(await findFastControl("button", "Disconnect"));
+    await user.hover(await findFastControl("button", "Close"));
     expect(screen.getByText("Resources unavailable")).toBeInTheDocument();
     expect(dial).toHaveBeenCalledTimes(1);
     expect(node.activeConnections()).toBe(0);
@@ -254,6 +254,9 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   ).resolves.toHaveAttribute("aria-valuenow", "17");
   expect(details.getByTitle("macOS · office")).toBeInTheDocument();
   expect(details.getByText("12 × CPU · Load 1.0")).toBeInTheDocument();
+  // Live usage belongs to Dashboard only, with no duplicate in the toolbar.
+  expect(details.getAllByText("17%")).toHaveLength(1);
+  expect(details.getAllByText("88%")).toHaveLength(1);
   expect(details.getByText("7 GiB / 8 GiB")).toBeInTheDocument();
   expect(details.getByText("6 GiB / 8 GiB")).toBeInTheDocument();
   expect(details.getByRole("meter", { name: "Memory used" })).toHaveAttribute(
@@ -272,7 +275,7 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   expect(details.getByRole("img", { name: "↓ Download" })).toBeInTheDocument();
   expect(details.getByText("5 B/s")).toBeInTheDocument();
 
-  await user.click(await findFastControl("button", "Disconnect"));
+  await user.click(await findFastControl("button", "Close"));
   disconnect();
   await screen.findByText("Offline");
   expect(screen.queryByText("88%")).not.toBeInTheDocument();
@@ -309,7 +312,7 @@ test("a missing resource endpoint leaves the machine online and management acces
   expect(screen.getByText("Online")).toBeInTheDocument();
   await user.click(trigger);
   await screen.findByText("Resources unavailable");
-  await user.click(await findFastControl("button", "Disconnect"));
+  await user.click(await findFastControl("button", "Close"));
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
   await findFastControl("menuitem", "Allow for 1 hour");
 });
@@ -351,7 +354,7 @@ test("opens terminal and desktop beside the directory and returns to the same de
   expect(
     screen.getByLabelText("More options for Build Mac"),
   ).toBeInTheDocument();
-  await user.click(await findFastControl("button", "Disconnect", panel));
+  await user.click(await findFastControl("button", "Close", panel));
   await waitFor(() => {
     expect(location.search).toBe("?scope=remote-control");
   });
@@ -369,7 +372,7 @@ test("opens terminal and desktop beside the directory and returns to the same de
   expect(
     screen.getByLabelText("More options for Build Mac"),
   ).toBeInTheDocument();
-  await user.click(await findFastControl("button", "Disconnect", desktop));
+  await user.click(await findFastControl("button", "Close", desktop));
   await waitFor(() => {
     expect(location.search).toBe("?scope=remote-control");
   });
@@ -408,7 +411,7 @@ test("the sidebar opens one resource stream and closes independently", async () 
     }),
   ]);
   expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
-  await user.click(await findFastControl("button", "Disconnect"));
+  await user.click(await findFastControl("button", "Close"));
   await waitFor(() => {
     expect(screen.queryByTitle("macOS · office")).toBeNull();
   });
@@ -441,7 +444,7 @@ test.each(["Terminal", "Desktop"])(
     await waitFor(() => {
       expect(verifySession).toHaveBeenCalledTimes(1);
     });
-    click(await findFastControl("tab", "Dashboard"));
+    click(await findFastControl("tab", "Build Mac · Dashboard"));
     await screen.findByTitle("macOS · office");
     expect(verifySession).toHaveBeenCalledTimes(1);
   },
@@ -625,7 +628,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByTitle("macOS · office");
   expect(location.pathname).toBe(path);
-  click(await findFastControl("button", "Disconnect", panel));
+  click(await findFastControl("button", "Close", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });

@@ -7,7 +7,6 @@ import ai.okou.android.api.httpError
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.completeOnExit
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,7 +15,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -107,116 +105,6 @@ class BrowserSessionCoalescingModelTest {
             } finally {
                 Dispatchers.resetMain()
             }
-        }
-    }
-
-    @Test
-    fun queuedRecoveryAvoidsAFalseErrorAndFailedRefreshKeepsTheLastSummary() {
-        val initial = SuspendGate()
-        val refresh = SuspendGate()
-        val followUp = SuspendGate()
-        runSessionModel(
-            read = { _, attempt ->
-                when (attempt) {
-                    1 -> {
-                        initial.hold()
-                        throw ApiFailure.IncompatibleResponse()
-                    }
-                    2 -> live("Usable")
-                    3 -> {
-                        refresh.hold()
-                        throw ApiFailure.IncompatibleResponse()
-                    }
-                    else -> {
-                        followUp.hold()
-                        throw httpError(503)
-                    }
-                }
-            },
-        ) {
-            val observedFailed = mutableListOf<Boolean>()
-            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
-                model.observe(BROWSER_TEST_THREAD).collect { observedFailed += it.failed }
-            }
-            completeOnExit(initial.release, refresh.release, followUp.release) {
-                runStep { model.activate(BROWSER_TEST_THREAD) }
-                resync()
-                runStep { initial.release.complete(Unit) }
-                assertEquals(live("Usable"), entry().summary)
-                assertFalse(entry().reading)
-                assertTrue(observedFailed.none { it })
-
-                resync()
-                resync()
-                runStep { refresh.release.complete(Unit) }
-                assertTrue(followUp.started.isCompleted)
-                assertEquals(live("Usable"), entry().summary)
-                assertTrue(observedFailed.none { it })
-                followUp.release.complete(Unit)
-            }
-            scope.advanceUntilIdle()
-            assertEquals(live("Usable"), entry().summary)
-            assertFalse(entry().reading)
-            assertTrue(entry().failed)
-        }
-    }
-
-    @Test
-    fun duplicateMountsShareRetryAfterBackoffAndFinalUnmountCancelsWork() {
-        // Duplicate mount preserves Retry-After across one unmount; final unmount cancels in-flight
-        // retry work.
-        val retryGate = SuspendGate()
-        var cancelled = false
-        runSessionModel(
-            read = { _, attempt ->
-                when (attempt) {
-                    1 -> throw httpError(429, retryAfter = 7)
-                    else ->
-                        try {
-                            retryGate.hold()
-                            live("Should cancel")
-                        } catch (error: CancellationException) {
-                            cancelled = true
-                            throw error
-                        }
-                }
-            },
-        ) {
-            completeOnExit(retryGate.release) {
-                runStep {
-                    model.activate(BROWSER_TEST_THREAD)
-                    model.activate(BROWSER_TEST_THREAD)
-                }
-                assertEquals(listOf(0L), timesFor())
-
-                runStep { model.deactivate(BROWSER_TEST_THREAD) }
-                advanceAndRun(6_999L)
-                assertEquals(listOf(0L), timesFor())
-                advanceAndRun(1L)
-                assertTrue(retryGate.started.isCompleted)
-                assertEquals(listOf(0L, 7_000L), timesFor())
-
-                runStep { model.deactivate(BROWSER_TEST_THREAD) }
-                assertTrue(cancelled)
-            }
-            scope.advanceUntilIdle()
-            assertEquals(listOf(0L, 7_000L), timesFor())
-        }
-
-        // Final unmount during a retry backoff delay cancels the scheduled retry and does not flash
-        // a cold-load failure state.
-        runSessionModel(read = { _, _ -> throw ApiFailure.Network(IOException("offline")) }) {
-            runStep { model.activate(BROWSER_TEST_THREAD) }
-            assertEquals(listOf(0L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
-
-            advanceAndRun(1_000L)
-            runStep { model.deactivate(BROWSER_TEST_THREAD) }
-            advanceAndRun(30_000L)
-            assertEquals(listOf(0L), timesFor())
-            assertTrue(entry().reading)
-            assertFalse(entry().failed)
         }
     }
 

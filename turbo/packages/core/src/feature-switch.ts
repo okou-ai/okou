@@ -211,13 +211,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.DesktopOnboarding]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Connect a subscription and open a local project during Mac setup.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
     description:

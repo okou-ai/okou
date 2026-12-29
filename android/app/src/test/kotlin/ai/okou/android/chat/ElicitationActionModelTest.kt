@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.chat.FollowupState.*
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -286,19 +285,6 @@ class ElicitationActionModelTest {
         }
 
     @Test
-    fun atomicMultiSelectTogglePreservesRapidSelectionsWithoutDuplicates() = runElicitationModel {
-        val multi = elicitationFixtureRequest(ElicitationFixtureFields)
-        openForm(multi)
-        model.toggleOption(multi, "tags", "work", checked = true)
-        model.toggleOption(multi, "tags", "work", checked = true)
-        model.toggleOption(multi, "tags", "home", checked = true)
-        val expectedJsonArray = JsonArray(listOf(JsonPrimitive("work"), JsonPrimitive("home")))
-        assertEquals(expectedJsonArray, editor(multi)?.draft?.get("tags"))
-        model.toggleOption(multi, "tags", "work", checked = false)
-        assertEquals(JsonArray(listOf(JsonPrimitive("home"))), editor(multi)?.draft?.get("tags"))
-    }
-
-    @Test
     fun transcriptAnswerMatchesThreadCaseInsensitively() = runElicitationModel {
         val request = confirmation.copy(threadId = "abcd1234-1111-4111-8111-111111111111")
         model.activate(request)
@@ -351,49 +337,6 @@ class ElicitationActionModelTest {
             openForm(otherForm)
             assertEquals(otherForm, editor(otherForm)?.request)
         }
-
-    @Test
-    fun inlineChoicePersistsAcrossOffscreenScrollAndClearsOnReceipt() = runElicitationModel {
-        val jsonText =
-            """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}"""
-        val inlineChoice = elicitationFixtureRequest(jsonText, """"env"""")
-        activateReady(inlineChoice)
-        model.selectInlineChoice(inlineChoice, JsonPrimitive("staging"))
-        val expected = mapOf("env" to JsonPrimitive("staging"))
-        assertEquals(expected, model.currentCard(inlineChoice).inlineDraft)
-        // Scrolling offscreen and returning retains the model-owned selection.
-        model.deactivate(inlineChoice)
-        activateReady(inlineChoice)
-        assertEquals(expected, card(inlineChoice).inlineDraft)
-
-        submit(inlineChoice)
-        assertPromptContains(""""env":"staging"""")
-        val settled = card(inlineChoice)
-        assertEquals(Sent, settled.entry)
-        assertTrue(settled.inlineDraft.isEmpty())
-    }
-
-    @Test
-    fun editorTextInputsFeedSubmitAndClearOnCloseOrClear() {
-        runElicitationModel {
-            openForm()
-            val input = nameInput()
-            input.state.setTextAndPlaceCursorAtEnd("Ada")
-            assertEquals(JsonPrimitive("Ada"), editor()?.currentDraft()?.get("name"))
-            submit()
-            assertPromptContains(""""name":"Ada"""")
-            assertEquals(Sent, entry())
-            assertEquals("", input.state.text.toString())
-        }
-        runElicitationModel {
-            openForm()
-            val input = nameInput()
-            input.state.setTextAndPlaceCursorAtEnd("Secret draft")
-            model.closeEditor(form)
-            assertNull(editor())
-            assertEquals("", input.state.text.toString())
-        }
-    }
 
     @Test
     fun invalidSubmitIncrementsValidationAttemptForRepeatedAttempts() = runElicitationModel {

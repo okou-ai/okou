@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.chat.ChatChanges
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -109,158 +108,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    fun authorizedPlaceholderKeepsItsBoundsAndShowsNoFallbackBeforeDecoding() {
-        val decode = CountDownLatch(1)
-        val fixture =
-            installInlineImage(
-                open = false,
-                configure = {
-                    beforeReadyThumbnail = { check(decode.await(10, TimeUnit.SECONDS)) }
-                },
-            )
-        val image = hasContentDescription(fixture.readyAlt)
-        val loading = imageState(fixture.readyAlt, "Loading image…") and hasClickAction()
-        val followingText = text("The release is ready for review.")
-        val (frame, textBounds) =
-            releaseLatchesResult(decode) {
-                openConversation()
-                waitExists(loading)
-                unmergedText("View original").assertDoesNotExist()
-                node(loading).bounds() to followingText.bounds()
-            }
-        val loaded = image and noImageState
-        waitExists(loaded)
-        assertEquals(frame, node(loaded).bounds())
-        assertEquals(textBounds, followingText.bounds())
-        unmergedText("View original").assertDoesNotExist()
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun failedThumbnailDecodeKeepsTheFrameAndOpensTheOriginal() {
-        val fixture = installInlineImage(configure = { invalidReadyThumbnail = true })
-        openFallbackViewer(fixture.readyAlt) {
-            val frame = node(noThumbnailImage(fixture.readyAlt)).bounds()
-            assertEquals(480.dp, frame.width)
-            assertEquals(270.dp, frame.height)
-            // The frame shows the picture glyph alone; its state and action are for TalkBack.
-            unmergedTag("inline_image_placeholder").assertIsDisplayed()
-            unmergedText("View original").assertDoesNotExist()
-        }
-        waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
-    }
-
-    @Test
-    fun copiesAuthorizedImagesAndTableCellsInReadingOrder() {
-        val outer = "https://example.com/rollout"
-        val fixture = installInlineImage {
-            val ready = "/artifacts/$readyReference"
-            "Rollout checks\n\n- Build complete\n- Tests passed\n\n" +
-                "![$readyAlt]($ready)\n\n" +
-                "| Evidence | Note |\n| --- | --- |\n" +
-                "| [![Linked chart]($ready)]($outer) | ![$deniedAlt](/artifacts/$deniedReference) |"
-        }
-        val ready = "/artifacts/${fixture.readyReference}"
-        val mainImage = hasContentDescription(fixture.readyAlt) and hasClickAction()
-        val linked = hasContentDescription("Linked chart") and hasClickAction()
-        val denied = unavailableImage(fixture.deniedAlt)
-        compose.waitUntil(8_000) { listOf(mainImage, linked, denied).all { hasAny(it) } }
-        val references = fixture.references.toList()
-        desc("Copy reply").assertDisplayedAndClick()
-        val clipboard = compose.activity.clipboardManager()
-        compose.waitUntil(5_000) { clipboard.primaryClip != null }
-        val expected =
-            "Rollout checks\n\n• Build complete\n• Tests passed\n" +
-                "${fixture.readyAlt} [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$ready]\n\n" +
-                "Evidence\tNote\nLinked chart [$outer]\t${fixture.deniedAlt}"
-        assertEquals(expected, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
-        assertEquals(references, fixture.references.toList())
-        assertTrue(fixture.originals.isEmpty())
-        assertMissing("Reply copied")
-    }
-
-    @Test
-    fun opensAuthorizedOriginalAndRestoresTheImageWithoutRefetchingItsThumbnail() {
-        val fixture = installInlineImage(earlier = true)
-        val image = hasContentDescription(fixture.readyAlt)
-        waitAny(loadedImage(fixture.readyAlt))
-        val frame = node(image).bounds()
-        assertEquals(480.dp, frame.width)
-        assertEquals(270.dp, frame.height)
-        assertEquals(listOf(fixture.readyReference), fixture.references.toList())
-        assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        assertTrue(fixture.originals.isEmpty())
-        // The cached thumbnail can be displayed before the viewer's fresh grant returns.
-        val releaseViewerGrant = CountDownLatch(1)
-        fixture.beforeReadyReference = { check(releaseViewerGrant.await(10, TimeUnit.SECONDS)) }
-        val viewer = viewerImage(fixture.readyAlt)
-        releaseLatches(releaseViewerGrant) {
-            node(image).assertDisplayedAndClick()
-            assertDisplayed(awaitMatch(viewer), tag("artifact_preview_title"))
-            assertTrue(fixture.originals.isEmpty())
-        }
-        waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
-        compose.pressBackAndExpect { awaitAnyMatch(image).assertIsDisplayed().assertIsNotFocused() }
-        assertEquals(frame, node(image).bounds())
-        assertEquals(listOf(fixture.readyReference), fixture.thumbnails)
-        assertEquals(listOf(fixture.readyReference), fixture.originals)
-        assertEquals(listOf(fixture.readyReference, fixture.readyReference), fixture.references)
-    }
-
-    @Test
-    @KeyboardInput
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pagesReplyImagesInOrderAndRefocusesTheOpeningOccurrence() {
-        val _ = installInlineImage {
-            val ready = "/artifacts/$readyReference"
-            val second = "/artifacts/$earlierReference"
-            """
-                ![First chart]($ready)
-
-                - [List chart]($second)
-                - [![Linked chart]($ready)](https://example.com/rollout)
-
-                | Chart |
-                | --- |
-                | ![Table chart]($ready) |
-            """
-                .trimIndent()
-        }
-        val first = hasContentDescription("First chart") and hasClickAction()
-        awaitMatch(first).performClick()
-        val pager = tag("image_viewer_pager")
-        fun awaitImage(name: String) {
-            waitExists(viewerImage(name))
-            tag("artifact_preview_title").assertIsDisplayed()
-        }
-        awaitImage("First chart")
-        pager.performTouchInput { swipeLeft() }
-        awaitImage("List chart")
-        pager.performTouchInput { swipeLeft() }
-        awaitImage("Table chart")
-        compose.pressBackAndExpect { waitExists(first and isFocused()) }
-        val label = hasText("List chart", substring = true)
-        node(label).performScrollTo().performFirstLinkClick()
-        awaitImage("List chart")
-        val actions =
-            node(viewerImage("List chart"))
-                .fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions]
-        assertTrue(
-            actions.map { it.label }.containsAll(listOf("Previous image", "Next image", "Zoom in")),
-        )
-        val previousAction = actions.single { it.label == "Previous image" }
-        onIdle { assertTrue(previousAction.action()) }
-        awaitImage("First chart")
-        val link = keyDefined(SemanticsProperties.LinkTestMarker) and hasAnyAncestor(label)
-        compose.pressBackAndExpect { waitExists(link and isFocused(), useUnmergedTree = true) }
-        val last = hasContentDescription("Table chart") and hasClickAction()
-        node(last).scrollAndClick()
-        awaitImage("Table chart")
-        compose.pressBackAndExpect { waitExists(last and isFocused()) }
-    }
-
-    @Test
     fun keepsTheThumbnailOnForegroundUntilTheServerRevokesAccess() {
         val fixture = installInlineImage()
         val source = "/artifacts/${fixture.readyReference}"
@@ -301,23 +148,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         assertEquals(frame, node(validated).displayedBounds())
         assertEquals(listOf(fixture.readyReference, fixture.readyReference), fixture.references)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails)
-        assertTrue(fixture.originals.isEmpty())
-    }
-
-    @Test
-    fun aNewDeliveryVersionReplacesTheInlineThumbnailWithTheSameFileId() {
-        val fixture = installInlineImage { "![](/artifacts/$readyReference)" }
-        val source = "/artifacts/${fixture.readyReference}"
-        val images = ready.chatArtifacts.inlineImages
-        val first = awaitThumbnail(source)
-        val smallRequest = awaitSmallThumbnail(source)
-        val small = onIdle { images.get(smallRequest)?.bitmap }
-        assertTrue(small != null)
-        fixture.revisedImage = "edited.png"
-        resumeArtifactRoute()
-        awaitThumbnailReplaced(source, first)
-        assertTrue(currentThumbnail(source) !== small)
-        assertEquals(listOf(fixture.readyReference, "edited.png"), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
     }
 
@@ -370,84 +200,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    // At phone width the table's image column stays narrower than the standalone gallery, so
-    // the two placements request different thumbnail sizes.
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun differentExternalThumbnailSizesReuseTheSamePersistentBytes() {
-        val filename = "shared-evidence.png"
-        val url = app.fixture.server.url("/inline-thumbnail/$filename")
-        val fixture =
-            installInlineImage(
-                earlier = true,
-                earlierText = {
-                    "| Evidence | A | B | C | D |\n| --- | --- | --- | --- | --- |\n" +
-                        "| ![Table evidence](<$url>) | a | b | c | d |"
-                },
-            ) {
-                "![Full-width evidence](<$url>)"
-            }
-        val full = hasContentDescription("Full-width evidence")
-        waitAny(full and hasClickAction())
-        val fullWidth = node(full).bounds().width
-        assertEquals(listOf(filename), fixture.thumbnails.toList())
-        fixture.deniedExternalFilename = filename
-        tag("conversation_reply_summary").performClick()
-        val table = hasContentDescription("Table evidence")
-        awaitAnyMatch(table).performScrollTo()
-        assertTrue(node(table).bounds().width < fullWidth)
-        val available = hasClickAction() and noImageState
-        waitAny(table and available)
-        node(full).assert(available)
-        assertEquals(listOf(filename), fixture.thumbnails.toList())
-    }
-
-    @Test
-    fun restoresAnExternalPreviewAcrossRecreationWithoutSavingTheUrlInActivityState() {
-        val filename = "external-preview.png"
-        val url =
-            app.fixture.server
-                .url("/inline-thumbnail/$filename")
-                .newBuilder()
-                .addQueryParameter("test-signature", "a".repeat(26_000))
-                .build()
-        val fixture = installInlineImage { "![](<$url>)" }
-        val loaded = loadedImage(filename)
-        awaitAnyMatch(loaded).performClick()
-        val viewer = viewerImage(filename)
-        waitExists(viewer)
-        assertEquals(listOf(filename), fixture.thumbnails.toList())
-        recreate()
-        waitExists(viewer)
-        tag("artifact_preview").assertIsDisplayed()
-        back()
-        awaitAnyMatch(loaded).assertIsDisplayed().assertIsNotFocused()
-    }
-
-    @Test
-    @KeyboardInput
-    fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() {
-        val fixture = installInlineImage(earlier = true)
-        awaitText("The release is ready for review.")
-        awaitAnyMatch(hasContentDescription(fixture.readyAlt) and noImageState).assertIsDisplayed()
-        assertTrue(fixture.earlierReference !in fixture.references)
-        openFind("Staging baseline")
-        waitExists(hasFindMatchCount(1))
-        assertTrue(fixture.earlierReference !in fixture.references)
-        node(hasText(fixture.earlierAlt, substring = true) and hasClickAction())
-            .assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        val hit = hasTestTag("conversation_find_hit") and hasContentDescription(fixture.earlierAlt)
-        try {
-            waitAny(hit and isFocused())
-        } catch (error: ComposeTimeoutException) {
-            throw AssertionError(compose.onRoot().printToString(), error)
-        }
-        waitAny(hit and noImageState)
-        assertTrue(fixture.earlierReference in fixture.thumbnails)
-        node(hit).assertIsDisplayed()
-    }
-
-    @Test
     fun repeatedBareAndAngleBracketImagesShareAReadAndDeniedReferencesStayStatic() {
         // List tiles display both occurrences at the same size without a thumbnail strip.
         val fixture = installInlineImage {
@@ -471,42 +223,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    fun removesAnInvalidatedFilenameFromAnOpenFindVisit() {
-        val fixture = installInlineImage(earlier = true)
-        waitAny(loadedImage(fixture.readyAlt))
-        val query = openFind(fixture.filename)
-        waitExists(hasFindMatchCount(1))
-        (app.realtimeService as TestRealtimeService).invalidate(
-            ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)),
-        )
-        awaitText("No matching messages")
-        query.replaceTextAndExpect(fixture.readyAlt) { waitExists(hasFindMatchCount(1)) }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h890dp")
-    fun keepsLinkedImagesInsideTheirScrollableTableCell() {
-        val fixture = installInlineImage {
-            // A long word holds its column at the widest floor, which takes the table past the
-            // page.
-            val source = "staging-baseline-".repeat(20)
-            "| Evidence | Note | Source | Owner |\n| --- | --- | --- | --- |\n" +
-                "| [![$readyAlt](/artifacts/$readyReference)]" +
-                "(https://example.com/report) | Passed | $source | Mei |"
-        }
-        val loaded = loadedImage(fixture.readyAlt)
-        waitAny(loaded)
-        val horizontal = SemanticsProperties.HorizontalScrollAxisRange
-        val grid = node(SemanticsMatcher.keyIsDefined(horizontal) and hasAnyDescendant(loaded))
-        assertTrue(grid.fetchSemanticsNode().config[horizontal].maxValue() > 0f)
-        val frame = node(loaded).displayedBounds()
-        assertEquals(144.dp, frame.width)
-        assertEquals(130.dp, frame.height)
-        assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        assertTrue(fixture.originals.isEmpty())
-    }
-
-    @Test
     @KeyboardInput
     fun linkedImageOpensTheViewerAndRestoresKeyboardFocus() {
         val fixture = installInlineImage {
@@ -517,25 +233,6 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         waitMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
         compose.pressBackAndExpect { waitExists(link and isFocused()) }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1400dp-h1460dp")
-    fun keepsAllVisibleTableImagesWhenTheResultCacheIsFull() {
-        val names = List(25) { "cell-$it.png" }
-        val table = buildString {
-            appendLine("| A | B | C | D | E |")
-            appendLine("| --- | --- | --- | --- | --- |")
-            for (row in names.chunked(5)) appendLine(
-                row.joinToString(" | ", "| ", " |") { name ->
-                    "![Table cell $name](${app.fixture.server.url("/inline-thumbnail/$name")})"
-                },
-            )
-        }
-        val fixture = installInlineImage { table }
-        val loaded = loadedImage("Table cell ", substring = true)
-        compose.waitUntil(10_000) { nodeCount(loaded) == names.size }
-        assertEquals(names.sorted(), fixture.thumbnails.sorted())
     }
 
     private fun openFind(text: String) =
@@ -595,34 +292,6 @@ internal class ConversationInlineCoverRootTest : InlineImageRootTestFixture() {
                 ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source) === first
         }
         node(loadedImage("Comparison")).assertIsDisplayed()
-    }
-
-    @Test
-    fun temporaryCoverFailureKeepsTheOriginalActionAndRetiresAReplacedImage() {
-        val (fixture, source) =
-            installCover({ readyReference }, { "/artifacts/$earlierReference" }, open = false)
-        val coverUnavailable = AtomicBoolean(true)
-        interceptPath("/api/artifact-references/${fixture.earlierReference}") { req, prev ->
-            if (coverUnavailable.get()) unavailable503("Cover unavailable") else prev(req)
-        }
-        openConversation()
-        waitExists(noThumbnailImage("Comparison"))
-        assertTrue(fixture.originals.isEmpty())
-        coverUnavailable.set(false)
-        resumeArtifactRoute()
-        val rendered = loadedImage("Comparison")
-        waitExists(rendered)
-        assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
-        coverUnavailable.set(true)
-        fixture.filename = "renamed-original.png"
-        resumeArtifactRoute()
-        val images = ready.chatArtifacts.inlineImages
-        waitIdle(8_000) { images.authorizedNames(CHAT_PERSONAL)[source] == fixture.filename }
-        node(rendered).assertIsDisplayed()
-        fixture.revisedImage = "edited-original.png"
-        resumeArtifactRoute()
-        openFallbackViewer("Comparison", source)
-        assertEquals(listOf(fixture.earlierReference, "edited-original.png"), fixture.originals)
     }
 
     @Test

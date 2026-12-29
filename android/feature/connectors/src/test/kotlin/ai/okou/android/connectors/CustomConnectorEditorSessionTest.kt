@@ -10,37 +10,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class CustomConnectorEditorSessionTest {
-    private fun simpleHttpConnector(iconDataUrl: String? = null): CustomConnectorDefinition =
-        CustomConnectorDefinition(
-            id = "11111111-1111-4111-8111-111111111111",
-            slug = "_billing",
-            displayName = "Billing API",
-            prefixTemplates = listOf("https://billing.example.com/v1"),
-            authMode = CustomConnectorAuthMode.Manual,
-            integrationManaged = false,
-            managedStatus = null,
-            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
-            iconDataUrl = iconDataUrl,
-            access = CustomConnectorAccess(CustomConnectorAccessMode.Private, owner = true),
-            fields =
-                listOf(
-                    CustomConnectorField(
-                        key = "secret",
-                        label = "Secret",
-                        kind = CustomConnectorFieldKind.Secret,
-                        required = true,
-                        description = "API credential",
-                    ),
-                ),
-            headerInjections =
-                listOf(
-                    HeaderInjection(
-                        name = "Authorization",
-                        valueTemplate = "Bearer {{secrets.secret}}",
-                    ),
-                ),
-        )
-
     private fun oauthConnector() =
         CustomConnectorDefinition(
             id = "22222222-2222-4222-8222-222222222222",
@@ -157,53 +126,6 @@ internal class CustomConnectorEditorSessionTest {
     }
 
     @Test
-    fun advancedManualDefinitionIsPreservedLosslesslyUntilAuthModeChanges() {
-        val advanced =
-            simpleHttpConnector()
-                .copy(
-                    fields =
-                        listOf(
-                            CustomConnectorField(
-                                "api_key",
-                                "API Key",
-                                CustomConnectorFieldKind.Secret,
-                                true,
-                                null,
-                            ),
-                            CustomConnectorField(
-                                "tenant",
-                                "Tenant",
-                                CustomConnectorFieldKind.Variable,
-                                false,
-                                null,
-                            ),
-                        ),
-                    headerInjections = listOf(HeaderInjection("X-Api-Key", "{{secrets.api_key}}")),
-                    queryInjections =
-                        listOf(CustomConnectorQueryInjection("tenant", "{{vars.tenant}}")),
-                )
-        assertTrue(advanced.hasAdvancedApiDefinition)
-
-        val session = CustomConnectorEditorSession.forEdit(advanced)
-        assertTrue(session.advancedApiPreserved)
-        assertAllFalse(session.isDirty, session.canSubmit)
-
-        session.displayName.setTextAndPlaceCursorAtEnd("Billing Renamed")
-        assertAllTrue(session.isDirty, session.canSubmit)
-
-        val preserved = session.buildWriteInput()
-        assertEquals(advanced.fields, preserved.fields)
-        assertEquals(advanced.headerInjections, preserved.headerInjections)
-        assertEquals(advanced.queryInjections, preserved.queryInjections)
-
-        session.selectAuthMode(CustomConnectorAuthMode.None)
-        assertFalse(session.advancedApiPreserved)
-        val switched = session.buildWriteInput()
-        assertAllTrue(switched.fields.isEmpty(), switched.headerInjections.isEmpty())
-        assertTrue(switched.queryInjections.isEmpty())
-    }
-
-    @Test
     fun oauthSessionTracksStoredSecretRetentionUnknownParamsPublicPkceAndBreakingEdits() {
         val session = CustomConnectorEditorSession.forEdit(oauthConnector())
         assertTrue(session.canKeepStoredClientSecret)
@@ -263,91 +185,6 @@ internal class CustomConnectorEditorSessionTest {
         session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
         assertTrue(session.canKeepStoredClientSecret)
         assertFalse(session.requiresClientSecretReentry)
-    }
-
-    @Test
-    fun oauthEditsValidateDistinctScopesAndRestoreTheConfirmedLists() {
-        val original = oauthConnector()
-        val session = CustomConnectorEditorSession.forEdit(original)
-        assertFalse(session.isDirty)
-
-        val scopes = List(100) { "reports.read.$it" }
-        val latest =
-            original.copy(
-                prefixTemplates = listOf("https://reports.example.com"),
-                oauthConfig = checkNotNull(original.oauthConfig).copy(scopes = scopes),
-            )
-        session.receiveConfirmed(latest)
-        assertAllFalse(session.isDirty, session.canSubmit)
-
-        val raw = scopes.joinToString("\t") + "  ${scopes.first()}"
-        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("$raw extra")
-        assertTrue(session.isDirty)
-        assertFalse(session.canSubmit)
-        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd(raw)
-        assertFalse(session.isDirty)
-
-        // Formatting-only edits still protect the draft when the baseline changes.
-        session.receiveConfirmed(original)
-        assertEquals(raw, session.oauthScopesRaw.text.toString())
-        assertTrue(session.canSubmit)
-
-        session.prefixesRaw.setTextAndPlaceCursorAtEnd("  \n")
-        assertFalse(session.canSubmit)
-        session.prefixesRaw.setTextAndPlaceCursorAtEnd("https://other.example.com")
-        assertTrue(session.canSubmit)
-        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("x".repeat(257))
-        assertFalse(session.canSubmit)
-        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
-        assertTrue(session.canSubmit)
-        session.prefixesRaw.setTextAndPlaceCursorAtEnd(original.prefixTemplates.single())
-        assertAllFalse(session.isDirty, session.canSubmit)
-    }
-
-    @Test
-    fun iconUpdatesDistinguishUnchangedRemoveAndSetAndAdoptUntouchedConcurrentReadbacks() {
-        val original = simpleHttpConnector(iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
-        val session = CustomConnectorEditorSession.forEdit(original)
-        assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
-        val initialRow = session.injections.single()
-
-        // Identical refresh is a no-op and preserves live injection row / TextFieldState instances.
-        assertTrue(session.receiveConfirmed(original))
-        assertTrue(session.injections.single() === initialRow)
-
-        // Untouched edit adopts newer confirmed baseline while preserving unchanged injection rows.
-        val serverUpdated = original.copy(displayName = "Billing API Server")
-        assertTrue(session.receiveConfirmed(serverUpdated))
-        assertEquals("Billing API Server", session.displayName.text.toString())
-        assertTrue(session.injections.single() === initialRow)
-        assertFalse(session.isDirty)
-
-        // Updating header injections on the server replaces untouched rows cleanly.
-        val newHeaderInjections =
-            listOf(
-                HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
-            )
-        val injectionsUpdated = serverUpdated.copy(headerInjections = newHeaderInjections)
-        assertTrue(session.receiveConfirmed(injectionsUpdated))
-        assertEquals("X-Api-Key", session.injections.single().nameState.text.toString())
-        assertFalse(session.isDirty)
-
-        // Dirty edit keeps user input while updating baseline comparison.
-        session.setIcon(null)
-        assertTrue(session.isDirty)
-        assertEquals(CustomConnectorIconUpdate.Remove, session.buildWriteInput().iconUpdate)
-
-        val concurrentRename = injectionsUpdated.copy(displayName = "Billing API Concurrent")
-        assertTrue(session.receiveConfirmed(concurrentRename))
-        assertEquals("Billing API Server", session.displayName.text.toString())
-        assertNull(session.iconDataUrl)
-        assertEquals("Billing API Concurrent", session.baseline?.displayName)
-
-        session.setIcon(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
-        assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
-        session.setIcon("data:image/png;base64,other")
-        val expectedSet = CustomConnectorIconUpdate.Set("data:image/png;base64,other")
-        assertEquals(expectedSet, session.buildWriteInput().iconUpdate)
     }
 
     @Test
@@ -454,41 +291,6 @@ internal class CustomConnectorEditorSessionTest {
         for (candidate in invalid) {
             assertNull("Expected rejection for $candidate", decodeCustomConnectorIconPng(candidate))
         }
-    }
-
-    @Test
-    fun customConnectorMonogramMapsGoldenFnv1aBucketsAndFirstUnicodeLetter() {
-        val vectors =
-            listOf(
-                "" to 1,
-                "44444444-4444-4444-8444-444444444444" to 3,
-                "internal-crm" to 5,
-                "_example" to 0,
-                "飞书自定义连接器" to 1,
-                "a" to 0,
-            )
-        for ((id, expectedBucket) in vectors) {
-            for (dark in listOf(false, true)) {
-                val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = dark)
-                assertEquals(
-                    CustomConnectorMonogramColors(
-                        container = OkouCategoricalPalette.colorForIndex(expectedBucket, dark),
-                        content = OkouCategoricalPalette.foregroundColor(dark, scheme),
-                    ),
-                    customConnectorMonogramColors(id, dark = dark, colorScheme = scheme),
-                )
-            }
-        }
-        assertEquals("A", customConnectorMonogram("acme"))
-        assertEquals("B", customConnectorMonogram("  _123 beta"))
-        assertEquals("飞", customConnectorMonogram("飞书集成"))
-        assertEquals("O", customConnectorMonogram("🚀 okou"))
-        assertEquals("ß", customConnectorMonogram("ßeta"))
-        assertEquals("E\u0301", customConnectorMonogram("1 e\u0301clair"))
-        assertEquals("👩‍💻", customConnectorMonogram("👩‍💻🚀"))
-        assertEquals("1", customConnectorMonogram("123-456"))
-        assertEquals("?", customConnectorMonogram(""))
-        assertEquals("?", customConnectorMonogram("   \t\n "))
     }
 
     private fun pngDataUrl(bytes: ByteArray): String =

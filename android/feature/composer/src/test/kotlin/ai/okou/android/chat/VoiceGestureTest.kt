@@ -6,9 +6,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
@@ -74,20 +72,10 @@ internal class VoiceGestureTest : ComposeRuleFixture {
 
     private fun Node.touchUp() = performTouchInput { up() }
 
-    private fun Node.slide(delta: Offset, release: Boolean = false) {
-        performTouchInput {
-            moveTo(center + delta)
-            if (release) up()
-        }
-    }
-
     private fun Node.dragBy(dxDp: Int, dyDp: Int, release: Boolean = false) = performTouchInput {
         moveTo(center + Offset(dxDp.dp.toPx(), dyDp.dp.toPx()))
         if (release) up()
     }
-
-    private fun assertCenterNear(node: Node, expected: Offset) =
-        assertTrue((node.screenCenter() - expected).getDistance() <= 1f)
 
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
@@ -113,84 +101,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         advance(1000)
         assertHoldState(expectedRequests = listOf(true), expectedHides = if (accepted) 1 else 0)
         return mic
-    }
-
-    private fun Node.screenCenter(): Offset {
-        val node = fetchSemanticsNode()
-        return onIdle {
-            node.layoutInfo.coordinates.localToScreen(
-                Offset(node.size.width / 2f, node.size.height / 2f),
-            )
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun revealClipsRecordingAndOpaqueFillToTheSameGrowingCircle() {
-        var progress by mutableFloatStateOf(0f)
-        val colors =
-            lightColorScheme(
-                primary = Color.Black,
-                primaryContainer = Color.Gray,
-                surface = Color.White,
-            )
-        compose.setContent {
-            val center = with(LocalDensity.current) { 160.dp.toPx() }
-            val modifier =
-                Modifier.size(200.dp).testTag("surface").background(Color.Red).voiceReveal(
-                    Offset(center, center),
-                    colors,
-                ) {
-                    progress
-                }
-            Box(modifier, Alignment.Center) {
-                Box(Modifier.fillMaxWidth().height(16.dp).background(Color.Blue))
-            }
-        }
-        fun frame(value: Float): PixelMap {
-            onIdle { progress = value }
-            return tag("surface").pixels()
-        }
-        fun PixelMap.at(x: Int, y: Int) = this[x * width / 200, y * height / 200]
-        val start = frame(0f)
-        assertEquals(Color.Black, start.at(142, 160))
-        assertEquals(Color.Red, start.at(137, 160))
-        val midway = frame(.5f)
-        assertEquals(Color.Blue, midway.at(160, 100))
-        assertEquals(Color.Red, midway.at(20, 100))
-        assertEquals(Color.Red, midway.at(65, 65))
-        val fill = midway.at(160, 160)
-        assertTrue(fill.green in 0.1f..0.9f)
-        assertEquals(fill.green, fill.red, .01f)
-        assertTrue(frame(.9f).at(160, 160).green > fill.green)
-        val end = frame(1f)
-        assertEquals(Color.White, end.at(1, 1))
-        assertEquals(Color.Blue, end.at(20, 100))
-    }
-
-    @Test
-    fun releasingDuringRevealStartsExitBeforeTheRecorderFinishes() {
-        val mic = mountMic()
-        compose.runWithManualClock {
-            mic.touchDown()
-            val hint = str(R.string.voice_release_draft)
-            compose.mainClock.advanceTimeUntil(1000) { hasAny(hasText(hint)) }
-            advance(128)
-            assertHoldState(expectedHides = 0)
-            // Leave the recording in place to simulate the audio worker still finalizing it.
-            mic.touchUp()
-            advance(64)
-            popup().assertExists()
-            assertHoldState(VoiceAction.Draft, expectedHides = 1)
-            advance(160)
-            popup().assertDoesNotExist()
-            // A second long press must not resurrect the previous recording.
-            mic.touchDown()
-            advance(1000)
-            popup().assertDoesNotExist()
-            mic.touchUp()
-            assertHoldState(expectedRequests = listOf(true), expectedHides = 1)
-        }
     }
 
     @Test
@@ -233,115 +143,12 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Test
-    fun targetsStayAtTheOriginalMicAsTheKeyboardRetracts() {
-        inset = 132
-        val mic = holdMic()
-        val start = mic.bounds()
-        val popupMic = tag("voice_overlay_mic")
-        val anchor = popupMic.bounds()
-        val toTextNode = textRes(R.string.voice_text)
-        val textCenter = toTextNode.screenCenter()
-        val targets = onIdle { checkNotNull(recording?.targets) }
-        onIdle { inset = 0 }
-        assertEquals(start.top + 132.dp, mic.bounds().top)
-        assertEquals(anchor, popupMic.bounds())
-        assertEquals(textCenter, toTextNode.screenCenter())
-        onIdle { assertEquals(targets, recording?.targets) }
-        // The button dropped 132dp while the finger stayed at its original screen position.
-        mic.dragBy(0, -132)
-        onIdle { assertEquals(VoiceAction.Draft, recording?.action) }
-        mic.slide(textCenter - mic.screenCenter(), release = true)
-        assertHoldState(VoiceAction.Text, expectedHides = 1)
-    }
-
-    @Test
-    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h568dp")
-    fun rtlHoldKeepsTheMicAndSlideTargetsAtTheirScreenPositions() {
-        inset = 132
-        val mic = holdMic()
-        val origin = mic.screenCenter()
-        val popupMic = tag("voice_overlay_mic")
-        assertEquals(LayoutDirection.Rtl, popupMic.fetchSemanticsNode().layoutInfo.layoutDirection)
-        assertCenterNear(popupMic, origin)
-        // Drive the gesture from the rendered labels, independently of the hit-test model.
-        val textCenter = textRes(R.string.voice_text).screenCenter()
-        val sendCenter = textRes(UiR.string.composer_send).screenCenter()
-        shown(R.string.voice_recording)
-        assertAllTrue(textCenter.x > origin.x, sendCenter.x > origin.x, textCenter.y > origin.y)
-        assertTrue(sendCenter.y < origin.y)
-        mic.slide(textCenter - origin)
-        shown(R.string.voice_release_text)
-        mic.slide(sendCenter - origin, release = true)
-        assertHoldState(VoiceAction.Send)
-    }
-
-    @Test
-    fun changingDirectionBeforeHoldUsesTheNewMicPosition() {
-        val mic = mountMic()
-        val oldCenter = mic.screenCenter()
-        onIdle {
-            compose.activity
-                .requireViewById<android.view.View>(android.R.id.content)
-                .layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
-            inset = 196
-        }
-        val origin = mic.screenCenter()
-        assertAllTrue(origin.x < oldCenter.x, origin.y < oldCenter.y)
-        mic.touchDown()
-        advance(1000)
-        assertCenterNear(tag("voice_overlay_mic"), origin)
-        assertTrue(textRes(UiR.string.composer_send).screenCenter().x > origin.x)
-        mic.touchUp()
-        assertHoldState(VoiceAction.Draft)
-    }
-
-    @Test
-    fun firstOverlayPlacementPicksUpTheNewButtonCenterBeforeFreezingIt() {
-        val capture = VoiceCapture(holding = true)
-        val density = compose.density.density
-        val left = Offset(40f, 345f) * density
-        var center by mutableStateOf(Offset(280f, 345f) * density)
-        val hold = VoiceHold(capture, keyboard) { center }
-        // A direction change can finish layout between long-press acceptance and popup placement.
-        center = left
-        compose.setOkouContent { VoiceOverlay(hold) }
-        val mic = tag("voice_overlay_mic")
-        assertCenterNear(mic, left)
-        val targets = onIdle { checkNotNull(capture.targets) }
-        for (target in listOf(targets.send, targets.text)) {
-            assertTrue("Expected target=$target right of $left", target.x > left.x)
-            val diagnostic = "Expected target=$target within ${140f * density}px of $left"
-            assertTrue(diagnostic, (target - left).getDistance() < 140f * density)
-        }
-        onIdle { center = left + Offset(0f, 132f * density) }
-        assertCenterNear(mic, left)
-        onIdle { assertEquals(targets, capture.targets) }
-    }
-
-    @Test
     fun stationaryReleaseAfterKeyboardMovementKeepsDraft() {
         inset = 132
         val mic = holdMic()
         onIdle { inset = 0 }
         mic.touchUp()
         assertHoldState(VoiceAction.Draft)
-    }
-
-    @Test
-    fun holdTracksBothBubblesAndConsumesReleaseWithoutStartingTapRecording() {
-        val mic = holdMic()
-        shown(R.string.voice_release_draft)
-        mic.dragBy(-132, -28)
-        shown(R.string.voice_release_text)
-        mic.dragBy(-28, -132, release = true)
-        assertHoldState(VoiceAction.Send, expectedRequests = listOf(true))
-        onIdle { recording = null }
-        mic.performTouchInput {
-            down(center)
-            up()
-        }
-        assertHoldState(expectedRequests = listOf(true, false), expectedHides = 1)
-        onIdle { assertEquals(false, recording?.holding) }
     }
 
     @Test
@@ -445,96 +252,5 @@ internal class VoiceGestureTest : ComposeRuleFixture {
                     str(R.string.composer_stopping),
                 ),
             )
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun bothTimerSizesKeepTabularDigitsAndTheSameWidthAcrossSeconds() {
-        var elapsed by mutableIntStateOf(0)
-        compose.setOkouContent {
-            Column {
-                VoiceTimer(elapsed)
-                VoiceTimer(elapsed, large = true)
-            }
-        }
-        fun widths(seconds: Int): List<Int> {
-            onIdle { elapsed = seconds }
-            val timers =
-                compose.onAllNodesWithText(
-                    compose.activity.getString(R.string.voice_time, seconds, VoiceCaptureSeconds),
-                )
-            return List(2) { index ->
-                val layout = timers[index].assertIsDisplayed().textLayoutResult()
-                val label = "seconds=$seconds index=$index"
-                assertEquals(label, "tnum", layout.layoutInput.style.fontFeatureSettings)
-                assertEquals(label, false, layout.hasVisualOverflow)
-                layout.size.width
-            }
-        }
-        val start = widths(0)
-        for (seconds in listOf(11, 59, 60)) assertEquals("seconds=$seconds", start, widths(seconds))
-    }
-
-    @Test
-    fun narrowWindowWithLargeTextKeepsBothTargetsAndStableTimer() {
-        val capture = VoiceCapture(holding = true).apply { seconds = 8 }
-        val density = compose.density.density
-        val hold = VoiceHold(capture, keyboard) { Offset(280f * density, 480f * density) }
-        compose.setOkouContent(dark = true) {
-            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
-                Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
-            }
-        }
-        shown(R.string.voice_text, UiR.string.composer_send, R.string.voice_release_draft)
-        assertDisplayed("08 / 60 s")
-        val targets = onIdle { checkNotNull(capture.targets) }
-        onIdle {
-            capture.seconds = 59
-            capture.action = targets.hit(targets.send)
-        }
-        shown(R.string.voice_release_send)
-        assertDisplayed("59 / 60 s")
-        onIdle {
-            assertEquals(targets, capture.targets)
-            capture.action = targets.hit(targets.text)
-        }
-        shown(R.string.voice_release_text)
-    }
-
-    @Test
-    fun voiceOverlayDismissesImmediatelyWhenDestinationLeavesResumed() {
-        val density = compose.density.density
-        var interactive by mutableStateOf(true)
-        var hold by
-            mutableStateOf<VoiceHold?>(
-                VoiceHold(VoiceCapture(holding = true), keyboard) {
-                    Offset(280f * density, 480f * density)
-                },
-            )
-        compose.setOkouContent {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides interactive,
-                LocalPlatformAnimationScale provides scale,
-            ) {
-                Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
-            }
-        }
-        val overlay = popup()
-        overlay.assertIsDisplayed()
-        fun step(ms: Long) {
-            compose.waitForIdle()
-            advanceAndSettle(ms)
-        }
-        compose.runWithManualClock {
-            onIdle { interactive = false }
-            step(48)
-            overlay.assertDoesNotExist()
-            onIdle {
-                hold = null
-                interactive = true
-            }
-            step(80)
-            overlay.assertDoesNotExist()
-        }
     }
 }

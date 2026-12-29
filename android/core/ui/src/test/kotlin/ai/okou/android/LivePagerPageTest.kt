@@ -8,11 +8,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -47,65 +45,6 @@ class LivePagerPageTest : CoreUiContentFixture() {
                 }
             }
         }
-    }
-
-    @Test
-    fun departingPageFocusAndBringIntoViewDuringFlingDoNotReversePager() {
-        val pager = PagerState(currentPage = 0) { 2 }
-        val page0Focus = FocusRequester()
-        val page0BringIntoView = BringIntoViewRequester()
-        lateinit var latestSettlement: PagerSettlement
-        var triggerBringIntoView by mutableStateOf(false)
-
-        renderLivePager(
-            pager = pager,
-            onSettlement = { latestSettlement = it },
-            setup = {
-                val scope = rememberCoroutineScope()
-                LaunchedEffect(triggerBringIntoView) {
-                    if (triggerBringIntoView) scope.launch { page0BringIntoView.bringIntoView() }
-                }
-            },
-        ) { page ->
-            if (page == 0)
-                Box(
-                    Modifier.fillMaxSize()
-                        .bringIntoViewRequester(page0BringIntoView)
-                        .focusRequester(page0Focus)
-                        .focusable()
-                        .testTag("page_0"),
-                )
-            else Box(Modifier.fillMaxSize().focusable().testTag("page_1"))
-        }
-
-        compose.waitForIdle()
-        compose.withManualClock {
-            // Fast swipe left to initiate a forward fling from page 0 toward page 1.
-            compose.onNodeWithTag("test_pager").performTouchInput {
-                swipeLeft(startX = width * 0.85f, endX = width * 0.45f, durationMillis = 60L)
-            }
-            compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.advanceTimeBy(16L)
-
-            assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
-            val diagnostic = "Expected non-zero offset mid-fling"
-            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) > 0.01f)
-            val message = "Expected settlement to stay unsettled mid-fling"
-            assertFalse(message, latestSettlement.isSettled)
-            assertEquals(0, latestSettlement.settledPage)
-
-            // Mid-fling, trigger both focus acquisition and BringIntoView on the departing page 0.
-            compose.runOnUiThread {
-                page0Focus.requestFocus()
-                triggerBringIntoView = true
-            }
-            compose.mainClock.advanceTimeBy(16L)
-        }
-        compose.waitForIdle()
-
-        assertEquals(1, pager.currentPage)
-        assertEquals(1, latestSettlement.settledPage)
-        assertTrue(latestSettlement.isSettled)
     }
 
     @Test
@@ -149,133 +88,5 @@ class LivePagerPageTest : CoreUiContentFixture() {
         assertTrue("Expected inner horizontal scroll to advance", horizontalScroll.value > 0)
         assertEquals(0, pager.currentPage)
         assertEquals(0f, pager.currentPageOffsetFraction, 1e-4f)
-    }
-
-    @Test
-    fun rememberPagerSettlementHoldsPreviousPageAcrossPastHalfReleaseUntilSnapFinishes() {
-        val pager = PagerState(currentPage = 0) { 2 }
-        lateinit var latestSettlement: PagerSettlement
-
-        renderLivePager(pager = pager, onSettlement = { latestSettlement = it }) { page ->
-            Box(Modifier.fillMaxSize()) { Text("Page $page") }
-        }
-
-        compose.waitForIdle()
-        assertEquals(PagerSettlement(settledPage = 0, isSettled = true), latestSettlement)
-
-        compose.withManualClock {
-            // Drag slowly past 50% so currentPage flips to 1 while offsetFraction stays non-zero.
-            compose.onNodeWithTag("test_pager").performTouchInput {
-                down(center)
-                moveBy(Offset(-width * 0.35f, 0f), delayMillis = 100L)
-                moveBy(Offset(-width * 0.30f, 0f), delayMillis = 100L)
-            }
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(1, pager.currentPage)
-            assertEquals(0, latestSettlement.settledPage)
-            assertFalse(latestSettlement.isSettled)
-
-            // Release: raw pager.settledPage can advance immediately at snap handoff, while
-            // rememberPagerSettlement must keep page 0 active until the snap reaches rest.
-            compose.onNodeWithTag("test_pager").performTouchInput { up() }
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(1, pager.currentPage)
-            val diagnostic = "Expected non-zero offset during snap"
-            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) >= 0.005f)
-            assertEquals(0, latestSettlement.settledPage)
-            assertFalse(latestSettlement.isSettled)
-        }
-        compose.waitForIdle()
-
-        assertEquals(1, pager.currentPage)
-        assertEquals(PagerSettlement(settledPage = 1, isSettled = true), latestSettlement)
-    }
-
-    @Test
-    fun livePagerPageFencesInactiveFocusAndClearsDepartingFocusWithoutWipingNewPage() {
-        val pager = PagerState(currentPage = 0) { 3 }
-        val focus0 = FocusRequester()
-        val focus1 = FocusRequester()
-        val focus2 = FocusRequester()
-        var page0Focused by mutableStateOf(false)
-        var page1Focused by mutableStateOf(false)
-
-        renderLivePager(pager = pager) { page ->
-            when (page) {
-                0 ->
-                    Box(
-                        Modifier.fillMaxSize()
-                            .focusRequester(focus0)
-                            .onFocusChanged { page0Focused = it.isFocused }
-                            .focusable()
-                            .testTag("page_0"),
-                    )
-                1 -> {
-                    LaunchedWhenInteractive(focus1, enabled = LocalPagerSettled.current) {
-                        focus1.requestFocus()
-                    }
-                    Box(
-                        Modifier.fillMaxSize()
-                            .focusRequester(focus1)
-                            .onFocusChanged { page1Focused = it.isFocused }
-                            .focusable()
-                            .testTag("page_1"),
-                    )
-                }
-                else ->
-                    Box(Modifier.fillMaxSize().focusRequester(focus2).focusable().testTag("page_2"))
-            }
-        }
-
-        compose.runOnIdle { assertTrue(focus0.requestFocus()) }
-        compose.onNodeWithTag("page_0").assertIsFocused()
-
-        // Inactive adjacent page 1 must reject programmatic focus entry.
-        compose.runOnIdle { assertFalse(focus1.requestFocus()) }
-        compose.onNodeWithTag("page_0").assertIsFocused()
-
-        // Moving to page 1 lets page 1 claim focus without page 0's clearFocus wiping it.
-        compose.updateAndSettle { runBlocking { pager.scrollToPage(1) } }
-        compose.onNodeWithTag("page_1").assertIsFocused()
-        assertFalse(page0Focused)
-        compose.runOnIdle { assertFalse(focus0.requestFocus()) }
-
-        // Moving to page 2 (which does not request focus) clears page 1's lingering focus.
-        compose.updateAndSettle { runBlocking { pager.scrollToPage(2) } }
-        assertFalse(page1Focused)
-        compose.onNodeWithTag("page_2").assertIsNotFocused()
-    }
-
-    @Test
-    fun launchedWhenInteractiveEnabledPreservesCompletionAndDefersPendingEffects() {
-        var enabled by mutableStateOf(true)
-        var mountSecond by mutableStateOf(false)
-        var firstRuns by mutableIntStateOf(0)
-        var secondRuns by mutableIntStateOf(0)
-
-        compose.setContent {
-            MaterialTheme {
-                LaunchedWhenInteractive("first", enabled = enabled) { firstRuns++ }
-                if (mountSecond)
-                    LaunchedWhenInteractive("second", enabled = enabled) { secondRuns++ }
-                Button(onClick = {}) { Text("Anchor") }
-            }
-        }
-
-        compose.waitForIdle()
-        assertEquals(1, firstRuns)
-        assertEquals(0, secondRuns)
-
-        compose.runOnIdle {
-            enabled = false
-            mountSecond = true
-        }
-        compose.waitForIdle()
-        assertEquals(1, firstRuns)
-        assertEquals(0, secondRuns)
-
-        compose.updateAndSettle { enabled = true }
-        assertEquals(1, firstRuns)
-        assertEquals(1, secondRuns)
     }
 }

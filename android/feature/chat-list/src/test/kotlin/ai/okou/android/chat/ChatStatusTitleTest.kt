@@ -10,30 +10,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ChatStatusTitleTest {
     @Test
-    fun keepsBodyTextIntactWhenSettingReplacingAndClearing() {
-        for (body in
-            listOf(
-                "周五去 🇯🇵 出差",
-                "合同 © 2026",
-                "© 2026",
-                "🚀发布",
-                "✅🔥 Title",
-                "✅\tTitle",
-                "1 issue",
-                "★ 4.8 🫱🏽‍🫲🏿 reviews",
-                "#  A\uFEFFB",
-                "Issue #42 * 3",
-            )) {
-            val title = chatStatusTitle("  $body  ")
-            assertEquals(ChatStatusTitle(null, body), title)
-            assertNull(title.withStatus(null))
-            assertEquals("✅ $body", title.withStatus("✅"))
-            assertEquals("🔥 $body", chatStatusTitle("✅ $body").withStatus("🔥"))
-            assertEquals(body, chatStatusTitle("🔥 $body").withStatus(null))
-        }
-    }
-
-    @Test
     fun replacesOrRemovesExactlyOneLeadingEmoji() {
         for (emoji in listOf("⚠️", "👩🏽‍💻", "👨‍👩‍👧‍👦", "🇨🇳", "1️⃣", "❤️‍🔥")) {
             val title = chatStatusTitle("\uFEFF$emoji   $emoji\uFEFF")

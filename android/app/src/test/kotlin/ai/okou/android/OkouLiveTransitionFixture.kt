@@ -28,11 +28,6 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         compose.activity.navigationEventDispatcher.addInput(input)
     }
 
-    protected fun advanceFrameAndIdle(extraMillis: Long = 0L) {
-        nextFrameAndSettle()
-        if (extraMillis > 0L) advanceAndSettle(extraMillis)
-    }
-
     protected fun drag(progress: Float = 0.72f) = updateAndSettle {
         input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
         val event = NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT)
@@ -40,8 +35,6 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
     }
 
     protected fun commitBack() = updateAndSettle { input.backCompleted() }
-
-    protected fun cancelBack() = updateAndSettle { input.backCancelled() }
 
     protected fun renderStaticLayer(
         label: String,
@@ -101,11 +94,6 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         }
     }
 
-    protected fun renderUnderlay(
-        detailModifier: Modifier = Modifier,
-        underlay: @Composable () -> Unit,
-    ) = renderNav(detailModifier = detailModifier, home = underlay)
-
     protected fun confirmedChat(id: String, title: String, date: String) =
         testConfirmedChat(id, title, sortAt = date, muted = null)
 
@@ -131,55 +119,4 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         }
 
     protected fun awaitJobs(jobs: List<Job>) = waitMainIdle(5_000) { jobs.all(Job::isCompleted) }
-
-    protected fun withChatCache(block: (ChatCacheStore.Lease) -> Unit) {
-        val storage =
-            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
-        runWithCleanups({ runBlocking { withTimeout(5_000) { storage.close() } } }) {
-            storage.open(testIdentity) { true }.use(block)
-        }
-    }
-
-    protected fun withConversationHistory(
-        service: ConversationHistoryService,
-        block: (ConversationHistoryModel) -> Unit,
-    ) = withChatCache { lease ->
-        val job = Job()
-        runWithCleanups({ job.cancel() }, { awaitJobs(listOf(job)) }) {
-            val history =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    CoroutineScope(job + Dispatchers.Main.immediate),
-                    { true },
-                    { throw AssertionError(it) },
-                    {},
-                    Dispatchers.IO,
-                )
-            runWithCleanups(
-                { compose.activityRule.scenario.close() },
-                { compose.runOnUiThread { history.close() } },
-            ) {
-                val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
-                compose.runOnUiThread { history.open(chat) }
-                block(history)
-            }
-        }
-    }
-}
-
-internal fun ViewModelStore.testMailCards(
-    service: MailDraftService,
-): Pair<ConversationActionCards, MailDraftModel> {
-    val switches = own("switches", WorkspaceFeatureSwitches({ emptySet() }))
-    val cards =
-        own(
-            "cards",
-            ConversationActionCards.forTesting { scope ->
-                val mailDraftModel =
-                    MailDraftModel(service, switches, { throw AssertionError(it) }, scope)
-                ConversationActionCardStores(mailDrafts = mailDraftModel)
-            },
-        )
-    return cards to checkNotNull(cards.mailDrafts)
 }

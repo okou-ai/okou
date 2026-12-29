@@ -1214,14 +1214,23 @@ run. Fork and Dependabot PRs, as well as reusable capture callers that omit R2
 secrets, build from source without R2 credentials.
 
 Ordinary change selection (`scripts/ci-changed.sh`) includes Android non-Markdown
-inputs, native JNI crate inputs,
+inputs, the [wrapper validation action](../.github/actions/validate-android-wrapper/action.yml),
+native JNI crate inputs,
 `android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
 Geist font assets, and Android version validator fixtures
 (`turbo/packages/api-contracts/src/validators/fixtures/`). Mobile design
 specification checks (`.github/scripts/checks/check-mobile-design-docs.py`) run
 once per PR and merge group in `Security Scanning` (`Workflow Lint`) rather than
-triggering Android builds. Six jobs run the
-Debug JVM suite. Separate Linux/KVM jobs run the
+triggering Android builds.
+
+For each full run, `detect` requires `android/gradle/wrapper/gradle-wrapper.jar`
+and runs Gradle's official Wrapper validation once before the Gradle jobs start.
+This includes fork and Dependabot PRs regardless of R2 access. The local action
+loads the validator only when selected. Workers use Temurin 21 and the checked-in
+wrapper with its pinned distribution checksum. The instrumentation AVD refresh
+requires successful device tests, so it inherits the same validation.
+
+Ten shards run the app's Debug JVM suite. Separate Linux/KVM jobs run the
 three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
 including when device tests fail after packaging. The Release job
@@ -1258,7 +1267,8 @@ trusted run:
   receipt artifacts, verifies exact byte length and SHA-256 digest, independently queries
   the producing `.github/workflows/android.yml` run attempt and all jobs/steps via GitHub
   API, rejects forks, `dependabot[bot]` actors/branches/commits, bypassed or reused runs,
-  and non-passing jobs/shards, verifies commit provenance (exact `head_sha` for
+  and non-passing jobs/shards, requires a successful `Validate Gradle Wrapper`
+  step in the producer's `detect` job, verifies commit provenance (exact `head_sha` for
   `merge_group`, or a 2-parent merge commit `[main_ancestor, run.head_sha]` for
   `pull_request`), recomputes the Git tree hash on the candidate commit via blobless
   fetch, and requires `Verify dependency discovery with shallow history` when

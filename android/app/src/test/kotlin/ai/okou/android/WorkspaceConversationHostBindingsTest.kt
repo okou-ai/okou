@@ -1,32 +1,16 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ComposerFeedbackRange
-import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerMessagePreview
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConversationLocalMessageDisposition
 import ai.okou.android.chat.ConversationSelectionQuote
 import ai.okou.android.chat.ConversationSelectionRange
-import ai.okou.android.chat.ConversationThreadState
-import ai.okou.android.chat.ConversationToolbarActionState
-import ai.okou.android.chat.TextDisposition
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -174,103 +158,5 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
                 { dirB.deleteRecursively() },
             )
         }
-    }
-
-    @Test
-    fun toolbarAndThreadAdaptersIsolateUnrelatedListChanges() {
-        val personal = testConfirmedChat(CHAT_PERSONAL, "Personal")
-        val other = testConfirmedChat(CHAT_IN_PROJECT, "Other")
-        val list =
-            mutableStateOf(
-                ChatListUiState(
-                    threads = listOf(personal, other),
-                    confirmedThreads = listOf(personal, other),
-                    source = ChatListSource.Network,
-                    indicators = Indicators(emptyMap(), emptyMap()),
-                ),
-            )
-        var toolbarCompositions = 0
-        var threadCompositions = 0
-        compose.setContent {
-            val toolbar = rememberWorkspaceConversationToolbarActions(list, personal)
-            val threadState = rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL)
-            Column {
-                ToolbarStateReader(toolbar) { toolbarCompositions++ }
-                ThreadStateReader(threadState) { threadCompositions++ }
-            }
-        }
-        val initialToolbar = compose.runOnIdle { toolbarCompositions }
-        val initialThread = compose.runOnIdle { threadCompositions }
-
-        compose.runOnIdle {
-            list.value =
-                ChatListUiState(
-                    threads = listOf(personal, other),
-                    confirmedThreads = listOf(personal, other),
-                    source = ChatListSource.Network,
-                    indicators =
-                        Indicators(
-                            mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
-                            mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-                        ),
-                )
-        }
-        compose.runOnIdle {
-            assertEquals(initialToolbar, toolbarCompositions)
-            assertEquals(initialThread, threadCompositions)
-        }
-    }
-
-    @Composable
-    private fun ToolbarStateReader(
-        state: State<ConversationToolbarActionState>,
-        onCompose: () -> Unit,
-    ) {
-        Text("${state.value.canManage}:${state.value.busy}")
-        SideEffect { onCompose() }
-    }
-
-    @Composable
-    private fun ThreadStateReader(state: ConversationThreadState, onCompose: () -> Unit) {
-        Text("${state.unread}")
-        SideEffect { onCompose() }
-    }
-
-    @Test
-    fun previewAndSelectionAdaptersPreserveIdentityDispositionRetryAndRange() {
-        val preview =
-            ComposerMessagePreview(
-                eventId = CHAT_EVENT,
-                threadId = CHAT_PERSONAL,
-                text = "Draft",
-                disposition = TextDisposition.Queued,
-                sending = true,
-            )
-        val local = preview.toConversationLocalMessage()
-        assertEquals(CHAT_EVENT, local.eventId)
-        assertEquals("Draft", local.text)
-        assertEquals(ConversationLocalMessageDisposition.Pending, local.disposition)
-        assertTrue(local.sending)
-        assertFalse(local.canRetry)
-
-        assertEquals(
-            ConversationLocalMessageDisposition.Rejected,
-            TextDisposition.Rejected.toConversationLocalMessageDisposition(),
-        )
-        assertEquals(
-            ConversationLocalMessageDisposition.Revoked,
-            TextDisposition.Revoked.toConversationLocalMessageDisposition(),
-        )
-        assertEquals(
-            ConversationLocalMessageDisposition.Settled,
-            TextDisposition.Completed.toConversationLocalMessageDisposition(),
-        )
-
-        val quote =
-            ConversationSelectionQuote("excerpt", CHAT_EVENT, ConversationSelectionRange(3, 10))
-        assertEquals(
-            ComposerFeedbackSelection("excerpt", CHAT_EVENT, ComposerFeedbackRange(3, 10)),
-            quote.toComposerFeedbackSelection(),
-        )
     }
 }

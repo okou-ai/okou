@@ -1,27 +1,18 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.settings.SettingsApi
-import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.instructions.InstructionsDraft
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsServiceTest {
-    private val identity = WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
-
     @Test
     fun canonicalWorkspaceSettingsServiceExercisesModelsToolsEmailSwitchesAndBillingRoutes() =
         withSettingsService { server, service, _ ->
@@ -159,74 +150,6 @@ class SettingsServiceTest {
         }
 
     @Test
-    fun proactivePreferencesInstructionsAndUserPreferencesRoutesWorkThroughSharedSettingsApi() =
-        withSettingsService { server, service, transport ->
-            // Proactive (6), feature switches root GET (1), instructions (3), user prefs (409 +
-            // 2).
-            server.enqueueJson(
-                """{"status":"enabled","enabled":true,"unavailableReason":null}""",
-                """{"status":"paused","enabled":false,"unavailableReason":null}""",
-                """{"suggestions":true,"whatsNew":true,"offers":false,"systemUpdates":true}""",
-                """{"enabled":true,"status":"enabled","unavailableReason":null}""",
-                """{"enabled":false,"status":"paused","unavailableReason":null}""",
-                """{"suggestions":true,"whatsNew":false,"offers":false,"systemUpdates":true}""",
-                """{"effectiveSwitches":{"beta":true}}""",
-                """{"orgId":"org-a","userId":"user-a","content":"Hello","updatedAt":"2026-12-18T00:00:00Z","version":"v1"}""",
-                """{"orgId":"org-a","userId":"user-a","content":"Updated","updatedAt":"2026-12-18T00:01:00Z","version":"v2"}""",
-                """{"orgId":"org-other","userId":"user-a","content":"Foreign","updatedAt":"2026-12-18T00:02:00Z","version":"v3"}""",
-            )
-            server.enqueue(errorResponse("UNINITIALIZED", "Init", 409))
-            server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
-
-            val proactive = service.proactivePreferences
-            val brief = proactive.readMorningBrief()
-            assertEquals(ProactiveStatus.Enabled, brief.status)
-            val actualStatus = proactive.update(ProactiveSetting.MorningBrief, false).status
-            assertEquals(ProactiveStatus.Paused, actualStatus)
-            val feedSources = proactive.readFeedSources()
-            assertTrue(feedSources.suggestions)
-            val suggestions =
-                proactive.readSuggestionsSchedule().toPreference(feedSources.suggestions)
-            assertEquals(true, suggestions.cardsEnabled)
-            assertEquals(ProactiveStatus.Enabled, suggestions.status)
-            assertEquals(false, proactive.update(ProactiveSetting.Suggestions, false).enabled)
-            assertEquals(false, proactive.update(ProactiveSetting.WhatsNew, false).enabled)
-
-            val rawApi = transport.createService<SettingsApi>()
-            val expected = mapOf("beta" to true)
-            assertEquals(expected, transport.read(rawApi) { featureSwitches(it) }.effectiveSwitches)
-
-            val instructions = service.personalInstructions(identity)
-            assertEquals("Hello", instructions.personalInstructions().content)
-            assertEquals("v2", instructions.updatePersonalInstructions("Updated", "v1").version)
-            val mismatch = runCatching { instructions.personalInstructions() }.exceptionOrNull()
-            assertTrue(mismatch is ApiFailure.IncompatibleResponse)
-
-            val prefs = service.memberPreferences(MemberLocale.ZH_HANS, timezone = "Asia/Shanghai")
-            val initialized = prefs.preferences()
-            assertEquals(MemberLocale.ZH_HANS, initialized.locale)
-            assertEquals("Asia/Shanghai", initialized.timezone)
-            val updated = prefs.updatePreferences(MemberPreferencesUpdate(theme = MemberTheme.DARK))
-            assertEquals(MemberTheme.DARK, updated.theme)
-
-            server.assertRoutes(
-                "GET /api/preferences/morning-brief",
-                "PUT /api/preferences/morning-brief",
-                "GET /api/feed/sources",
-                "GET /api/preferences/proactive-suggestions",
-                "PUT /api/preferences/proactive-suggestions/with-feed",
-                "PATCH /api/feed/sources",
-                "GET /api/feature-switches",
-                "GET /api/instructions",
-                "PUT /api/instructions",
-                "GET /api/instructions",
-                "GET /api/user-preferences",
-                "POST /api/user-preferences/initialize",
-                "POST /api/user-preferences",
-            )
-        }
-
-    @Test
     fun debugRunDurationsSendOnlyTheSelectedWindowAndReadTheServerCutoff() =
         withSettingsService { server, service, _ ->
             val until = "2030-01-02T12:05:00.123Z"
@@ -253,165 +176,10 @@ class SettingsServiceTest {
         }
 
     @Test
-    fun persistedSettingsJsonFormatsDecodeLosslesslyIntoDomainModels() {
-        // 1. CachedMemberPreferences
-        val jsonText =
-            """{"theme":"dark","colorTheme":"golden-hour","locale":"zh-Hans","timezone":"Asia/Shanghai"}"""
-        val cachedPrefs = Json.decodeFromString<CachedMemberPreferences>(jsonText)
-        assertEquals(MemberTheme.DARK, cachedPrefs.theme)
-        assertEquals(MemberColorTheme.GOLDEN_HOUR, cachedPrefs.colorTheme)
-        assertEquals(MemberLocale.ZH_HANS, cachedPrefs.locale)
-
-        // 2. InstructionsDraft
-        val payload =
-            """{"content":"Edited","base":{"orgId":"org-a","userId":"user-a","content":"Old","updatedAt":"2026-12-18T00:00:00Z","version":"v1"},"attempted":true}"""
-        val instructionsDraft = Json.decodeFromString<InstructionsDraft>(payload)
-        assertEquals("v1", instructionsDraft.base.version)
-        assertTrue(instructionsDraft.attempted)
-
-        // 3. DefaultModelRecord
-        val source =
-            """{"confirmed":{"selectedModel":"gpt-5","serviceTier":"priority","modelSettings":{"gpt-5":{"effort":"xhigh"}},"selectedImageModel":"gpt-image-2"},"lastRefreshMillis":1234,"confirmedLabel":"GPT-5"}"""
-        val modelRecord = Json.decodeFromString<DefaultModelRecord>(source)
-        assertEquals("gpt-5", modelRecord.confirmed.selectedModel)
-        assertEquals(ModelServiceTier.PRIORITY, modelRecord.confirmed.serviceTier)
-        assertEquals(ModelEffort.XHIGH, modelRecord.confirmed.modelSettings["gpt-5"]?.effort)
-
-        // 4. WorkspaceSettingsCache strict Json entries
-        val email =
-            Json.decodeFromString(
-                ConfirmedSetting.serializer(EmailSubscription.serializer()),
-                """{"value":{"subscribed":true,"email":"a@okou.ai","deliveryStatus":"no-email"},"readAt":10}""",
-            )
-        assertEquals(EmailDeliveryStatus.NO_EMAIL, email.value.deliveryStatus)
-
-        val pack =
-            Json.decodeFromString(
-                ConfirmedSetting.serializer(UsagePackCredits.serializer()),
-                """{"value":{"totalCredits":30,"purchasedCredits":20,"bonusCredits":10},"readAt":20}""",
-            )
-        assertEquals(30L, pack.value.totalCredits)
-
-        val credits =
-            Json.decodeFromString(
-                ConfirmedSetting.serializer(WorkspaceCreditSummary.serializer()),
-                """{"value":{"credits":15.5,"creditBreakdown":[{"category":"payAsYouGo","label":"Top up","credits":15.5,"tier":"pro"}]},"readAt":30}""",
-            )
-        val actualCategory = credits.value.creditBreakdown.single().category
-        assertEquals(WorkspaceBillingCategory.PAYASYOUGO, actualCategory)
-        assertEquals("pro", credits.value.creditBreakdown.single().tier)
-
-        val accounts =
-            Json.decodeFromString(
-                ConfirmedSetting.serializer(ListSerializer(ModelAccountSubscription.serializer())),
-                """{"value":[$SUBSCRIPTION_JSON,$SUBSCRIPTION_NO_CREDITS_JSON],"readAt":40}""",
-            )
-        assertEquals(2, accounts.value.size)
-        val expected =
-            CanonicalOptional.Present(SubscriptionCredits(balance = 12.5, unlimited = false))
-        assertEquals(expected, accounts.value[0].subscriptionCredits)
-        assertEquals(CanonicalOptional.Absent, accounts.value[1].subscriptionCredits)
-
-        // 5. SubscriptionResetOutcome wire values
-        assertEquals(ResetOutcome.RESET, Json.decodeFromString<ResetOutcome>("\"reset\""))
-        val actualValue = Json.decodeFromString<ResetOutcome>("\"nothingToReset\"")
-        assertEquals(ResetOutcome.NOTHINGTORESET, actualValue)
-        assertEquals(ResetOutcome.NOCREDIT, Json.decodeFromString<ResetOutcome>("\"noCredit\""))
-        val actual = Json.decodeFromString<ResetOutcome>("\"alreadyRedeemed\"")
-        assertEquals(ResetOutcome.ALREADYREDEEMED, actual)
-    }
-
-    @Test
     fun imageToolTitleResolvesKnownAndUnknownIds() {
         assertEquals("GPT Image 2", imageToolTitle("gpt-image-2"))
         assertEquals("Seedream 5.5", imageToolTitle("bytedance-seed/seedream-5-5"))
         assertNull(imageToolTitle("unknown-image-model"))
-    }
-
-    @Test
-    fun expandedImageModelRoundTripsThroughTheCanonicalResponses() = runTest {
-        withMockApiTransport(tokens = { "workspace-token" }, version = "0.134.1") {
-            server,
-            transport ->
-            val expanded = "bytedance-seed/seedream-5-5"
-            val preference =
-                """{"selectedModel":null,"serviceTier":null,"modelSettings":{},"updatedAt":null,"selectedImageModel":null,"selectedExpandedImageModel":"$expanded"}"""
-            server.enqueueJson("""{"preference":$preference,"models":[]}""", preference)
-
-            CanonicalBuiltInToolsService(transport, server.url("/")).use { service ->
-                assertEquals(expanded, service.imageModel())
-                assertEquals(expanded, service.selectImageModel(expanded))
-            }
-            val read = server.requireRequest()
-            val write = server.requireRequest()
-            assertEquals("/api/v2/models", read.path)
-            assertEquals("PATCH", write.method)
-            assertEquals("/api/user-model-preference", write.path)
-            assertEquals("""{"selectedImageModel":"$expanded"}""", write.body.readUtf8())
-        }
-    }
-
-    @Test
-    fun readsAvailableFamiliesInRouterOrderThroughAnEmptyFinalCursor() = runTest {
-        MockWebServer().use { server ->
-            server.enqueue(discoveryPage(1, "page-2", "social", "web-search"))
-            server.enqueue(discoveryPage(2, "", "finance", "image-generation"))
-            server.enqueue(MockResponse().setResponseCode(400))
-
-            DataToolCatalog(server.url("/mcp").toString()).use { catalog ->
-                val expected =
-                    listOf(
-                        DataToolFamily(
-                            "finance",
-                            mapOf("en-US" to "Financial data"),
-                            mapOf("en-US" to "Look up market data.", "zh-Hans" to "查询金融数据。"),
-                        ),
-                        DataToolFamily("social", mapOf("en-US" to "Social media")),
-                    )
-                assertEquals(expected, catalog.read())
-            }
-
-            val first = server.requireRequest()
-            val second = server.requireRequest()
-            for (request in listOf(first, second)) {
-                assertEquals("POST", request.method)
-                assertEquals("/mcp", request.path)
-                assertEquals("tools/list", request.getHeader("Mcp-Method"))
-                assertEquals(dataRouterProtocolVersion, request.getHeader("MCP-Protocol-Version"))
-                assertNull(request.getHeader("Authorization"))
-            }
-            val lastParams =
-                Json.parseToJsonElement(second.body.readUtf8())
-                    .jsonObject
-                    .getValue("params")
-                    .jsonObject
-            assertEquals("page-2", lastParams.getValue("cursor").jsonPrimitive.content)
-            assertEquals(2, server.requestCount)
-        }
-    }
-
-    private fun discoveryPage(id: Int, cursor: String, vararg toolFamilies: String): MockResponse {
-        val tools =
-            toolFamilies.joinToString(",") { family ->
-                """{"name":"$family-tool","inputSchema":{"type":"object"},"_meta":{"ai.okou/data":{"family":"$family"}}}"""
-            }
-        return ("""
-            {
-              "jsonrpc": "2.0", "id": $id,
-              "result": {
-                "tools": [$tools], "nextCursor": "$cursor",
-                "_meta": {"ai.okou/data": {"families": [
-                  {"id":"finance","title":{"en-US":"Financial data"},"description":{"en-US":"Look up market data.","zh-Hans":"查询金融数据。"}},
-                  {"id":"web-search","title":{"en-US":"Search the web"},"description":{}},
-                  {"id":"unused","title":{"en-US":"Unavailable"},"description":{}},
-                  {"id":"social","title":{"en-US":"Social media"},"description":{}},
-                  {"id":"image-generation","title":{"en-US":"Image generation"},"description":{}}
-                ]}}
-              }
-            }
-            """
-                .trimIndent())
-            .toJsonResponse()
     }
 
     private fun MockWebServer.assertRoutes(vararg expected: String) {

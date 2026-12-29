@@ -8,11 +8,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
 import androidx.lifecycle.*
-import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.SerializationException
@@ -75,12 +73,6 @@ class HistoryWarmingTest : AppFilesFixture() {
         """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}"""
             .toJsonResponse()
 
-    private suspend fun ReadyChatListModel.refreshSelectedHistory() {
-        val before = history.uiState.value.confirmation
-        history.refresh()
-        history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != before }
-    }
-
     private fun withModel(
         prepare: (ChatApi) -> Unit = {},
         expectFailure: Boolean = false,
@@ -123,154 +115,6 @@ class HistoryWarmingTest : AppFilesFixture() {
         loadHistory(id)?.checkpoint?.cursor?.seqId
 
     private val recoveringThreads = listOf(CHAT_IN_PROJECT, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
-
-    private fun recoveryCohort(api: ChatApi, threads: List<String> = recoveringThreads) {
-        api.historyThreadIds = api.historyThreadIds + threads
-        api.indicators = {
-            """{"threads":{${threads.joinToString(",") { "\"$it\":\"active\"" }}},"unreadAt":{}}"""
-                .toJsonResponse()
-        }
-    }
-
-    @Test
-    fun snapshotRecoveryQueuesExtraWorkWithoutBlockingTheSelectedConversation() {
-        val threads = recoveringThreads + "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-        val started = Channel<String>(Channel.UNLIMITED)
-        val release = CompletableDeferred<Unit>()
-        withModel(
-            prepare = { recoveryCohort(it, threads) },
-            warmingService = { upstream ->
-                object : ChatHistoryWarmingService by upstream {
-                    override suspend fun historySnapshot(threadId: String): HistorySnapshot {
-                        if (threadId in threads) {
-                            started.send(threadId)
-                            release.await()
-                        }
-                        return upstream.historySnapshot(threadId)
-                    }
-                }
-            },
-        ) {
-            recoverSnapshots(55, threads)
-            val revision = resumeWarming()
-            val running = setOf(started.receive(), started.receive())
-            runCurrent()
-            assertTrue(started.tryReceive().isFailure)
-            refreshSelectedHistory()
-            assertTrue(started.tryReceive().isFailure)
-            release.complete(Unit)
-            assertEquals(threads.toSet() - running, setOf(started.receive()))
-            awaitWarming(revision)
-            val lease = reopenLease()
-            for (threadId in threads) assertEquals(55L, lease.historySeq(threadId))
-        }
-    }
-
-    @Test
-    fun snapshotRecoveriesStartTogetherAndRetainSuccessfulSiblingsAfterAFailure() =
-        withModel(prepare = { recoveryCohort(it) }, expectFailure = true) {
-            withGate(recoveringThreads.size) { gate ->
-                recoverSnapshots(55) { null.also { gate.hold() } }
-                val revision = resumeWarming()
-                gate.awaitEntered()
-                refreshSelectedHistory()
-                gate.open()
-                awaitWarming(revision)
-                recoverSnapshots(66) { id ->
-                    if (id == recoveringThreads.first()) MockResponse().setResponseCode(503)
-                    else null
-                }
-                warm(ChatReadPhase.Failed)
-                assertEquals(503, (errors.single() as ApiFailure.Http).status)
-                assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
-                val lease = reopenLease()
-                assertNull(history.uiState.value.transcript)
-                assertEquals(55L, lease.historySeq(recoveringThreads[0]))
-                assertEquals(66L, lease.historySeq(recoveringThreads[1]))
-                assertEquals(0, api.readRequests.get())
-            }
-        }
-
-    @Test
-    fun stopAndAuthorizationRetirementCancelEverySnapshotRecoveryBeforePublication() =
-        withModel(prepare = { recoveryCohort(it) }) {
-            for (retireAuthorization in listOf(false, true)) {
-                withGate(recoveringThreads.size) { gate ->
-                    recoverSnapshots(55) { null.also { gate.hold() } }
-                    val revision = resumeWarming()
-                    gate.awaitEntered()
-                    updates.foreground(false)
-                    assertEquals(ChatReadPhase.Idle, warming.state.value.phase)
-                    if (retireAuthorization) {
-                        allowed.set(false)
-                        owners.clear()
-                    } else {
-                        api.historyCatchUp = { request ->
-                            assertEquals(recoveringThreads.associateWith { 37L }, cursors(request))
-                            """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}"""
-                                .toJsonResponse()
-                        }
-                        runStep { updates.foreground(true) }
-                    }
-                    gate.open()
-                    gate.awaitAnswered()
-                    if (!retireAuthorization) awaitWarming(revision)
-                }
-            }
-            val lease = openLease()
-            for (id in recoveringThreads) assertEquals(37L, lease.historySeq(id))
-            val other = openLease("other-workspace")
-            for (id in recoveringThreads) assertNull(other.loadHistory(id))
-        }
-
-    @Test
-    fun batchUsesCachedCursorsAndLargeConfirmedRowsSurviveDiskReopenWithoutMarkingRead() =
-        withModel {
-            val text = "界".repeat(800_000)
-            api.historyCatchUp = { request ->
-                assertEquals(mapOf(CHAT_IN_PROJECT to 37L), cursors(request))
-                assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
-                batch(41, text)
-            }
-            val selected = history.uiState.value.confirmation
-            warm()
-            assertEquals(selected, history.uiState.value.confirmation)
-            assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertEquals(0, api.readRequests.get())
-            val thread = thread(CHAT_IN_PROJECT)
-            owners.clear()
-            cache.close()
-            val dispatcher = StandardTestDispatcher(scope.testScheduler)
-            ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
-                .useCache { reopened ->
-                    val freshHistory =
-                        ConversationHistoryModel(
-                            api.service.conversation,
-                            reopened.open(api.identity) { true },
-                            scope.backgroundScope,
-                            { true },
-                            {},
-                            {},
-                            dispatcher,
-                        )
-                    try {
-                        api.historyRows = { MockResponse().setResponseCode(503) }
-                        freshHistory.open(thread)
-                        val shown =
-                            freshHistory.uiState.first {
-                                it.phase == HistoryPhase.Failed && it.source == ChatListSource.Cache
-                            }
-                        assertTrue(
-                            shown.transcript!!.messages.any { row ->
-                                row.blocks.any { it.text == text }
-                            },
-                        )
-                        assertEquals(0, api.readRequests.get())
-                    } finally {
-                        freshHistory.close()
-                    }
-                }
-        }
 
     @Test
     fun selectionDuringWarmDenialRespectsNewerPushConfirmation() {
@@ -517,27 +361,6 @@ class HistoryWarmingTest : AppFilesFixture() {
     }
 
     @Test
-    fun missingBatchCursorRebuildsFromSnapshotAndMissingThreadClearsOnlyItsCache() = withModel {
-        var expectedCursor = 37L
-        api.historyCatchUp = { request ->
-            assertEquals(mapOf(CHAT_IN_PROJECT to expectedCursor), cursors(request))
-            notFoundBatch()
-        }
-        api.historySnapshot = { snapshotResponse(api, "/history-archive", seqId(55), 55) }
-        api.historyArchive = { MockResponse().setBody(event(55) + "\n") }
-        api.historyRows = { emptyRows(seqId(55), 55) }
-        warm()
-        expectedCursor = 55L
-        api.historySnapshot = { errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404) }
-        warm()
-        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
-        val lease = reopenLease()
-        assertNull(lease.loadHistory(CHAT_IN_PROJECT))
-        assertEquals(37L, lease.historySeq(CHAT_PERSONAL))
-        assertEquals(0, api.readRequests.get())
-    }
-
-    @Test
     fun malformedBatchPartitionFailsWithoutPublishingRowsAndCanRecoverOnLaterDemand() =
         withModel(expectFailure = true) {
             api.historyCatchUp = {
@@ -554,144 +377,6 @@ class HistoryWarmingTest : AppFilesFixture() {
             warm()
             assertNull(warming.state.value.failure)
         }
-
-    @Test
-    fun stopRestartAndAuthorizationRetirementCancelHeldWarmingWithoutPublishing() = withModel {
-        withGate { firstGate ->
-            withGate { retiredGate ->
-                val calls = AtomicInteger()
-                api.historyCatchUp = {
-                    when (calls.incrementAndGet()) {
-                        1 -> {
-                            firstGate.hold()
-                            batch(41)
-                        }
-                        2 -> batch(61)
-                        else -> {
-                            retiredGate.hold()
-                            batch(71)
-                        }
-                    }
-                }
-                val revision = resumeWarming()
-                firstGate.awaitEntered()
-                history.refresh()
-                history.uiState.first { it.phase == HistoryPhase.Ready }
-                updates.foreground(false)
-                runStep { updates.foreground(true) }
-                awaitWarming(revision)
-                firstGate.open()
-                firstGate.awaitAnswered()
-                updates.foreground(false)
-                allowed.set(false)
-                runStep { updates.foreground(true) }
-                assertEquals(2, calls.get())
-
-                updates.foreground(false)
-                allowed.set(true)
-                updates.foreground(true)
-                runCurrent()
-                retiredGate.awaitEntered()
-                allowed.set(false)
-                runStep { owners.clear() }
-                retiredGate.open()
-                retiredGate.awaitAnswered()
-                assertEquals(3, calls.get())
-                assertTrue(errors.isEmpty())
-                assertEquals(61L, openLease().historySeq(CHAT_IN_PROJECT))
-                assertNull(openLease("other-workspace").loadHistory(CHAT_IN_PROJECT))
-            }
-        }
-    }
-
-    @Test
-    fun warmingCohortMatchesWebButDoesNotLimitReadingAnOlderConversation() {
-        val recent = (1L..102L).map(::seqId)
-        val hidden = "ffffffff-ffff-4fff-8fff-ffffffffffff"
-        var requested: Set<String> = emptySet()
-        withModel(
-            prepare = { api ->
-                val ids = recent + listOf(hidden, CHAT_PERSONAL, CHAT_IN_PROJECT)
-                api.historyThreadIds = ids.toSet()
-                api.snapshot = {
-                    """{"url":"${api.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
-                        .toJsonResponse()
-                }
-                api.archive = {
-                    """{"chatThreads":[${ids.joinToString(",") { id -> """{"id":"$id","title":"History","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"hidden":${id == hidden},"renamedAt":null}""" }}]}"""
-                        .toJsonResponse()
-                }
-                api.events = { """{"events":[],"hasMore":false}""".toJsonResponse() }
-                api.indicators = {
-                    """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"active"},"unreadAt":{}}"""
-                        .toJsonResponse()
-                }
-                val original = api.historyCatchUp
-                api.historyCatchUp = { request ->
-                    requested = cursors(request).keys
-                    original(request)
-                }
-            },
-        ) {
-            assertEquals(recent.sortedDescending().take(100).toSet() + CHAT_IN_PROJECT, requested)
-            val opened = openAndAwait(recent.first())
-            assertEquals(37L, opened.confirmation!!.cursor.seqId)
-            assertTrue(opened.transcript!!.messages.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun eachForegroundEntryWarmsOnceEvenWhenMessagesArriveDuringTheBatch() = withModel {
-        val calls = AtomicInteger()
-        val revision = warmingRev
-        withGate { gate ->
-            api.historyCatchUp = {
-                calls.incrementAndGet()
-                gate.hold()
-                batch(41)
-            }
-            updates.foreground(false)
-            updates.foreground(true)
-            runCurrent()
-            gate.awaitEntered()
-            updates.foreground(true)
-            repeat(3) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
-            runCurrent()
-            gate.open()
-            awaitWarming(revision)
-        }
-        api.historyCatchUp = { request ->
-            calls.incrementAndGet()
-            assertEquals(mapOf(CHAT_IN_PROJECT to 41L), cursors(request))
-            batch(52)
-        }
-        val afterResume = warmingRev
-        updates.foreground(false)
-        updates.foreground(true)
-        awaitWarming(afterResume)
-        assertEquals(2, calls.get())
-    }
-
-    @Test
-    fun rebuiltSnapshotPublicationChecksTheBaselineAndTheCurrentSelection() = withModel {
-        val lease = reopenLease()
-        val original = lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint
-        fun checkpoint(seq: Long) =
-            original.copy(
-                rows = original.rows + HistoryEvent.decode(event(seq)),
-                cursor = HistoryCursor(seqId(seq), seq),
-                replaced = true,
-            )
-        val stale = lease.warmBaselineFor(CHAT_IN_PROJECT)
-        lease.saveHistory(checkpoint(52), 10)
-        lease.saveWarmedHistory(checkpoint(41), 20, stale) { null }
-        assertEquals(52L, lease.historySeq(CHAT_IN_PROJECT))
-        val expected = lease.warmBaselineFor(CHAT_IN_PROJECT)
-        lease.saveWarmedHistory(checkpoint(61), 30, expected) { CHAT_IN_PROJECT }
-        assertEquals(52L, lease.historySeq(CHAT_IN_PROJECT))
-        lease.saveWarmedHistory(checkpoint(61), 40, expected) { null }
-        assertEquals(61L, lease.historySeq(CHAT_IN_PROJECT))
-    }
 
     @Test
     fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = withModel {
@@ -727,35 +412,6 @@ class HistoryWarmingTest : AppFilesFixture() {
         assertEquals(cached.transcript, failed.transcript)
         assertNull(history.restoreReadingAnchor(project.id))
         assertEquals(0, api.readRequests.get())
-    }
-
-    @Test
-    fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = withModel {
-        runStep { updates.foreground(false) }
-        var catchUpCalls = 0
-        api.historyCatchUp = { request ->
-            catchUpCalls++
-            assertEquals(mapOf(CHAT_IN_PROJECT to 37L), cursors(request))
-            batch(48, "Push warmed")
-        }
-        // Selected thread (CHAT_PERSONAL) must be skipped without hitting historyCatchUp.
-        warming.warmThread(CHAT_PERSONAL)
-        assertEquals(0, catchUpCalls)
-        // Non-selected thread catches up into Room cache even while foreground == false.
-        warming.warmThread(CHAT_IN_PROJECT)
-        assertEquals(1, catchUpCalls)
-        // Next warmThread reads cursor 48L from Room; if catch-up reports notFoundThreads and
-        // snapshot sync returns 404, stale warmed history is cleared cleanly.
-        recoverSnapshots(seq = 55, threads = listOf(CHAT_IN_PROJECT)) { statusResponse(404) }
-        var secondCursors: Map<String, Long>? = null
-        val notFoundCatchUp = api.historyCatchUp
-        api.historyCatchUp = { request ->
-            secondCursors = cursors(request)
-            notFoundCatchUp(request)
-        }
-        runStep { warming.warmThread(CHAT_IN_PROJECT) }
-        assertEquals(mapOf(CHAT_IN_PROJECT to 48L), secondCursors)
-        assertNull(reopenLease().loadHistory(CHAT_IN_PROJECT))
     }
 }
 

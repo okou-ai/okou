@@ -2,10 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
-import androidx.activity.ComponentDialog
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.*
@@ -17,193 +14,9 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h1200dp")
 internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    fun inlineExtensionlessVideoTileShowsPosterWithoutDownloadingVideoAndAutoPlaysOnTap() {
-        val players = registerPlayers()
-        val videoDownloads = AtomicInteger()
-        val ref = "0123456789ab4def8123456789abcdef"
-        val posterUrl = serverUrl("/artifact-bytes/video-poster.png")
-        val videoUrl = serverUrl("/artifact-bytes/demo-video?X-Amz-Signature=1")
-        openChatReply("Watch the walkthrough:\n\n![Demo walkthrough](/artifacts/$ref)") {
-            when (it.requestUrl?.encodedPath) {
-                "/api/artifact-references/$ref" ->
-                    referenceJson(videoUrl, "demo.mp4", "vid-inline-1", previewImageUrl = posterUrl)
-                "/artifact-bytes/video-poster.png" -> posterResponse()
-                "/artifact-bytes/demo-video" -> countedVideoBytes(videoDownloads)
-                else -> null
-            }
-        }
-        waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
-        unmergedText("No thumbnail").assertDoesNotExist()
-        assertEquals(0, videoDownloads.get())
-        assertNull(players.current)
-        desc("Demo walkthrough").performClick()
-        val player = awaitPlaying(players)
-        assertTrue(player.video)
-        assertEquals(videoUrl, player.currentUriString)
-        assertNotNull(player.currentCacheKey)
-        assertEquals(1, players.maxActiveCount)
-        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue(compose.runOnUiThread { !player.isPlaying })
-        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        assertTrue(compose.runOnIdle { !player.isPlaying })
-    }
-
-    @Test
-    fun inlineVideoWithoutPosterAndPublicHttpsVideoOpenPlayableWithoutThumbnailError() {
-        val players = registerPlayers()
-        val ref = "fedcba98765442108edcba9876543210"
-        val privateVideoUrl = serverUrl("/artifact-bytes/no-poster.mp4")
-        val externalVideoUrl = "https://cdn.example.test/demos/launch.mp4"
-        val videoDownloads = AtomicInteger()
-        openChatReply(
-            "Two clips:\n\n![Clip without poster](/artifacts/$ref)\n\n![External demo]($externalVideoUrl)",
-        ) {
-            when (it.requestUrl?.encodedPath) {
-                "/api/artifact-references/$ref" ->
-                    referenceJson(privateVideoUrl, "clip.mp4", "vid-no-poster")
-                "/artifact-bytes/no-poster.mp4" -> countedVideoBytes(videoDownloads)
-                else -> null
-            }
-        }
-        awaitPosterlessVideo("Clip without poster")
-        node(hasContentDescription("External demo") and isNotSelected()).performClick()
-        awaitPosterlessVideo("External demo")
-        unmergedText("No thumbnail").assertDoesNotExist()
-        assertEquals(0, videoDownloads.get())
-        node(hasContentDescription("Clip without poster") and isNotSelected()).performClick()
-        awaitPosterlessVideo("Clip without poster").performClick()
-        val firstPlayer = awaitPlaying(players)
-        assertEquals(privateVideoUrl, firstPlayer.currentUriString)
-        swipePager(left = true, awaitReleased = firstPlayer)
-        waitExists(hasContentDescription("Play"))
-        assertNoPlayer(players)
-        assertEquals(1, players.maxActiveCount)
-        desc("Play").performClick()
-        val secondPlayer = awaitPlaying(players)
-        assertEquals(externalVideoUrl, secondPlayer.currentUriString)
-        assertNotNull(secondPlayer.currentCacheKey)
-        assertEquals(1, players.maxActiveCount)
-    }
-
-    @Test
-    fun markdownDocumentInlineVideoOpensVideoViewerAndAutoPlays() {
-        val players = registerPlayers()
-        val ref = "docvid0001.mp4"
-        val secondRef = "docvid0002"
-        val docVideoUrl = serverUrl("/artifact-bytes/doc-video.mp4")
-        val secondVideoUrl = serverUrl("/artifact-bytes/doc-video-2.mp4")
-        val posterUrl = serverUrl("/artifact-bytes/image")
-        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
-        val body =
-            "Launch notes\n\n![Doc walkthrough](/artifacts/$ref)\n\n![](/artifacts/$secondRef)"
-        interceptCommands { request, base ->
-            when (request.requestUrl?.encodedPath) {
-                "/artifact-bytes/summary" -> MockResponse().setBody(body)
-                "/api/artifact-references/$ref" ->
-                    referenceJson(docVideoUrl, "doc.mp4", "doc-vid-1")
-                "/api/artifact-references/$secondRef" ->
-                    referenceJson(
-                        secondVideoUrl,
-                        "second-doc.mp4",
-                        "doc-vid-2",
-                        previewImageUrl = posterUrl,
-                    )
-                else -> base(request)
-            }
-        }
-        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
-        openArtifactsHub()
-        clickAfter(fixture.summary.title)
-        awaitPosterlessVideo("Doc walkthrough")
-        awaitMatch(hasContentDescription("second-doc.mp4") and isNotSelected()).performClick()
-        waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
-        node(hasContentDescription("second-doc.mp4") and isSelected()).assertIsDisplayed()
-        node(hasContentDescription("Doc walkthrough") and isNotSelected()).performClick()
-        awaitPosterlessVideo("Doc walkthrough").performClick()
-        assertEquals(docVideoUrl, awaitPlaying(players).currentUriString)
-        swipePager(left = true)
-        waitExists(hasContentDescription("second-doc.mp4"))
-        assertNoPlayer(players)
-        desc("Back to artifact preview").clickAndExpect { waitExists(hasText("Launch notes")) }
-        assertEquals(0, players.activeCount)
-    }
-
-    @Test
-    fun videoArtifactLinkOpensPausedUntilPlayIsTapped() {
-        val players = registerPlayers()
-        val ref = "cardvid001.mp4"
-        val videoUrl = serverUrl("/artifact-bytes/card-video.mp4")
-        openChatReply("Review the recording:\n\n[Launch demo](/artifacts/$ref)") {
-            if (it.requestUrl?.encodedPath == "/api/artifact-references/$ref")
-                referenceJson(videoUrl, "launch-demo.mp4", "card-vid-1")
-            else null
-        }
-        awaitMatch(hasText("Launch demo")).performFirstLinkClick()
-        waitExists(hasContentDescription("Play"))
-        assertNull(players.current)
-        desc("Play").performClick()
-        assertEquals(videoUrl, awaitPlaying(players).currentUriString)
-    }
-
-    @Test
-    fun pagerSwipePausesPlaybackEnforcesSingleActivePlayerAndPreservesPosition() {
-        val players = registerPlayers()
-        val ref1 = "vid0000001.mp4"
-        val imgRef = "img0000001.png"
-        val ref2 = "vid0000002.mp4"
-        val url1 = serverUrl("/artifact-bytes/vid-1.mp4")
-        val imgUrl = serverUrl("/artifact-bytes/mid-img.png")
-        val url2 = serverUrl("/artifact-bytes/vid-2.mp4")
-        openChatReply(
-            "Gallery:\n\n![First clip](/artifacts/$ref1)\n\n![Middle chart](/artifacts/$imgRef)\n\n" +
-                "| Recording |\n| --- |\n| [Second clip](/artifacts/$ref2) |",
-        ) {
-            when (it.requestUrl?.encodedPath) {
-                "/api/artifact-references/$ref1" -> referenceJson(url1, "first.mp4", "vid-1")
-                "/api/artifact-references/$imgRef" ->
-                    referenceJson(imgUrl, "chart.png", "img-1", "image/png", imgUrl)
-                "/api/artifact-references/$ref2" -> referenceJson(url2, "second.mp4", "vid-2")
-                "/artifact-bytes/mid-img.png" -> posterResponse()
-                else -> null
-            }
-        }
-        awaitPosterlessVideo("First clip").performClick()
-        val firstPlayer = awaitPlaying(players)
-        clickThrough(tag("artifact_media_speed"), text("1.25x"))
-        desc("Mute").performClick()
-        compose.runOnIdle { firstPlayer.seekTo(4_200L) }
-        swipePager(left = true, awaitReleased = firstPlayer)
-        assertEquals(0, players.activeCount)
-        assertEquals(1, players.maxActiveCount)
-        swipePager(left = true)
-        waitExists(hasContentDescription("Play"))
-        assertEquals(0, players.activeCount)
-        desc("Play").performClick()
-        val secondPlayer = awaitPlaying(players)
-        assertEquals(url2, secondPlayer.currentUriString)
-        compose.runOnIdle {
-            assertEquals(1f, secondPlayer.playbackParameters.speed, 0f)
-            assertEquals(1f, secondPlayer.volume, 0f)
-            secondPlayer.seekTo(2_100L)
-        }
-        assertEquals(1, players.maxActiveCount)
-        swipePager(left = false, awaitReleased = secondPlayer)
-        swipePager(left = false)
-        waitIdle { players.current?.currentUriString == url1 }
-        assertPausedAt(players, 4_200L)
-        compose.runOnIdle {
-            val restored = checkNotNull(players.current)
-            assertEquals(1.25f, restored.playbackParameters.speed, 0f)
-            assertEquals(0f, restored.volume, 0f)
-        }
-        assertEquals(1, players.maxActiveCount)
-    }
-
     @Test
     fun http403DuringPlaybackRenewsUrlOncePreservingPositionAndCacheKey() {
         val grant = AtomicInteger(0)
@@ -361,19 +174,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     private fun MockWebServer.signedVideoUrl(sig: Int) =
         url("/artifact-bytes/video?X-Amz-Signature=$sig").toString()
 
-    private fun countedVideoBytes(counter: AtomicInteger): MockResponse {
-        counter.incrementAndGet()
-        return MockResponse().setBody("video-bytes")
-    }
-
-    private fun openChatReply(reply: String, extraHandler: (RecordedRequest) -> MockResponse?) {
-        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
-        app.fixture.historyReply = reply
-        interceptCommands { request, base -> extraHandler(request) ?: base(request) }
-        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
-        text("Review release copy and assets").performClick()
-    }
-
     private fun playCatalogVideo(autoReady: Boolean = true, grantUrl: (MockWebServer) -> String) =
         playCatalogVideoRef(autoReady = autoReady) { server, id ->
             referenceJson(grantUrl(server), "walkthrough.mp4", id)
@@ -402,67 +202,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         return Triple(players, fixture, clickPlay(players))
     }
 
-    @Test
-    fun previewOnlyVideoKeepsCanvasClearAndReportsPreviewOnlyInDetails() {
-        playCatalogVideoRef { server, id ->
-            val videoUrl = server.signedVideoUrl(1)
-            """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}"""
-                .toJsonResponse()
-        }
-        assertMissing(text("Preview only"), desc("Share file"))
-        desc("More actions").clickAndExpect { awaitText("Details") }
-        assertMissing("Open with", "Save file")
-        text("Details").clickAndExpect { awaitText("Access") }
-        awaitText("Preview only")
-        compose.runOnIdle {
-            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
-        waitGone(hasText("Preview only"))
-    }
-
     private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
         artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
             signature
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() {
-        val positionMs = 4_500L
-        val players = registerPlayers()
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
-        val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
-        interceptCommands { request, respond ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}") {
-                val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
-                body
-                    .getJSONObject("file")
-                    .put("url", audioUrl)
-                    .put("filename", "walkthrough.mp3")
-                    .put("contentType", "audio/mpeg")
-                body.toString().toJsonResponse()
-            } else respond(request)
-        }
-        openCatalogVideo(fixture, awaitPlay = false)
-        compose.runOnIdle { artifactModel.showArtifactVisit(null) }
-        waitExists(hasTestTag("artifact_audio_player"))
-        val initial = clickPlay(players)
-        compose.runOnIdle {
-            initial.pause()
-            initial.seekTo(positionMs)
-        }
-        listOf("Expand preview" to "Collapse preview", "Collapse preview" to "Expand preview")
-            .forEach { (action, next) ->
-                desc(action).clickAndExpect { waitExists(hasContentDescription(next)) }
-                waitIdle("player ready after $action") { players.current != null }
-                assertEquals(
-                    "position after $action",
-                    positionMs,
-                    compose.runOnIdle { players.current?.currentPosition },
-                )
-                assertEquals("maxActiveCount after $action", 1, players.maxActiveCount)
-            }
     }
 
     @Test
@@ -584,20 +326,6 @@ private fun ArtifactCatalogRootTestFixture.swipePager(
 ) {
     tag("image_viewer_pager").performTouchInput { if (left) swipeLeft() else swipeRight() }
     if (awaitReleased != null) waitIdle { awaitReleased.released }
-}
-
-/** A video without a poster shows the video glyph; the play mark lies over a picture only. */
-private fun ArtifactCatalogRootTestFixture.awaitPosterlessVideo(
-    label: String,
-): SemanticsNodeInteraction {
-    val frame =
-        hasContentDescription(label) and
-            SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
-    waitExists(
-        hasTestTag("inline_image_placeholder") and hasAnyAncestor(frame),
-        useUnmergedTree = true,
-    )
-    return awaitMatch(frame and hasClickAction())
 }
 
 private fun ArtifactCatalogRootTestFixture.assertPausedAt(

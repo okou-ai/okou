@@ -455,7 +455,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await expect(
     within(panel).findByText(/Could not connect to the desktop/),
   ).resolves.toBeInTheDocument();
-  click(await findFastControl("button", "Disconnect", panel));
+  click(await findFastControl("button", "Close", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });

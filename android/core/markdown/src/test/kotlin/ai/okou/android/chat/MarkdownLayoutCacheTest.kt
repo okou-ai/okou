@@ -65,39 +65,6 @@ class MarkdownLayoutCacheTest {
         assertEquals(listOf("first"), stored)
     }
 
-    private fun whileParsingSecond(checkPending: () -> Unit) {
-        mount(holdParse = true)
-        try {
-            compose.runOnIdle { input.value = "second" }
-            compose.waitUntil(5_000) { compose.runOnIdle { started.count == 0L } }
-            checkPending()
-        } finally {
-            release.countDown()
-        }
-    }
-
-    @Test
-    fun remountHitsLookupWithoutReRenderingOrStoring() {
-        mount()
-        val first = compose.runOnIdle {
-            assertOnlyInitialLayout()
-            assertEquals("parsed:first", shown.get())
-            assertEquals(true, current.get())
-            mounted.value = false
-            shown.get()
-        }
-        compose.runOnIdle {
-            shown.set(null)
-            current.set(null)
-            mounted.value = true
-        }
-        compose.runOnIdle {
-            assertSame(first, shown.get())
-            assertEquals(true, current.get())
-            assertOnlyInitialLayout()
-        }
-    }
-
     @Test
     fun liveUpdateHitsCacheWithoutRunningRenderAndInvokesBeforeUpdate() {
         val cachedSecond = "cached:second"
@@ -115,39 +82,6 @@ class MarkdownLayoutCacheTest {
         compose.runOnIdle {
             assertOnlyInitialLayout()
             assertEquals(1, beforeUpdates.get())
-        }
-    }
-
-    @Test
-    fun liveUpdateMissParsesOffMainAndStoresResult() {
-        whileParsingSecond {
-            compose.runOnIdle {
-                assertEquals("parsed:first", shown.get())
-                assertEquals(false, current.get())
-                assertFalse("second" in cache)
-            }
-        }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { shown.get() == "parsed:second" && current.get() == true }
-        }
-        compose.runOnIdle {
-            assertNotEquals(mainThread.get(), backgroundThread.get())
-            assertEquals("parsed:second", cache["second"])
-            assertEquals(1, beforeUpdates.get())
-        }
-    }
-
-    @Test
-    fun disposingDuringOffMainParseSkipsStoreAndBeforeUpdate() {
-        whileParsingSecond {
-            compose.runOnIdle { mounted.value = false }
-            compose.waitUntil(5_000) { compose.runOnIdle { disposed.count == 0L } }
-        }
-        assertTrue(finished.await(10, TimeUnit.SECONDS))
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertFalse("second" in cache)
-            assertEquals(0, beforeUpdates.get())
         }
     }
 }

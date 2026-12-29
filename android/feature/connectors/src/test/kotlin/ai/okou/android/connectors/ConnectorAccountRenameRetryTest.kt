@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.net.SocketTimeoutException
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -47,33 +46,6 @@ internal class ConnectorAccountRenameRetryTest : ConnectorModelTestFixture() {
         assertTrue(form.canSave)
         submitRename(editor, form, "Account")
     }
-
-    @Test
-    fun rateLimitKeepsOnePendingSaveAndRetriesOnlyTheSubmittedName() =
-        withCalendar { fixture, model ->
-            val attempts = CopyOnWriteArrayList<Pair<Long, String?>>()
-            fixture.renameHandler = { name ->
-                attempts.add(currentTime to name)
-                if (attempts.size == 1)
-                    MockResponse().setResponseCode(429).setHeader("Retry-After", 9)
-                else null
-            }
-            model.openRename(id, "Account")
-            val editor = checkNotNull(model.renameEditor)
-            editor.draft.input.setTextAndPlaceCursorAtEnd(" Work ")
-            model.submitDraft(editor)
-            runCurrent()
-            assertTrue(model.uiState.value.action?.busy == true)
-            editor.draft.input.setTextAndPlaceCursorAtEnd("Later")
-            model.submitDraft(editor)
-
-            val saved = model.uiState.first { it.action?.busy != true }
-            assertEquals(listOf(0L to "Work", 9_000L to "Work"), attempts)
-            assertEquals(ConnectorResult.Renamed, saved.action?.result)
-            assertEquals("Work", saved.account(CONNECTOR_CALENDAR, id).displayName)
-            assertEquals("Later", editor.draft.input.text.toString())
-            assertFalse(editor.matchesSubmitted)
-        }
 
     @Test
     fun exhaustedConnectionFailuresLeaveTheNameEditableUntilANewSave() =

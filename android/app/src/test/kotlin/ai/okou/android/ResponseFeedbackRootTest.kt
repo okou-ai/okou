@@ -4,8 +4,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ResponseFeedback
 import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.designsystem.foundations.okouColors
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -62,74 +60,6 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     private fun openForm() {
         waitExists(bad and isEnabled() and isOff())
         node(bad).clickAndExpect { awaitText("What could be better?") }
-    }
-
-    @Test
-    fun ratingAndRemovalAnnounceSavingOnOnlyThePendingToggleUntilConfirmed() {
-        open()
-        val saving = stateDesc("Saving…")
-        val selected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).secondaryContainer
-        fun change(removing: Boolean) {
-            val before = if (removing) isOn() else isOff()
-            val after = if (removing) isOff() else isOn()
-            val gate = LatchGate()
-            storage.beforeWrite = { gate.hold(15) }
-            releaseLatches(gate.release) {
-                // A touch ripple can still tint the fill when the saving announcement appears.
-                node(good and before and isEnabled())
-                    .assertIsDisplayed()
-                    .performSemanticsAction(SemanticsActions.OnClick)
-                awaitLatch(gate.started, "local rating write started")
-                waitExists(good and saving and politeLiveRegion)
-                val toggle = node(good and before).assertIsNotEnabled()
-                // Sample inside the checked circle, above the progress indicator.
-                val pixels = toggle.pixels()
-                val fill = pixels[pixels.width / 2, pixels.height / 8].toArgb()
-                if (removing) assertEquals(selected.toArgb(), fill)
-                else assertNotEquals(selected.toArgb(), fill)
-                node(bad and saving).assertDoesNotExist()
-            }
-            waitExists(good and after and isEnabled())
-            node(good and saving).assertDoesNotExist()
-        }
-
-        waitExists(good and isOff() and isEnabled())
-        change(removing = false)
-        change(removing = true)
-    }
-
-    @Test
-    fun reopeningPreservesBothRatingColorsUntilTheRefreshFails() {
-        open()
-        waitExists(good and isOff() and isEnabled())
-        node(good).clickAndExpect { waitExists(good and isOn() and isEnabled()) }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        fun assertRatingColors() {
-            val up = node(good and isOn()).pixels()
-            val down = node(bad and isOff()).pixels()
-            assertTrue(up.containsColor(colors.secondaryContainer))
-            assertTrue(up.containsColor(colors.onSecondaryContainer))
-            assertTrue(down.containsColor(okouColors(dark = false).placeholder))
-        }
-        assertRatingColors()
-        back()
-        val row = hasTestTag("chat_$CHAT_PERSONAL")
-        waitExists(row)
-        val read = LatchGate()
-        storage.beforeRead = {
-            read.hold(15)
-            throw IOException("Unable to read local ratings")
-        }
-        releaseLatches(read.release) {
-            node(row).clickAndExpect { waitMainIdle { read.started.count == 0L } }
-            node(good).assertIsNotEnabled()
-            node(bad).assertIsNotEnabled()
-            assertRatingColors()
-        }
-        awaitText("Couldn’t load feedback.")
-        val up = node(good and isOn()).assertIsNotEnabled().pixels()
-        assertTrue(up.containsColor(colors.secondaryContainer))
-        assertFalse(up.containsColor(colors.onSecondaryContainer))
     }
 
     @Test

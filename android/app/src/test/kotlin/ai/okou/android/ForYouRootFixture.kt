@@ -190,10 +190,6 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.reloadCards() } }
 
-    protected fun awaitUnavailableSource(threadId: String) = waitIdle {
-        threadId in forYouModelOrNull()?.state?.value?.unavailableSourceIds.orEmpty()
-    }
-
     protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) =
         compose.waitUntil(10_000) {
             val mainLooper = shadowOf(Looper.getMainLooper())

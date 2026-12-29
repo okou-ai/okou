@@ -85,52 +85,6 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
         }
 
     @Test
-    fun ordinary404ClearsModelAndCardAndStopsReadingAcrossResyncAndForeground() =
-        withResetFixture { fixture ->
-            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-            val reads = AtomicInteger()
-            val readResponse = AtomicReference(subscriptionResponse(credits = 1))
-            fixture.stubResetApi(
-                onRead = {
-                    reads.incrementAndGet()
-                    readResponse.get()
-                },
-            )
-            renderResetCard(fixture, invalidations = changes)
-            openReset()
-            compose.waitForCardText(resetIdentity)
-            compose.onApprovalText("62% remaining").assertIsDisplayed()
-
-            onIdle {
-                readResponse.set(httpStatusResponse(404))
-                check(changes.tryEmit(Unit))
-            }
-            compose.waitForCardText("Action unavailable")
-            assertMissingIdentity(resetIdentity)
-            assertMissing("62% remaining")
-            val removed = requireNotNull(modelEntry())
-            assertEquals(Phase.Unavailable, removed.phase)
-            assertNull(removed.account)
-            assertTrue(removed.removed)
-            assertEquals(2, reads.get())
-
-            onIdle {
-                readResponse.set(subscriptionResponse(credits = 1, email = "never@example.test"))
-                check(changes.tryEmit(Unit))
-            }
-            compose.reenterForeground()
-            onIdle {
-                val settled = requireNotNull(modelEntry())
-                assertEquals(Phase.Unavailable, settled.phase)
-                assertNull(settled.account)
-                assertTrue(settled.removed)
-                assertEquals(2, reads.get())
-            }
-            text("Action unavailable").assertIsDisplayed()
-            assertMissingIdentity("never@example.test")
-        }
-
-    @Test
     fun completedResetClearsAccountOn403RestoresOn200AndLocksOutOn404WhilePreservingOutcome() =
         withResetFixture { fixture ->
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

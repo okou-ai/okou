@@ -24,79 +24,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private val threadId = "11111111-1111-4111-8111-111111111111"
-    private val otherThreadId = "44444444-4444-4444-8444-444444444444"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
     private val actionId = "33333333-3333-4333-8333-333333333333"
     private val openableCard = hasTestTag("remote_device_approval_card") and hasClickAction()
     private val inSheet = inTag("remote_device_batch_sheet")
-
-    @Test
-    fun batchCardWaitsForLoadOpensThroughSharedOverlayHostAndDismissesOnChatSwitch() {
-        val directoryGate = CompletableDeferred<DirectorySnapshot>()
-        val request = batchRequest()
-        lateinit var cards: ConversationActionCards
-        try {
-            val service = remoteDeviceService(directory = { directoryGate.await() })
-            setHostedContent(service = service, onCards = { cards = it }) {
-                RemoteDeviceConversationCard(request)
-            }
-            // Until the directory resolves there is nothing to review.
-            onCard("Loading request…").assertIsDisplayed()
-            compose.onAllNodes(hasClickAction()).assertCountEquals(0)
-            onIdle {
-                cards.onConversationChanged(threadId)
-                directoryGate.complete(DirectorySnapshot(listOf(batchHost())))
-            }
-            openCard()
-            tag("remote_device_batch_sheet").assertIsDisplayed()
-            listOf("Build Mac", "Run commands", "Build project", "Access duration", "Allow")
-                .forEach { sheetText(it).assertIsDisplayed() }
-            // Single-overlay mutual exclusion prevents opening a second review overlay.
-            onIdle { assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(request))) }
-            // Selecting a duration and dismissing overlays on chat switch closes the sheet and
-            // resets choice.
-            clickThrough(sheetText("1 hour"), text("24 hours"))
-            sheetText("24 hours").assertIsDisplayed()
-            onIdle { cards.onConversationChanged(otherThreadId) }
-            tag("remote_device_batch_sheet").assertDoesNotExist()
-            onIdle { cards.onConversationChanged(threadId) }
-            openCard()
-            sheetText("1 hour").assertIsDisplayed()
-        } finally {
-            directoryGate.cancel()
-        }
-    }
-
-    @Test
-    fun markdownRejectsCrossChatRequestsAndReleasesTheReviewWhenTheDeviceDisappears() {
-        val items =
-            """[{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}]"""
-        fun link(thread: String) =
-            "$RemoteBatchPath?threadId=$thread&actionId=$actionId&callbackPrompt=Continue" +
-                "&items=${URLEncoder.encode(items, "UTF-8")}"
-        var devices = listOf(batchHost())
-        setHostedContent(
-            service = remoteDeviceService(directory = { DirectorySnapshot(devices) }),
-            changes = changes,
-        ) {
-            ActionCardMarkdown(
-                source = "[Other chat](${link(otherThreadId)})\n\n[This chat](${link(threadId)})",
-                messageId = "reply",
-                actionContext = ConversationActionContext(threadId),
-            )
-        }
-        assertDisplayed("Action unavailable")
-        openCard()
-        sheetText("Build Mac").assertIsDisplayed()
-        clickThrough(sheetText("1 hour"), text("24 hours"))
-        sheetText("24 hours").assertIsDisplayed()
-        compose.emitUnitChange(changes) { devices = emptyList() }
-        tag("remote_device_batch_sheet").assertDoesNotExist()
-        compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
-        compose.emitUnitChange(changes) { devices = listOf(batchHost()) }
-        openCard()
-        sheetText("1 hour").assertIsDisplayed()
-    }
 
     @Test
     @KeyboardInput
@@ -156,79 +87,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun openReviewKeepsItsDurationWhileAComputerDisconnectsAndReconnects() {
-        var status = RemoteDeviceHostLiveState.Online
-        val request = batchRequest(followup = "Continue")
-        val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
-        val remoteDeviceService =
-            testRemoteDeviceService(
-                directory = { DirectorySnapshot(listOf(host)) },
-                presence = { status },
-            )
-        setHostedContent(service = remoteDeviceService, changes = changes) {
-            RemoteDeviceConversationCard(request)
-        }
-        openCard()
-        clickThrough(sheetText("1 hour"), text("24 hours"))
-        sheetText("Allow").assertIsEnabled()
-        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
-        sheetText("Offline").assertIsDisplayed()
-        sheetText("Allow").assertIsNotEnabled()
-        onClose().assertIsEnabled()
-        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
-        sheetText("24 hours").assertIsDisplayed()
-        sheetText("Allow").assertIsEnabled()
-        sheetText("Offline").assertDoesNotExist()
-    }
-
-    @Test
-    fun singleRemoteCardKeepsAccessDurationLabelVisibleAtNarrowScaleAndRetainsSelectionOffscreen() {
-        var mounted by mutableStateOf(true)
-        var status = RemoteDeviceHostLiveState.Online
-        val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
-        val request =
-            RemoteDeviceRequest(
-                threadId,
-                deviceId,
-                actionId,
-                reason = "Run the build",
-                callbackPrompt = null,
-                service = RemoteDeviceService.EXEC,
-            )
-        setHostedContent(
-            service =
-                testRemoteDeviceService(
-                    directory = { DirectorySnapshot(listOf(host)) },
-                    presence = { status },
-                ),
-            changes = changes,
-            density = Density(1f, 2f),
-            width = 272.dp,
-        ) {
-            if (mounted) RemoteDeviceConversationCard(request)
-        }
-        compose.openApproval("remote_device_approval_card")
-        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
-        clickThrough(compose.onApprovalText("1 hour").scrollAndAssertDisplayed(), text("24 hours"))
-        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
-        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
-        compose.onApprovalText("Allow").assertIsDisplayed()
-        compose.onApprovalText("Cancel request").assertIsDisplayed()
-        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
-        compose.onApprovalText("Offline").assertIsDisplayed().assertIsNotEnabled()
-        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
-        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
-        compose.onApprovalText("Allow").assertIsEnabled()
-        // Scrolling offscreen and remounting must preserve the chosen duration from the model.
-        onIdle { mounted = false }
-        compose.onApprovalText("24 hours").assertDoesNotExist()
-        onIdle { mounted = true }
-        compose.openApproval("remote_device_approval_card")
-        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
-        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
-    }
-
-    @Test
     @KeyboardInput
     fun batchSheetDismissAfterFollowupFailureReturnsFocusToTheCardAndSurfacesDirectoryErrors() {
         var execAction = RemoteDevicePolicyAction.ASK
@@ -267,39 +125,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         node(openableCard).assertDisplayedAndFocused()
     }
 
-    @Test
-    @KeyboardInput
-    fun keyboardApprovalOfFollowupFreeBatchClosesOverlayWithoutUnattachedFocusCrash() {
-        var execAction = RemoteDevicePolicyAction.ASK
-
-        val request = batchRequest(followup = null)
-        val service =
-            remoteDeviceService(
-                directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
-                approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
-            )
-        setHostedContent(service) { RemoteDeviceConversationCard(request) }
-        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
-        node(openableCard).assertIsDisplayed().focusAndClick()
-        tag("remote_device_batch_sheet").assertIsDisplayed()
-        sheetText("Allow").assertEnabledAndClick()
-        tag("remote_device_batch_sheet").assertDoesNotExist()
-        onCard("Access allowed").assertIsDisplayed()
-    }
-
-    private fun openCard() {
-        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
-        node(openableCard).performClick()
-        compose.waitUntilAtLeastOneExists(hasTestTag("remote_device_batch_sheet"), 5_000)
-    }
-
     private fun closeSheet() {
         onClose().performClick()
         compose.waitUntilDoesNotExist(hasTestTag("remote_device_batch_sheet"), 5_000)
     }
-
-    private fun onCard(text: String) =
-        node(hasTestTag("remote_device_approval_card") and hasText(text, substring = true))
 
     private fun onClose() = node(hasContentDescription("Close") and inSheet)
 

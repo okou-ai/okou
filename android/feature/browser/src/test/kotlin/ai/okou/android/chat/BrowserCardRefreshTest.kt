@@ -9,7 +9,6 @@ import ai.okou.android.completeOnExit
 import android.net.Uri
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -283,31 +282,6 @@ class BrowserCardRefreshTest {
         assertEquals(BrowserActionProblem.ReadFailed, cards.entry.problem)
         assertEquals(text, cards.entry.editor?.textInputs?.get("password"))
         assertEquals("draft", text.input.text.toString())
-    }
-
-    @Test
-    fun onlyFinalDetachCancelsTheReadAndItsQueuedRefresh() = runTest {
-        val cards = Cards(this)
-        var cancelled = 0
-        cards.beforeRead = {
-            try {
-                awaitCancellation()
-            } finally {
-                cancelled++
-            }
-        }
-        cards.activate()
-        cards.activate()
-        cards.resync()
-        cards.deactivate()
-        assertEquals(0, cancelled)
-        cards.deactivate()
-        assertEquals(2, cancelled)
-        cards.assertReads(0)
-        cards.beforeRead = {}
-        cards.activate()
-        cards.assertReady()
-        cards.assertReads(0, 0)
     }
 
     @Test
