@@ -439,9 +439,10 @@ class ModelUsageSettingsTest {
 
             model.loadMore()
             val page2 = model.state.first { it.myData.value?.rows?.size == 4 }
+            val appended = checkNotNull(page2.myData.value)
             val expected = listOf("t1", "t2", null, "t3")
-            assertEquals(expected, page2.myData.value!!.rows.map { it.threadId })
-            assertFalse(page2.myData.value!!.hasMore)
+            assertEquals(expected, appended.rows.map { it.threadId })
+            assertFalse(appended.hasMore)
             assertFalse(page2.loadMoreFailed)
 
             // Verify passive tail failure when page 2 fails on a fresh range.
@@ -466,8 +467,9 @@ class ModelUsageSettingsTest {
             page2Gate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
-                if (page == 2) page2Gate.hold()
-                proceed()
+                val result = proceed()
+                if (page == 2) withContext(NonCancellable) { page2Gate.hold() }
+                result
             },
         ) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { range, _, page, _ ->
@@ -479,13 +481,13 @@ class ModelUsageSettingsTest {
             model.loadMore()
             page2Gate.started.await()
             model.selectRange(Range.Yesterday)
-            val switched =
-                model.state.first {
-                    it.myRange == Range.Yesterday &&
-                        it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
-                }
+            model.state.first {
+                it.myRange == Range.Yesterday &&
+                    it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
+            }
             runStep { page2Gate.release.complete(Unit) }
-            assertEquals(listOf("yesterday-1"), switched.myData.value!!.rows.map { it.threadId })
+            val current = checkNotNull(model.state.value.myData.value)
+            assertEquals(listOf("yesterday-1"), current.rows.map { it.threadId })
         }
     }
 
