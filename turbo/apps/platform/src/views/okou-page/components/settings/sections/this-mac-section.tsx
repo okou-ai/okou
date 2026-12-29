@@ -257,7 +257,7 @@ export function ThisMacSection() {
       <PreferenceCardRow
         icon={Laptop}
         title={
-          <div className="truncate" title={mac.name}>
+          <div className="truncate mac-window:select-text" title={mac.name}>
             {mac.name}
           </div>
         }

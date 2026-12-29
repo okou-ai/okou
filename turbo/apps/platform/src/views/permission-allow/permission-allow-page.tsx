@@ -81,7 +81,7 @@ function ConnectorPermissionCard({
   action: "allow" | "deny";
 }) {
   return (
-    <div className="w-full rounded-lg border border-border px-4 py-3">
+    <div className="w-full rounded-lg border border-border px-4 py-3 mac-window:select-text">
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2 border-b border-border/70 pb-4 pt-1">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-muted/40">
@@ -183,11 +183,11 @@ function ResultCard({
           <p className="text-center text-lg font-medium leading-7 text-foreground">
             {title}
           </p>
-          <p className="text-center text-sm text-muted-foreground">
+          <p className="text-center text-sm text-muted-foreground mac-window:select-text">
             {description}
           </p>
           {expiryText && (
-            <p className="text-center text-xs font-medium text-amber-700 dark:text-amber-400">
+            <p className="text-center text-xs font-medium text-amber-700 dark:text-amber-400 mac-window:select-text">
               {expiryText}
             </p>
           )}
@@ -394,7 +394,7 @@ function ConfirmGrantCard({
             avatarUrl={target.avatarUrl}
             displayName={target.displayName}
           />
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground mac-window:select-text">
             {t(($) => {
               return $.authorization.permissionBatch.myOkouSharedScopeNote;
             })}

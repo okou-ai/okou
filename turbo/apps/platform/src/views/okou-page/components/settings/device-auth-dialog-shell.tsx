@@ -67,7 +67,7 @@ export function DeviceAuthDialogShell({
             <DialogTitle>{title}</DialogTitle>
           </div>
           {showPlanUsageNotice ? (
-            <DialogDescription className="text-left">
+            <DialogDescription className="text-left mac-window:select-text">
               {t(($) => {
                 return $.settings.models.deviceAuth.planUsageNotice;
               })}

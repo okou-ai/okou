@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -35,6 +34,7 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { captureSuggestionCard } from "../../lib/posthog.ts";
+import { selectsControlText } from "../components/selects-control-text.ts";
 import { Link } from "../router/link.tsx";
 import { ForYouCardAction } from "./for-you-card-action.tsx";
 import { ForYouCardBody } from "./for-you-card-body.tsx";
@@ -61,26 +61,6 @@ const SUGGESTION_ROW_RADIUS = "rounded-surface-compact";
 // timing.
 const SUGGESTION_OPTION =
   "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] transition-[background-color,box-shadow] duration-150 ease-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border after:transition-[border-color] after:duration-150 after:ease-surface hover:bg-card hover:shadow-surface hover:after:border-control-border active:bg-state-pressed-overlay";
-
-/**
- * A pointer click that leaves text selected inside the option ends a drag to
- * select that text, so it is not a choice; the next click chooses. Keyboard
- * activation has no pointer press and always chooses.
- */
-function selectsOptionText(event: MouseEvent<HTMLElement>) {
-  if (event.detail === 0) {
-    return false;
-  }
-  const selection = event.currentTarget.ownerDocument.getSelection();
-  return (
-    selection !== null &&
-    !selection.isCollapsed &&
-    selection.rangeCount > 0 &&
-    event.currentTarget.contains(
-      selection.getRangeAt(0).commonAncestorContainer,
-    )
-  );
-}
 
 function SuggestionOptionContent({
   option,
@@ -524,7 +504,7 @@ export function AgentSuggestionCard({
                   .filter(Boolean)
                   .join(" ")}
                 onClick={(event) => {
-                  if (selectsOptionText(event)) {
+                  if (selectsControlText(event)) {
                     return;
                   }
                   detach(

@@ -24,6 +24,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
+import { mountMacSelectionStyles } from "../../css/__tests__/mac-selection-fixture.ts";
 import { nowDate } from "../../../lib/time.ts";
 import {
   createChatRunFixtures,
@@ -79,7 +80,13 @@ test("The last For You card reveals the full letter in place of the completion m
   click(await findFastControl("button", "Won't do", card));
   await screen.findByRole("heading", { name: "How Okou sees you" });
   expect(screen.queryByText("All caught up")).toBeNull();
-  expect(screen.getByText(content)).toBeVisible();
+  const letter = screen.getByText(content);
+  expect(letter).toBeVisible();
+  mountMacSelectionStyles(context.signal);
+  expect(getComputedStyle(letter).userSelect).toBe("text");
+  expect(
+    getComputedStyle(screen.getByText("How Okou sees you")).userSelect,
+  ).toBe("text");
 });
 
 test("An empty feed without a reflection keeps the completion message", async () => {

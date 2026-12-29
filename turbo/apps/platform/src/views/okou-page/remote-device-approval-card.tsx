@@ -168,10 +168,12 @@ function RemoteDeviceApprovalLayout({
   const detail = (
     <>
       <DialogHeader className="pr-8 text-left">
-        <DialogTitle className="leading-snug break-words">{title}</DialogTitle>
+        <DialogTitle className="leading-snug break-words mac-window:select-text">
+          {title}
+        </DialogTitle>
       </DialogHeader>
       <div className="space-y-2" aria-busy={refreshing}>
-        <DialogDescription className="break-words whitespace-pre-line">
+        <DialogDescription className="break-words whitespace-pre-line mac-window:select-text">
           {scope ? scope + "\n" + reason : reason}
         </DialogDescription>
         {granted && (

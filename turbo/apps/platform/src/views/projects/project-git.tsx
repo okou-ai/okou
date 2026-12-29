@@ -422,7 +422,7 @@ function ReviewHeader({
     >
       {ready && (
         <>
-          <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0">
+          <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0 mac-window:select-text">
             <Branch status={ready} />
           </div>
           {ready.branch && !ready.oid && (
@@ -439,7 +439,7 @@ function ReviewHeader({
       )}
       <span
         title={project.path ?? undefined}
-        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+        className="min-w-0 flex-1 truncate text-xs text-muted-foreground mac-window:select-text"
       >
         {project.path}
       </span>
@@ -617,7 +617,7 @@ function FileDetail({ choice }: { choice: FileChoice }) {
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
       <div className="flex items-center gap-1 px-3 py-2">
         <span
-          className="min-w-0 flex-1 truncate font-mono text-xs"
+          className="min-w-0 flex-1 truncate font-mono text-xs mac-window:select-text"
           title={choice.file}
         >
           {choice.file}

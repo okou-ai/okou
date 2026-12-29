@@ -744,7 +744,7 @@ function WorkflowDetailContent() {
             {workflowTitle(detail)}
           </h1>
           {(!archived || detail.description) && (
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-muted-foreground mac-window:select-text">
               {archived
                 ? detail.description
                 : i18n.t(($) => {
@@ -863,7 +863,7 @@ function DetailHeader({
                     {workflowTitle(detail)}
                   </h1>
                 </WorkflowTooltip>
-                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground">
+                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground mac-window:select-text">
                   /{detail.name}
                 </p>
               </div>
@@ -1841,7 +1841,8 @@ function WorkflowSelectedFileEditor({
           key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}:${canEdit}`}
           initialContent={content}
           onChange={setDraft}
-          disabled={!canEdit || saving}
+          disabled={saving}
+          readOnly={!canEdit}
           footerHint={null}
           surface="canvas"
           ariaLabel={i18n.t(($) => {

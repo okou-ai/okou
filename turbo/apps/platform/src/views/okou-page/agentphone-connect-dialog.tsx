@@ -23,6 +23,10 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { useTranslation } from "react-i18next";
+import {
+  selectsControlText,
+  startControlSelection,
+} from "../components/selects-control-text.ts";
 import { i18n } from "../../i18n/index.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
@@ -75,7 +79,11 @@ function CopyTextButton({
         "group inline-flex items-center gap-1 rounded font-medium text-foreground transition-colors hover:text-foreground/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         className,
       )}
+      onPointerDown={startControlSelection}
       onClick={(event) => {
+        if (selectsControlText(event)) {
+          return;
+        }
         const button = event.currentTarget;
         detach(
           (async () => {
@@ -91,7 +99,7 @@ function CopyTextButton({
         );
       }}
     >
-      {label}
+      <span className="mac-window:select-text">{label}</span>
       <Copy
         size={13}
         className="shrink-0 text-muted-foreground group-data-[copied=true]:hidden"
@@ -253,7 +261,7 @@ export function AgentPhoneConnectionCodeContent({
           </p>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.connectors.providerSettings.agentphone.risk;
         })}
@@ -332,7 +340,7 @@ function AgentPhoneConnectDialogBody({
             { assistantName },
           )}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="mac-window:select-text">
           {t(($) => {
             return $.connectors.providerSettings.agentphone.connectDescription;
           })}

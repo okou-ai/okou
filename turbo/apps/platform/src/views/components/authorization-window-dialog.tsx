@@ -114,14 +114,14 @@ export function AuthorizationWindowDialog() {
                   )}
             </DialogTitle>
             {account ? (
-              <span className="truncate text-sm text-muted-foreground">
+              <span className="truncate text-sm text-muted-foreground mac-window:select-text">
                 {accountLabelOf(account)}
               </span>
             ) : null}
           </div>
         </DialogHeader>
         {request.review?.connectNotice && (
-          <DialogDescription>
+          <DialogDescription className="mac-window:select-text">
             {t(($) => {
               return $.connectors.accounts.googleWarning;
             })}
@@ -132,7 +132,7 @@ export function AuthorizationWindowDialog() {
         ) : (
           <>
             {!request.review && (
-              <DialogDescription className="leading-6">
+              <DialogDescription className="leading-6 mac-window:select-text">
                 {t(
                   ($) => {
                     return $.connectors.authorizationWindow.description;

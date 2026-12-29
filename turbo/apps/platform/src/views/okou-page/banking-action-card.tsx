@@ -309,7 +309,7 @@ function BankingRequest({ reason }: { readonly reason: string }) {
       <ChatActionCardIcon>
         <Landmark size={22} className="text-foreground" aria-hidden />
       </ChatActionCardIcon>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 mac-window:select-text">
         <p className="text-sm leading-5 text-foreground">{reason}</p>
         <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />

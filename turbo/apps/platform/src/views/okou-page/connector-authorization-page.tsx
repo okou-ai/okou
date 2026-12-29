@@ -70,7 +70,7 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
         },
       )}
     >
-      <div className="grid w-full gap-2 text-sm wrap-anywhere">
+      <div className="grid w-full gap-2 text-sm wrap-anywhere mac-window:select-text">
         <p>
           {sourceLabel} · {authMethod}
         </p>
