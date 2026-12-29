@@ -4,11 +4,12 @@ import type { ReactNode } from "react";
 import { useGet } from "ccstate-react";
 import { page$, pageLayout$ } from "../signals/react-router.ts";
 import { AppLayout, Workspace } from "./okou-page/sidebar-layout.tsx";
+import { StartupError } from "./startup-feedback.tsx";
 import { StandaloneLayout } from "./okou-page/directed-shared.tsx";
 
 function PageSlot() {
   const page = useGet(page$);
-  return page ?? null;
+  return page ?? <StartupError />;
 }
 
 function LayoutHost({ children }: { children: ReactNode }) {

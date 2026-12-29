@@ -13,7 +13,7 @@ import { resetConnectorAccountDialogs$ } from "./okou-page/settings/connector-ac
 import { closeSidebarSubscriptionUsage$ } from "./okou-page/sidebar-subscription-entry.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { resetProjectUi$ } from "./projects/project-ui.ts";
-import { command, type Command } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { createElement } from "react";
 import { setupClerkUser$, watchOrgSwitch$ } from "./auth.ts";
 import {
@@ -737,6 +737,17 @@ const setupNotificationListener$ = command(({ set }, signal: AbortSignal) => {
 
 export type BootstrapView = "app" | "error";
 
+// The shell mounts before route setup finishes. Observe the same operation on
+// both sides of that first render without starting any of its reads again.
+const initialLoad$ = state<Promise<void> | null>(null);
+export const startup$ = computed((get) => {
+  return get(initialLoad$);
+});
+
+export const retryStartup$ = command(() => {
+  location.reload();
+});
+
 const completeBootstrap$ = command(
   async (
     { set },
@@ -842,13 +853,16 @@ export const bootstrap$ = command(
     const workspaceSwitch = set(watchOrgSwitch$, signal);
     const chatDatabaseSetup = set(setupChatDatabase$, signal);
     const ready = set(completeBootstrap$, routes, render, signal);
+    set(initialLoad$, ready);
 
     await Promise.all([
       clerkIdentitySetup,
       workspaceSwitch,
       chatDatabaseSetup,
       ready,
-    ]);
-    signal.throwIfAborted();
+    ]).finally(() => {
+      // A shared read may reject after the app that awaited it has gone away.
+      signal.throwIfAborted();
+    });
   },
 );

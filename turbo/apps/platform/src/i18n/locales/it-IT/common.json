@@ -4161,6 +4161,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Caricamento non riuscito",
+      "refreshToContinue": "Aggiorna la pagina per continuare.",
       "requestFailed": "Richiesta non riuscita"
     },
     "sessionChanged": {

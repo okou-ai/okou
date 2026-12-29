@@ -12,6 +12,7 @@ import { AuthorizationWindowDialog } from "./components/authorization-window-dia
 import { FeatureGuideDialog } from "./components/feature-guide-dialog.tsx";
 import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
+import { StartupError } from "./startup-feedback.tsx";
 import { closeLightboxImmediately$ } from "../signals/okou-page/attachment-chips.ts";
 import { installChatListBindings$ } from "../signals/chat-page/chat-list-bindings.ts";
 import { createChatKeyboardScrollRoot } from "../signals/chat-page/chat-keyboard.ts";
@@ -64,7 +65,7 @@ export const setupRouter = (
   if (view === "error") {
     render(
       <StoreProvider value={store}>
-        <AuthV1LoadError />
+        <StartupError fallback={<AuthV1LoadError />} />
       </StoreProvider>,
     );
     return;
