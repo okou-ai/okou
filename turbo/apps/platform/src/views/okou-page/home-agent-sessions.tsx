@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CircleAlert,
   Ellipsis,
   LayoutGrid,
   Monitor,
@@ -185,22 +186,22 @@ function SessionList({ children }: { readonly children: ReactNode }) {
           return $.localAgent.home.title;
         })}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-medium">
-                {t(($) => {
-                  return $.localAgent.home.title;
-                })}
-              </h2>
-              {live > 0 && (
-                <span className="rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums">
-                  {total}
-                </span>
-              )}
-            </div>
-            {pending > 0 && (
-              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+        <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="text-sm font-medium">
+              {t(($) => {
+                return $.localAgent.home.title;
+              })}
+            </h2>
+            {live > 0 && (
+              <span className="rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+                {total}
+              </span>
+            )}
+          </div>
+          {pending > 0 && (
+            <div className="@container/attention min-w-8 flex-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <span className="@max-[6.75rem]/attention:sr-only">
                 {t(
                   ($) => {
                     return $.localAgent.home.pending;
@@ -208,30 +209,37 @@ function SessionList({ children }: { readonly children: ReactNode }) {
                   { n: pending },
                 )}
               </span>
-            )}
-            {idle && (
-              <span className="text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.localAgent.idle;
-                })}
+              <span
+                aria-hidden="true"
+                className="flex items-center gap-1 @min-[6.75rem]/attention:hidden"
+              >
+                <CircleAlert className="size-3.5" />
+                {pending}
               </span>
-            )}
-            {incomplete && hosts.length > 1 && (
-              <span className="text-xs text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.localAgent.home.synced;
-                  },
-                  {
-                    n: live,
-                    total: hosts.length,
-                  },
-                )}
-              </span>
-            )}
-          </div>
+            </div>
+          )}
+          {idle && (
+            <span className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.localAgent.idle;
+              })}
+            </span>
+          )}
           <ListActions compact={compact} />
         </div>
+        {incomplete && hosts.length > 1 && (
+          <span className="text-xs text-muted-foreground">
+            {t(
+              ($) => {
+                return $.localAgent.home.synced;
+              },
+              {
+                n: live,
+                total: hosts.length,
+              },
+            )}
+          </span>
+        )}
         {expanded && (
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -474,7 +482,7 @@ function ListActions({ compact }: { readonly compact: boolean }) {
     );
   });
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="ml-auto flex shrink-0 items-center">
       {(total > 0 || expanded) && (
         <Button
           size="sm"
