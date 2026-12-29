@@ -46,8 +46,7 @@ async function countSlides() {
   click(await screen.findByRole("option", { name: /16.20 slides/ }));
 }
 async function workflows() {
-  await clickComposerAddMenuItem("Workflow");
-  click(await findFastControl("tab", "Advanced"));
+  await press("Advanced workflows");
   await screen.findByText(options[0]!);
 }
 test("Project and model menus keep presentation controls and Send available with a draft", async () => {

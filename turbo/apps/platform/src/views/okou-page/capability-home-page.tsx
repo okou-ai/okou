@@ -23,6 +23,8 @@ import type {
   HomeExploreKind,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
+import { unifiedBuildHome$ } from "../../signals/external/feature-switch.ts";
+import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
@@ -359,7 +361,11 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  const showBuild = signals.taskChips.home.surface === "home";
+  const unifiedHome = useGet(unifiedBuildHome$);
+  const developerGuide = useGet(developerGuideVisible$);
+  const showBuild =
+    signals.taskChips.home.surface === "home" &&
+    (unifiedHome || developerGuide);
   return (
     <div
       className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"

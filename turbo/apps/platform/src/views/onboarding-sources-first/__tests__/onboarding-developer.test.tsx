@@ -247,20 +247,12 @@ test("a disabled developer switch cannot resume halfway through standard onboard
   expect(location.pathname).toBe("/onboarding");
 });
 
-test("returning developers go straight to Home and keep Build after a refresh", async () => {
+test("returning developers go straight to Home", async () => {
   const events = context.mocks.posthog().events;
   await setupPage({ context, path });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
-  const build = await screen.findByRole("region", { name: "Build" });
-  await expect(
-    findAction("button", "Connect device", build),
-  ).resolves.toBeInTheDocument();
-  cleanup();
-  await setupPage({ context: createTestRuntime(context), path: "/" });
-  const refreshed = await screen.findByRole("region", { name: "Build" });
-  click(await findAction("button", "Connect device", refreshed));
-  await screen.findByRole("dialog", { name: "Connect device" });
+  expect(screen.queryByText("Connect device")).not.toBeInTheDocument();
   expect(events).not.toContainEqual(
     expect.objectContaining({ name: "Onboarding: Completed" }),
   );

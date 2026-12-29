@@ -5,6 +5,7 @@
  */
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
+  UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
   KeepPanelOnNavigation = "keepPanelOnNavigation",

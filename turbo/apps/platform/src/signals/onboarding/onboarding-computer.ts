@@ -6,6 +6,8 @@ import {
   openProjectEditor$,
   projectEditorFolderBrowser,
 } from "../projects/project-ui.ts";
+import { pathname$ } from "../route.ts";
+import { ROUTES } from "../route-paths.ts";
 
 // Developer computer setup covers Mac/Linux clients only; count personal
 // desktop and standalone devices even when they're offline.
@@ -21,17 +23,29 @@ export const onboardingComputer$ = computed(async (get) => {
   });
 });
 
-// Open the mobile composer once after developer onboarding.
-const pendingComposeSession$ = state<string | null>(null);
+// Hand off to the first Home visit only, without a URL flag or saved draft.
+const pendingGuide$ = state<string | null>(null);
+const activeGuide$ = state<string | null>(null);
 
-export const queueDeveloperCompose$ = command(({ get, set }) => {
-  set(pendingComposeSession$, get(authenticatedSessionKey$));
+export const queueDeveloperGuide$ = command(({ get, set }) => {
+  set(pendingGuide$, get(authenticatedSessionKey$));
 });
 
-export const claimDeveloperCompose$ = command(({ get, set }) => {
-  const session = get(pendingComposeSession$);
-  set(pendingComposeSession$, null);
-  return session !== null && session === get(authenticatedSessionKey$);
+export const claimDeveloperGuide$ = command(({ get, set }) => {
+  const session = get(pendingGuide$);
+  set(pendingGuide$, null);
+  const show = session !== null && session === get(authenticatedSessionKey$);
+  set(activeGuide$, show ? session : null);
+  return show;
+});
+
+export const developerGuideVisible$ = computed((get) => {
+  const session = get(activeGuide$);
+  return (
+    session !== null &&
+    session === get(authenticatedSessionKey$) &&
+    get(pathname$) === ROUTES.home
+  );
 });
 
 export const activateBuildAction$ = command(

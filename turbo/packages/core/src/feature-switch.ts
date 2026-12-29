@@ -55,6 +55,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
+  [FeatureSwitchKey.UnifiedBuildHome]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Show Build, Research and Create on every Home visit. Find people is in Research, and Workflow is in the Add menu.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
