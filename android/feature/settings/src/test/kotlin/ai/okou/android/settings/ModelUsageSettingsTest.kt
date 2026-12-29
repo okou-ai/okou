@@ -412,7 +412,20 @@ class ModelUsageSettingsTest {
             model.selectRange(Range.Last7Days)
             assertNull(model.state.value.myData.value)
             assertEquals(Range.BillingPeriod, model.state.value.teamRange)
-            model.selectRange(Range.Today)
+            model.selectTab(CreditUsageTab.Team)
+            model.selectRange(Range.Yesterday)
+            val selected = model.state.value
+            assertEquals(CreditUsageTab.Team, selected.selectedTab)
+            assertEquals(Range.Last7Days, selected.myRange)
+            assertEquals(Range.Yesterday, selected.teamRange)
+            assertNull(selected.teamData.value)
+
+            // Leaving Settings resets both choices, but preserves fresh snapshots.
+            model.leaveSettings()
+            model.show("Asia/Shanghai", isAdmin = true, foreground = false)
+            assertEquals(CreditUsageTab.Mine, model.state.value.selectedTab)
+            assertEquals(Range.Today, model.state.value.myRange)
+            assertEquals(Range.BillingPeriod, model.state.value.teamRange)
             model.setTimezone("UTC")
             assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
             clock += 9.minutes
@@ -425,14 +438,9 @@ class ModelUsageSettingsTest {
             fixture.creditUsageRecordStatus = 500
             model.hide()
             model.show(timezone = "Asia/Shanghai", isAdmin = true)
-            assertNull(model.state.first { it.myData.initialFailure }.myData.value)
-            assertNull(model.state.value.teamData.value)
-
-            // Leaving Settings resets tab and ranges back to defaults.
-            model.leaveSettings()
-            assertEquals(CreditUsageTab.Mine, model.state.value.selectedTab)
-            assertEquals(Range.Today, model.state.value.myRange)
-            assertEquals(Range.BillingPeriod, model.state.value.teamRange)
+            val expired = model.state.first { it.myData.unavailable }
+            assertTrue(expired.myData.initialFailure)
+            assertNull(expired.teamData.value)
         }
     }
 
@@ -651,9 +659,11 @@ class ModelUsageSettingsTest {
             model.show(timezone = "UTC", isAdmin = true)
             model.state.first { it.myData.value != null }
             val mineReadsBefore = fixture.creditUsageRecordReads.size
+            model.selectTab(CreditUsageTab.Team)
+            model.state.first { it.teamData.value != null }
 
             fixture.creditUsageMembersStatus = 401
-            model.selectTab(CreditUsageTab.Team)
+            model.refreshIfVisible()
             sessionFailed.await()
             runStep { model.synchronizeAfterSessionFailure() }
 
@@ -664,7 +674,7 @@ class ModelUsageSettingsTest {
 
             authorized = true
             model.show("UTC", isAdmin = true, foreground = false)
-            assertNull(model.state.value.myData.value)
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
         }
     }
 

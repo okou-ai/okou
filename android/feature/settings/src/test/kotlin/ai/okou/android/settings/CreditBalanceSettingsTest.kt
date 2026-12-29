@@ -163,7 +163,7 @@ internal class CreditBalanceSettingsTest : SettingsModelTestFixture() {
 
     @Test
     fun aDeniedBalanceIsRemovedFromDiskEvenWhenThePageClosesDuringTheWrite() =
-        withSettingsApi { api, _ ->
+        withSettingsApi { api, fixture ->
             val releaseStore = gate()
             completeOnExit(releaseStore) {
                 val file = settingsFile()
@@ -194,21 +194,32 @@ internal class CreditBalanceSettingsTest : SettingsModelTestFixture() {
                 store.clear()
                 releaseStore.complete(Unit)
                 pendingWrite.join()
-                val restored = settings(api, admin = true, cache = cache).openPack()
+
+                // Neither refresh can supply or replace the restored balances.
+                fixture.usagePackStatus = 400
+                fixture.billingStatus = 400
+                val reopened = settings(api, admin = true, cache = cache)
+                reopened.visible(Dest.CreditBalance)
+                val restored = reopened.awaitUnavailableBalances()
                 assertEquals(initial.usagePack.value, restored.usagePack.value)
                 assertNull(restored.workspaceCredits.value)
             }
         }
 
     @Test
-    fun confirmedBalancesRepopulateACorruptSettingsFile() = withSettingsApi { api, _ ->
+    fun confirmedBalancesRepopulateACorruptSettingsFile() = withSettingsApi { api, fixture ->
         val file = settingsFile()
         file.writeBytes(byteArrayOf(0x0a, 0x04, 0x0a))
         val cache = settingsCache(file)
         val store = newStore()
         val confirmed = settings(api, store = store, cache = cache).openPack().usagePack.value
         store.clear()
-        assertEquals(confirmed, settings(api, cache = cache).openPack().usagePack.value)
+
+        fixture.usagePackStatus = 400
+        val reopened = settings(api, cache = cache)
+        reopened.visible(Dest.CreditBalance)
+        val restored = reopened.awaitCredit { it.usagePack.unavailable }
+        assertEquals(confirmed, restored.usagePack.value)
     }
 
     @Test
