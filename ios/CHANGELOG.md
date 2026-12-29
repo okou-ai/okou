@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.143.1](https://github.com/okou-ai/okou/compare/ios-v0.143.0...ios-v0.143.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* align connector authorization and permission reviews across clients ([#60909](https://github.com/okou-ai/okou/issues/60909)) ([b6abcf7](https://github.com/okou-ai/okou/commit/b6abcf7da3239482d52b58840d1fc6b561c26e36)) [#60754](https://github.com/okou-ai/okou/issues/60754)
+
 ## [0.143.0](https://github.com/okou-ai/okou/compare/ios-v0.142.6...ios-v0.143.0) (2026-12-29)
 
 
