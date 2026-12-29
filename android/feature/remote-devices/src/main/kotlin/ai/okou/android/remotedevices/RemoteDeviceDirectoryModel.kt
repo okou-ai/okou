@@ -8,6 +8,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.trimJsWhitespace
@@ -240,8 +241,7 @@ class RemoteDeviceDirectoryModel(
                 invalidationVersionAtReadStart = directoryInvalidationVersion
                 service.listDevices()
             },
-            // An early check failure can still hand off to a resync. Exhaustion ends the burst.
-            rerunPendingOnFailure = { remaining -> remaining > 0 },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -261,7 +261,7 @@ class RemoteDeviceDirectoryModel(
             canRead = { canLoad() && catalogOpen },
             onStart = ::markCloudRefreshStarted,
             read = { service.cloudComputersUsage() },
-            rerunPendingOnFailure = { remaining -> remaining > 0 },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = ::onCloudUsageLoaded,
             onFailure = { _, denied -> onCloudUsageFailed(denied) },
             onFinish = {

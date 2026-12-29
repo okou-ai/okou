@@ -1056,24 +1056,38 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun directoryInvalidationDoesNotRestartRateLimitedReads() = runFixture { fixture ->
+    fun lastDirectoryFailureSettlesDespiteQueuedChanges() = runFixture { fixture ->
         val times = mutableListOf<Long>()
+        val lastAttempt = SuspendGate()
         fixture.readDirectory = {
             times += testScheduler.currentTime
+            if (times.size == 3) lastAttempt.hold()
             throw httpError(429, retryAfter = 9)
         }
 
-        fixture.activate(request)
-        fixture.advance(1_000L)
-        fixture.emitDirectoryChange()
-        advanceUntilIdle()
+        completeOnExit(lastAttempt.release) {
+            fixture.activate(request)
+            fixture.advance(1_000L)
+            fixture.emitDirectoryChange()
+            fixture.advance(17_000L)
+            assertTrue(lastAttempt.started.isCompleted)
+            fixture.emitDirectoryChange()
+        }
+        runCurrent()
 
         assertEquals(listOf(0L, 9_000L, 18_000L), times)
         assertTrue(fixture.state(request).directoryFailed)
+
+        fixture.advance(1_000L)
+        fixture.setDirectory("Recovered")
+        fixture.emitDirectoryChange()
+        assertEquals(4, fixture.directoryReads)
+        assertEquals("Recovered", fixture.state(request).deviceName)
+        assertTrue(fixture.state(request).canAllow)
     }
 
     @Test
-    fun invalidationsAfterRetryDispatchKeepGrantsDisabledUntilOneFollowUpSettles() =
+    fun changesDuringTheLastAttemptKeepGrantsDisabledUntilOneFollowUpSettles() =
         runFixture { fixture ->
             val times = mutableListOf<Long>()
             val retry = SuspendGate()
@@ -1081,15 +1095,16 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             fixture.readDirectory = {
                 times += testScheduler.currentTime
                 when (times.size) {
-                    1 -> throw networkError()
-                    2 -> retry.hold()
+                    1,
+                    2 -> throw httpError(429, retryAfter = 9)
+                    3 -> retry.hold()
                     else -> followUp.hold()
                 }
                 fixture.directory("Desktop ${times.size}")
             }
             completeOnExit(retry.release, followUp.release) {
                 fixture.activate(request)
-                fixture.advance(3_500L)
+                fixture.advance(18_000L)
                 assertTrue(retry.started.isCompleted)
                 repeat(2) { fixture.emitDirectoryChange() }
                 runStep { retry.release.complete(Unit) }
@@ -1098,8 +1113,8 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                 assertFalse(fixture.state(request).canAllow)
             }
             runCurrent()
-            assertEquals(listOf(0L, 3_000L, 3_500L), times)
-            assertEquals("Desktop 3", fixture.state(request).deviceName)
+            assertEquals(listOf(0L, 9_000L, 18_000L, 18_000L), times)
+            assertEquals("Desktop 4", fixture.state(request).deviceName)
             assertTrue(fixture.state(request).canAllow)
         }
 

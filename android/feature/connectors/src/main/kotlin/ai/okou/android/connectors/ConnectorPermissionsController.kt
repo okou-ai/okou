@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -56,6 +57,7 @@ internal class ConnectorPermissionsController(
                 val slug = mutableState.value.slug ?: return@CoalescedRead null
                 service.firewall.catalog(slug)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { catalog ->
                 if (catalogRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -119,6 +121,7 @@ internal class ConnectorPermissionsController(
                 permissionGrantsInvalidated = false
                 service.firewall.grants(slug)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { grants ->
                 if (grantsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()

@@ -5,6 +5,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import java.util.concurrent.atomic.AtomicLong
@@ -202,6 +203,7 @@ class RemoteDeviceActionModel(
                 activeDirectoryReadEpoch = directoryEpoch.incrementAndGet()
                 remoteDevices.remoteDeviceDirectory()
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { publishDirectory(it) },
             // A superseded 403 cannot discard changes queued after a newer grant.
             isAccessDenied = { error ->

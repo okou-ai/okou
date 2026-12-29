@@ -643,6 +643,69 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun failedCatalogAndGrantsWaitForANewEventAfterTheLastAttempt() =
+        refreshDuringLastPermissionAttempt(fails = true)
+
+    @Test
+    fun queuedChangesRefreshCatalogAndGrantsOnceAfterTheLastAttemptSucceeds() =
+        refreshDuringLastPermissionAttempt(fails = false)
+
+    private fun refreshDuringLastPermissionAttempt(fails: Boolean) = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.openCalendarPermissions()
+            // Both reads share the test clock. Hold them before either final request reaches HTTP.
+            val attempts = mutableListOf<Long>()
+            val lastAttempt = CompletableDeferred<Unit>()
+            fixture.onToken = {
+                attempts += currentTime
+                if (currentTime < 18_000L) throw httpError(429, retryAfter = 9)
+                lastAttempt.await()
+            }
+            model.showPermissions()
+            advanceTimeBy(1_000)
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            advanceTimeBy(17_000)
+            runCurrent()
+            val budget = listOf(0L, 0L, 9_000L, 9_000L, 18_000L, 18_000L)
+            assertEquals(budget, attempts)
+            repeat(2) { changes.emit(ConnectorPermissionInvalidation.Refresh) }
+            runCurrent()
+
+            fixture.onToken = { attempts += currentTime }
+            if (fails) {
+                lastAttempt.completeExceptionally(httpError(429, retryAfter = 9))
+                runCurrent()
+                val settled = model.uiState.value
+                assertEquals(ConnectorReadFailure.Sustained, settled.permissions.failure)
+                assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+                assertAllNull(settled.permissions.startedAt, settled.permissionGrants.startedAt)
+                assertEquals(budget, attempts)
+
+                advanceTimeBy(1_000)
+                changes.emit(ConnectorPermissionInvalidation.Refresh)
+            } else {
+                lastAttempt.complete(Unit)
+            }
+
+            val recovered =
+                model.uiState.first {
+                    it.permissions.confirmedAt != null && it.permissionGrants.confirmedAt != null
+                }
+            assertAllNull(recovered.permissions.failure, recovered.permissionGrants.failure)
+            val next = if (fails) 19_000L else 18_000L
+            assertEquals(budget + listOf(next, next), attempts)
+            // Grants reach HTTP at warm-up, on a successful third attempt and on the fresh read.
+            assertEquals(if (fails) 2 else 3, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
     fun successfulResetKeepsTheCatalogDeadlineAndConfirmedGrants() =
         resetDuringCatalogBackoff(rejected = false)
 
