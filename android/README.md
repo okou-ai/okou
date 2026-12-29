@@ -543,8 +543,8 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
-explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
-`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` across all Android CI and Release APK builds
+explicitly and defaults to a 6 GiB heap with `-Dorg.gradle.parallel=true` and
+`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` for Android CI and Release APK builds
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module).
@@ -958,13 +958,14 @@ publishing fresh Build Cache entries. The `detect` job checks the generated pale
 before selecting or reusing Android jobs. A CSS-only edit can fail that check without starting
 Gradle. The parallel `lint` job runs the source checks with JDK 21 and the Android SDK, then Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
-CI also runs ten `app-jvm-tests` shards on separate runners with three test JVMs each.
-All ten run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
-compiles shared test support files plus only the `*Test.kt` files assigned to that shard via
+CI runs six `app-jvm-tests` shards on separate `ubuntu-latest-8-cores` runners.
+Each shard uses `--max-workers=8` and up to five parallel test JVMs.
+`:app:compileDebugUnitTestKotlin` compiles shared test support files plus only
+the `*Test.kt` files assigned to that shard via
 deterministic longest-processing-time (LPT) partitioning using
 `android/app/unit-test-shard-weights.properties`.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`, and
-`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all ten
+`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all six
 shards to confirm every top-level `@Test` class passed once with zero omissions or duplicates.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)

@@ -330,7 +330,7 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
                 ],
             }
         )
-    for shard in range(10):
+    for shard in range(6):
         jobs.append(
             {
                 "name": f"app-jvm-tests ({shard})",

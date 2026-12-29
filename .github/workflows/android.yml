@@ -14,7 +14,7 @@ permissions:
 env:
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
   OKOU_ANDROID_CI_VERSION_CODE: "1"
-  # Match the hosted Android publishing build's Gradle heap and 4 CI workers.
+  # Default to the hosted Android publishing build's heap and worker count.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
     -Dorg.gradle.parallel=true
@@ -182,12 +182,12 @@ jobs:
   app-jvm-tests:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
@@ -297,8 +297,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew :app:testDebugUnitTest --no-daemon \
-            -Pokou.debugUnitTestForks=3 \
+          ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=8 \
+            -Pokou.debugUnitTestForks=5 \
             "-Pokou.debugUnitTestShardIndex=$SHARD_INDEX" \
             "-Pokou.debugUnitTestShardCount=$SHARD_COUNT"
       - name: Check JVM test class size
@@ -1132,9 +1132,7 @@ jobs:
         run: |
           set -euo pipefail
           prefix="jvm-results/android-jvm-results-${GITHUB_SHA}-shard-"
-          python3 android/scripts/check-app-test-sharding.py --verify-junit \
-            "${prefix}0" "${prefix}1" "${prefix}2" "${prefix}3" "${prefix}4" \
-            "${prefix}5" "${prefix}6" "${prefix}7" "${prefix}8" "${prefix}9"
+          python3 android/scripts/check-app-test-sharding.py --verify-junit "${prefix}"{0..5}
       - name: Download Debug device shard results
         id: download
         if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
