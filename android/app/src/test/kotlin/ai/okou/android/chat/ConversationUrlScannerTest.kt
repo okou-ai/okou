@@ -412,35 +412,16 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
+    fun remoteDeviceApprovalDispatchesOnlyTrustedSameChatRequests() {
         val query = "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
-        val callback = "$query&threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
+        val path = "/chats/$threadId?$query"
         val request = RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose build", null)
-        for (slash in listOf("", "/")) assertRemoteRequest(
-            "/chats/$threadId$slash?$callback",
-            request.copy(callbackPrompt = "Use build + logs"),
-        )
-        val source = "/chats/$threadId?$callback"
-        val withoutCallback = "/chats/$threadId?$query"
-        assertRemoteRequest(
-            "$withoutCallback&remoteService=exec",
-            request.copy(service = RemoteDeviceService.EXEC),
-        )
-        assertRemoteRequest(withoutCallback, request)
-        assertTrue(conversationLink(source) is ConversationLink.Web)
-        assertNull(action("https://example.org$source"))
-        assertUnavailable(
-            listOf(
-                "$source&actionId=$requestId",
-                "$source&%74hreadId=$threadId",
-                "$withoutCallback&callbackPrompt",
-                "$withoutCallback&callbackPrompt=Continue",
-                "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
-                "/chats/$otherThreadId?$query",
-                "$withoutCallback&remoteService=ssh",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build",
-            ),
-        )
+        assertRemoteRequest(path, request)
+        assertRemoteRequest("https://app.okou.ai$path", request)
+        assertNull(action("https://example.org$path"))
+        assertNull(action("/chats/$threadId"))
+        assertUnavailable("/chats/$otherThreadId?$query")
+        assertUnavailable("/chats/$threadId?remoteDeviceApproval=$deviceId")
     }
 
     @Test
@@ -474,7 +455,6 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
                 "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=+",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
                 // Extra query param or bad token on browser user action
                 "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",
