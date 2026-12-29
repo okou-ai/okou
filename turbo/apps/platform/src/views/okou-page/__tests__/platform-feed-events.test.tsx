@@ -9,7 +9,8 @@ import {
   type WorkflowDetailResponse,
   type WorkflowAutomationSummary,
 } from "@okouai/api-contracts/contracts/workflows";
-import { screen, within, waitFor } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import {
   click,
@@ -57,16 +58,16 @@ function pathTo({ content }: AutomationDisabledEvent) {
   );
 }
 
-function showEvent(item: PlatformEvent) {
+function showEvents(items: PlatformEvent[]) {
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, {
       unreadCount: 0,
       hasUnread: false,
-      firstItem: item,
+      firstItem: items[0] ?? null,
     });
   });
   context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(200, { items: [item] });
+    return respond(200, { items });
   });
   return setupPage({
     context,
@@ -166,6 +167,108 @@ test("platform-feed-events-010 an unrecognized workspace is redacted in the dest
   expect(document.body).not.toHaveTextContent(item.content.workspaceId);
 });
 
+test("a confirmed enable leaves only the reminder to dismiss after a feed refresh", async () => {
+  const item = pausedEvent();
+  const items = [item];
+  const schedule = workflow(item);
+  context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
+    return respond(200, schedule);
+  });
+  context.mocks.api(workflowAutomationsContract.enable, ({ respond }) => {
+    schedule.enabled = true;
+    return respond(200, schedule);
+  });
+  let available = false;
+  context.mocks.api(feedContract.dismiss, ({ params, respond }) => {
+    return available && params.id === item.id
+      ? respond(204)
+      : respond(503, { error: { code: "UNAVAILABLE", message: "Try later" } });
+  });
+  await showEvents(items);
+  const enable = await findFastControl("button", "Enable");
+  enable.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  const message = "Couldn’t dismiss this reminder. Try again.";
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(message);
+  const card = screen.getByRole("article", { name: "Automation enabled" });
+  expect(card).toHaveTextContent(item.content.automationName);
+  expect(card).not.toHaveTextContent(
+    "An automatic recovery attempt was scheduled.",
+  );
+  expect(queryFastControl("button", "Enable", card)).toBeNull();
+  const dismiss = queryFastControl("button", "Dismiss", card);
+  expect(dismiss).toBeEnabled();
+  expect(dismiss).toHaveFocus();
+
+  // Remove the card from the foreground before the next delivery restores it.
+  items.splice(0);
+  act(() => {
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+  });
+  await screen.findByText("All caught up");
+  const later = "2026-11-06T03:00:00Z";
+  schedule.enabled = false;
+  items.push(
+    {
+      ...item,
+      updatedAt: "2026-11-05T04:00:00Z",
+      content: { ...item.content, automationName: "Daily briefing" },
+    },
+    {
+      ...item,
+      id: crypto.randomUUID(),
+      createdAt: later,
+      updatedAt: later,
+      content: { ...item.content, disabledAt: later },
+    },
+  );
+  act(() => {
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+  });
+  const refreshed = await screen.findByRole("article", {
+    name: "Automation enabled",
+  });
+  await expect(
+    within(refreshed).findByRole("alert"),
+  ).resolves.toHaveTextContent(message);
+  expect(
+    queryFastControl("link", "View automation", refreshed),
+  ).toHaveTextContent("Daily briefing");
+  expect(queryFastControl("button", "Enable", refreshed)).toBeNull();
+  available = true;
+  click(await findFastControl("button", "Dismiss", refreshed));
+  const paused = await screen.findByRole("article", {
+    name: "Automation paused",
+  });
+  expect(queryFastControl("button", "Enable", paused)).toBeEnabled();
+  expect(queryFastControl("button", "Dismiss", paused)).toBeEnabled();
+});
+
+test("a failed enable leaves both actions available on the paused automation", async () => {
+  const item = pausedEvent();
+  const schedule = workflow(item);
+  context.mocks.api(workflowAutomationsContract.get, ({ respond }) => {
+    return respond(200, schedule);
+  });
+  context.mocks.api(workflowAutomationsContract.enable, ({ respond }) => {
+    return respond(409, {
+      error: { code: "CONFLICT", message: "Schedule changed" },
+    });
+  });
+  context.mocks.api(feedContract.dismiss, ({ respond }) => {
+    return respond(204);
+  });
+  await showEvents([item]);
+  click(await findFastControl("button", "Enable"));
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "We couldn’t complete that action. Try again.",
+  );
+  const card = screen.getByRole("article", { name: "Automation paused" });
+  expect(queryFastControl("button", "Enable", card)).toBeEnabled();
+  click(await findFastControl("button", "Dismiss", card));
+  await screen.findByText("All caught up");
+});
+
 test("platform-feed-events-012 retrying a failed event dismissal clears the card", async () => {
   const item = pausedEvent();
   let available = false;
@@ -176,7 +279,7 @@ test("platform-feed-events-012 retrying a failed event dismissal clears the card
       ? respond(204)
       : respond(503, { error: { code: "UNAVAILABLE", message: "Try later" } });
   });
-  await showEvent(item);
+  await showEvents([item]);
   const card = await screen.findByRole("article", {
     name: "Automation paused",
   });
@@ -212,7 +315,7 @@ test("leaving For you cancels an unconfirmed dismissal", async () => {
     await release.promise;
     return respond(204);
   });
-  await showEvent(pausedEvent());
+  await showEvents([pausedEvent()]);
   click(await findFastControl("button", "Dismiss"));
   const signal = await started.promise;
   try {
@@ -233,7 +336,7 @@ test("a dismissal already completed elsewhere counts as handled", async () => {
   context.mocks.api(feedContract.dismiss, ({ respond }) => {
     return respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
   });
-  await showEvent(pausedEvent());
+  await showEvents([pausedEvent()]);
   click(await findFastControl("button", "Dismiss"));
   await screen.findByText("All caught up");
   expect(
@@ -244,7 +347,7 @@ test("a dismissal already completed elsewhere counts as handled", async () => {
 test("platform-feed-events-013 the localized pause timestamp and destination describe the same automation", async () => {
   const item = pausedEvent();
   context.mocks.data.userPreferences({ timezone: "Asia/Shanghai" });
-  await showEvent(item);
+  await showEvents([item]);
   const card = await screen.findByRole("article", {
     name: "Automation paused",
   });
@@ -378,7 +481,7 @@ test.each([
         ? respond(204)
         : respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
     });
-    await showEvent(item);
+    await showEvents([item]);
     const card = await screen.findByRole("article", { name: title });
     const details = within(card);
     expect(details.getByText("Expiring credits")).toBeVisible();

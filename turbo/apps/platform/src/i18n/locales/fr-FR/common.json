@@ -4159,6 +4159,7 @@
       "backToWorkflows": "Retour aux workflows",
       "disabledAt": "Mise en pause le {{time}}",
       "enable": "Activer",
+      "enabledTitle": "Automatisation activée",
       "loadFailed": "Impossible de charger cette automatisation",
       "loadingAutomation": "Chargement de l’automatisation",
       "otherWorkspace": "Cette automatisation se trouve dans {{workspace}}. Changez d’espace de travail pour la consulter.",
@@ -4177,12 +4178,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Compris",
-      "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
       "expiresAt": "Date d’expiration",
       "expiringCredits": "Crédits arrivant à expiration",
       "lastDay": "Vos crédits achetés expirent dans les 24 prochaines heures",
       "week": "Vos crédits achetés expirent dans les 7 prochains jours"
     },
+    "dismissFailed": "Impossible de fermer ce rappel. Réessayez.",
     "retry": "Réessayer"
   },
   "friendReferrals": {

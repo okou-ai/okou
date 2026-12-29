@@ -4091,6 +4091,7 @@
       "backToWorkflows": "워크플로로 돌아가기",
       "disabledAt": "{{time}}에 일시 중지",
       "enable": "활성화",
+      "enabledTitle": "자동화가 활성화되었어요",
       "loadFailed": "이 자동화를 불러올 수 없습니다",
       "loadingAutomation": "자동화 불러오는 중",
       "otherWorkspace": "이 자동화는 {{workspace}}에 있습니다. 워크스페이스를 전환하여 확인하세요.",
@@ -4108,12 +4109,12 @@
     },
     "creditExpiry": {
       "acknowledge": "확인",
-      "dismissFailed": "알림을 닫을 수 없습니다. 다시 시도해 주세요.",
       "expiresAt": "만료 일시",
       "expiringCredits": "만료 예정 크레딧",
       "lastDay": "구매한 크레딧이 24시간 이내에 만료됩니다",
       "week": "구매한 크레딧이 7일 이내에 만료됩니다"
     },
+    "dismissFailed": "알림을 닫을 수 없습니다. 다시 시도해 주세요.",
     "retry": "다시 시도"
   },
   "friendReferrals": {

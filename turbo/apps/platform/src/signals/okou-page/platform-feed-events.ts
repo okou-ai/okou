@@ -1,4 +1,4 @@
-import { command, computed, type State } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import type { PlatformEvent } from "@okouai/api-contracts/contracts/feed";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
@@ -13,7 +13,9 @@ export function createPlatformEventEntry(
   const dismissed$ = computed((get) => {
     return get(processedItemIds$).includes(item.id);
   });
-  const dismiss$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const automationEnabled$ = state(false);
+  const dismissal$ = state<Promise<void> | undefined>(undefined);
+  const dismissEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(dismissed$)) {
       return;
     }
@@ -34,6 +36,11 @@ export function createPlatformEventEntry(
       });
     }
   });
+  const dismiss$ = command(({ set }, signal: AbortSignal) => {
+    const request = set(dismissEvent$, signal);
+    set(dismissal$, request);
+    return request;
+  });
   const enable$ = command(
     async ({ get, set }, automationId: string, signal: AbortSignal) => {
       const client = get(apiClient$)(workflowAutomationsContract);
@@ -49,6 +56,7 @@ export function createPlatformEventEntry(
         await accept(client.enable(request), [200], signal, options);
       }
       signal.throwIfAborted();
+      set(automationEnabled$, true);
       set(reloadWorkflowData$);
       await set(dismiss$, signal);
     },
@@ -56,6 +64,12 @@ export function createPlatformEventEntry(
   return {
     item,
     dismissed$,
+    automationEnabled$: computed((get) => {
+      return get(automationEnabled$);
+    }),
+    dismissal$: computed((get) => {
+      return get(dismissal$);
+    }),
     dismiss$,
     enable$,
   };
