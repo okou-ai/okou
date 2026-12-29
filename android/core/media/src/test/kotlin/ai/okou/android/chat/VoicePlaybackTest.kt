@@ -220,6 +220,9 @@ class VoicePlaybackTest {
             // A buffering dip that recovers must keep Media3 progress updates running.
             compose.runOnIdle { player.emitBuffering() }
             compose.mainClock.advanceTimeBy(100L)
+            desc(R.string.voice_loading).assertDoesNotExist()
+            desc(R.string.voice_pause).assertIsEnabled()
+            clip("0:03").assertIsDisplayed()
             compose.runOnIdle {
                 player.emitReady(10_000L)
                 player.advancePosition(6_300L)
@@ -349,12 +352,24 @@ class VoicePlaybackTest {
             }
         }
         val clips = compose.onAllNodesWithTag("voice-clip")
-        clips[0].performClick()
-        desc(R.string.voice_loading).assertIsDisplayed()
+        val loading = desc(R.string.voice_loading)
+        compose.mainClock.autoAdvance = false
+        try {
+            clips[0].performClick()
+            compose.mainClock.advanceTimeBy(100L)
+            loading.assertDoesNotExist()
+            desc(R.string.voice_pause).assertIsEnabled()
+            clip("0:03").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(200L)
+            loading.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         assertEquals(listOf(first), resolved)
         assertTrue(players.created.isEmpty())
         clips[1].performClick()
         awaitPlaying(second)
+        loading.assertDoesNotExist()
         assertTrue(cancelled.isCompleted)
         assertEquals(listOf(first, second), resolved)
         assertEquals(1, players.created.size)

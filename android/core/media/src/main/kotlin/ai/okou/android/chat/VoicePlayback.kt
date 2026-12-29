@@ -7,11 +7,11 @@ import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPreparationSkeleton
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -139,6 +139,7 @@ private fun VoicePlayer(
     DisposableEffect(owner, canPlay) { onDispose { stop() } }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     var playing by remember(owner, index, active) { mutableStateOf(false) }
+    var showLoading = false
     var liveTime: ProgressStateWithTickInterval? = null
     var liveBars: ProgressStateWithTickCount? = null
     var savePosition: (() -> Unit)? = null
@@ -154,6 +155,7 @@ private fun VoicePlayer(
 
         val clipIndex = index
         key(owner, clipIndex) {
+            showLoading = rememberPreparationSkeleton(preparing = !playing)
             val fileId = ids.getOrNull(clipIndex)
             var content by remember { mutableStateOf<MediaStream?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
@@ -251,26 +253,21 @@ private fun VoicePlayer(
             stop()
         }
     }
-    val pausedElapsed by
-        remember(position) {
-            derivedStateOf { if (position.longValue > 0L) position.longValue / 1000L else null }
-        }
+    val elapsedMs = liveTime?.currentPositionMs ?: position.longValue
     val state =
         when {
             onRetry != null || failed -> VoiceClipState.Failed
-            active && !playing -> VoiceClipState.Loading
+            showLoading -> VoiceClipState.Loading
             active -> VoiceClipState.Playing
-            pausedElapsed != null -> VoiceClipState.Paused
+            elapsedMs > 0L -> VoiceClipState.Paused
             else -> VoiceClipState.Ready
         }
     val length = recordedSeconds?.toInt() ?: seconds
+    // Keep the duration until playback starts and the elapsed time across buffering dips.
     val displaySeconds =
-        when (state) {
-            VoiceClipState.Playing ->
-                (liveTime?.currentPositionMs?.div(1000L) ?: pausedElapsed ?: 0L).toInt()
-            VoiceClipState.Paused -> (pausedElapsed ?: 0L).toInt()
-            else -> length
-        }
+        if (state != VoiceClipState.Failed && (playing || elapsedMs > 0L)) {
+            (elapsedMs / 1000L).toInt()
+        } else length
     val description =
         listOfNotNull(
                 if (failed) stringResource(R.string.voice_play_failed) else null,
