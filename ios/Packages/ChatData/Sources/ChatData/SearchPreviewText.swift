@@ -137,7 +137,7 @@ struct SearchPreviewText {
     "text"
   ]
 
-  init(_ html: Substring, nested: Bool) {
+  init(_ html: Substring) {
     // A stylesheet may follow the nodes it hides. Read tags once and retain source slices
     // so only real style elements supply rules, never examples inside comments or scripts.
     let (parts, styles) = read(html)
@@ -146,7 +146,7 @@ struct SearchPreviewText {
       switch part {
       case .text(let text):
         if stack.last?.showsText != false {
-          append(text, nested: nested)
+          append(text)
         }
       case .close(let name):
         if Self.breaks.contains(name) { space = true }
@@ -237,10 +237,10 @@ struct SearchPreviewText {
     return values
   }
 
-  private mutating func append(_ source: Substring, nested: Bool) {
+  private mutating func append(_ source: Substring) {
     for match in source.matches(of: token) {
       let value = match.2.flatMap { decode($0) }
-      if match.1 != nil || value?.allSatisfy(\.isWhitespace) == true || (nested && match.0 == ">") {
+      if match.1 != nil || value?.allSatisfy(\.isWhitespace) == true {
         space = true
         continue
       }

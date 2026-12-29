@@ -83,6 +83,16 @@ final class SearchExcerptTests: XCTestCase {
     XCTAssertEqual(highlights(result), ["Sales"])
   }
 
+  func testQuotedPreviewPreservesComparisonsAndOnlyTheVisibleMatch() async throws {
+    let source = [
+      ">> ~~~html-preview", ">> <style>", ">> .draft { display:none }", ">> </style>",
+      ">> <p class='draft'>收入</p>", ">> <p>📈 收入 > 100</p>", ">> ~~~"
+    ].joined(separator: "\r\n")
+    let result = try await search("收入", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… 📈 收入 > 100 …")
+    XCTAssertEqual(highlights(result), ["收入"])
+  }
+
   func testDisplayRemovesDescendantsButVisibilityCanBeRestored() async throws {
     let source = """
       ~~~html-preview

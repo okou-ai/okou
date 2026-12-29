@@ -31,14 +31,15 @@ struct ChatSearchExcerpt {
         append(fields, hits: hits)
       case .diagram:
         text.append("Mermaid")
-      case .preview(let html, let nested):
-        let preview = SearchPreviewText(html, nested: nested)
+      case .preview(let html, let origin):
+        let preview = SearchPreviewText(html)
         let start = text.utf16.count
         // Both the API hits and the preview's literal spans are in source order.
         var next = 0
         for literal in preview.literals {
           if next == hits.count { break }
-          next = copyHits(hits, in: literal.source, to: start + literal.offset, from: next)
+          next = copyHits(
+            hits, in: literal.source, origin: origin, to: start + literal.offset, from: next)
         }
         text.append(preview.text)
       }
@@ -81,9 +82,10 @@ struct ChatSearchExcerpt {
 
   @discardableResult
   private mutating func copyHits(
-    _ hits: [Hit], in part: Substring, to offset: Int, from index: Int = 0
+    _ hits: [Hit], in part: Substring, origin: Int = 0, to offset: Int, from index: Int = 0
   ) -> Int {
-    let span = NSRange(part.startIndex..<part.endIndex, in: part.base)
+    var span = NSRange(part.startIndex..<part.endIndex, in: part.base)
+    span.location += origin
     let shift = offset - span.location
     var next = index
     while next < hits.count, hits[next].start < NSMaxRange(span) {
@@ -112,7 +114,7 @@ private struct SearchBlock {
   enum Content {
     case card([Field])
     case diagram
-    case preview(Substring, nested: Bool)
+    case preview(Substring, origin: Int)
   }
 
   let range: Range<String.Index>
@@ -142,7 +144,7 @@ private struct SearchBlock {
     for run in markdown.runs {
       guard let components = run.presentationIntent?.components, let component = components.first,
         case .codeBlock(let language) = component.kind,
-        let position = run.markdownSourcePosition, let range = Range(position, in: source),
+        let position = run.markdownSourcePosition, var range = Range(position, in: source),
         range.lowerBound >= (blocks.last?.range.upperBound ?? source.startIndex),
         let body = ChatCodeFence.body(in: source[range], nested: components.count > 1)
       else { continue }
@@ -152,12 +154,41 @@ private struct SearchBlock {
         guard let fields = cardFields(in: body, read: options) else { continue }
         content = .card(fields)
       case "mermaid": content = .diagram
-      case "html-preview": content = .preview(body, nested: components.count > 1)
+      case "html-preview": content = preview(body, in: source[range])
       default: continue
+      }
+      if components.count > 1 {
+        let before = source[..<range.lowerBound]
+        let line =
+          before.lastIndex(where: \.isNewline).map { source.index(after: $0) }
+          ?? source.startIndex
+        let prefix = before[line...]
+        if prefix.contains(">") && prefix.allSatisfy({ $0 == ">" || $0.isWhitespace }) {
+          range = line..<range.upperBound
+        }
       }
       blocks.append(Self(range: range, content: content))
     }
     return blocks
+  }
+
+  private static func preview(_ body: Substring, in fence: Substring) -> Content {
+    // Only the closing line is guaranteed to contain just the quote prefix and the fence.
+    // Mask that many markers on each line before parsing tags, CSS or text. Spaces preserve
+    // UTF-16 offsets, and comparisons like "Sales > 100" remain literal.
+    let depth = fence[body.endIndex...].count(where: { $0 == ">" })
+    guard depth > 0 else { return .preview(body, origin: 0) }
+    let html = body.replacing(#/(?m)^[\t >]+/#) { prefix in
+      var remaining = depth
+      return String(
+        prefix.0.map { character in
+          guard remaining > 0, character == ">" else { return character }
+          remaining -= 1
+          return " "
+        })
+    }
+    let origin = NSRange(body.startIndex..<body.endIndex, in: body.base).location
+    return .preview(html[...], origin: origin)
   }
 
   typealias Object = [String: MessageJSON]
