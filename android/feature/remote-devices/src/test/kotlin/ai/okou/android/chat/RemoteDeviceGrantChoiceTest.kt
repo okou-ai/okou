@@ -75,13 +75,7 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
     }
 
-    @Test
-    fun withdrawnDurationRequiresAValidNewChoiceAndConfirmation() = runFixture { fixture ->
-        val card = noFollowupService()
-        fixture.setExecPolicy()
-        fixture.activate(card)
-        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
-        val verification = fixture.startApproval(card)
+    private fun Fixture.limitToOneHour(card: RemoteDeviceRequest) {
         val device =
             RemoteDeviceDirectoryEntry(
                 card.deviceId,
@@ -89,9 +83,17 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
                 false,
                 accessDurations = listOf("1h"),
             )
-        fixture.readDirectory = {
-            directorySnapshot(device.copy(services = fixture.servicePolicies))
-        }
+        readDirectory = { directorySnapshot(device.copy(services = servicePolicies)) }
+    }
+
+    @Test
+    fun withdrawnDurationRequiresAValidNewChoiceAndConfirmation() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val verification = fixture.startApproval(card)
+        fixture.limitToOneHour(card)
         fixture.emitDirectoryChange()
         runStep { verification.release.complete(Unit) }
         assertNoWrites(fixture)
@@ -106,6 +108,88 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         fixture.allow(card)
         assertEquals(listOf(RemoteDeviceDuration.HOUR_1), fixture.grantDurations)
         assertEquals(Status.Allowed, fixture.status(card))
+    }
+
+    @Test
+    fun rejectedDurationRequiresARefreshedChoiceAndAnotherTap() = runTest {
+        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+        val rejections =
+            listOf(
+                serviceRequest() to httpError(403, code = "COMPUTER_ACCESS_LIMIT"),
+                batch to httpError(409, code = "CONFLICT"),
+            )
+        for ((card, rejection) in rejections) {
+            withFixture { fixture ->
+                fixture.setExecPolicy()
+                fixture.activate(card)
+                fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+                val rejected = fixture.state(card).choice
+                fixture.beforeServiceGrant = { throw rejection }
+                fixture.limitToOneHour(card)
+                fixture.allow(card)
+
+                val refreshed = fixture.state(card)
+                assertEquals(listOf(RemoteDeviceDuration.HOUR_1), refreshed.durations)
+                assertTrue(refreshed.canSelectDuration)
+                assertFalse(refreshed.canAllow)
+                runStep { fixture.model.allow(rejected) }
+                assertEquals(listOf(RemoteDeviceDuration.ALWAYS), fixture.grantDurations)
+                assertEquals(0, fixture.directoryChangedCallbacks)
+                assertTrue(fixture.sends.isEmpty())
+
+                fixture.beforeServiceGrant = {}
+                runStep { fixture.model.selectDuration(card, RemoteDeviceDuration.HOUR_1) }
+                assertTrue(fixture.state(card).canAllow)
+                fixture.allow(card)
+                assertEquals(
+                    listOf(RemoteDeviceDuration.ALWAYS, RemoteDeviceDuration.HOUR_1),
+                    fixture.grantDurations,
+                )
+                assertEquals(Status.Allowed, fixture.status(card))
+                assertEquals(card.actionId, fixture.sends.single().clientEventId)
+            }
+        }
+    }
+
+    @Test
+    fun batchConflictBlocksApprovalUntilPermissionsAreRechecked() = runFixture { fixture ->
+        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+        fixture.setExecPolicy()
+        fixture.activate(batch)
+        val old = fixture.state(batch).choice
+        val refresh = SuspendGate()
+        val directory = fixture.readDirectory
+        fixture.beforeServiceGrant = { throw httpError(409, code = "CONFLICT") }
+        fixture.readDirectory = {
+            refresh.hold()
+            throw httpError(503, retryAfter = 0)
+        }
+        fixture.allow(batch)
+        assertTrue(refresh.started.isCompleted)
+        assertFalse(fixture.state(batch).canAllow)
+        runStep { refresh.release.complete(Unit) }
+        assertTrue(fixture.state(batch).directoryFailed)
+        assertFalse(fixture.state(batch).canAllow)
+        runStep { fixture.model.allow(old) }
+
+        fixture.setExecPolicy(RemoteWireAction.DENY)
+        fixture.readDirectory = directory
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Unavailable, fixture.status(batch))
+        assertEquals(1, fixture.serviceGrants.size)
+        assertTrue(fixture.sends.isEmpty())
+    }
+
+    @Test
+    fun ordinaryForbiddenGrantRemainsUnavailable() = runFixture { fixture ->
+        val card = serviceRequest()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.beforeServiceGrant = { throw httpError(403, code = "FORBIDDEN") }
+        fixture.allow(card)
+        assertEquals(Status.Unavailable, fixture.status(card))
+        assertEquals(1, fixture.directoryReads)
+        assertTrue(fixture.sends.isEmpty())
     }
 
     @Test
