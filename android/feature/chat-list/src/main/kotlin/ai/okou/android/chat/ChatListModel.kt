@@ -397,11 +397,15 @@ fun ChatListUiState.projectUnreadChatIds(
     }
 }
 
-/** What a chat's menu offers, in iOS `ChatThreadMenu`'s order. */
+/**
+ * What a chat's menu offers, in iOS `ChatThreadMenu`'s order. Inbox rows can set
+ * [includeProjectMove] to false to defer checking confirmed membership until Manage chat opens.
+ */
 fun ChatListUiState.rowActions(
     thread: ConfirmedChat,
     group: ChatListGroup? = null,
     index: Int = -1,
+    includeProjectMove: Boolean = true,
 ): List<ChatRowAction> = buildList {
     if (source != null) {
         val pinned = thread.pinnedAt != null
@@ -425,7 +429,7 @@ fun ChatListUiState.rowActions(
     }
     if (source != null) {
         add(ChatRowAction.Rename)
-        if (canMoveProject(thread)) add(ChatRowAction.MoveProject)
+        if (includeProjectMove && canMoveProject(thread)) add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
     }
     if (displayUnreadAt != null && thread.muted != true) {

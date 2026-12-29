@@ -106,7 +106,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -378,7 +377,7 @@ private class ComposerCardControls(
     val micEnabled: Boolean,
     val primaryRole: ComposerPrimaryRole,
     val sendEnabled: Boolean,
-    val sendLocked: Boolean,
+    val onAcceptFollowup: (() -> Unit)?,
     val stopping: Boolean,
     val interactive: Boolean,
     val imeVisible: Boolean,
@@ -848,19 +847,7 @@ fun ChatComposerField(
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
         }
     val primaryRole =
-        when {
-            runActive && draftEmpty -> ComposerPrimaryRole.Stop
-            suggestion != null -> ComposerPrimaryRole.AcceptFollowup
-            else -> ComposerPrimaryRole.Send
-        }
-    // Accept becomes Send under the same thumb; a double tap must not send the suggestion.
-    var sendLocked by remember(target.key) { mutableStateOf(false) }
-    if (sendLocked) {
-        LaunchedEffect(Unit) {
-            delay(AcceptSendLockMillis)
-            sendLocked = false
-        }
-    }
+        if (runActive && draftEmpty) ComposerPrimaryRole.Stop else ComposerPrimaryRole.Send
     fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
         if (attachmentConfirmation !== request) return
         attachmentConfirmation = null
@@ -1036,7 +1023,19 @@ fun ChatComposerField(
             micEnabled = micEnabled,
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
-            sendLocked = sendLocked,
+            onAcceptFollowup =
+                suggestion?.let { prompt ->
+                    {
+                        val editor = latestActiveInputState.value
+                        if (
+                            editor.text.isEmpty() &&
+                                editor.composition == null &&
+                                insertFollowup(prompt)
+                        ) {
+                            haptics(OkouHaptic.Selection)
+                        }
+                    }
+                },
             stopping = stopping,
             interactive = interactive,
             imeVisible = imeVisible,
@@ -1045,13 +1044,6 @@ fun ChatComposerField(
                     ComposerPrimaryRole.Stop -> {
                         haptics(OkouHaptic.Stop)
                         conversationHost?.stop()
-                    }
-                    ComposerPrimaryRole.AcceptFollowup -> {
-                        haptics(OkouHaptic.Selection)
-                        sendLocked = true
-                        suggestion?.let {
-                            val _ = insertFollowup(it)
-                        }
                     }
                     ComposerPrimaryRole.Send -> send(null, askToSkip = true)
                 }
@@ -1585,14 +1577,22 @@ private fun ComposerInputCard(
                 )
             }
         } else {
+            val accept = controls.onAcceptFollowup.takeIf { metrics.surfaceOpen }
+            val bottom =
+                if (accept != null) {
+                    // The last line includes the button's touch target down to the toolbar gap.
+                    OkouComposerSurfaceDefaults.openToolbarInset +
+                        OkouControl.minimumTarget +
+                        OkouSpace.xs
+                } else OkouComposerSurfaceDefaults.OpenBottom
             OkouComposerSurfaceLayout(
                 expansion = metrics.surfaceMotion.expansion,
                 open = metrics.surfaceOpen,
                 modifier = Modifier.fillMaxWidth(),
                 motion = metrics.surfaceMotion,
-                // The editor pads its own text; the text keeps the iOS 17 / 62 dp.
+                // The editor pads its own text.
                 openTop = OkouComposerSurfaceDefaults.OpenTop - metrics.textPadding,
-                openBottom = OkouComposerSurfaceDefaults.OpenBottom - metrics.textPadding,
+                openBottom = bottom - metrics.textPadding,
                 compactContentHeight = metrics.compactTextHeight,
                 openContentHeight = metrics.openTextHeight,
                 leading = leadingActions,
@@ -1647,8 +1647,7 @@ private fun ComposerInputCard(
                         endPadding = 0.dp,
                         alignment = metrics.textAlignment,
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
-                        placeholderLines =
-                            if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
+                        onAcceptFollowup = accept,
                         editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,
@@ -1788,9 +1787,8 @@ private fun ComposerCardTrailingActions(
             role = controls.primaryRole,
             enabled =
                 when (controls.primaryRole) {
-                    ComposerPrimaryRole.Send -> controls.sendEnabled && !controls.sendLocked
+                    ComposerPrimaryRole.Send -> controls.sendEnabled && controls.suggestion == null
                     ComposerPrimaryRole.Stop -> !controls.stopping
-                    ComposerPrimaryRole.AcceptFollowup -> true
                 },
             busy = controls.primaryRole == ComposerPrimaryRole.Stop && controls.stopping,
             modifier = Modifier.focusRequester(sendFocus),
@@ -1863,8 +1861,6 @@ private val VisualizationRowHeight = 56.dp
 private val FeedbackToolbarHeight =
     OkouControl.minimumTarget + OkouComposerSurfaceDefaults.openToolbarInset + OkouSpace.six
 private const val ModelInCapsuleMinimumWidth = 480
-/** iOS keeps Send locked this long after a suggestion is accepted. */
-private const val AcceptSendLockMillis = 300L
 
 /** The iOS page inset (24) is the composer's edge too, so it lines up with the transcript. */
 fun composerHorizontalInset(window: IntSize) =

@@ -48,6 +48,7 @@ export function authorizationWindowFeatures(standalone: boolean) {
  */
 export type AuthorizationWindowOutcome =
   | { readonly kind: "opened"; readonly window: Window }
+  | { readonly kind: "reviewed" }
   | { readonly kind: "blocked" }
   | { readonly kind: "dismissed" };
 
@@ -104,6 +105,11 @@ export const openRequestedAuthorizationWindow$ = command(({ get, set }) => {
   }
   const { url, standalone } = pending.request;
   set(pending$, null);
+  // Desktop opens the provider externally once the reviewed attempt starts.
+  if (pending.request.review && window.okouDesktop?.connector) {
+    pending.outcome.resolve({ kind: "reviewed" });
+    return;
+  }
   pending.outcome.resolve(
     openIsolatedWindowAt(url, authorizationWindowFeatures(standalone)),
   );

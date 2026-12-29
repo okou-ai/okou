@@ -114,6 +114,16 @@ export async function loadLocaleResources(
   return { common };
 }
 
+// The English fallback bundle is always loaded. Also index those display
+// names when a localized gallery uses a different label for the same item.
+export const ENGLISH_TEMPLATE_SEARCH = {
+  brandGuides: enUSCommon.chat.templates.brandGuides,
+  cards: enUSCommon.chat.templates.cardTitles,
+  charts: enUSCommon.chat.taskChips.visualization.charts,
+  holidays: enUSCommon.chat.holidayTemplates,
+  websites: enUSCommon.chat.websiteExamples.items,
+} as const;
+
 // Clipboard payloads can outlive the locale that created them. Keep this
 // cross-locale marker set resident without retaining every full locale bundle.
 export const CHAT_ATTACHMENT_HEADINGS = {

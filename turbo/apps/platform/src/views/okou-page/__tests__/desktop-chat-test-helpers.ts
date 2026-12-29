@@ -7,6 +7,7 @@ import type {
 export function desktop(
   computer?: DesktopComputerBridge,
   contextMenu?: DesktopMenu,
+  connector?: NonNullable<Window["okouDesktop"]>["connector"],
 ) {
   const checks = new Set<() => Promise<boolean>>();
   const visibility = new Set<(shown: boolean) => void>();
@@ -14,6 +15,7 @@ export function desktop(
   const bridge = {
     ...(computer ? { computer } : {}),
     ...(contextMenu ? { contextMenu } : {}),
+    ...(connector ? { connector } : {}),
     verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
       return Promise.resolve(true);
     }),

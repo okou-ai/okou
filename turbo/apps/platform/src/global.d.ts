@@ -66,6 +66,13 @@ declare global {
       readonly onWindowVisibilityChange?: (
         listener: (visible: boolean) => void,
       ) => () => void;
+      readonly connector?: {
+        readonly open: (
+          attemptId: string,
+          url: string,
+        ) => Promise<string | null>;
+        readonly cancel: (attemptId: string) => void;
+      };
       readonly computer?: DesktopComputerBridge;
       readonly contextMenu?: DesktopMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;

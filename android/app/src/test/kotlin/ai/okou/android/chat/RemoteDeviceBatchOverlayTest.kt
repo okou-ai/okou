@@ -5,7 +5,7 @@ import ai.okou.android.TestChatComposerService as TestComposer
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.chat.RemoteDeviceDirectorySnapshot as DirectorySnapshot
-import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.remotedevices.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -144,7 +144,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             firstSendGate.signalAndAwait { waitForText("Continue") }
             val followupFailed =
                 compose.activity.getString(
-                    UiR.string.conversation_action_access_followup_failed,
+                    CardsR.string.conversation_action_access_followup_failed,
                 )
             sheetText(followupFailed).assertIsDisplayed()
             sheetText("Continue").assertIsEnabled().assertIsFocused().performClick()
@@ -254,7 +254,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         compose.onAllNodes(hasText("Access allowed") and inSheet).assertCountEquals(2)
         sheetText("Continue").assertIsEnabled()
         compose.emitUnitChange(changes) { failDirectory = true }
-        val checkFailed = compose.activity.getString(UiR.string.conversation_action_check_failed)
+        val checkFailed = compose.activity.getString(CardsR.string.conversation_action_check_failed)
         sheetText(checkFailed).assertIsDisplayed()
         sheetText("Continue").assertIsNotEnabled()
         // Recover, approve with failing follow-up, then dismiss -> focus returns to the card.

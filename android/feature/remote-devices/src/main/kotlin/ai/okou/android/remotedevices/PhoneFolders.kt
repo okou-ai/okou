@@ -21,9 +21,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,7 +70,12 @@ private fun FolderEntry.readable(grant: UriPermission?): FolderEntry? =
 
 internal class PhoneSearchScope(val revision: Long, val roots: List<PhoneFolder>)
 
-internal data class FolderSelection(val entry: FolderEntry, val flags: Int, val restoring: String?)
+internal data class FolderSelection(
+    val entry: FolderEntry,
+    val flags: Int,
+    val restoring: String?,
+    val revision: Long,
+)
 
 internal enum class FolderProblem {
     Duplicate,
@@ -105,6 +113,14 @@ internal class FolderStore(val data: DataStore<Preferences>) {
 private fun Preferences.folders(key: Preferences.Key<String>): List<PhoneFolder> =
     get(key)?.let { Json.decodeFromString<List<PhoneFolder>>(it) }.orEmpty()
 
+// Run on the caller's IO dispatcher. Job completion would be too late to interrupt a query.
+private suspend fun <T> queryProvider(query: (CancellationSignal) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        val signal = CancellationSignal()
+        continuation.invokeOnCancellation { signal.cancel() }
+        continuation.resumeWith(runCatching { query(signal) })
+    }
+
 /** Workspace-local selection. Persisted system permissions by themselves never grant Run access. */
 class PhoneFolders
 internal constructor(
@@ -123,10 +139,11 @@ internal constructor(
     internal val state = mutableState.asStateFlow()
     private val nextRevision = AtomicLong()
     private var publishedRevision = 0L
+    private var lastClearRevision = 0L
     private val mutableActivity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     internal val activity = mutableActivity.asStateFlow()
 
-    internal fun tree(uri: Uri, signal: CancellationSignal = CancellationSignal()) =
+    internal fun tree(uri: Uri, signal: CancellationSignal) =
         DocumentTree(resolver, uri, signal, pinDirectory)
 
     @Synchronized
@@ -207,10 +224,15 @@ internal constructor(
         val revision = nextRevision.incrementAndGet()
         withContext(io) {
             try {
-                val folders = store.data.data.first().folders(key)
-                val entries = resolveEntries(folders, refresh = true)
+                val saved = store.data.data.first()
+                val entries = queryProvider { signal ->
+                    resolveEntries(saved.folders(key), state.value, signal, refresh = true)
+                }
                 store.lock.withLock {
-                    if (store.data.data.first().folders(key) == folders) publish(entries, revision)
+                    if (store.data.data.first()[key] == saved[key]) {
+                        ensureActive()
+                        publish(entries, revision)
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -220,23 +242,34 @@ internal constructor(
         }
     }
 
-    private fun resolveEntries(folders: List<PhoneFolder>, refresh: Boolean): List<FolderEntry> {
-        val previous = state.value.entries.orEmpty().associateBy { it.folder.mount }
+    private fun resolveEntries(
+        folders: List<PhoneFolder>,
+        snapshot: FolderState,
+        signal: CancellationSignal,
+        refresh: Boolean = false,
+        selected: FolderEntry? = null,
+    ): List<FolderEntry> {
+        val previous = snapshot.entries.orEmpty().associateBy { it.folder.mount }
         return folders.map { saved ->
-            val entry = previous[saved.mount] ?: return@map inspect(saved)
+            if (selected != null && saved.mount == selected.folder.mount)
+                return@map selected.copy(folder = saved)
+            val entry = previous[saved.mount] ?: return@map inspect(saved, signal)
             // Keep the last provider name through settings changes and loss of access.
             val folder = saved.copy(name = entry.folder.name)
-            if (refresh) inspect(folder) else entry.copy(folder = folder)
+            if (refresh) inspect(folder, signal) else entry.copy(folder = folder)
         }
     }
 
-    private fun inspect(folder: PhoneFolder): FolderEntry {
+    private fun inspect(folder: PhoneFolder, signal: CancellationSignal): FolderEntry {
+        signal.throwIfCanceled()
         return try {
             val uri = folder.uri
             val grant = readGrant(uri) ?: return FolderEntry(folder, FolderMode.Lost)
-            val tree = tree(uri)
+            val tree = tree(uri, signal)
             val root = tree.directory()
             FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: SecurityException) {
             FolderEntry(folder, FolderMode.Lost)
         } catch (_: java.io.FileNotFoundException) {
@@ -259,17 +292,23 @@ internal constructor(
         session?.revokeChanged(next)
     }
 
-    private fun validate(uri: Uri, restoring: String?, existing: List<PhoneFolder>) {
+    private fun validate(
+        uri: Uri,
+        restoring: String?,
+        existing: List<PhoneFolder>,
+        signal: CancellationSignal,
+    ): DocumentTree {
         if (restoring != null && existing.none { it.mount == restoring && it.uri == uri })
             throw FolderFailure(FolderProblem.Different)
+        val selected = tree(uri, signal)
         for (item in existing) {
             if (item.mount == restoring || item.uri.authority != uri.authority) continue
-            val old = tree(item.uri)
-            val selected = tree(uri)
+            val old = tree(item.uri, signal)
             if (old.rootId == selected.rootId) throw FolderFailure(FolderProblem.Duplicate)
             if (old.contains(selected.root) || selected.contains(old.root))
                 throw FolderFailure(FolderProblem.Overlap)
         }
+        return selected
     }
 
     internal suspend fun inspectSelection(
@@ -288,12 +327,18 @@ internal constructor(
                     permissions and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0
             )
                 throw FolderFailure(FolderProblem.Storage)
+            val revision = nextRevision.get()
             val existing = store.data.data.first().folders(key)
-            validate(uri, restoring, existing)
-            val document = tree(uri)
-            val root = document.directory()
-            val mode =
-                document.mode(permissions and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0, root)
+            val (root, mode) =
+                queryProvider { signal ->
+                    val document = validate(uri, restoring, existing, signal)
+                    val root = document.directory()
+                    root to
+                        document.mode(
+                            permissions and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0,
+                            root,
+                        )
+                }
             val previous = existing.find { it.mount == restoring }
             val folder =
                 PhoneFolder(
@@ -305,7 +350,7 @@ internal constructor(
                         packages.resolveContentProvider(it, 0)?.loadLabel(packages)?.toString()
                     },
                 )
-            FolderSelection(FolderEntry(folder, mode), permissions, restoring)
+            FolderSelection(FolderEntry(folder, mode), permissions, restoring, revision)
         }
 
     internal suspend fun add(selection: FolderSelection, readOnly: Boolean) {
@@ -313,27 +358,34 @@ internal constructor(
             selection.entry.folder.copy(
                 readOnly = readOnly || selection.entry.mode != FolderMode.Writable,
             )
-        change(take = { resolver.takePersistableUriPermission(candidate.uri, selection.flags) }) {
-            current ->
-            validate(candidate.uri, selection.restoring, current)
+        change(selection) { current, signal ->
+            validate(candidate.uri, selection.restoring, current, signal)
             current.filterNot { it.mount == selection.restoring } + candidate
         }
     }
 
-    internal suspend fun setReadOnly(mount: String, readOnly: Boolean) = change { current ->
-        val folder = current.first { it.mount == mount }
-        if (!readOnly && inspect(folder).mode != FolderMode.Writable)
+    internal suspend fun setReadOnly(mount: String, readOnly: Boolean) = change { current, signal ->
+        val folder =
+            current.find { it.mount == mount } ?: throw FolderFailure(FolderProblem.Storage)
+        if (!readOnly && inspect(folder, signal).mode != FolderMode.Writable)
             throw FolderFailure(FolderProblem.Storage)
         current.map { if (it.mount == mount) it.copy(readOnly = readOnly) else it }
     }
 
-    internal suspend fun remove(mount: String) = change { current ->
+    internal suspend fun remove(mount: String) = change { current, _ ->
         current.filterNot { it.mount == mount }
     }
 
     internal suspend fun clear() {
         try {
-            change { emptyList() }
+            withContext(io) {
+                store.lock.withLock {
+                    val current = store.data.data.first().folders(key)
+                    save(current, emptyList(), emptyList(), null)
+                    // A picker or add that was waiting on storage cannot undo unlink.
+                    lastClearRevision = nextRevision.get()
+                }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -342,34 +394,70 @@ internal constructor(
     }
 
     private suspend fun change(
-        take: (() -> Unit)? = null,
-        transform: (List<PhoneFolder>) -> List<PhoneFolder>,
+        selection: FolderSelection? = null,
+        transform: (List<PhoneFolder>, CancellationSignal) -> List<PhoneFolder>,
     ) =
         withContext(io) {
-            store.lock.withLock {
-                val current = store.data.data.first().folders(key)
-                val next = transform(current)
-                val added = next.filter { item -> current.none { it.tree == item.tree } }
-                withContext(NonCancellable) {
-                    val saved =
-                        try {
-                            take?.invoke()
-                            store.data.edit { prefs ->
-                                if (next.isEmpty()) prefs.remove(key)
-                                else prefs[key] = Json.encodeToString(next)
-                            }
-                        } catch (failure: Exception) {
-                            releaseUnused(added, store.data.data.first())
-                            throw failure
+            while (true) {
+                val saved = store.data.data.first()
+                val current = saved.folders(key)
+                val snapshot = state.value
+                val (next, entries) =
+                    try {
+                        queryProvider { signal ->
+                            val next = transform(current, signal)
+                            next to
+                                resolveEntries(next, snapshot, signal, selected = selection?.entry)
                         }
-                    publish(resolveEntries(next, refresh = false), nextRevision.incrementAndGet())
-                    releaseUnused(
-                        current.filter { old -> next.none { it.tree == old.tree } },
-                        saved,
-                    )
+                    } catch (error: Exception) {
+                        // A concurrent removal can invalidate an overlap or revoke its URI.
+                        if (
+                            error is CancellationException ||
+                                store.data.data.first()[key] == saved[key]
+                        )
+                            throw error
+                        continue
+                    }
+                store.lock.withLock {
+                    if (selection != null && selection.revision < lastClearRevision)
+                        throw FolderFailure(FolderProblem.Storage)
+                    // A refresh can also update a provider name or mode without editing the store.
+                    if (store.data.data.first()[key] != saved[key] || state.value != snapshot)
+                        return@withLock
+                    save(current, next, entries, selection)
+                    return@withContext
                 }
             }
         }
+
+    private suspend fun save(
+        current: List<PhoneFolder>,
+        next: List<PhoneFolder>,
+        entries: List<FolderEntry>,
+        selection: FolderSelection?,
+    ) {
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            val saved =
+                try {
+                    if (selection != null)
+                        resolver.takePersistableUriPermission(
+                            selection.entry.folder.uri,
+                            selection.flags,
+                        )
+                    store.data.edit { prefs ->
+                        if (next.isEmpty()) prefs.remove(key)
+                        else prefs[key] = Json.encodeToString(next)
+                    }
+                } catch (failure: Exception) {
+                    val added = next.filter { item -> current.none { it.tree == item.tree } }
+                    releaseUnused(added, store.data.data.first())
+                    throw failure
+                }
+            publish(entries, nextRevision.incrementAndGet())
+            releaseUnused(current.filter { old -> next.none { it.tree == old.tree } }, saved)
+        }
+    }
 
     private fun releaseUnused(removed: List<PhoneFolder>, saved: Preferences) {
         for (folder in removed) {

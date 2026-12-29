@@ -566,7 +566,8 @@ extension ChatComposerContent {
       OkouComposerSurface(
         isExpanded: expandsInput,
         compactTrailingCount: current.showsMicrophone ? 2 : 1,
-        showsBottomBar: voiceActive
+        showsBottomBar: voiceActive,
+        hasInlineTarget: showsEditingLayout && followup != nil
       ) {
         textInput(id: inputID, followup: followup)
           .frame(height: hidesEditor ? 0 : nil)

@@ -6,7 +6,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
-import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
@@ -485,9 +485,9 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
                 device(accessAllowed = true)
             })
         setApprovalCard(service, request(followup = "Continue"), composer, changes)
-        val checkFailed = str(UiR.string.conversation_action_check_failed)
-        val followupFailed = str(UiR.string.conversation_action_access_followup_failed)
-        val continueLabel = str(UiR.string.conversation_action_continue)
+        val checkFailed = str(CardsR.string.conversation_action_check_failed)
+        val followupFailed = str(CardsR.string.conversation_action_access_followup_failed)
+        val continueLabel = str(CardsR.string.conversation_action_continue)
         openCard()
         compose.onApprovalText(continueLabel).assertEnabledAndClick()
         compose.onApprovalText(followupFailed).assertIsDisplayed()
@@ -518,7 +518,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
                 },
             )
         setApprovalCard(service, request = request(followup = null), changes = changes)
-        val checkFailed = str(UiR.string.conversation_action_check_failed)
+        val checkFailed = str(CardsR.string.conversation_action_check_failed)
         val approvalFailed = str(RemoteDevicesR.string.chat_remote_approval_failed)
         val allowed = str(RemoteDevicesR.string.chat_remote_allowed)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -581,7 +581,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
             compose.onApprovalText("Access allowed").assertIsDisplayed()
             releaseRetrySend.complete(Unit)
             compose
-                .onApprovalText(str(UiR.string.conversation_action_followup_sent))
+                .onApprovalText(str(CardsR.string.conversation_action_followup_sent))
                 .assertIsDisplayed()
         }
     }

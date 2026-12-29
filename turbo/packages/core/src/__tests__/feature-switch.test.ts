@@ -61,6 +61,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
+    FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopOnboarding,

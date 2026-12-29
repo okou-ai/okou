@@ -7,6 +7,7 @@ struct OkouComposerSurface<
   let isExpanded: Bool
   let compactTrailingCount: Int
   let showsBottomBar: Bool
+  let hasInlineTarget: Bool
   let bottomBar: BottomBar
   let content: Content
   let inlineAction: InlineAction
@@ -17,6 +18,7 @@ struct OkouComposerSurface<
     isExpanded: Bool = false,
     compactTrailingCount: Int = 1,
     showsBottomBar: Bool = false,
+    hasInlineTarget: Bool = false,
     @ViewBuilder content: () -> Content,
     @ViewBuilder inlineAction: () -> InlineAction = { EmptyView() },
     @ViewBuilder leading: () -> Leading,
@@ -26,6 +28,7 @@ struct OkouComposerSurface<
     self.isExpanded = isExpanded
     self.compactTrailingCount = compactTrailingCount
     self.showsBottomBar = showsBottomBar
+    self.hasInlineTarget = hasInlineTarget
     self.bottomBar = bottomBar()
     self.content = content()
     self.inlineAction = inlineAction()
@@ -44,6 +47,11 @@ struct OkouComposerSurface<
   private var toolbarInset: CGFloat { cornerRadius - actionSize / 2 }
   private var textInset: CGFloat { toolbarInset + (actionSize - OkouIconSize.toolbar) / 2 }
 
+  // The follow-up includes the hit area below its last line. Keep a gap before the toolbar.
+  private var openBottom: CGFloat {
+    hasInlineTarget ? toolbarInset + actionSize + OkouSpace.xs : 62
+  }
+
   private var compactTrailingInset: CGFloat {
     CGFloat(compactTrailingCount) * (actionSize + OkouSpace.xs) + OkouSpace.xs
   }
@@ -57,7 +65,7 @@ struct OkouComposerSurface<
     .padding(.leading, isExpanded ? textInset : actionSize + OkouSpace.sm)
     .padding(.trailing, isExpanded ? textInset : compactTrailingInset)
     .padding(.top, isExpanded ? 17 : 0)
-    .padding(.bottom, isExpanded ? 62 : 0)
+    .padding(.bottom, isExpanded ? openBottom : 0)
     .frame(
       minHeight: isExpanded ? 116 : OkouControl.composerCompactHeight,
       alignment: isExpanded ? .topLeading : .leading

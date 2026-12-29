@@ -11,6 +11,7 @@ import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.stringField
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.foryou.R
@@ -190,6 +191,31 @@ class ForYouModel(
         if (visible) load()
     }
 
+    private suspend fun <T : Any> readRefresh(
+        canRead: () -> Boolean,
+        clearPending: () -> Unit,
+        read: suspend () -> T,
+    ): T {
+        var result: T? = null
+        val failure =
+            retryBoundedReadWithRemaining(canRead) { remaining ->
+                clearPending()
+                try {
+                    result = read()
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    // Only an early failure can hand off to a refresh queued during this attempt.
+                    if (remaining == 0) clearPending()
+                    error
+                }
+            }
+        if (failure != null) throw failure
+        return result ?: throw CancellationException("For you read retired")
+    }
+
     private fun refreshSummary() {
         if (!foreground || !authorized()) return
         if (summary?.isActive == true) {
@@ -205,10 +231,11 @@ class ForYouModel(
                         try {
                             responsesReady.await()
                             val unread =
-                                readWithBoundedRetry({ foreground && authorized() }) {
-                                    summaryDirty = false
-                                    service.unreadCount()
-                                }
+                                readRefresh(
+                                    canRead = { foreground && authorized() },
+                                    clearPending = { summaryDirty = false },
+                                    read = service::unreadCount,
+                                )
                             requireCurrent()
                             mutable.update { it.copy(unreadCount = unread) }
                         } catch (cancelled: CancellationException) {
@@ -286,10 +313,11 @@ class ForYouModel(
         val responses = responsesReady.await()
         try {
             val page =
-                readWithBoundedRetry(::canReadDeck) {
-                    deckDirty = false
-                    service.cards()
-                }
+                readRefresh(
+                    canRead = ::canReadDeck,
+                    clearPending = { deckDirty = false },
+                    read = service::cards,
+                )
             requireCurrent()
             // A lagging feed read can still offer an input we already confirmed.
             val cards =

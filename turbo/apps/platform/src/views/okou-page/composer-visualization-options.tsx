@@ -1,3 +1,4 @@
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Toggle, ToggleButton, ToggleGroup, cn } from "@okouai/ui";
@@ -205,7 +206,11 @@ export function ComposerVisualizationPage({
   // query hides stays in the request.
   const query = templatePageQuery(page);
   const charts = CURATED_VISUALIZATION_CHARTS.filter((chart) => {
-    return matchesTemplateQuery(query, copy.charts[chart], [chart]);
+    return matchesTemplateQuery(
+      query,
+      [copy.charts[chart], ENGLISH_TEMPLATE_SEARCH.charts[chart]],
+      [chart],
+    );
   });
   return (
     <section

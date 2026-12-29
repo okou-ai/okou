@@ -1,24 +1,32 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CoreUiActivityFixture
-import ai.okou.android.core.ui.R
-import ai.okou.android.setOkouContent
+import ai.okou.android.OkouTheme
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.*
 import org.junit.Assert.assertEquals
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
-class ConversationApprovalCardTest : CoreUiActivityFixture() {
+class ConversationApprovalCardTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun setOkouContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(dark = false, content = content)
+    }
 
     @Test
     fun theCardOnlySummarizesAndItsSheetHoldsTheDecision() {
         var answers = 0
-        compose.setOkouContent {
+        setOkouContent {
             ConversationApprovalCard(
                 title = "Cloud Browser",
-                icon = R.drawable.okou_ic_language,
+                icon = UiR.drawable.okou_ic_language,
                 status = "Review",
                 subtitle = "Check the booking page",
                 testTag = "request",
@@ -54,10 +62,10 @@ class ConversationApprovalCardTest : CoreUiActivityFixture() {
     fun aRequestThatCannotOpenIsNotATarget() {
         var enabled by mutableStateOf(false)
         var opened = 0
-        compose.setOkouContent {
+        setOkouContent {
             ConversationApprovalCard(
                 title = "Form",
-                icon = R.drawable.okou_ic_description,
+                icon = UiR.drawable.okou_ic_description,
                 status = "Checking request…",
                 testTag = "request",
                 enabled = enabled,

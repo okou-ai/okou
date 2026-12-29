@@ -5,6 +5,7 @@ import {
   intersection,
   literal,
   object,
+  strictObject,
   record,
   string,
   union,
@@ -29,12 +30,10 @@ export const artifactFavoriteCreateSchema = union([
   object({ url: artifactUrl }).strict(),
 ]);
 
-export const artifactFavoritesListQuerySchema = object({
+export const artifactFavoritesListQuerySchema = strictObject({
   limit: coerce.number().int().positive().max(50).optional(),
   cursor: string().max(2048).optional(),
   category: zEnum(ARTIFACT_CATALOG_CATEGORIES).optional(),
-  // Legacy clients only. Project-scoped requests return an empty page.
-  projectId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
 });
 
@@ -90,7 +89,6 @@ export const artifactFavoritesContract = c.router({
       200: object({
         favorites: array(artifactFavoriteSchema),
         nextCursor: string().nullable(),
-        projectId: uuid().optional(),
       }),
       500: apiErrorSchema,
       400: apiErrorSchema,

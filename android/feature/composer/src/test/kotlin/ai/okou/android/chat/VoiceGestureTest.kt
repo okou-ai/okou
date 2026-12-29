@@ -403,7 +403,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val button = tag("composer-primary")
         val send = descRes(UiR.string.composer_send)
         val stop = descRes(R.string.controls_stop)
-        val accept = descRes(R.string.composer_accept_followup)
         val bounds = button.bounds()
         fun frame() = button.captureToImage().asAndroidBitmap()
         val arrow = frame()
@@ -420,14 +419,11 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             assertFalse(midway.sameAs(square))
             stop.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             onIdle { scale.floatValue = 0f }
-            updateAndSettle { role = PrimaryRole.AcceptFollowup }
-            advance(32)
-            accept.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-            assertFalse(square.sameAs(frame()))
             updateAndSettle { role = PrimaryRole.Send }
             advance(32)
             assertTrue(arrow.sameAs(frame()))
-            assertEquals(listOf(PrimaryRole.Stop, PrimaryRole.AcceptFollowup), clicks)
+            send.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            assertEquals(listOf(PrimaryRole.Stop, PrimaryRole.Send), clicks)
         }
     }
 

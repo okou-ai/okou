@@ -257,11 +257,15 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         }
         delete(CHAT_PROJECT, projectB)
         val original = list().pendingDeletes
+        assertFalse(canMove(CHAT_IN_PROJECT))
+        assertFalse(canMove(CHAT_PERSONAL))
         release(rejected)
         assertEquals(setOf(CHAT_PROJECT), list().pendingDeletes.keys)
         assertEquals(projectB, list().deleteFeedback.single().projectId)
         assertEquals(projectB, threadProject(CHAT_PERSONAL))
         assertNull(threadProject(CHAT_IN_PROJECT))
+        assertTrue(canMove(CHAT_PERSONAL))
+        assertFalse(canMove(CHAT_IN_PROJECT))
 
         delete(CHAT_PROJECT, projectB)
         val newer = checkNotNull(list().pendingDeletes[projectB])
@@ -277,11 +281,51 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         assertEquals(mapOf(projectB to newer), list().pendingDeletes)
         assertEquals(CHAT_PROJECT, threadProject(CHAT_IN_PROJECT))
         assertTrue(st().projects.none { it.id == projectB })
+        assertTrue(canMove(CHAT_IN_PROJECT))
+        assertFalse(canMove(CHAT_PERSONAL))
 
         release(retry)
         assertTrue(list().pendingDeletes.isEmpty())
         assertEquals(listOf(firstFailure), list().deleteFeedback)
         assertNull(confirmedProject(CHAT_PERSONAL))
+        assertTrue(canMove(CHAT_PERSONAL))
+    }
+
+    @Test
+    fun inboxRowActionsSkipConfirmedMembershipUntilManagingAChat() {
+        val rows = List(18_000) { testConfirmedChat("chat-$it") }
+        val child = rows.last().copy(projectId = CHAT_PROJECT)
+        val confirmed = CountingThreads(rows.dropLast(1) + child)
+        val projects = ProjectListUiState(source = ChatListSource.Network)
+        val group = ChatListGroup(null, rows)
+        val state =
+            ChatListUiState(
+                threads = rows,
+                confirmedThreads = confirmed,
+                source = ChatListSource.Network,
+                projectList = projects,
+            )
+        val full = state.rowActions(rows.last(), group, rows.lastIndex)
+        assertTrue(ChatRowAction.MoveProject in full)
+        assertEquals(0, confirmed.reads)
+        val expected = full - ChatRowAction.MoveProject
+
+        for (deleting in
+            listOf(
+                projects.copy(pendingDeletes = mapOf(CHAT_PROJECT to "delete")),
+                projects.copy(confirmedDeleteIds = setOf(CHAT_PROJECT)),
+            )) {
+            val detached = state.copy(projectList = deleting)
+            confirmed.reset()
+            for (index in rows.size - 100 until rows.size) {
+                val actions =
+                    detached.rowActions(rows[index], group, index, includeProjectMove = false)
+                assertEquals(expected, actions)
+            }
+            assertEquals(0, confirmed.reads)
+            assertFalse(ChatRowAction.MoveProject in detached.rowActions(rows.last()))
+            assertTrue(ChatRowAction.MoveProject in detached.rowActions(rows.first()))
+        }
     }
 
     @Test

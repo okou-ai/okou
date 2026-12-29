@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.dp
 enum class ComposerPrimaryRole {
     Send,
     Stop,
-    AcceptFollowup,
 }
 
 /** iOS: `easeOut` over 0.18 s as the control changes what it does. */
@@ -72,9 +71,8 @@ private fun tonalControl(): Color {
 
 /**
  * The composer's commit, one circle that changes what it does in place: a primary send, a coral
- * stop while a run can be stopped and the draft is empty, or a borderless tonal accept for the
- * suggested follow-up. An empty draft leaves send in the tonal disabled fill. [busy] shows a
- * spinner in the same circle while a stop is in flight.
+ * stop while a run can be stopped and the draft is empty. An empty draft leaves send in the tonal
+ * disabled fill. [busy] shows a spinner in the same circle while a stop is in flight.
  */
 @Composable
 fun ComposerPrimaryButton(
@@ -86,8 +84,7 @@ fun ComposerPrimaryButton(
 ) {
     val okou = LocalOkouColors.current
     val tokens = okou.tokens
-    val tonalFill = tonalControl()
-    val disabledFill = tonalFill
+    val disabledFill = tonalControl()
     val look = if (busy) null else role
     val transition = updateTransition(PrimaryLook(role, enabled || busy, look), "Composer action")
     val reduced = rememberReducedMotion()
@@ -96,30 +93,20 @@ fun ComposerPrimaryButton(
     // Only a change of role animates. A light or dark switch recolours the control at once.
     val send = transition.animateFloat({ spec() }, "Send") { it.fill(ComposerPrimaryRole.Send) }
     val stop = transition.animateFloat({ spec() }, "Stop") { it.fill(ComposerPrimaryRole.Stop) }
-    val accept =
-        transition.animateFloat({ spec() }, "Accept") {
-            it.fill(ComposerPrimaryRole.AcceptFollowup)
-        }
     val arrow = transition.animateFloat({ spec() }, "Arrow") { it.glyph(ComposerPrimaryRole.Send) }
     val square =
         transition.animateFloat({ spec() }, "Square") { it.glyph(ComposerPrimaryRole.Stop) }
-    val insert =
-        transition.animateFloat({ spec() }, "Insert") {
-            it.glyph(ComposerPrimaryRole.AcceptFollowup)
-        }
     val targetContent =
         when {
             !(enabled || busy) -> tokens.mutedForeground
             role == ComposerPrimaryRole.Send -> okou.onPrimaryAction
-            role == ComposerPrimaryRole.Stop -> tokens.interruptForeground
-            else -> tokens.foreground
+            else -> tokens.interruptForeground
         }
     val label =
         stringResource(
             when (role) {
                 ComposerPrimaryRole.Send -> UiR.string.composer_send
                 ComposerPrimaryRole.Stop -> R.string.controls_stop
-                ComposerPrimaryRole.AcceptFollowup -> R.string.composer_accept_followup
             },
         )
     val stopping = stringResource(R.string.composer_stopping)
@@ -127,8 +114,7 @@ fun ComposerPrimaryButton(
         when {
             !enabled -> MaterialTheme.colorScheme.onSurface
             role == ComposerPrimaryRole.Send -> okou.onPrimaryAction
-            role == ComposerPrimaryRole.Stop -> tokens.interruptForeground
-            else -> MaterialTheme.colorScheme.onSurface
+            else -> tokens.interruptForeground
         }
     WithButtonFocusOutline(
         focusEdge,
@@ -155,14 +141,12 @@ fun ComposerPrimaryButton(
             Box(
                 Modifier.fillMaxSize().drawBehind {
                     drawRect(
-                        blend3(
+                        blend(
                             disabledFill,
                             okou.primaryAction,
                             send.value,
                             tokens.interrupt,
                             stop.value,
-                            tonalFill,
-                            accept.value,
                         ),
                     )
                 },
@@ -179,17 +163,14 @@ fun ComposerPrimaryButton(
                     // label.
                     val arrowUp = painterResource(UiR.drawable.okou_ic_arrow_upward)
                     val stopSquare = painterResource(R.drawable.okou_ic_stop)
-                    val acceptArrow = painterResource(UiR.drawable.okou_ic_arrow_right_to_line)
                     Canvas(Modifier.size(OkouIconSize.toolbar)) {
                         val content =
-                            blend3(
+                            blend(
                                 tokens.mutedForeground,
                                 okou.onPrimaryAction,
                                 send.value,
                                 tokens.interruptForeground,
                                 stop.value,
-                                tokens.foreground,
-                                accept.value,
                             )
                         val tint = ColorFilter.tint(content)
                         fun glyph(painter: Painter, shown: Float, full: Float) {
@@ -202,7 +183,6 @@ fun ComposerPrimaryButton(
                         }
                         glyph(arrowUp, arrow.value, size.width)
                         glyph(stopSquare, square.value, OkouIconSize.inline.toPx())
-                        glyph(acceptArrow, insert.value, size.width)
                     }
                 }
             }
@@ -221,19 +201,16 @@ private data class PrimaryLook(
 }
 
 /** [base] with each colour laid over it at its own weight. */
-private fun blend3(
+private fun blend(
     base: Color,
     first: Color,
     firstWeight: Float,
     second: Color,
     secondWeight: Float,
-    third: Color,
-    thirdWeight: Float,
 ): Color {
     var result = base
     if (firstWeight > 0f) result = lerp(result, first, firstWeight)
     if (secondWeight > 0f) result = lerp(result, second, secondWeight)
-    if (thirdWeight > 0f) result = lerp(result, third, thirdWeight)
     return result
 }
 

@@ -39,6 +39,8 @@ export const chatThreadArtifactGoogleDriveSyncSchema = discriminatedUnion(
       webViewLink: string().nullable(),
       mimeType: string().optional(),
       originalUploaded: boolean().optional(),
+      // Only needed when webViewLink belongs to a separate Workspace copy.
+      originalWebViewLink: string().nullable().optional(),
     }),
     object({
       status: literal("not_synced"),

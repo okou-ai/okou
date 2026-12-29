@@ -5,6 +5,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
@@ -54,7 +55,7 @@ function fail() {
   finish("failed");
 }
 
-function installWindowState(win, trusted, origin, ready) {
+function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
@@ -76,6 +77,7 @@ function installWindowState(win, trusted, origin, ready) {
     if (exiting || !trusted(event) || id !== request) return;
     request++;
     if (
+      !connector.active() &&
       canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe })
     ) {
       contents.reload();
@@ -85,6 +87,7 @@ function installWindowState(win, trusted, origin, ready) {
   setInterval(async () => {
     if (
       !version ||
+      connector.active() ||
       !canRefresh({
         hiddenSince,
         now: Date.now(),
@@ -179,12 +182,15 @@ async function openChat(config, lines) {
       done({ requestHeaders: headers });
     });
   }
+  const connector = connectorHandoff(shell);
   let ready = false;
+  const isReady = () => ready && !exiting;
   const setVersion = installWindowState(
     win,
     trusted,
     origin,
-    () => ready && !exiting,
+    connector,
+    isReady,
   );
   let wantsWindow = false;
   let wantsSettings = false;
@@ -236,7 +242,7 @@ async function openChat(config, lines) {
     ]),
   );
 
-  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
+  installContextMenu(win, origin, isReady, require("electron"));
   contents.on("before-input-event", (event, input) => {
     if (!ready || exiting) return;
     const action = commandWAction(input, contents, origin);
@@ -270,7 +276,17 @@ async function openChat(config, lines) {
     }
     try {
       const update = JSON.parse(line);
-      if (update.computer) {
+      if (update.connectorReturn) {
+        if (
+          ready &&
+          !exiting &&
+          internal(contents.getURL(), origin) &&
+          connector.receive(update.connectorReturn)
+        ) {
+          wantsWindow = true;
+          show();
+        }
+      } else if (update.computer) {
         computer = update.computer;
         sendComputer();
       } else if (
@@ -292,6 +308,7 @@ async function openChat(config, lines) {
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       ready = false;
+      connector.reset();
       setVersion(null);
     }
   });
@@ -311,6 +328,13 @@ async function openChat(config, lines) {
     }
     show();
     return true;
+  });
+  ipcMain.handle("chat:connector", (event, attemptId, url) => {
+    if (!ready || exiting || !trusted(event)) return "failed";
+    return connector.open(attemptId, url);
+  });
+  ipcMain.on("chat:cancel-connector", (event, attemptId) => {
+    if (trusted(event)) connector.cancel(attemptId);
   });
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
