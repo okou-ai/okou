@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.4](https://github.com/okou-ai/okou/compare/ios-v0.142.3...ios-v0.142.4) (2026-12-29)
+
+
+### CI
+
+* **ios:** verify five queue predecessors with bounded mini api reads ([#60836](https://github.com/okou-ai/okou/issues/60836)) ([0275cb9](https://github.com/okou-ai/okou/commit/0275cb91fbfa1a205936d7ef9babc9fdbc9e42d8))
+
 ## [0.142.3](https://github.com/okou-ai/okou/compare/ios-v0.142.2...ios-v0.142.3) (2026-12-29)
 
 

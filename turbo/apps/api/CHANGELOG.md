@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.3](https://github.com/okou-ai/okou/compare/api-v3.125.2...api-v3.125.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.2
+    * @okouai/core bumped to 8.1052.0
+    * @okouai/db bumped to 3.55.3
+    * @okouai/pi-agent-runtime bumped to 1.59.86
+
 ## [3.125.2](https://github.com/okou-ai/okou/compare/api-v3.125.1...api-v3.125.2) (2026-12-29)
 
 

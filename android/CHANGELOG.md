@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.227.4](https://github.com/okou-ai/okou/compare/android-v0.227.3...android-v0.227.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** place the reply overflow menu after credit usage ([#60795](https://github.com/okou-ai/okou/issues/60795)) ([dc82498](https://github.com/okou-ai/okou/commit/dc82498287ffc2fcf0c25f146bb10c44f42ab302))
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
 ## [0.227.3](https://github.com/okou-ai/okou/compare/android-v0.227.2...android-v0.227.3) (2026-12-29)
 
 
