@@ -2300,7 +2300,7 @@
       "gmailTrashUnknown": "Confira no Gmail se o rascunho está na lixeira. Não tente novamente.",
       "gmailTrashUnverified": "O Gmail não conseguiu verificar este rascunho. Confira no Gmail ou atualize o rascunho.",
       "loadAttachments": "Carregar anexos",
-      "loadFailed": "Não foi possível carregar o rascunho",
+      "loadFailed": "Não foi possível carregar o e-mail",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {
         "all": "Todos",

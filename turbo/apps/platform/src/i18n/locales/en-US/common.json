@@ -2272,7 +2272,7 @@
       "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
       "gmailTrashUnverified": "Gmail couldn’t verify this draft. Check it in Gmail or refresh the draft.",
       "loadAttachments": "Load attachments",
-      "loadFailed": "Couldn’t load draft",
+      "loadFailed": "Couldn’t load email",
       "loadingDetails": "Loading email details",
       "manager": {
         "all": "All",

@@ -2256,7 +2256,7 @@
       "gmailTrashUnknown": "下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。",
       "gmailTrashUnverified": "下書きを確認できませんでした。Gmail で確認するか、下書きを再読み込みしてください。",
       "loadAttachments": "添付ファイルを読み込む",
-      "loadFailed": "下書きを読み込めませんでした",
+      "loadFailed": "メールを読み込めませんでした",
       "loadingDetails": "メールの詳細を読み込んでいます",
       "manager": {
         "all": "すべて",

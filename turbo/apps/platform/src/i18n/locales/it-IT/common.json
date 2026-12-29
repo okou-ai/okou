@@ -2300,7 +2300,7 @@
       "gmailTrashUnknown": "Controlla in Gmail se la bozza è nel cestino. Non riprovare.",
       "gmailTrashUnverified": "Gmail non ha potuto verificare questa bozza. Controllala in Gmail o aggiornala.",
       "loadAttachments": "Carica allegati",
-      "loadFailed": "Impossibile caricare la bozza",
+      "loadFailed": "Impossibile caricare l’email",
       "loadingDetails": "Caricamento dei dettagli dell'e-mail",
       "manager": {
         "all": "Tutte",

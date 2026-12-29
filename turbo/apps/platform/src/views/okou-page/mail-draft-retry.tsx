@@ -2,18 +2,25 @@ import { Button, cn } from "@okouai/ui";
 import { useLoadableState, useSet } from "ccstate-react";
 import { Clock, Mail, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
+import {
+  isGmailDraftTimeout,
+  type MailDraftSignals,
+} from "../../signals/chat-page/mail-draft.ts";
 
-export function MailDraftTimeout({
+export function MailDraftRetry({
   signals,
+  error,
   inline = false,
 }: {
   readonly signals: MailDraftSignals;
+  readonly error: unknown;
   readonly inline?: boolean;
 }) {
   const { t } = useTranslation();
   const reload = useSet(signals.reloadDraft$);
   const pending = useLoadableState(signals.draft$) === "loading";
+  const timeout = isGmailDraftTimeout(error);
+  const Icon = timeout ? Clock : Mail;
   return (
     <div
       className={cn(
@@ -28,23 +35,26 @@ export function MailDraftTimeout({
           <Mail size={20} />
         </span>
       ) : (
-        <Clock className="text-muted-foreground" size={24} />
+        <Icon className="text-muted-foreground" size={24} />
       )}
-      <div role="status" className={cn("min-w-0 text-sm", inline && "flex-1")}>
-        <div className="font-medium">
-          {t(($) => {
-            return $.chat.mail.loadFailed;
-          })}
-        </div>
-        <div className="text-muted-foreground">
-          {pending
+      <div
+        role="status"
+        className={cn(
+          "min-w-0 text-sm font-medium",
+          inline && "flex-1 leading-tight",
+        )}
+      >
+        {pending
+          ? t(($) => {
+              return $.chat.mail.loadingDetails;
+            })
+          : timeout
             ? t(($) => {
-                return $.chat.mail.loadingDetails;
+                return $.chat.mail.gmailTimeout;
               })
             : t(($) => {
-                return $.chat.mail.gmailTimeout;
+                return $.chat.mail.loadFailed;
               })}
-        </div>
       </div>
       <Button
         size={inline ? "sm" : "default"}
