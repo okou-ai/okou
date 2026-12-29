@@ -191,8 +191,8 @@ import type {
 } from "@okouai/api-contracts/contracts/workflows";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
-  findUserModel,
   userModelDisplayName,
+  userModelIconType,
   userModelShortName,
   userModels$,
 } from "../../signals/external/user-models.ts";
@@ -336,7 +336,6 @@ import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
@@ -404,9 +403,8 @@ import {
 } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -2762,12 +2760,6 @@ function modelChangeLabel(
         });
 }
 
-const RUN_MODEL_ICONS = Object.freeze({
-  claude: settingsIcon("anthropic"),
-  codex: settingsIcon("openai"),
-  antigravity: settingsIcon("gemini"),
-});
-
 function ModelWorkSectionRow({
   model,
   section,
@@ -2777,14 +2769,11 @@ function ModelWorkSectionRow({
 }) {
   const models = useLastResolved(userModels$);
   const { hideAvatar } = useGet(chatReplyLayout$);
-  const entry = findUserModel(models, model);
+  const iconType = userModelIconType(models, model);
   const icon =
-    hideAvatar &&
-    (isAutoSelectedModel(model) || entry?.provider === "built-in") ? (
-      <ProviderIcon type="built-in" className="size-[1lh]" />
-    ) : entry && entry.provider !== "built-in" ? (
-      <ConnectorIcon
-        icon={RUN_MODEL_ICONS[entry.provider]}
+    iconType && (hideAvatar || iconType !== "built-in") ? (
+      <ProviderIcon
+        type={iconType}
         className={hideAvatar ? "size-[1lh]" : "size-4"}
       />
     ) : undefined;
@@ -7207,11 +7196,13 @@ function AssistantGroupLayout({
         {nameLine ? (
           <AssistantNameLine />
         ) : avatarColumn ? (
-          <MyOkouAvatarButton
-            size={36}
-            animated={animateAvatar}
-            className="size-7 @[900px]:size-9"
-          />
+          <MyOkouAvatarButton>
+            <OkouMessageAvatar
+              size={36}
+              animated={animateAvatar}
+              className="size-7 @[900px]:size-9"
+            />
+          </MyOkouAvatarButton>
         ) : null}
         <div
           className={cn(
