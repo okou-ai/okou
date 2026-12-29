@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.foryou
 
 import ai.okou.android.CHAT_IN_PROJECT
@@ -13,17 +15,19 @@ import ai.okou.android.feature.foryou.R
 import ai.okou.android.foryou.ForYouAction as Action
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class ForYouSingleShotReadRetryTest {
+internal abstract class ForYouReadFixture {
     private val json = Json { ignoreUnknownKeys = true }
-    private val responses = Responses()
+    protected val responses = Responses()
 
-    private class Responses : ForYouResponses {
+    protected class Responses : ForYouResponses {
         val visibleChats = mutableSetOf<String>()
         val attempts = mutableMapOf<String, ForYouAttempt>()
         val prepended = mutableListOf<Pair<String, String>>()
@@ -53,7 +57,7 @@ class ForYouSingleShotReadRetryTest {
         override fun finish(cardId: String, retainReceipt: Boolean) = Unit
     }
 
-    private class Service : ForYouService {
+    protected class Service : ForYouService {
         var unreadRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
@@ -98,6 +102,256 @@ class ForYouSingleShotReadRetryTest {
 
         override suspend fun enableAutomation(id: String) = Unit
     }
+
+    protected fun <T> TestScope.resolve(deferred: CompletableDeferred<T>, value: T) {
+        val _ = deferred.complete(value)
+        runCurrent()
+    }
+
+    protected fun TestScope.fail(deferred: CompletableDeferred<*>, error: Throwable) {
+        val _ = deferred.completeExceptionally(error)
+        runCurrent()
+    }
+
+    protected fun assertEvicted(state: ForYouState) {
+        assertNull(state.cards)
+        assertTrue(state.readFailed)
+        assertEquals(0L, state.unreadCount)
+        assertFalse(state.busy)
+        assertAllNull(state.refreshFailure, state.notice, state.initialReadStartedAt)
+        assertAllTrue(state.sourceTitles.isEmpty(), state.unavailableSources.isEmpty())
+    }
+
+    protected fun TestScope.seedDeck(
+        service: Service,
+        model: ForYouModel,
+        vararg ids: String,
+        unread: Long? = null,
+        reopen: Boolean = false,
+    ) {
+        if (unread != null) service.unreadRead = { unread }
+        if (ids.isNotEmpty()) service.cardsRead = { cards(*ids.map(::suggestion).toTypedArray()) }
+        if (reopen) {
+            model.foreground(false)
+            model.foreground(true)
+        } else {
+            model.foreground(true)
+            model.visible(true)
+        }
+        runCurrent()
+    }
+
+    protected inline fun cancelAll(vararg jobs: Job, block: () -> Unit) {
+        try {
+            block()
+        } finally {
+            jobs.forEach(Job::cancel)
+        }
+    }
+
+    protected inline fun TestScope.recordTransitions(
+        model: ForYouModel,
+        block: () -> Unit,
+    ): List<ForYouState> {
+        val states = mutableListOf<ForYouState>()
+        val collector =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.state.collect(states::add)
+            }
+        return try {
+            runCurrent()
+            block()
+            states.drop(1)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    protected fun cards(vararg items: String): ForYouCards =
+        json.decodeFromString("""{"items":[${items.joinToString()}]}""")
+
+    protected fun suggestion(
+        id: String,
+        sourcePrefix: String = "",
+        optionsJson: String =
+            """
+            {"id":"a","label":"A","description":"Continue","threadId":"${sourcePrefix}option-a","draft":${draftJson("${sourcePrefix}draft-a")}},
+            {"id":"b","label":"B","description":"Continue","threadId":"${sourcePrefix}option-b","draft":${draftJson("${sourcePrefix}draft-b")}}
+            """
+                .trimIndent(),
+        customOptionJson: String =
+            """{"threadId":"${sourcePrefix}custom","draft":${draftJson("${sourcePrefix}custom-draft")}}""",
+        extraFields: String = "",
+    ): String =
+        """
+        {"id":"$id","type":"suggestion",$extraFields"content":{
+          "title":"Follow-up","rationale":"Review the source chats.",
+          "options":[$optionsJson],
+          "customOption":$customOptionJson
+        }}
+        """
+            .trimIndent()
+
+    protected fun draftJson(sourceThreadId: String) =
+        """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
+
+    protected fun check(
+        authorized: () -> Boolean = { true },
+        sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
+        immediate: Boolean = false,
+        realtimeInvalidations: Flow<Unit> = emptyFlow(),
+        block: suspend TestScope.(Service, ForYouModel) -> Unit,
+    ) = runTest {
+        val dispatcher =
+            if (immediate) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler)
+        withTestMain(dispatcher) {
+            val store = ViewModelStore()
+            val service = Service()
+            lateinit var model: ForYouModel
+            model =
+                ForYouModel(
+                    service,
+                    CompletableDeferred(responses),
+                    authorized,
+                    { error ->
+                        sessionFailure(error, model.state.value)
+                    },
+                    realtimeInvalidations = realtimeInvalidations,
+                )
+            store.put("for-you", model)
+            try {
+                block(service, model)
+            } finally {
+                runStep { store.clear() }
+            }
+        }
+    }
+}
+
+internal class ForYouQueuedRefreshTest : ForYouReadFixture() {
+    private val invalidations = MutableSharedFlow<Unit>()
+
+    private suspend fun TestScope.invalidate() {
+        invalidations.emit(Unit)
+        runCurrent()
+    }
+
+    private class ThrottledReads(service: Service, clock: TestCoroutineScheduler) {
+        val thirdSummary = CompletableDeferred<Long>()
+        val thirdDeck = CompletableDeferred<ForYouCards>()
+        private val summaryTimes = mutableListOf<Long>()
+        private val deckTimes = mutableListOf<Long>()
+
+        init {
+            suspend fun <T> read(times: MutableList<Long>, third: Deferred<T>): T {
+                times += clock.currentTime
+                if (times.size == 3) return third.await()
+                throw httpError(429, retryAfter = 9)
+            }
+            service.unreadRead = { read(summaryTimes, thirdSummary) }
+            service.cardsRead = { read(deckTimes, thirdDeck) }
+        }
+
+        fun assertRequestsAt(vararg millis: Long) {
+            assertEquals("Unread count", millis.toList(), summaryTimes)
+            assertEquals("Cards", millis.toList(), deckTimes)
+        }
+    }
+
+    private fun checkThrottledReads(
+        warm: Boolean = false,
+        block: suspend TestScope.(ForYouModel, ThrottledReads) -> Unit,
+    ) =
+        check(realtimeInvalidations = invalidations) { service, model ->
+            if (warm) seedDeck(service, model, "live", unread = 4L)
+            val reads = ThrottledReads(service, testScheduler)
+            cancelAll(reads.thirdSummary, reads.thirdDeck) {
+                if (warm) invalidate() else seedDeck(service, model)
+                block(model, reads)
+            }
+        }
+
+    @Test
+    fun invalidationDuringLastFailureSettlesColdAndWarmReadsAtTheRetryLimit() {
+        for (warm in listOf(false, true)) {
+            checkThrottledReads(warm) { model, reads ->
+                advanceAndRun(18_000)
+                reads.assertRequestsAt(0, 9_000, 18_000)
+                invalidate()
+                fail(reads.thirdSummary, httpError(429, retryAfter = 9))
+                assertFalse(model.state.value.readFailed)
+                assertNull(model.state.value.refreshFailure)
+                val transitions =
+                    recordTransitions(model) {
+                        fail(reads.thirdDeck, httpError(429, retryAfter = 9))
+                    }
+                val state = model.state.value
+                assertNull(state.initialReadStartedAt)
+                if (warm) {
+                    assertEquals("live", state.current?.id)
+                    assertEquals(4L, state.unreadCount)
+                    assertFalse(state.readFailed)
+                    assertEquals(
+                        R.string.for_you_refresh_failed,
+                        transitions.mapNotNull { it.refreshFailure }.distinct().single().value,
+                    )
+                } else {
+                    assertTrue(state.readFailed)
+                    assertAllNull(state.cards, state.refreshFailure)
+                }
+                advanceAndRun(18_000)
+                reads.assertRequestsAt(0, 9_000, 18_000)
+            }
+        }
+    }
+
+    @Test
+    fun retryCoversInvalidationDuringWaitAndLaterInvalidationGetsANewBudget() =
+        checkThrottledReads { model, reads ->
+            advanceAndRun(1_000)
+            invalidate()
+            advanceAndRun(17_000)
+            fail(reads.thirdSummary, httpError(429, retryAfter = 9))
+            fail(reads.thirdDeck, httpError(429, retryAfter = 9))
+            reads.assertRequestsAt(0, 9_000, 18_000)
+            assertTrue(model.state.value.readFailed)
+
+            advanceAndRun(1_000)
+            invalidate()
+            assertFalse(model.state.value.readFailed)
+            advanceAndRun(18_000)
+            reads.assertRequestsAt(0, 9_000, 18_000, 19_000, 28_000, 37_000)
+            assertTrue(model.state.value.readFailed)
+        }
+
+    @Test
+    fun successfulLastAttemptsStillRunTheQueuedRefresh() = checkThrottledReads { model, reads ->
+        advanceAndRun(18_000)
+        invalidate()
+        resolve(reads.thirdSummary, 5L)
+        resolve(reads.thirdDeck, cards(suggestion("live")))
+        reads.assertRequestsAt(0, 9_000, 18_000, 18_000)
+        assertEquals(5L, model.state.value.unreadCount)
+        assertEquals("live", model.state.value.current?.id)
+        assertNull(model.state.value.refreshFailure)
+    }
+
+    @Test
+    fun denialOnLastAttemptEvictsCardsAndStopsBothQueuedReads() =
+        checkThrottledReads(warm = true) { model, reads ->
+            advanceAndRun(18_000)
+            invalidate()
+            fail(reads.thirdDeck, httpError(403))
+            assertEvicted(model.state.value)
+            resolve(reads.thirdSummary, 7L)
+            advanceAndRun(18_000)
+            reads.assertRequestsAt(0, 9_000, 18_000)
+            assertEvicted(model.state.value)
+        }
+}
+
+internal class ForYouSingleShotReadRetryTest : ForYouReadFixture() {
 
     @Test
     fun deckReloadKeepsAllLiveDraftSourcesAndClearsRemovedSourceMetadata() =
@@ -459,52 +713,6 @@ class ForYouSingleShotReadRetryTest {
         model.checkSource(id)
     }
 
-    private fun <T> TestScope.resolve(deferred: CompletableDeferred<T>, value: T) {
-        val _ = deferred.complete(value)
-        runCurrent()
-    }
-
-    private fun TestScope.fail(deferred: CompletableDeferred<*>, error: Throwable) {
-        val _ = deferred.completeExceptionally(error)
-        runCurrent()
-    }
-
-    private fun assertEvicted(state: ForYouState) {
-        assertNull(state.cards)
-        assertTrue(state.readFailed)
-        assertEquals(0L, state.unreadCount)
-        assertFalse(state.busy)
-        assertAllNull(state.refreshFailure, state.notice, state.initialReadStartedAt)
-        assertAllTrue(state.sourceTitles.isEmpty(), state.unavailableSources.isEmpty())
-    }
-
-    private fun TestScope.seedDeck(
-        service: Service,
-        model: ForYouModel,
-        vararg ids: String,
-        unread: Long? = null,
-        reopen: Boolean = false,
-    ) {
-        if (unread != null) service.unreadRead = { unread }
-        if (ids.isNotEmpty()) service.cardsRead = { cards(*ids.map(::suggestion).toTypedArray()) }
-        if (reopen) {
-            model.foreground(false)
-            model.foreground(true)
-        } else {
-            model.foreground(true)
-            model.visible(true)
-        }
-        runCurrent()
-    }
-
-    private inline fun cancelAll(vararg jobs: Job, block: () -> Unit) {
-        try {
-            block()
-        } finally {
-            jobs.forEach(Job::cancel)
-        }
-    }
-
     private inline fun TestScope.withHeldDeck(
         service: Service,
         model: ForYouModel,
@@ -520,52 +728,6 @@ class ForYouSingleShotReadRetryTest {
             block(held)
         }
     }
-
-    private inline fun TestScope.recordTransitions(
-        model: ForYouModel,
-        block: () -> Unit,
-    ): List<ForYouState> {
-        val states = mutableListOf<ForYouState>()
-        val collector =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                model.state.collect(states::add)
-            }
-        return try {
-            runCurrent()
-            block()
-            states.drop(1)
-        } finally {
-            collector.cancel()
-        }
-    }
-
-    private fun cards(vararg items: String): ForYouCards =
-        json.decodeFromString("""{"items":[${items.joinToString()}]}""")
-
-    private fun suggestion(
-        id: String,
-        sourcePrefix: String = "",
-        optionsJson: String =
-            """
-            {"id":"a","label":"A","description":"Continue","threadId":"${sourcePrefix}option-a","draft":${draftJson("${sourcePrefix}draft-a")}},
-            {"id":"b","label":"B","description":"Continue","threadId":"${sourcePrefix}option-b","draft":${draftJson("${sourcePrefix}draft-b")}}
-            """
-                .trimIndent(),
-        customOptionJson: String =
-            """{"threadId":"${sourcePrefix}custom","draft":${draftJson("${sourcePrefix}custom-draft")}}""",
-        extraFields: String = "",
-    ): String =
-        """
-        {"id":"$id","type":"suggestion",$extraFields"content":{
-          "title":"Follow-up","rationale":"Review the source chats.",
-          "options":[$optionsJson],
-          "customOption":$customOptionJson
-        }}
-        """
-            .trimIndent()
-
-    private fun draftJson(sourceThreadId: String) =
-        """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
 
     private fun sourceSuggestion(
         id: String = "live",
@@ -601,37 +763,6 @@ class ForYouSingleShotReadRetryTest {
                 """{"threadId":"$chatId","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Setup","note":[]}]},"draftAttachments":null}}""",
             extraFields = """"customContextVersion":"${"a".repeat(64)}",""",
         )
-
-    private fun check(
-        authorized: () -> Boolean = { true },
-        sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
-        immediate: Boolean = false,
-        block: suspend TestScope.(Service, ForYouModel) -> Unit,
-    ) = runTest {
-        val dispatcher =
-            if (immediate) UnconfinedTestDispatcher(testScheduler)
-            else StandardTestDispatcher(testScheduler)
-        withTestMain(dispatcher) {
-            val store = ViewModelStore()
-            val service = Service()
-            lateinit var model: ForYouModel
-            model =
-                ForYouModel(
-                    service,
-                    CompletableDeferred(responses),
-                    authorized,
-                    { error ->
-                        sessionFailure(error, model.state.value)
-                    },
-                )
-            store.put("for-you", model)
-            try {
-                block(service, model)
-            } finally {
-                runStep { store.clear() }
-            }
-        }
-    }
 
     @Test
     fun passiveSourceCheckRetiresOnHideWhileActiveActionCompletesSourceRetry() =
@@ -807,27 +938,29 @@ class ForYouSingleShotReadRetryTest {
             val staleSummary = CompletableDeferred<Long>()
             val liveDeck = CompletableDeferred<ForYouCards>()
             val liveSummary = CompletableDeferred<Long>()
-            service.cardsRead = {
-                if (service.cardAttempts == 1) withContext(NonCancellable) { staleDeck.await() }
-                else liveDeck.await()
-            }
-            service.unreadRead = {
-                if (service.unreadAttempts == 1)
-                    withContext(NonCancellable) { staleSummary.await() }
-                else liveSummary.await()
-            }
-            cancelAll(staleDeck, staleSummary) {
+            suspend fun <T> read(attempt: Int, stale: Deferred<T>, live: Deferred<T>): T =
+                when (attempt) {
+                    1,
+                    2 -> throw httpError(429, retryAfter = 0)
+                    3 -> withContext(NonCancellable) { stale.await() }
+                    else -> live.await()
+                }
+            service.cardsRead = { read(service.cardAttempts, staleDeck, liveDeck) }
+            service.unreadRead = { read(service.unreadAttempts, staleSummary, liveSummary) }
+            cancelAll(staleDeck, staleSummary, liveDeck, liveSummary) {
                 seedDeck(service, model)
-                assertEachCount(1, service.cardAttempts, service.unreadAttempts)
-                // Cancel first deck & summary via foreground(false), then start replacement reads.
+                assertEachCount(3, service.cardAttempts, service.unreadAttempts)
+                // Cancel both final attempts and queue a refresh on their replacements.
                 seedDeck(service, model, reopen = true)
-                assertEachCount(2, service.cardAttempts, service.unreadAttempts)
-                // Late 403 failures from the cancelled deck and summary must be ignored.
+                model.refresh()
+                assertEachCount(4, service.cardAttempts, service.unreadAttempts)
+                // Late 403s must neither evict nor consume the new jobs' queued refresh.
                 val _ = staleDeck.completeExceptionally(httpError(403))
                 fail(staleSummary, httpError(403))
                 assertFalse(model.state.value.readFailed)
                 val _ = liveSummary.complete(4L)
                 resolve(liveDeck, cards(suggestion("live")))
+                assertEachCount(5, service.cardAttempts, service.unreadAttempts)
                 assertEquals(4L, model.state.value.unreadCount)
                 assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
                 assertFalse(model.state.value.readFailed)
