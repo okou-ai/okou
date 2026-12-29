@@ -176,11 +176,17 @@ internal class GmailTriggerModel(
     ) {
         if (!inConversation(card) || reconcileReceipt(card)) return
         reads.remove(card)?.cancel()
-        jobs.launchExclusive(card, onStarted = { set(card, pending) }) {
+        jobs.launchExclusive(
+            card,
+            onStarted = { set(card, pending) },
+            onFinally = { if (jobs.takePending(card) && jobs.isVisible(card)) refresh(card) },
+        ) {
             ensureCurrent(card)
             val next = operation()
             ensureCurrent(card)
-            set(card, next)
+            // A cancelled or failed sign-in must not briefly restore an invalidated action.
+            if (next is Review && jobs.hasPending(card)) set(card, next.copy(rechecking = true))
+            else set(card, next)
             if (next is Created && next.followup == FollowupState.Sent) onAccepted(card.threadId)
         }
     }
@@ -200,7 +206,7 @@ internal class GmailTriggerModel(
 
     private fun refresh(card: GmailTriggerRequest) {
         when (val state = current(card)) {
-            is Review -> if (!state.busy) read(card)
+            is Review -> if (state.busy) jobs.requestPending(card) else read(card)
             is RefreshFailed,
             GmailTriggerState.Checking,
             Unavailable.CheckFailed -> read(card)

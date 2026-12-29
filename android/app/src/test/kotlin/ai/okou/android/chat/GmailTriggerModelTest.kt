@@ -315,6 +315,50 @@ internal class GmailTriggerModelTest {
         }
 
     @Test
+    fun changesDuringSignInRequireAFreshReviewBeforeRetrying() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                for (outcome in listOf(GmailSignIn.Cancelled, GmailSignIn.Failed)) {
+                    val result = CompletableDeferred<GmailSignIn>()
+                    var attempts = 0
+                    val model =
+                        model(transport) {
+                            attempts++
+                            result.await()
+                        }
+                    val reviews = model.observe(card).filterIsInstance<GmailTriggerState.Review>()
+                    server.enqueue(review(accounts = ""))
+                    model.activate(card)
+                    val ready = reviews.first()
+                    server.requireRequest("GET", path)
+                    model.approve(card, ready, prompt)
+                    testScheduler.runCurrent()
+                    assertEquals(1, attempts)
+                    model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+                    model.onChatChanges(ChatChanges(resync = true))
+                    result.complete(outcome)
+
+                    val waiting = reviews.first { !it.busy }
+                    assertFalse(waiting.canApprove)
+                    model.approve(card, ready, prompt)
+                    model.approve(card, waiting, prompt)
+                    withContext(Dispatchers.IO) { server.requireRequest("GET", path) }
+                    server.enqueue(review(accounts = ""))
+                    val fresh = reviews.first { it.canApprove }
+                    assertEquals(
+                        outcome == GmailSignIn.Failed,
+                        fresh.phase == GmailTriggerState.Review.Phase.SignInFailed,
+                    )
+                    model.approve(card, ready, prompt)
+                    testScheduler.runCurrent()
+                    assertEquals(1, attempts)
+                }
+                assertEquals(4, server.requestCount)
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
+
+    @Test
     fun cancelledOrStaleAuthorizationDoesNotCreate() = withMockApiTransport { server, transport ->
         runTest {
             val result = CompletableDeferred<GmailSignIn>()
@@ -323,7 +367,6 @@ internal class GmailTriggerModelTest {
             model.activate(card)
             val ready = model.load()
             model.approve(card, ready, prompt)
-            model.onChatChanges(ChatChanges(resync = true))
             result.complete(GmailSignIn.Cancelled)
             val restored = model.observe(card).first { it == ready } as GmailTriggerState.Review
             switches.value = FeatureSwitchSnapshot()
