@@ -2002,12 +2002,16 @@
     },
     "gmailTrigger": {
       "authorize": "Connect and watch",
-      "create": "Watch this inbox",
-      "created": "Inbox watch set up",
+      "chooseInbox": "Choose inbox",
+      "create": "Watch inbox",
+      "created": "Configured",
+      "description": "Runs a workflow on match",
       "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
       "inbox": "Inbox",
       "inboxAddress": "this inbox address",
       "runOnMatch": "Run “{{workflow}}” for matching mail",
+      "title": "Gmail inbox watch",
+      "unavailable": "Couldn’t load the rule",
       "wrongMailbox": "Choose the Gmail account shown here and try again."
     },
     "holidayTemplates": {

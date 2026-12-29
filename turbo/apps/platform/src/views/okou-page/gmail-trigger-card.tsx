@@ -1,7 +1,7 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, Skeleton, cn } from "@okouai/ui";
-import { Check } from "lucide-react";
+import { Button, DialogClose, Skeleton } from "@okouai/ui";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
@@ -16,11 +16,12 @@ import {
   formatGmailMatchSummary,
   WorkflowSelect,
 } from "../workflows-page/workflow-shared.tsx";
-import { ChatCard } from "./components/chat-card.tsx";
+import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import {
-  ConnectorIcon,
-  connectorCatalogIcon,
-} from "./components/settings/connector-icons.tsx";
+  PermissionCard,
+  PermissionResult,
+} from "./components/permission-card.tsx";
+import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
 
 export function GmailTriggerCard({
@@ -28,124 +29,204 @@ export function GmailTriggerCard({
 }: {
   readonly signals: GmailTriggerSignals;
 }) {
-  const receipt = useGet(signals.receipt$);
-  const submitted = useGet(signals.sent$);
-  return (
-    <ChatCard
-      className={cn(
-        "flex w-full min-w-0 flex-col justify-center gap-2 px-4 py-3 text-left text-sm",
-        !signals.initiallyComplete && "h-56 @[400px]:h-48 @[520px]:h-[152px]",
-      )}
-    >
-      {receipt || submitted ? (
-        <GmailTriggerReceipt signals={signals} />
-      ) : (
-        <GmailTriggerContent signals={signals} />
-      )}
-    </ChatCard>
-  );
-}
-
-function GmailTriggerReceipt({
-  signals,
-}: {
-  readonly signals: GmailTriggerSignals;
-}) {
   const { t } = useTranslation();
-  const receipt = useGet(signals.receipt$);
-  const receiptLabel = useCardReceiptLabel(receipt);
-  const preview = useLoadable(signals.review$);
-  const summary =
-    useGet(signals.created$) ??
-    (preview.state === "hasData" ? preview.data : null);
-  return (
+  const watch = useGmailTrigger(signals);
+  const { summary, followup, problem, choices, complete, created } = watch;
+  const rule = useGmailRule(summary, watch.inbox);
+  const inbox = choices ? undefined : watch.inbox;
+  const configured = t(($) => {
+    return $.chat.gmailTrigger.created;
+  });
+  const details = summary && (
     <>
-      {summary && (
-        <GmailTriggerHeader summary={summary} inbox={summary.mailbox} />
-      )}
-      <div className="flex shrink-0 flex-col gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between">
-        {summary?.mailbox && <InboxAddress email={summary.mailbox} />}
-        <div role="status" className="flex items-center gap-2">
-          <Check size={16} className="shrink-0" aria-hidden="true" />
+      <p className="font-medium text-foreground">
+        {t(
+          ($) => {
+            return $.chat.gmailTrigger.runOnMatch;
+          },
+          { workflow: summary.workflowName },
+        )}
+      </p>
+      {summary.workflowDescription && <p>{summary.workflowDescription}</p>}
+      {inbox && (
+        <p>
           {t(($) => {
-            return $.chat.gmailTrigger.created;
-          })}
-          {receipt && receipt !== "sent" ? receiptLabel : null}
-        </div>
-      </div>
+            return $.chat.gmailTrigger.inbox;
+          })}{" "}
+          <bdi>{inbox}</bdi>
+        </p>
+      )}
+      <p className="whitespace-pre-wrap">{rule}</p>
+      {watch.authorize && <p>{watch.authorize}</p>}
+      {problem && <p className="text-destructive">{problem}</p>}
     </>
   );
+
+  return (
+    <PermissionCard
+      testId="gmail-trigger-card"
+      busy={watch.busy || watch.loading}
+      icon={connectorCatalogIcon("gmail")}
+      question={
+        summary?.workflowName ??
+        t(($) => {
+          return $.chat.gmailTrigger.title;
+        })
+      }
+      description={
+        followup ??
+        (created && !complete ? (
+          configured
+        ) : (
+          <span className="flex gap-1">
+            {inbox && (
+              <span className="hidden min-w-0 gap-1 @[640px]:flex">
+                <bdi className="truncate">{inbox}</bdi>
+                <span>·</span>
+              </span>
+            )}
+            <bdi className="truncate">{rule.replaceAll("\n", " · ")}</bdi>
+          </span>
+        ))
+      }
+      error={problem}
+      details={details}
+    >
+      {inbox && (
+        <bdi className="mr-auto min-w-0 truncate text-sm text-muted-foreground @[640px]:hidden">
+          {inbox}
+        </bdi>
+      )}
+      {complete ? (
+        <PermissionResult allowed>{configured}</PermissionResult>
+      ) : (
+        <GmailTriggerAction watch={watch} details={details} />
+      )}
+    </PermissionCard>
+  );
 }
 
-function GmailTriggerUnavailable({
-  signals,
+function GmailTriggerAction({
+  watch,
+  details,
 }: {
-  readonly signals: GmailTriggerSignals;
+  readonly watch: ReturnType<typeof useGmailTrigger>;
+  readonly details: ReactNode;
 }) {
   const { t } = useTranslation();
-  const retry = useSet(signals.retry$);
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-      {t(($) => {
-        return $.workflows.automations.gmail.unavailable;
-      })}
+  const { summary, created, busy, choices } = watch;
+  if (watch.loading) {
+    return <Skeleton className="h-9 w-24" />;
+  }
+  if (!summary) {
+    return (
       <Button
         type="button"
-        size="sm"
         variant="neutral"
         onClick={() => {
-          retry();
+          watch.retry();
         }}
       >
         {t(($) => {
           return $.chat.workspace.retry;
         })}
       </Button>
-    </div>
+    );
+  }
+  const confirm = (
+    <Button
+      type="button"
+      className="shrink-0 px-3"
+      pending={busy}
+      disabled={busy || (!created && !watch.hasSelection)}
+      onClick={watch.confirm}
+    >
+      {t(($) => {
+        return created
+          ? $.chat.actions.continue
+          : watch.authorize
+            ? $.chat.gmailTrigger.authorize
+            : $.chat.gmailTrigger.create;
+      })}
+    </Button>
+  );
+  if (!choices) {
+    return confirm;
+  }
+  const question = t(($) => {
+    return $.workflows.automations.gmail.mailbox;
+  });
+  return (
+    <ChatCardDetails
+      label={t(($) => {
+        return $.chat.gmailTrigger.chooseInbox;
+      })}
+      title={question}
+    >
+      {details}
+      <WorkflowSelect
+        items={[
+          { value: "", label: question, disabled: true },
+          ...choices.map((item) => {
+            return { value: item.id, label: item.email };
+          }),
+        ]}
+        value={watch.selected ?? ""}
+        ariaLabel={question}
+        wrapLabels
+        triggerClassName="h-auto min-h-9 w-full py-1"
+        disabled={busy}
+        onValueChange={(id) => {
+          watch.select(id);
+        }}
+      />
+      <div className="flex justify-end gap-2">
+        <DialogClose render={<Button variant="neutral" />}>
+          {t(($) => {
+            return $.chat.actions.cancel;
+          })}
+        </DialogClose>
+        {confirm}
+      </div>
+    </ChatCardDetails>
   );
 }
 
-function GmailTriggerContent({
-  signals,
-}: {
-  readonly signals: GmailTriggerSignals;
-}) {
+function useGmailTrigger(signals: GmailTriggerSignals) {
   const { t } = useTranslation();
   const page = useViewSignal();
   const load = useLoadable(signals.review$);
   const review = load.state === "hasData" ? load.data : null;
   const installed = useGet(signals.created$);
-  const created = !!installed || review?.created;
+  const receipt = useGet(signals.receipt$);
+  const followup = useCardReceiptLabel(receipt === "sent" ? null : receipt);
+  const submitted = useGet(signals.sent$);
   const busy = useGet(signals.busy$);
   const selected = useGet(signals.selectedId$);
   const [operation, submit] = useLoadableSet(signals.submit$);
-  if (load.state === "loading") {
-    return (
-      <div aria-busy="true" className="space-y-3">
-        <Skeleton className="h-10 w-1/2" />
-        <Skeleton className="h-5 w-3/4" />
-      </div>
-    );
-  }
-  if (!review) {
-    return <GmailTriggerUnavailable signals={signals} />;
-  }
-  const { mailboxes } = review;
+
+  // A historical receipt has no review. A live one keeps the reviewed rule
+  // and the mailbox confirmed by the server, even if a different tab answered.
+  const complete = !!receipt || submitted;
+  const created = complete || !!installed || !!review?.created;
+  const summary = installed ?? review;
+  const loading = !complete && load.state === "loading";
   const { mailbox, connect, reconnect, selection, blocked } = mailboxChoice(
     review,
     selected,
     false,
   );
-  const inbox =
-    installed?.mailbox ??
-    review.mailbox ??
-    (created ? undefined : mailbox?.email);
+  const inbox = summary?.mailbox ?? (created ? undefined : mailbox?.email);
+  const choices =
+    !created && review && review.mailboxes.length > 1 ? review.mailboxes : null;
   const error = operation.state === "hasData" ? operation.data : null;
-  const needsAuth = connect || reconnect;
-  const message = () => {
-    if (created) {
+  const failure = () => {
+    if (created || loading) {
+      return null;
+    }
+    if (!review) {
       return t(($) => {
-        return $.chat.gmailTrigger.created;
+        return $.chat.gmailTrigger.unavailable;
       });
     }
     if (error === GMAIL_LABEL_NOT_FOUND_ERROR_CODE) {
@@ -163,151 +244,59 @@ function GmailTriggerContent({
         return $.workflows.automations.gmail.unavailable;
       });
     }
-    if (reconnect) {
-      return t(($) => {
-        return $.workflows.automations.gmail.reconnect;
-      });
-    }
-    if (connect) {
-      return t(($) => {
-        return $.workflows.automations.gmail.connect;
-      });
-    }
     return null;
   };
-  return (
-    <>
-      <GmailTriggerHeader summary={review} inbox={inbox} notice={message()} />
-      <div className="flex min-w-0 shrink-0 flex-col gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between">
-        <div className="min-w-0 flex-1 text-sm">
-          <GmailTriggerInbox
-            mailboxes={mailboxes}
-            email={inbox}
-            signals={signals}
-            created={!!created}
-          />
-        </div>
-        <Button
-          type="button"
-          pending={busy}
-          disabled={busy || (!created && !selection)}
-          onClick={() => {
-            detach(
-              submit(
-                selection,
-                t(($) => {
-                  return $.chat.gmailTrigger.followup;
-                }),
-                page,
-              ),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return created
-              ? $.chat.actions.continue
-              : needsAuth
-                ? $.chat.gmailTrigger.authorize
-                : $.chat.gmailTrigger.create;
-          })}
-        </Button>
-      </div>
-    </>
-  );
+  const auth = !created && (connect || reconnect);
+  return {
+    summary,
+    complete,
+    created,
+    loading,
+    busy,
+    followup,
+    choices,
+    selected,
+    select: useSet(signals.selectMailbox$),
+    retry: useSet(signals.retry$),
+    inbox,
+    problem: failure(),
+    authorize:
+      auth &&
+      t(($) => {
+        return reconnect
+          ? $.workflows.automations.gmail.reconnect
+          : $.workflows.automations.gmail.connect;
+      }),
+    hasSelection: !!selection,
+    confirm: () => {
+      detach(
+        submit(
+          selection,
+          t(($) => {
+            return $.chat.gmailTrigger.followup;
+          }),
+          page,
+        ),
+        Reason.DomCallback,
+      );
+    },
+  };
 }
 
-function GmailTriggerHeader({
-  summary: { eventConfig, workflowName, workflowDescription },
-  inbox,
-  notice,
-}: {
-  readonly summary: GmailTriggerSummary;
-  readonly inbox?: string;
-  readonly notice?: string | null;
-}) {
+function useGmailRule(summary: GmailTriggerSummary | null, inbox?: string) {
   const { t } = useTranslation();
-  const rule =
-    eventConfig.event === "new_message"
-      ? formatGmailMatchSummary(eventConfig, true, { inbox })
-      : t(
-          ($) => {
-            return $.workflows.automations.gmail.labelAppliedRule;
-          },
-          { label: eventConfig.labelName },
-        );
-  return (
-    <div className="flex min-h-0 items-start gap-3 overflow-y-auto">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
-        <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
-      </div>
-      <div className="min-w-0 wrap-anywhere text-muted-foreground">
-        {notice && <p role="status">{notice}</p>}
-        <p className="font-medium text-foreground">
-          {t(
-            ($) => {
-              return $.chat.gmailTrigger.runOnMatch;
-            },
-            { workflow: workflowName },
-          )}
-        </p>
-        {workflowDescription && <p>{workflowDescription}</p>}
-        <p className="whitespace-pre-wrap">{rule}</p>
-      </div>
-    </div>
-  );
-}
-
-function InboxAddress({ email }: { readonly email: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="min-w-0 max-h-10 overflow-auto wrap-anywhere">
-      <span className="mr-2 text-muted-foreground">
-        {t(($) => {
-          return $.chat.gmailTrigger.inbox;
-        })}
-      </span>
-      <bdi>{email}</bdi>
-    </div>
-  );
-}
-
-function GmailTriggerInbox({
-  mailboxes,
-  email,
-  signals,
-  created,
-}: {
-  readonly mailboxes: readonly { id: string; email: string }[];
-  readonly email?: string;
-  readonly signals: GmailTriggerSignals;
-  readonly created: boolean;
-}) {
-  const { t } = useTranslation();
-  const question = t(($) => {
-    return $.workflows.automations.gmail.mailbox;
-  });
-  const selected = useGet(signals.selectedId$);
-  const select = useSet(signals.selectMailbox$);
-  const busy = useGet(signals.busy$);
-  return mailboxes.length > 1 && !created ? (
-    <WorkflowSelect
-      items={[
-        { value: "", label: question, disabled: true },
-        ...mailboxes.map((item) => {
-          return { value: item.id, label: item.email };
-        }),
-      ]}
-      value={selected ?? ""}
-      ariaLabel={question}
-      wrapLabels
-      triggerClassName="h-auto min-h-9 w-full py-1"
-      disabled={busy}
-      onValueChange={(id) => {
-        select(id);
-      }}
-    />
-  ) : email ? (
-    <InboxAddress email={email} />
-  ) : null;
+  if (!summary) {
+    return t(($) => {
+      return $.chat.gmailTrigger.description;
+    });
+  }
+  const { eventConfig } = summary;
+  return eventConfig.event === "new_message"
+    ? formatGmailMatchSummary(eventConfig, true, { inbox })
+    : t(
+        ($) => {
+          return $.workflows.automations.gmail.labelAppliedRule;
+        },
+        { label: eventConfig.labelName },
+      );
 }

@@ -2019,12 +2019,16 @@
     },
     "gmailTrigger": {
       "authorize": "Conectar e monitorar",
+      "chooseInbox": "Escolher caixa",
       "create": "Monitorar esta caixa",
-      "created": "Monitoramento configurado",
+      "created": "Configurado",
+      "description": "Executa um fluxo quando o e-mail atende à regra",
       "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
       "inbox": "Caixa de entrada",
       "inboxAddress": "o endereço desta caixa",
       "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",
+      "title": "Monitoramento da caixa do Gmail",
+      "unavailable": "Não foi possível carregar a regra",
       "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
     },
     "holidayTemplates": {

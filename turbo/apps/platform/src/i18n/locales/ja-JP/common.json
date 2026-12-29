@@ -1997,12 +1997,16 @@
     },
     "gmailTrigger": {
       "authorize": "接続して監視",
+      "chooseInbox": "受信トレイを選択",
       "create": "この受信トレイを監視",
-      "created": "受信トレイの監視を設定しました",
+      "created": "設定済み",
+      "description": "条件に合うメールでワークフローを実行",
       "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
       "inbox": "受信トレイ",
       "inboxAddress": "この受信トレイのアドレス",
       "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",
+      "title": "Gmail の受信トレイの監視",
+      "unavailable": "ルールを読み込めませんでした",
       "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
     },
     "holidayTemplates": {

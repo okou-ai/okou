@@ -1997,12 +1997,16 @@
     },
     "gmailTrigger": {
       "authorize": "연결 및 모니터링",
+      "chooseInbox": "받은편지함 선택",
       "create": "이 받은편지함 모니터링",
-      "created": "받은편지함 모니터링 설정 완료",
+      "created": "설정 완료",
+      "description": "조건에 맞는 메일이 오면 워크플로 실행",
       "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
       "inbox": "받은편지함",
       "inboxAddress": "이 받은편지함 주소",
       "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
+      "title": "Gmail 받은편지함 모니터링",
+      "unavailable": "규칙을 불러올 수 없습니다",
       "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
     },
     "holidayTemplates": {

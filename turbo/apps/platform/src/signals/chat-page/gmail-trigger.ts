@@ -191,7 +191,6 @@ function createGmailTriggerSignals(
     set(reload$, get(reload$) + 1);
   });
   return {
-    initiallyComplete: card.initiallyComplete,
     review$,
     busy$: computed((get) => {
       return get(busy$);

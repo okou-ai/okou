@@ -1997,12 +1997,16 @@
     },
     "gmailTrigger": {
       "authorize": "Hubungkan dan pantau",
+      "chooseInbox": "Pilih kotak masuk",
       "create": "Pantau kotak masuk ini",
-      "created": "Pemantauan disiapkan",
+      "created": "Sudah diatur",
+      "description": "Menjalankan alur kerja untuk email yang cocok",
       "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
       "inbox": "Kotak masuk",
       "inboxAddress": "alamat kotak masuk ini",
       "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
+      "title": "Pemantauan kotak masuk Gmail",
+      "unavailable": "Aturan gagal dimuat",
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {

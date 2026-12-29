@@ -2002,12 +2002,16 @@
     },
     "gmailTrigger": {
       "authorize": "Verbinden und überwachen",
+      "chooseInbox": "Posteingang wählen",
       "create": "Posteingang überwachen",
-      "created": "Überwachung eingerichtet",
+      "created": "Eingerichtet",
+      "description": "Startet bei passenden E-Mails einen Workflow",
       "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
       "inbox": "Posteingang",
       "inboxAddress": "diese Postfachadresse",
       "runOnMatch": "Bei passenden E-Mails „{{workflow}}“ ausführen",
+      "title": "Gmail-Posteingang überwachen",
+      "unavailable": "Regel konnte nicht geladen werden",
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {

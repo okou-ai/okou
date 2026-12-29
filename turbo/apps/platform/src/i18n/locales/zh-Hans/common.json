@@ -1997,12 +1997,16 @@
     },
     "gmailTrigger": {
       "authorize": "连接并监控",
-      "create": "监控此收件箱",
-      "created": "已设置收件箱监控",
+      "chooseInbox": "选择邮箱",
+      "create": "确认监控",
+      "created": "已设置",
+      "description": "邮件符合条件时运行工作流",
       "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
       "inbox": "收件箱",
       "inboxAddress": "此收件箱地址",
       "runOnMatch": "邮件匹配时运行「{{workflow}}」",
+      "title": "Gmail 收件箱监控",
+      "unavailable": "暂时无法查看规则",
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {

@@ -2019,12 +2019,16 @@
     },
     "gmailTrigger": {
       "authorize": "Connecter et surveiller",
+      "chooseInbox": "Choisir une boîte",
       "create": "Surveiller cette boîte",
-      "created": "Surveillance configurée",
+      "created": "Configurée",
+      "description": "Lance un workflow pour les e-mails correspondants",
       "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
       "inbox": "Boîte de réception",
       "inboxAddress": "l’adresse de cette boîte",
       "runOnMatch": "Exécuter « {{workflow}} » pour les e-mails correspondants",
+      "title": "Surveillance de la boîte Gmail",
+      "unavailable": "Impossible de charger la règle",
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {

@@ -121,6 +121,13 @@ function arrangeTrigger(
   return { open, card, triggerId, sourceEventId, addReceipt };
 }
 
+async function expectWatchConfigured() {
+  const card = within(await screen.findByTestId("gmail-trigger-card"));
+  await waitFor(() => {
+    expect(card.getByRole("status")).toHaveTextContent("Configured");
+  });
+}
+
 test("does not promote Gmail trigger links outside remediation", async () => {
   const { open } = arrangeTrigger();
   await open(false);
@@ -142,8 +149,40 @@ test("opening a completed Gmail trigger does not request another review", async 
     },
   );
   await open();
-  await screen.findByText("Inbox watch set up");
+  const card = await screen.findByTestId("gmail-trigger-card");
+  expect(within(card).getByText("Gmail inbox watch")).toBeInTheDocument();
+  expect(
+    within(card).getByText("Runs a workflow on match"),
+  ).toBeInTheDocument();
+  expect(within(card).getByRole("status")).toHaveTextContent("Configured");
   expect(requests).toBe(0);
+});
+
+test("a failed Gmail review can be retried before confirming the watch", async () => {
+  const { open, card } = arrangeTrigger();
+  let available = false;
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return available
+        ? respond(200, {
+            ...card,
+            mailboxes: [
+              { id: crypto.randomUUID(), email: inbox, action: "use" },
+            ],
+          })
+        : respond(404, {
+            error: { code: "NOT_FOUND", message: "Review unavailable" },
+          });
+    },
+  );
+  await open();
+  await screen.findByText("Couldn’t load the rule");
+  available = true;
+  click(await findButton("Retry"));
+  await expect(findButton("Watch inbox")).resolves.toBeEnabled();
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
+  expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
 });
 
 test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox in this chat", async () => {
@@ -163,24 +202,29 @@ test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox
     },
   );
   await open();
-  const create = await findButton("Watch this inbox");
-  expect(screen.getByText(description)).toBeInTheDocument();
+  const create = await findButton("Watch inbox");
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
   expect(
     screen.getByText(/To contains this inbox address/u),
   ).toBeInTheDocument();
-  expect(screen.getAllByText(/invoices@example\.com/u)).toHaveLength(1);
+  click(await findButton("View permission details"));
+  const review = await screen.findByRole("dialog");
+  expect(within(review).getByText(description)).toBeInTheDocument();
+  expect(within(review).getAllByText(/invoices@example\.com/u)).toHaveLength(1);
+  await userEvent.keyboard("{Escape}");
   addReceipt();
   publishRunUpdate();
-  await expect(
-    screen.findByText("Inbox watch set up"),
-  ).resolves.toBeInTheDocument();
+  await expectWatchConfigured();
   expect(create).not.toBeInTheDocument();
-  expect(
-    screen.getByText("Run “Invoice summary” for matching mail"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
   expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
-  expect(screen.getByText(description)).toBeInTheDocument();
-  expect(screen.getAllByText(/invoices@example\.com/u)).toHaveLength(1);
+  click(await findButton("View permission details"));
+  const receipt = await screen.findByRole("dialog");
+  expect(within(receipt).getByText(description)).toBeInTheDocument();
+  expect(within(receipt).getAllByText(/invoices@example\.com/u)).toHaveLength(
+    1,
+  );
+  expect(receipt).toHaveTextContent("To contains this inbox address");
 });
 
 test("a Gmail label watch keeps the named label and the full inbox address", async () => {
@@ -201,14 +245,14 @@ test("a Gmail label watch keeps the named label and the full inbox address", asy
     },
   );
   await open();
-  await findButton("Watch this inbox");
-  expect(screen.getByText(email)).toBeInTheDocument();
+  await findButton("Watch inbox");
   expect(
     screen.getByText("When Gmail label Finance / Factures (請求書) is applied"),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText("Run “Invoice summary” for matching mail"),
-  ).toBeInTheDocument();
+  click(await findButton("View permission details"));
+  const details = await screen.findByRole("dialog");
+  expect(within(details).getByText(email)).toBeInTheDocument();
+  expect(details).toHaveTextContent("Run “Invoice summary” for matching mail");
 });
 
 test.each([inbox, "other@example.com"])(
@@ -244,7 +288,8 @@ test.each([inbox, "other@example.com"])(
       return respond(201, { threadId: RUN_THREAD_ID });
     });
     await open();
-    const approve = await findButton("Watch this inbox");
+    click(await findButton("Choose inbox"));
+    const approve = await findButton("Watch inbox");
     expect(approve).toBeDisabled();
     click(
       await screen.findByRole("combobox", {
@@ -255,8 +300,10 @@ test.each([inbox, "other@example.com"])(
     await waitForEnabled(approve);
     expect(requests).toHaveLength(0);
     click(approve);
-    await screen.findByText("Inbox watch set up");
-    expect(screen.getByText(confirmed)).toBeInTheDocument();
+    await expectWatchConfigured();
+    click(await findButton("View permission details"));
+    const details = await screen.findByRole("dialog");
+    expect(within(details).getByText(confirmed)).toBeInTheDocument();
     expect(requests).toStrictEqual([
       {
         sourceUrl: card.sourceUrl,
@@ -346,7 +393,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
     });
     await open();
     const approve = await findButton("Connect and watch");
-    await screen.findByText(inbox);
+    expect(screen.getByTestId("gmail-trigger-card")).toHaveTextContent(inbox);
     await screen.findByText(/Subject contains.*Invoice/iu);
     expect(opened.calls).toHaveLength(0);
     click(approve);
@@ -372,7 +419,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
           await waitForEnabled(retry);
           click(retry);
         }
-        await screen.findByText("Inbox watch set up");
+        await expectWatchConfigured();
       }
     }
     const callbackCount = { wrong: 0, cancel: 0, add: 1, retry: 2 };

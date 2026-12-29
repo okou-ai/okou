@@ -2019,12 +2019,16 @@
     },
     "gmailTrigger": {
       "authorize": "Conectar y supervisar",
+      "chooseInbox": "Elegir bandeja",
       "create": "Supervisar esta bandeja",
-      "created": "Supervisión configurada",
+      "created": "Configurada",
+      "description": "Ejecuta un flujo si el correo cumple la regla",
       "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
       "inbox": "Bandeja de entrada",
       "inboxAddress": "la dirección de esta bandeja",
       "runOnMatch": "Ejecutar «{{workflow}}» si el correo coincide",
+      "title": "Supervisión de Gmail",
+      "unavailable": "No se pudo cargar la regla",
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {
