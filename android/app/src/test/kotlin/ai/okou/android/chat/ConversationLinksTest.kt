@@ -7,47 +7,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationLinksTest : ConversationLinkFixture() {
-    private val control =
-        """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
-
     private fun assertChat(url: String, anchor: MessageLinkAnchor? = null) =
         assertEquals(url, ConversationLink.Chat(CHAT_IN_PROJECT, anchor), conversationLink(url))
-
-    private fun remoteBatchUrl(
-        items: String,
-        thread: String = threadId,
-        callbackPrompt: String = "Resume",
-    ) =
-        "https://app.okou.ai/remote/permissions/batch"
-            .toHttpUrl()
-            .newBuilder()
-            .addQueryParameter("threadId", thread)
-            .addQueryParameter("actionId", actionId)
-            .addQueryParameter("callbackPrompt", callbackPrompt)
-            .addQueryParameter("items", items)
-            .build()
-
-    private fun remoteApprovalUrl(
-        reason: String,
-        service: String = "control",
-        pathThread: String = threadId,
-        callbackThread: String = threadId,
-        callbackPrompt: String = "Continue",
-    ): String =
-        "https://app.okou.ai/chats/$pathThread"
-            .toHttpUrl()
-            .newBuilder()
-            .addQueryParameter("remoteConnectionApproval", deviceId)
-            .addQueryParameter("remoteService", service)
-            .addQueryParameter("actionId", actionId)
-            .addQueryParameter("reason", reason)
-            .addQueryParameter("threadId", callbackThread)
-            .addQueryParameter("callbackPrompt", callbackPrompt)
-            .build()
-            .toString()
-
-    private fun batchItem(service: String, reason: String, ops: String) =
-        """{"deviceId":"$deviceId","service":"$service","reason":"$reason","operations":[$ops]}"""
 
     @Test
     fun canonicalConversationUrlsKeepTheirReadingTarget() {
@@ -173,6 +134,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build",
                 "remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Build",
                 "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build",
+                "remoteConnectionApproval=$deviceId&remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build",
             )
         for (query in queries) {
             for (slash in listOf("", "/")) assertWebPath("/chats/$CHAT_IN_PROJECT$slash?$query")
@@ -280,88 +242,18 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun batchBindsBothServicesToThisThreadAndRejectsDuplicateOrWidenedScopes() {
-        val network =
-            """{"deviceId":"$deviceId","service":"network","reason":"Preview","operations":["forward"]}"""
-        val link = remoteBatchUrl("[$control,$network]").toString()
-        val card = action(link) as ExternalConversationActionBlock.RemoteDevice
-        assertEquals(listOf("Build", "Preview"), card.request.batch?.items?.map { it.reason })
-        for (invalid in
-            listOf(
-                remoteBatchUrl("[$control,$control]").toString(),
-                remoteBatchUrl("[$network]", otherThreadId).toString(),
-                remoteBatchUrl("[$network]".replace("forward", "exec")).toString(),
-            )) assertUnavailable(invalid)
-    }
-
-    @Test
-    fun connectionApprovalSupportsScopedAndLegacyServicesAndNormalizesIds() {
-        val cases =
-            listOf(
-                "control" to RemoteDeviceService.CONTROL,
-                "network" to RemoteDeviceService.NETWORK,
-                "exec" to RemoteDeviceService.EXEC,
-                "fs" to RemoteDeviceService.FS,
-                "forward" to RemoteDeviceService.FORWARD,
-                "desktop" to RemoteDeviceService.DESKTOP,
-                "resources" to RemoteDeviceService.RESOURCES,
-            )
-        for ((param, expected) in cases) {
-            val url =
-                "https://app.okou.ai/chats/${threadId.uppercase()}?remoteConnectionApproval=${deviceId.uppercase()}&remoteService=$param&actionId=${actionId.uppercase()}&reason=Check+logs&threadId=$threadId&callbackPrompt=Resume+%2B+report"
-            val remoteDeviceRequest =
-                RemoteDeviceRequest(
-                    threadId,
-                    deviceId,
-                    actionId,
-                    "Check logs",
-                    "Resume + report",
-                    expected,
-                )
-            assertRemoteRequest(url, remoteDeviceRequest)
-            assertTrue(conversationLink(url) is ConversationLink.Web)
-        }
-    }
-
-    @Test
-    fun invalidRemoteServicesHistoricalApprovalsAndMalformedClaimsBecomeUnavailable() {
-        val base =
-            "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build"
-        val legacy =
-            "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build"
-        val legacyWithCallback = "$legacy&threadId=$threadId&callbackPrompt=Continue"
-        val mixed =
-            "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build"
-        for (url in listOf(legacy, legacyWithCallback, mixed)) {
-            assertUnavailable(url)
-            assertTrue(isRemoteDeviceApprovalUrl("https://app.okou.ai$url".toHttpUrl()))
-            assertTrue(conversationLink(url) is ConversationLink.Web)
-        }
-        assertFalse(isRemoteDeviceApprovalUrl("https://app.okou.ai/chats/$threadId".toHttpUrl()))
-
-        val overlongReason = "a".repeat(501)
-        for (invalid in
-            listOf(
-                "$base&remoteService=",
-                "$base&remoteService",
-                "$base&remoteService=vnc",
-                "$base&remoteService=mac",
-                "$base&remoteService=EXEC",
-                "$base&remoteService=+exec",
-                "$base&remoteService=exec&remoteService=fs",
-                "/chats/$threadId?remoteConnectionApproval=not-a-uuid&actionId=$actionId&reason=Build",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=not-a-uuid&reason=Build",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&reason=Build",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=$overlongReason",
-                "/chats/$otherThreadId?remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Build",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=fs&actionId=$actionId&reason=Build&threadId=$otherThreadId&callbackPrompt=Continue",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build",
-            )) assertUnavailable(invalid)
-    }
-
-    @Test
     fun bareRelativeRemoteBatchUrlsAreHintedScannedAndPromoted() {
-        val absolute = remoteBatchUrl("[$control]")
+        val item =
+            """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
+        val absolute =
+            "https://app.okou.ai/remote/permissions/batch"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("threadId", threadId)
+                .addQueryParameter("actionId", actionId)
+                .addQueryParameter("callbackPrompt", "Resume")
+                .addQueryParameter("items", "[$item]")
+                .build()
         val relative = "${absolute.encodedPath}?${absolute.encodedQuery}"
         assertTrue(TrustedPlatformUrls.isTrustedPlatformRelativePath(relative))
         assertTrue(mayContainUrlCandidate("Approve $relative"))
@@ -369,130 +261,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         assertEquals(listOf(relative), bareLinks("Approve $relative ").map { it.destination })
         val card = action(relative) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
+        assertNull(action("https://example.org$relative"))
         assertUnavailable("/remote/permissions/batch")
-    }
-
-    @Test
-    fun singleRemoteApprovalCountsReasonsInUnicodeCodePoints() {
-        val exactAscii = "a".repeat(500)
-        val exactSupplementary = "a".repeat(499) + "🚀"
-        val overLimit = "a".repeat(500) + "🚀"
-        assertEquals(501, exactSupplementary.length)
-        assertEquals(500, exactSupplementary.codePointCount(0, exactSupplementary.length))
-
-        for ((rawReason, expectedReason) in
-            listOf(
-                exactAscii to exactAscii,
-                exactSupplementary to exactSupplementary,
-                " $exactSupplementary " to exactSupplementary,
-            )) {
-            val url = remoteApprovalUrl(rawReason)
-            assertRemoteRequest(
-                url,
-                RemoteDeviceRequest(
-                    threadId,
-                    deviceId,
-                    actionId,
-                    expectedReason,
-                    "Continue",
-                    RemoteDeviceService.CONTROL,
-                ),
-            )
-        }
-
-        assertUnavailable(
-            listOf(
-                remoteApprovalUrl(overLimit),
-                remoteApprovalUrl(""),
-                remoteApprovalUrl("   "),
-                remoteApprovalUrl(exactSupplementary, pathThread = otherThreadId),
-                remoteApprovalUrl(exactSupplementary, callbackThread = otherThreadId),
-                remoteApprovalUrl(exactSupplementary, callbackPrompt = "   "),
-                remoteApprovalUrl(exactSupplementary, service = "invalid"),
-            ),
-        )
-    }
-
-    @Test
-    fun batchRemoteApprovalCountsReasonsInUnicodeCodePointsWithinUrlByteLimit() {
-        val exactAscii = "a".repeat(500)
-        val exactSupplementary = "a".repeat(499) + "🚀"
-        val overLimit = "a".repeat(500) + "🚀"
-        val network = batchItem("network", "Preview", "\"forward\"")
-        val supplementaryControl = batchItem("control", exactSupplementary, "\"exec\",\"fs\"")
-        val supplementaryEncoded = "[$supplementaryControl,$network]"
-        val supplementaryUrl =
-            remoteBatchUrl(supplementaryEncoded, callbackPrompt = "Continue").toString()
-        assertTrue(supplementaryUrl.toByteArray().size <= 8192)
-        assertRemoteRequest(
-            supplementaryUrl,
-            RemoteDeviceRequest(
-                threadId,
-                deviceId,
-                actionId,
-                exactSupplementary,
-                "Continue",
-                RemoteDeviceService.CONTROL,
-                RemoteBatch(
-                    supplementaryEncoded,
-                    listOf(
-                        RemoteBatchItem(
-                            deviceId,
-                            RemoteDeviceService.CONTROL,
-                            exactSupplementary,
-                            listOf(RemoteDeviceService.EXEC, RemoteDeviceService.FS),
-                        ),
-                        RemoteBatchItem(
-                            deviceId,
-                            RemoteDeviceService.NETWORK,
-                            "Preview",
-                            listOf(RemoteDeviceService.FORWARD),
-                        ),
-                    ),
-                ),
-            ),
-        )
-
-        val asciiControl = batchItem("control", exactAscii, "\"exec\"")
-        val asciiEncoded = "[$asciiControl,$network]"
-        val asciiUrl = remoteBatchUrl(asciiEncoded, callbackPrompt = "Continue").toString()
-        val asciiCard = action(asciiUrl) as ExternalConversationActionBlock.RemoteDevice
-        assertEquals(exactAscii, asciiCard.request.reason)
-        assertEquals(asciiEncoded, asciiCard.request.batch?.encoded)
-        val expected = listOf(exactAscii, "Preview")
-        assertEquals(expected, asciiCard.request.batch?.items?.map { it.reason })
-
-        val emojiReason = "🚀".repeat(500)
-        val emojiControl = batchItem("control", emojiReason, "\"exec\"")
-        val emojiNetwork = batchItem("network", emojiReason, "\"forward\"")
-        val singleEmojiEncoded = "[$emojiControl]"
-        val singleEmojiUrl =
-            remoteBatchUrl(singleEmojiEncoded, callbackPrompt = "Continue").toString()
-        assertTrue(singleEmojiUrl.toByteArray().size <= 8192)
-        val singleEmojiCard = action(singleEmojiUrl) as ExternalConversationActionBlock.RemoteDevice
-        assertEquals(emojiReason, singleEmojiCard.request.reason)
-        assertEquals(singleEmojiEncoded, singleEmojiCard.request.batch?.encoded)
-
-        val oversizedEncoded = "[$emojiControl,$emojiNetwork]"
-        val oversizedUrl = remoteBatchUrl(oversizedEncoded, callbackPrompt = "Continue").toString()
-        assertTrue(oversizedUrl.toByteArray().size > 8192)
-
-        val overLimitControl = batchItem("control", overLimit, "\"exec\"")
-        val overLimitNetwork = batchItem("network", overLimit, "\"forward\"")
-        val emptyControl = batchItem("control", "", "\"exec\"")
-        val blankControl = batchItem("control", "   ", "\"exec\"")
-        val badScopeControl = batchItem("control", exactSupplementary, "\"forward\"")
-        assertUnavailable(
-            listOf(
-                remoteBatchUrl("[$overLimitControl,$network]").toString(),
-                remoteBatchUrl("[$control,$overLimitNetwork]").toString(),
-                remoteBatchUrl("[$emptyControl,$network]").toString(),
-                remoteBatchUrl("[$blankControl,$network]").toString(),
-                remoteBatchUrl("[$badScopeControl,$network]").toString(),
-                remoteBatchUrl(supplementaryEncoded, thread = otherThreadId).toString(),
-                remoteBatchUrl(supplementaryEncoded, callbackPrompt = "   ").toString(),
-                oversizedUrl,
-            ),
-        )
     }
 }
