@@ -5,7 +5,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Calendar
 
-private val browserDecimal = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?[0-9]{1,4})?")
+// Bound the exponent for BigDecimal arithmetic without counting leading zeros.
+private val browserDecimal = Regex("-?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?0*[0-9]{1,4})?")
 private val browserMonth = Regex("([0-9]{4,9})-([0-9]{2})")
 private val browserWeek = Regex("([0-9]{4,9})-W([0-9]{2})")
 private val literalPattern = Regex("[A-Za-z0-9 _-]+")
