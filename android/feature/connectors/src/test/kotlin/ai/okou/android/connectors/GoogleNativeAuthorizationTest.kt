@@ -341,8 +341,6 @@ internal class NativeAuthorizationSheetTest {
     fun sheetLaunchesStravaNativeAuthorizerOnceAndCompletesOnAppLinkReturn() {
         val strava = FakeStravaNativeAuthorizer()
         runSheetScenario(stravaAuthorizer = strava, slug = "strava") { fixture, model ->
-            clickContinueToProvider()
-
             awaitCondition("Strava native app to launch once") {
                 val action = model.uiState.value.action
                 action?.authorization is ConnectorAuthorization.StravaNative && action.browserOpened
@@ -404,7 +402,6 @@ internal class NativeAuthorizationSheetTest {
             },
             onParseResolution = { _, _ -> GoogleNativeAuthOutcome.FallbackToBrowser },
         ) { fixture, model, authorizer ->
-            clickContinueToProvider()
             awaitCondition("revoked native resolution to settle") {
                 authorizer.parseCalls.get() == 1 && model.uiState.value.action?.busy != true
             }
@@ -522,7 +519,6 @@ internal class NativeAuthorizationSheetTest {
         model: ConnectorModel,
         authorizer: FakeGoogleNativeAuthorizer,
     ) {
-        clickContinueToProvider()
         awaitCondition("google native authorization to complete") {
             model.uiState.value.action?.result == ConnectorResult.Authorized
         }
@@ -536,11 +532,10 @@ internal class NativeAuthorizationSheetTest {
         model: ConnectorModel,
         calls: AtomicInteger,
     ) {
-        val submit = clickContinueToProvider()
         awaitCondition("google native cancellation to reset sheet") {
             calls.get() == 1 && model.uiState.value.action == null
         }
-        submit.assertIsEnabled()
+        compose.onNode(hasText("Continue to provider") and hasClickAction()).assertIsEnabled()
         assertEquals(0, fixture.googleNativeCallbackRequests.size)
         assertEquals(0, fixture.oauthCompletionRequests.get())
     }
@@ -552,7 +547,6 @@ internal class NativeAuthorizationSheetTest {
             listOf("gmail" to "android", "gmail" to null),
         expectedAttemptId: String = CONNECTOR_FALLBACK_OAUTH_ATTEMPT,
     ) {
-        clickContinueToProvider()
         awaitCondition("browser fallback step") {
             val action = model.uiState.value.action
             action?.authorization is ConnectorAuthorization.Browser &&
@@ -698,16 +692,6 @@ internal class NativeAuthorizationSheetTest {
             }
         }
     }
-
-    private fun clickContinueToProvider() =
-        compose
-            .onNode(
-                hasText("Continue to provider") and
-                    hasClickAction() and
-                    hasAnyAncestor(hasTestTag("connector-authorization-actions")),
-            )
-            .assertIsEnabled()
-            .performClick()
 
     private fun testIntentSender() =
         PendingIntent.getActivity(

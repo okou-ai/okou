@@ -304,6 +304,8 @@ class ConnectorApiFixture(
     @Volatile var disconnectStatus: Int? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
+    @Volatile var expectedCalendarReconnectId: String? = CONNECTOR_CALENDAR_SECONDARY
+    @Volatile var expectedGmailReconnectId: String? = null
     val oauthStartRequests = AtomicInteger()
     val oauthCompletionRequests = AtomicInteger()
     @Volatile var enableAndroidGoogleNative = false
@@ -1128,6 +1130,15 @@ class ConnectorApiFixture(
                 }
             }
             path == "/api/connector-permissions" -> firewallGrants(request, querySlug)
+            path == "/api/connector-accounts/$CONNECTOR_CALENDAR_SECONDARY/scope-diff" &&
+                request.method == "GET" &&
+                querySlug == CONNECTOR_CALENDAR ->
+                json {
+                    putJsonArray("addedScopes") { add("calendar.events") }
+                    putJsonArray("removedScopes") { add("calendar.readonly") }
+                    putJsonArray("currentScopes") { add("calendar.events") }
+                    putJsonArray("storedScopes") { add("calendar.readonly") }
+                }
             path == "/api/connector-accounts/inspect" -> {
                 val selected = body(request).getValue("selections").jsonArray
                 json {
@@ -1250,7 +1261,8 @@ class ConnectorApiFixture(
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val reconnectAccountId =
                     when (slug) {
-                        CONNECTOR_CALENDAR -> CONNECTOR_CALENDAR_SECONDARY
+                        CONNECTOR_CALENDAR -> expectedCalendarReconnectId
+                        "gmail" -> expectedGmailReconnectId
                         "strava" ->
                             synchronized(accounts) {
                                 accounts[CONNECTOR_STRAVA_ACCOUNT]?.let { CONNECTOR_STRAVA_ACCOUNT }
@@ -1273,7 +1285,7 @@ class ConnectorApiFixture(
                 )
                     return rejected(400)
                 val scopes =
-                    if (reconnect)
+                    if (slug == CONNECTOR_CALENDAR)
                         listOf(
                             "https://www.googleapis.com/auth/calendar",
                             "https://www.googleapis.com/auth/userinfo.email",

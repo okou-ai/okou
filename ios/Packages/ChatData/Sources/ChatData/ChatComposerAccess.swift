@@ -89,6 +89,9 @@ public struct ChatComposerAccess: Sendable {
     target: ChatConnectorTarget, search: String = "", cursor: String? = nil
   ) async throws -> ChatConnectorAccounts {
     var query = target.query + [URLQueryItem(name: "limit", value: "50")]
+    if target.connectorSlug != nil {
+      query.append(URLQueryItem(name: "includeScopeMismatch", value: "true"))
+    }
     let term = String(search.unicodeScalars.drop(while: CharacterSet.ecmaScriptWhitespace.contains))
     if !term.isEmpty { query.append(URLQueryItem(name: "search", value: term)) }
     if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }

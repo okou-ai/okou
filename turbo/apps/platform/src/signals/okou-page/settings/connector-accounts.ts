@@ -1,3 +1,4 @@
+import { i18n } from "../../../i18n/index.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
@@ -85,7 +86,7 @@ export async function readConnectorAccountCompletion(
     );
   }
   const account = parsed.data;
-  if (account.connectionStatus === "connected") {
+  if (account.connectionStatus === "connected" && !account.scopeMismatch) {
     return true;
   }
   if (
@@ -97,6 +98,24 @@ export async function readConnectorAccountCompletion(
     );
   }
   return false;
+}
+
+export function requireSameConnectorAccount(
+  expected: PlatformConnectorAccountMutationIntent,
+  current: ConnectorAccountMutationIntent,
+) {
+  if (
+    expected.intent !== current.intent ||
+    (expected.intent === "reconnect" &&
+      current.intent === "reconnect" &&
+      expected.connectionId !== current.connectionId)
+  ) {
+    throw new ConnectorConnectionError(
+      i18n.t(($) => {
+        return $.connectors.accounts.defaultChanged;
+      }),
+    );
+  }
 }
 
 export async function resolveDefaultConnectorAccountMutation(
@@ -126,13 +145,18 @@ export async function resolveCustomConnectorAccountMutation(
   account: CustomConnectorAccountMutationIntent,
   signal: AbortSignal,
 ): Promise<ConnectorAccountMutationIntent> {
-  return account.intent === "default"
-    ? await resolveDefaultConnectorAccountMutation(
-        createClient,
-        { kind: "custom", customConnectorId },
-        signal,
-      )
-    : account;
+  if (account.intent !== "default") {
+    return account;
+  }
+  const current = await resolveDefaultConnectorAccountMutation(
+    createClient,
+    { kind: "custom", customConnectorId },
+    signal,
+  );
+  if (account.expected) {
+    requireSameConnectorAccount(account.expected, current);
+  }
+  return current;
 }
 
 export async function readConnectorOAuthCompletion(
@@ -314,5 +338,3 @@ export const deleteConnectorAccount$ = command(
     set(reloadUserConnectedConnectors$);
   },
 );
-
-export const connectorAccountSetup = createConnectorAccountListSignals();

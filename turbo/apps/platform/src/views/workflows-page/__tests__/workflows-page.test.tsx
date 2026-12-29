@@ -580,12 +580,18 @@ function mockGmailAuthorization(scenario: "add" | "reconnect") {
     connectorAccountsContract.connection,
     ({ params, respond }) => {
       expect(params.connectionId).toBe(connectionId);
-      connected.resolve();
+      const confirmed = completions.has(attempt);
+      if (confirmed) {
+        connected.resolve();
+      }
       return respond(
         200,
         connectorAccountFixture(
           { kind: "builtin", connectorSlug: "gmail" },
-          { id: connectionId },
+          {
+            id: connectionId,
+            connectionStatus: confirmed ? "connected" : "reconnect-required",
+          },
         ),
       );
     },
@@ -1802,8 +1808,6 @@ test("workflows-page-038 a completed reconnection clears the selected Calendar r
   click(await findAction("button", "Reconnect Google Calendar"));
   const row = await screen.findByRole("group", { name: "Events account" });
   click(await findAction("button", "Reconnect", row));
-  const dialog = await screen.findByRole("dialog");
-  click(await findAction("button", "Reconnect", dialog));
   await waitFor(() => {
     expect(popup.location.href).toBe("https://calendar.example.org/sign-in");
   });

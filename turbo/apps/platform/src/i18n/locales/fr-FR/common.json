@@ -2434,7 +2434,9 @@
       "expiresInHours_other": "Expire dans {{count}} heures",
       "loadFailed": "Impossible de charger le statut de la permission",
       "memberNotFound": "Membre de l’espace de travail indisponible.",
+      "operationTitle": "Autoriser cette action dans {{connectorName}} ?",
       "otherEndpoints": "autres points de terminaison",
+      "toolTitle": "Autoriser cet outil MCP dans {{connectorName}} ?",
       "unknown": "Permission inconnue",
       "updateFailed": "Impossible de mettre à jour les permissions"
     },
@@ -3259,6 +3261,7 @@
       "actions": "Actions du compte",
       "addAccount": "Ajouter un compte",
       "connected": "Connecté",
+      "defaultChanged": "Le compte par défaut a changé. Actualisez la page et vérifiez le compte avant de continuer.",
       "disconnectAccount": "Déconnecter le compte",
       "disconnectDescription": "Déconnecter ce compte d’Okou ne le supprimera pas chez le fournisseur. Les discussions concernées utiliseront le compte par défaut, s’il existe.",
       "disconnectDescriptionWithCount_one": "Déconnecter ce compte d’Okou ne le supprimera pas chez le fournisseur. {{count}} discussion utilisera le compte par défaut, s’il existe.",
@@ -3272,8 +3275,10 @@
       },
       "fallbackUnnamed": "Compte sans nom",
       "find": "Rechercher des comptes",
+      "googleWarning": "Google peut afficher un avertissement de sécurité. Vérifiez les autorisations demandées avant de continuer.",
       "loading": "Chargement des comptes…",
       "loadMore": "Charger plus",
+      "manage": "Gérer les comptes",
       "managerTitle": "Gérer les comptes {{connector}}",
       "namePresets": {
         "company": "Entreprise",

@@ -2434,7 +2434,9 @@
       "expiresInHours_other": "Scade tra {{count}} ore",
       "loadFailed": "Impossibile caricare lo stato dell'autorizzazione",
       "memberNotFound": "Membro dello spazio di lavoro non disponibile.",
+      "operationTitle": "Consentire questa azione in {{connectorName}}?",
       "otherEndpoints": "altri endpoint",
+      "toolTitle": "Consentire questo strumento MCP in {{connectorName}}?",
       "unknown": "Autorizzazione sconosciuta",
       "updateFailed": "Impossibile aggiornare le autorizzazioni"
     },
@@ -3259,6 +3261,7 @@
       "actions": "Azioni account",
       "addAccount": "Aggiungi account",
       "connected": "Connesso",
+      "defaultChanged": "L’account predefinito è cambiato. Aggiorna la pagina e verifica l’account prima di continuare.",
       "disconnectAccount": "Disconnetti account",
       "disconnectDescription": "Scollegare questo account da Okou non lo elimina dal servizio. Le chat che lo usano passeranno all’account predefinito, se disponibile.",
       "disconnectDescriptionWithCount_one": "Scollegare questo account da Okou non lo elimina dal servizio. {{count}} chat passerà all’account predefinito, se disponibile.",
@@ -3272,8 +3275,10 @@
       },
       "fallbackUnnamed": "Account senza nome",
       "find": "Cerca account",
+      "googleWarning": "Google potrebbe mostrare un avviso di sicurezza. Verifica le autorizzazioni richieste prima di continuare.",
       "loading": "Caricamento account…",
       "loadMore": "Carica altro",
+      "manage": "Gestisci account",
       "managerTitle": "Gestisci gli account di {{connector}}",
       "namePresets": {
         "company": "Azienda",

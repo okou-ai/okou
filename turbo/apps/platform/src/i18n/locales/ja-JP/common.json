@@ -2388,7 +2388,9 @@
       "expiresInHours_other": "{{count}} 時間で期限切れになります",
       "loadFailed": "権限ステータスを読み込めませんでした",
       "memberNotFound": "ワークスペースのメンバーが見つかりません。",
+      "operationTitle": "{{connectorName}} でこの操作を許可しますか？",
       "otherEndpoints": "その他のエンドポイント",
+      "toolTitle": "{{connectorName}} でこの MCP ツールを許可しますか？",
       "unknown": "不明な権限",
       "updateFailed": "権限を更新できませんでした"
     },
@@ -3197,6 +3199,7 @@
       "actions": "アカウント操作",
       "addAccount": "アカウントを追加",
       "connected": "接続済み",
+      "defaultChanged": "デフォルトのアカウントが変更されました。ページを更新してアカウントを確認してから続行してください。",
       "disconnectAccount": "アカウントの接続を解除",
       "disconnectDescription": "Okou との接続を解除しても、連携先のアカウントは削除されません。このアカウントを使用中のチャットは、デフォルトのアカウントがあればそちらに切り替わります。",
       "disconnectDescriptionWithCount_other": "Okou との接続を解除しても、連携先のアカウントは削除されません。デフォルトのアカウントがあれば、{{count}} 件のチャットでそちらに切り替わります。",
@@ -3208,8 +3211,10 @@
       },
       "fallbackUnnamed": "名前のないアカウント",
       "find": "アカウントを検索",
+      "googleWarning": "Google のセキュリティ警告が表示されることがあります。続行する前にリクエストされた権限を確認してください。",
       "loading": "アカウントを読み込み中…",
       "loadMore": "さらに読み込む",
+      "manage": "アカウントを管理",
       "managerTitle": "{{connector}} のアカウントを管理",
       "namePresets": {
         "company": "会社",

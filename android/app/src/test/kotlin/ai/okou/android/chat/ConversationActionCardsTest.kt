@@ -544,7 +544,7 @@ class ConversationActionCardsTest {
     fun verificationFinishingBeforeRefreshCannotApproveAnotherDefault() =
         verifyWhileRefreshing("10000000-0000-4000-8000-000000000099")
 
-    @Test fun verifiedAccountWithoutADefaultRequiresConnection() = verifyWhileRefreshing(null)
+    @Test fun verificationWithoutADefaultStopsBeforeContinuation() = verifyWhileRefreshing(null)
 
     private fun verifyWhileRefreshing(defaultId: String?) =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
@@ -574,10 +574,14 @@ class ConversationActionCardsTest {
                 model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
                 runStep { model.retryFollowup(id) }
                 assertEquals(id, composer.writes.single().clientEventId)
+            } else if (defaultId == null) {
+                model.entries.awaitConnectorPhase(id, Phase.ReadFailed)
+                assertFalse(model.currentCard(id).reuseAccount)
+                assertTrue(composer.writes.isEmpty())
             } else {
                 val current = model.entries.awaitConnectorPhase(id, Phase.Ready)
                 assertEquals(defaultId, current.account?.id)
-                assertEquals(defaultId != null, model.currentCard(id).reuseAccount)
+                assertTrue(model.currentCard(id).reuseAccount)
                 assertTrue(composer.writes.isEmpty())
             }
             assertNull(overlay.owner.value)

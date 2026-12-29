@@ -32,6 +32,7 @@ import {
 import {
   DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
   permissionGrantExpiresInByScope$,
+  setPermissionGrantExpiresIn$,
   USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
 } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { isActiveUserPermissionGrant } from "../../signals/user-permission-grants.ts";
@@ -39,6 +40,7 @@ import { Reason, detach } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import { builtinConnectorCurrentConnectionStatus } from "../../signals/okou-page/settings/connectors.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
+import { connectedStatusText } from "./components/settings/add-connection-dialog.tsx";
 import { ConnectorCard } from "./components/settings/connector-card.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -580,6 +582,7 @@ function CatalogConnectorActionCard({
   signals: CatalogConnectorSignals;
 }) {
   const viewSignal = useViewSignal();
+  const accountLabel = useConnectorAccountLabel();
   const catalogItemLoadable = useLastLoadable(signals.catalogItem$);
   const catalogItem =
     catalogItemLoadable.state === "hasData" ? catalogItemLoadable.data : null;
@@ -595,7 +598,10 @@ function CatalogConnectorActionCard({
   if (!catalogItem && catalogItemLoadable.state === "loading") {
     return <ConnectorActionCardSkeleton />;
   }
-  if (!catalogItem) {
+  if (
+    !catalogItem ||
+    builtinConnectorCurrentConnectionStatus(catalogItem) === "unavailable"
+  ) {
     return <UnavailableActionCard />;
   }
 
@@ -605,7 +611,22 @@ function CatalogConnectorActionCard({
       icon={<ConnectorIcon icon={catalogItem.icon} size={22} />}
       label={catalogItem.label}
       receipt={receipt}
-      description={catalogItem.description}
+      description={
+        catalogItem.connection ? (
+          <ChatActionCardFacts
+            facts={[
+              accountLabel(catalogItem.connection),
+              connectedStatusText(catalogItem),
+            ]}
+          />
+        ) : (
+          catalogItem.description
+        )
+      }
+      error={
+        activateLoadable.state === "hasError" && String(activateLoadable.error)
+      }
+      reviewPermissions={catalogItem.scopeMismatch}
       connected={connected}
       complete={complete}
       reconnectRequired={
@@ -660,8 +681,11 @@ function ExactReconnectConnectorActionCard({
   const connectorLabel =
     "displayName" in connector ? connector.displayName : connector.label;
   const accountLabel = accountLabelOf(status.account);
-  const connectionState =
-    status.account.connectionStatus === "connected"
+  const connectionState = status.account.scopeMismatch
+    ? t(($) => {
+        return $.connectors.card.updatePermissions;
+      })
+    : status.account.connectionStatus === "connected"
       ? t(($) => {
           return $.connectors.card.connected;
         })
@@ -694,7 +718,14 @@ function ExactReconnectConnectorActionCard({
           : connectionState
       }
       receipt={receipt}
-      connected={status.account.connectionStatus === "connected"}
+      connected={
+        status.account.connectionStatus === "connected" &&
+        !status.account.scopeMismatch
+      }
+      reviewPermissions={status.account.scopeMismatch}
+      error={
+        activateLoadable.state === "hasError" && String(activateLoadable.error)
+      }
       complete={false}
       reconnectRequired
       busy={activateLoadable.state === "loading"}
@@ -711,10 +742,11 @@ function CustomConnectorActionCard({
   signals: CustomConnectorSignals;
 }) {
   const viewSignal = useViewSignal();
-  const connectorLoadable = useLastLoadable(signals.connector$);
-  const connector =
+  const accountLabel = useConnectorAccountLabel();
+  const connectorLoadable = useLastLoadable(signals.status$);
+  const status =
     connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
-  const connected = useLastResolved(signals.connected$) ?? false;
+  const connector = status?.connector;
   const completeLoadable = useLoadable(signals.complete$);
   const complete =
     completeLoadable.state === "hasData" && completeLoadable.data;
@@ -741,9 +773,15 @@ function CustomConnectorActionCard({
         />
       }
       label={connector.displayName}
-      connected={connected}
+      description={status?.account ? accountLabel(status.account) : undefined}
+      error={
+        activateLoadable.state === "hasError" && String(activateLoadable.error)
+      }
+      connected={status?.connected === true}
       complete={complete}
-      reconnectRequired={false}
+      reconnectRequired={
+        status?.account?.connectionStatus === "reconnect-required"
+      }
       busy={loading}
       onActivate={() => {
         detach(activate(viewSignal), Reason.DomCallback);
@@ -1022,6 +1060,7 @@ function PermissionActionEditor({
     signals.callbackIds?.clientEventId ??
     `${signals.href}\u0000${signals.expiresIn ?? ""}`;
   const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
+  const selectDuration = useSet(setPermissionGrantExpiresIn$);
   const duration =
     expiresInByScope[durationScope] ??
     signals.expiresIn ??
@@ -1070,8 +1109,32 @@ function PermissionActionEditor({
       value={duration}
       disabled={saving || refreshing}
       pending={saving}
+      select={(value) => {
+        selectDuration(durationScope, value);
+      }}
       allow={answer}
     />
+  );
+}
+
+function OperationDetails({
+  operation,
+  reason,
+}: {
+  readonly operation: string;
+  readonly reason: PermissionSignals["reason"];
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {operation && <code className="wrap-anywhere">{operation}</code>}
+      {reason && <p className="wrap-anywhere">{reason}</p>}
+      <p className="text-muted-foreground">
+        {t(($) => {
+          return $.chat.elicitation.grantScope;
+        })}
+      </p>
+    </>
   );
 }
 
@@ -1101,6 +1164,19 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
     metadata && findPermissionInMetadata(metadata, signals.permission);
   const connectorName = metadata?.label ?? signals.connectorSlug;
   const description = permission?.description || actionDescription;
+  const operation = [signals.method, signals.path].filter(Boolean).join(" ");
+  const summary = (
+    <ChatActionCardFacts
+      facts={[
+        description,
+        operation,
+        signals.reason,
+        t(($) => {
+          return $.chat.elicitation.grantScopeSummary;
+        }),
+      ]}
+    />
+  );
   const expiry = expiryText && (
     <span className="text-amber-700 dark:text-amber-400">{expiryText}</span>
   );
@@ -1114,17 +1190,18 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
       description={
         expiry ? (
           <span className="flex items-center gap-1">
-            <span className="truncate">{description}</span>
+            <span className="truncate">{summary}</span>
             <span className="shrink-0">· {expiry}</span>
           </span>
         ) : (
-          description
+          summary
         )
       }
       details={
         <>
           <p className="font-medium">{connectorName}</p>
           <p>{description}</p>
+          <OperationDetails operation={operation} reason={signals.reason} />
           {expiry}
         </>
       }

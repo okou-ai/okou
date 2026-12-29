@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">Berechtigungen müssen aktualisiert werden</string>
     <string name="connector_needs_attention">Konten erfordern Aufmerksamkeit</string>
     <string name="connector_ready_attention">%1$s · Konten erfordern Aufmerksamkeit</string>
+    <string name="connector_scopes_added">Neue Berechtigungen</string>
+    <string name="connector_scopes_removed">Berechtigungen entfernt</string>
+    <string name="connector_google_warning">Google zeigt möglicherweise eine Sicherheitswarnung an. Prüfe die angeforderten Berechtigungen, bevor du fortfährst.</string>
     <string name="connector_update_permissions">Berechtigungen aktualisieren</string>
     <string name="connector_rename">Umbenennen</string>
     <string name="connector_rename_title">Konto umbenennen</string>

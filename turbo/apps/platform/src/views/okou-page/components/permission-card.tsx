@@ -88,7 +88,7 @@ export function PermissionCard({
                 ($) => {
                   return deny
                     ? $.chat.permissions.connectorDenyTitle
-                    : $.chat.permissions.connectorTitle;
+                    : $.chat.permissions.operationTitle;
                 },
                 { connectorName },
               )
@@ -157,7 +157,7 @@ export function PermissionDecisionButtons({
   readonly deny: () => void;
   readonly allow: () => void;
   readonly allowLabel: string;
-  /** Broader permissions, each granted as soon as it is picked. */
+  /** Changes the duration shown on the Allow button. */
   readonly allowMenu?: ReactNode;
   readonly denyLabel?: string;
 }) {

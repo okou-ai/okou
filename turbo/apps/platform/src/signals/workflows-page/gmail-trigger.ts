@@ -31,6 +31,7 @@ function oauthDetails(connector: PlatformConnectorCatalogStatusItem | null) {
   }
   return {
     method,
+    connector,
     connectorLabel: connector.label,
     connectorIcon: connector.icon,
   };
@@ -122,6 +123,7 @@ export const authorizeGmail$ = command(
         connectorSlug: "gmail",
         method: oauth.method,
         options: {
+          recoveryConnector: oauth.connector,
           connectorIcon: oauth.connectorIcon,
           connectorLabel: oauth.connectorLabel,
           account:

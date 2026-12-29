@@ -51,7 +51,8 @@ test("connectors-accounts-004 GitHub membership precedes the individual reconnec
   );
   await setupPage({ context, path: "/connectors" });
   const card = await findButton(manage);
-  expect(getConnectorCard("GitHub")).toHaveTextContent("Connected");
+  expect(getConnectorCard("GitHub")).toHaveTextContent("Manage accounts");
+  expect(getConnectorCard("GitHub")).not.toHaveTextContent("Connected");
   click(card);
   const dialog = await screen.findByRole("dialog", { name: manage });
   await within(dialog).findByRole("status", { name: "Loading accounts…" });
@@ -365,11 +366,13 @@ test("connectors-accounts-020 reviewing Personal reconnects that account while W
   const popup = Object.assign(context.mocks.browser.authWindow(), {
     location: { href: "about:blank" },
   });
-  context.mocks.browser.open(popup);
+  const opened = context.mocks.browser.open(popup);
+  const started: string[] = [];
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
     ({ body, params, respond }) => {
-      expect(params.connectorSlug).toBe("github");
+      started.push(params.connectorSlug);
+      expect(body.authMethod).toBe(personal.authMethod);
       expect(body.account).toStrictEqual({
         intent: "reconnect",
         connectionId: personal.id,
@@ -393,12 +396,15 @@ test("connectors-accounts-020 reviewing Personal reconnects that account while W
   if (!review) {
     throw new Error("Missing scope review");
   }
+  expect(review).toHaveTextContent("Personal");
+  expect(opened.calls).toHaveLength(0);
+  expect(started).toStrictEqual([]);
   click(getAction("button", "Reconnect", review));
-  const connect = await screen.findByRole("dialog", { name: /GitHub/i });
-  click(await findAction("button", "Reconnect", connect));
+  expect(opened.calls).toHaveLength(1);
   await waitFor(() => {
     return expect(popup.location.href).toBe(destination);
   });
+  expect(started).toStrictEqual(["github"]);
 });
 
 test("Manage member-wide access and renew an expired account for one hour", async () => {

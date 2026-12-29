@@ -398,6 +398,19 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
     location: { href: "about:blank" },
   });
   context.mocks.browser.open(popup);
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug },
+          { id: connectionId, connectionStatus: "reconnect-required" },
+        ),
+      );
+    },
+  );
   const destination = "https://provider.example.org/oauth/gmail-mcp";
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
@@ -420,6 +433,75 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   context.mocks.ably.trigger("connector:changed", { connectorSlug });
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
   popup.close();
+});
+
+test("Mail recovery reviews the selected mailbox scopes before starting authorization", async () => {
+  const connectorSlug = "google-gmail-mcp";
+  const connectionId = crypto.randomUUID();
+  mockDraft(
+    gmailDraft({
+      connectorSlug,
+      accessStatus: "reconnect",
+      reconnectConnectionId: connectionId,
+    }),
+  );
+  const connector = publicStatusItem({
+    connectorSlug,
+    label: "Gmail",
+    authMethods: [browserAuthMethod()],
+    singleAuthCodeAuthMethodId: "oauth",
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, { connector });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug },
+          {
+            id: connectionId,
+            displayName: "Project mail",
+            isDefault: false,
+            scopeMismatch: true,
+          },
+        ),
+      );
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.scopeDiff,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(200, {
+        addedScopes: ["gmail.readonly"],
+        removedScopes: [],
+        currentScopes: ["gmail.readonly"],
+        storedScopes: [],
+      });
+    },
+  );
+  let starts = 0;
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    starts++;
+    return respond(200, {
+      authorizationUrl: "https://example.org/authorize",
+      oauthAttemptId: crypto.randomUUID(),
+    });
+  });
+  const placeholder = context.mocks.browser.authWindow();
+  context.mocks.browser.open(placeholder);
+  await openDraftPage();
+  click(await findEnabledButton("Reconnect Gmail"));
+  await screen.findByText("gmail.readonly");
+  expect(screen.getByText("Project mail")).toBeInTheDocument();
+  expect(placeholder.closed).toBeTruthy();
+  click(await findEnabledButton("Cancel"));
+  expect(starts).toBe(0);
+  await expect(findEnabledButton("Reconnect Gmail")).resolves.toBeEnabled();
 });
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {

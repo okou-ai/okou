@@ -47,7 +47,7 @@ struct ComposerConnectorAccountManagement: View {
           }
           Spacer(minLength: 0)
           Menu {
-            Button("Reconnect") {
+            Button(account.repairAction) {
               store.connect(target: resources.connector.target, accountID: account.id)
             }
             Button("Rename") {
@@ -67,10 +67,12 @@ struct ComposerConnectorAccountManagement: View {
         }
         if !account.ready {
           HStack(spacing: OkouSpace.sm) {
-            Label("Reconnect required", okouSymbol: "triangle-alert", iconSize: OkouIconSize.inline)
-              .font(.okou(.footnote)).foregroundStyle(OkouStatusColor.warning).lineLimit(1)
+            Label(
+              account.attentionLabel, okouSymbol: "triangle-alert", iconSize: OkouIconSize.inline
+            )
+            .font(.okou(.footnote)).foregroundStyle(OkouStatusColor.warning).lineLimit(1)
             Spacer(minLength: 0)
-            Button("Reconnect") {
+            Button(account.repairAction) {
               store.connect(target: resources.connector.target, accountID: account.id)
             }
             .okouHoverEffect()
@@ -183,5 +185,28 @@ private struct ConnectorDisconnectConfirmation: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { OkouCloseToolbarItem { dismiss() } }
     .interactiveDismissDisabled(connectorStatus.isSaving)
+  }
+}
+
+extension ChatConnectorAccount {
+  fileprivate var repairAction: String {
+    if scopeMismatch == true {
+      return String(localized: "Review permissions", table: "Connectors")
+    }
+    return String(localized: "Reconnect")
+  }
+
+  fileprivate var attentionLabel: String {
+    switch reconnectReason {
+    case "configuration_invalid":
+      return String(localized: "Account status unavailable", table: "Connectors")
+    case "configuration_incomplete":
+      return String(localized: "Setup incomplete", table: "Connectors")
+    default:
+      if scopeMismatch == true {
+        return String(localized: "Update permissions", table: "Connectors")
+      }
+      return String(localized: "Reconnect required")
+    }
   }
 }

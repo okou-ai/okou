@@ -113,6 +113,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             dismissAccountSheet()
             tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
             waitAndClick("Update permissions")
+            compose.waitText("+ calendar.events")
             waitAndClick("Continue to provider")
             compose.waitText("Check authorization")
             fixture.reauthorizeCalendar()
@@ -525,7 +526,6 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
     private fun connectGmail(fixture: ConnectorApiFixture, displayName: String? = null) {
         openConnectorRow("connector-gmail")
         waitAndClick("Connect", scroll = true)
-        waitAndClick("Continue to provider")
         compose.waitText("Check authorization")
         fixture.authorizeGmail(displayName = displayName)
         text("Check authorization").performClick()

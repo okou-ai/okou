@@ -2388,7 +2388,9 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
+      "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
       "otherEndpoints": "endpoint lainnya",
+      "toolTitle": "Izinkan alat MCP ini di {{connectorName}}?",
       "unknown": "Izin tidak dikenal",
       "updateFailed": "Tidak dapat memperbarui izin"
     },
@@ -3197,6 +3199,7 @@
       "actions": "Tindakan akun",
       "addAccount": "Tambah akun",
       "connected": "Terhubung",
+      "defaultChanged": "Akun default berubah. Muat ulang halaman dan periksa akun sebelum melanjutkan.",
       "disconnectAccount": "Putuskan akun",
       "disconnectDescription": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. Chat terkait akan menggunakan akun default jika tersedia.",
       "disconnectDescriptionWithCount_other": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. {{count}} chat akan menggunakan akun default jika tersedia.",
@@ -3208,8 +3211,10 @@
       },
       "fallbackUnnamed": "Akun tanpa nama",
       "find": "Cari akun",
+      "googleWarning": "Google mungkin menampilkan peringatan keamanan. Periksa izin yang diminta sebelum melanjutkan.",
       "loading": "Memuat akun…",
       "loadMore": "Muat lebih banyak",
+      "manage": "Kelola akun",
       "managerTitle": "Kelola akun {{connector}}",
       "namePresets": {
         "company": "Perusahaan",

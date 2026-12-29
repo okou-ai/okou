@@ -173,6 +173,7 @@ function createGmailAttachmentSignals(
           method: oauth.method,
           options: {
             account: required.account,
+            recoveryConnector: oauth.connector,
             connectorLabel: oauth.connector.label,
             connectorIcon: oauth.connector.icon,
           },

@@ -206,7 +206,7 @@ private struct SettingsConnectorDetail: View {
         ConnectorLoadError(error: ChatRequestFailure.message(for: error)) {
           resources.retryCatalog()
         }
-        NavigationLink("Manage accounts") {
+        NavigationLink(String(localized: "Manage accounts", table: "Connectors")) {
           ComposerConnectorAccounts(store: store, resources: resources)
         }
       }.okouGroupedBackground()
