@@ -225,6 +225,7 @@ class RemoteDeviceActionModel(
             onFinish = ::finishDirectoryRead,
         )
     private val presenceReads = ConversationCardTracker<String>(scope)
+    private var lastVisibleHosts = emptySet<String>()
     val state = mutable.asStateFlow()
 
     fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState {
@@ -303,7 +304,14 @@ class RemoteDeviceActionModel(
             // While replacing the directory, scrolling may release hosts but cannot add stale ones.
             if (!ready) retainAll(previous.keys)
         }
-        val needed = if (refresh && ready) visibleHosts else visibleHosts - previous.keys
+        // Retaining a result for a pending approval must not skip the next visibility check.
+        val needed =
+            when {
+                !ready -> emptySet()
+                refresh -> visibleHosts
+                else -> visibleHosts - lastVisibleHosts
+            }
+        lastVisibleHosts = visibleHosts
         // A paused approval still needs its existing presence checks, but starts no new ones.
         val hosts = buildSet {
             addAll(visibleHosts)

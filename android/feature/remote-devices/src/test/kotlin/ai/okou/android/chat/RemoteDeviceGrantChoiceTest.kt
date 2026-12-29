@@ -189,6 +189,51 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun returningDuringVerificationRechecksOnlyTheComputerThatLeft() = runFixture { fixture ->
+        val card = serviceRequest()
+        val other = card.copy(actionId = "other", deviceId = "second")
+        fixture.setExecPolicy()
+        val device =
+            RemoteDeviceDirectoryEntry(
+                card.deviceId,
+                "Build",
+                false,
+                services = fixture.servicePolicies,
+                ownedDesktopHostIds = listOf("build"),
+            )
+        fixture.readDirectory = {
+            directorySnapshot(
+                device,
+                device.copy(id = other.deviceId, ownedDesktopHostIds = listOf("second")),
+            )
+        }
+        val probes = mutableListOf<String>()
+        fixture.readPresence = { host ->
+            probes += host
+            RemoteDeviceHostLiveState.Online
+        }
+        fixture.activate(card, other)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val verification = fixture.startApproval(card)
+        fixture.model.deactivate(card)
+        fixture.run()
+        assertEquals(2, probes.size)
+
+        fixture.readPresence = { host ->
+            probes += host
+            RemoteDeviceHostLiveState.Offline
+        }
+        fixture.activate(card)
+        runStep { verification.release.complete(Unit) }
+
+        assertNoWrites(fixture)
+        assertEquals(setOf(card.deviceId), fixture.state(card).offlineDeviceIds)
+        assertTrue(fixture.state(other).canAllow)
+        assertEquals(listOf("build"), probes.drop(2))
+        assertEquals(1, fixture.directoryReads)
+    }
+
+    @Test
     fun leavingTheCardBlocksOldTapsButAllowsConfirmedGrantsToFinish() = runFixture { fixture ->
         val card = noFollowupService()
         fixture.setExecPolicy()
