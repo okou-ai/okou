@@ -139,13 +139,19 @@ class StatusChatsWidgetPublisher(
     private val authentication: Authentication? = null,
     private val is24HourFormat: () -> Boolean = { false },
 ) {
+    // A failed clear retries null until a newer publication replaces it.
     private class PendingWrite(val lastPublished: StatusChatsWidgetSnapshot?)
 
     private val access = Mutex()
     private var pendingWrite: PendingWrite? = null
     private var sharedTimeContext: WidgetTimeContext? = null
     private var cleared = false
-    private var pendingClear = false
+
+    private suspend fun lastPublishedLocked(): StatusChatsWidgetSnapshot? {
+        val retry = pendingWrite
+        if (retry != null) return retry.lastPublished
+        return if (store.hasCachedValue) store.peekCached() else store.read()
+    }
 
     private fun timeContext(): WidgetTimeContext {
         val now = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault())
@@ -188,14 +194,7 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 // The saved content survives process death. Only the display context is local.
-                val retry = pendingWrite
-                val saved =
-                    when {
-                        retry != null -> retry.lastPublished
-                        pendingClear -> null
-                        store.hasCachedValue -> store.peekCached()
-                        else -> store.read()
-                    }
+                val saved = lastPublishedLocked()
                 if (
                     saved == null || snapshot.copy(updatedAtMillis = saved.updatedAtMillis) != saved
                 ) {
@@ -206,7 +205,7 @@ class StatusChatsWidgetPublisher(
                 }
 
                 // Reconcile unsettled storage without advancing the visible content timestamp.
-                if (retry != null) {
+                if (pendingWrite != null) {
                     writeLocked(saved)
                     return@withLock
                 }
@@ -232,19 +231,20 @@ class StatusChatsWidgetPublisher(
     suspend fun clearIfMismatch(identity: WorkspaceIdentity): Boolean =
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
-                if (pendingClear) return@withLock clearLocked()
-                val current = store.read()
+                val current = lastPublishedLocked()
                 if (current == null) {
-                    return@withLock if (store.hasCachedValue) true else clearLocked()
+                    if (pendingWrite == null && store.hasCachedValue) return@withLock true
+                    return@withLock clearLocked()
                 }
                 if (
-                    current.userId == identity.userId &&
-                        current.sessionId == identity.sessionId &&
-                        current.workspaceId == identity.workspaceId
+                    current.userId != identity.userId ||
+                        current.sessionId != identity.sessionId ||
+                        current.workspaceId != identity.workspaceId
                 ) {
-                    return@withLock true
+                    return@withLock clearLocked()
                 }
-                clearLocked()
+                if (pendingWrite != null) writeLocked(current)
+                pendingWrite == null
             }
         }
 
@@ -298,7 +298,8 @@ class StatusChatsWidgetPublisher(
     }
 
     private suspend fun readAuthorizedLocked(): StatusChatsWidgetSnapshot? {
-        if (pendingClear && store.peekCached() == null) {
+        val retry = pendingWrite
+        if (retry != null && retry.lastPublished == null) {
             clearLocked(notify = false)
             return null
         }
@@ -307,7 +308,7 @@ class StatusChatsWidgetPublisher(
             val beforeRead = auth.state.value
             if (!beforeRead.initialized || beforeRead.failed) return null
         }
-        val snapshot = store.read() ?: return null
+        val snapshot = retry?.lastPublished ?: store.read() ?: return null
         return snapshot.takeIf { authorizeLocked(it) }
     }
 
@@ -320,7 +321,7 @@ class StatusChatsWidgetPublisher(
         if (!auth.initialized) return allowInitializing
         if (auth.authorizesWidgetSnapshot(snapshot)) return true
         // A late confirmation must neither restore cleared rows nor erase a newer workspace.
-        val cached = store.peekCached() ?: pendingWrite?.lastPublished
+        val cached = pendingWrite?.lastPublished ?: store.peekCached()
         if (cached != null && !auth.authorizesWidgetSnapshot(cached)) clearLocked()
         return false
     }
@@ -331,30 +332,32 @@ class StatusChatsWidgetPublisher(
     ): Boolean {
         currentCoroutineContext().ensureActive()
         if (!authorizeLocked(snapshot, allowInitializing)) return false
+        // Retrying the same displayed content only needs a redraw if its labels changed.
+        if (pendingWrite?.lastPublished != snapshot) sharedTimeContext = null
         // A cancelled write can change the cache without reaching the launcher.
         if (pendingWrite == null) pendingWrite = PendingWrite(store.peekCached())
-        sharedTimeContext = null
         cleared = false
         if (store.write(snapshot)) {
             pendingWrite = null
-            pendingClear = false
         } else {
             // The launcher still receives the new content when only persistence fails.
             pendingWrite = PendingWrite(snapshot)
         }
         if (!authorizeLocked(snapshot, allowInitializing)) return false
-        sharedTimeContext = timeContext()
-        onChanged(snapshot)
+        val time = timeContext()
+        if (time != sharedTimeContext) {
+            onChanged(snapshot)
+            sharedTimeContext = time
+        }
         return true
     }
 
     private suspend fun clearLocked(notify: Boolean = true): Boolean =
         withContext(NonCancellable) {
             val persisted = store.clear()
-            pendingWrite = null
+            pendingWrite = if (persisted) null else PendingWrite(null)
             sharedTimeContext = null
             cleared = persisted
-            pendingClear = !persisted
             if (notify) onChanged(null)
             persisted
         }

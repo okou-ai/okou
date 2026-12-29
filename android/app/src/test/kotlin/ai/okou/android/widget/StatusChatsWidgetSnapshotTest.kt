@@ -788,6 +788,7 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf(0), cacheRefreshes.map { it?.unreadCount })
         assertEquals(listOf("t-archived", "t1"), cacheStore.read()?.chats?.map { it.threadId })
         assertEquals(1, cacheStore.read()?.unreadCount)
+        assertEquals(cacheRefreshes.single(), cachePublisher.readCurrent())
 
         cachePublisher.publish(identity, idleA)
         cachePublisher.publish(identity, idleA)
@@ -1549,6 +1550,48 @@ class StatusChatsWidgetDisplayRefreshTest {
             assertEquals(listOf("t1"), saved.chats.map { it.threadId })
             assertEquals(firstUpdate, saved.updatedAtMillis)
         }
+    }
+
+    @Test
+    fun reopeningTheNewWorkspaceRetriesItsSnapshotAfterBothClearAndWriteFail() = runTest {
+        val file = temp.newFolder().resolve("widget-switch-retry.preferences_pb")
+        val auth = TestAuthentication()
+        val next = homeSurfaceIdentity.copy(workspaceId = "org-b")
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        withFaultStore(file) { writes, store ->
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    authentication = auth,
+                )
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            auth.state.value = testAuthenticationState(workspace = next.workspaceId)
+            writes.failWrites = true
+            assertFalse(subject.clearIfMismatch(next))
+            assertNull(refreshes.last())
+            refreshes.clear()
+            now = 2_000L
+            subject.publish(next, confirmed(now))
+            val displayed = checkNotNull(refreshes.single())
+            assertEquals(next.workspaceId, displayed.workspaceId)
+            assertEquals(now, displayed.updatedAtMillis)
+
+            // Reopening the workspace checks its identity before the next chat confirmation.
+            assertFalse(subject.clearIfMismatch(next))
+            assertEquals(listOf(displayed), refreshes)
+            writes.failWrites = false
+            now += TimeUnit.DAYS.toMillis(1)
+            assertTrue(subject.clearIfMismatch(next))
+            assertEquals(displayed, subject.readCurrent())
+            subject.publish(next, confirmed(now))
+            assertEquals(listOf(displayed, displayed), refreshes)
+            assertEquals(5, writes.updateCalls)
+        }
+        withFaultStore(file) { _, reopened -> assertEquals(refreshes.last(), reopened.read()) }
     }
 
     @Test
