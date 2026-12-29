@@ -145,7 +145,8 @@ async function deliver(
   const response = await requestApi(
     `deliver ${type}`,
     new URL("/api/webhooks/stripe", preview.apiUrl),
-    { method: "POST", headers, body: payload },
+    // Redeliver only the identical signed event. Never restart the purchase.
+    { method: "POST", headers, body: payload, retryPreview404: true },
   );
   if (response.status !== 200 || (await response.text()) !== "OK") {
     throw new RunnerApiError(`Preview did not acknowledge ${type}`);

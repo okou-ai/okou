@@ -17,6 +17,9 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.*
 import org.junit.*
@@ -90,9 +93,22 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(firstReadError)
         assertInitialReadFeedback(firstReadError)
         text(fixture.summary.title).assertDoesNotExist()
-        val cache = ChatArtifactCache(workspaceCache)
-        waitMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
+        awaitCatalogEviction(ChatArtifactCache(workspaceCache))
     }
+
+    // A removal can be waiting to resume on the paused main looper to release the cache lock.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun awaitCatalogEviction(cache: ChatArtifactCache) =
+        withFixtureScope(Dispatchers.IO) { scope ->
+            fun read() = scope.async { cache.loadArtifactCatalog(CHAT_PERSONAL) }
+            var pending = read()
+            waitMainIdle("revoked catalog evicted from disk") {
+                if (!pending.isCompleted) return@waitMainIdle false
+                if (pending.getCompleted() == null) return@waitMainIdle true
+                pending = read()
+                false
+            }
+        }
 
     private fun interceptFirstAppendFailure(
         cursor: String,
