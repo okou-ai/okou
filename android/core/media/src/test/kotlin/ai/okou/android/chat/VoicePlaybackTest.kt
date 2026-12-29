@@ -185,10 +185,11 @@ class VoicePlaybackTest {
         withMessage(listOf(first)) {
             playFirstAndAwaitPlayback()
             val player = checkNotNull(players.current)
-            compose.runOnIdle {
-                player.seekTo(2_300L)
-                player.emitBuffering()
-            }
+            compose.runOnIdle { player.seekTo(2_300L) }
+            clip("0:02").assertIsDisplayed()
+            compose.runOnIdle { player.emitBuffering() }
+            // Let the row observe buffering before advancing its loading delay.
+            desc(R.string.voice_pause).assertIsEnabled()
             compose.mainClock.advanceTimeBy(300L)
             desc(R.string.voice_loading).assertIsDisplayed()
 
