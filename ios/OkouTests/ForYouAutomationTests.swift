@@ -6,12 +6,12 @@ import XCTest
 
 @MainActor
 final class ForYouAutomationTests: XCTestCase {
-  private func open(_ api: AutomationReminderAPI) async -> ForYouStore {
+  private func open(_ api: AutomationReminderAPI) async -> WorkspaceStore {
     let http = ChatHTTPFixture.api { try await api.respond(to: $0) }
     let workspace = http.workspace()
     addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.forYou.beginVisit()
-    return workspace.forYou
+    return workspace
   }
 
   private func duringRefresh(
@@ -30,7 +30,7 @@ final class ForYouAutomationTests: XCTestCase {
   func testConfirmedEnableSurvivesRefreshAndOnlyDismissalIsRetried() async throws {
     let api = AutomationReminderAPI()
     api.dismissStatus = 503
-    let feed = await open(api)
+    let feed = await open(api).forYou
     let card = try XCTUnwrap(feed.current)
     await feed.enableAutomation(card)
 
@@ -67,11 +67,27 @@ final class ForYouAutomationTests: XCTestCase {
       api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id), .dismiss(card.id)])
   }
 
+  func testRequiredUpdateDuringDismissalBlocksRetry() async throws {
+    let api = AutomationReminderAPI()
+    api.dismissStatus = 426
+    let workspace = await open(api)
+    let feed = workspace.forYou
+    let card = try XCTUnwrap(feed.current)
+    await feed.enableAutomation(card)
+
+    XCTAssertTrue(workspace.needsUpgrade)
+    XCTAssertTrue(workspace.isClosed)
+    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertNil(feed.notice)
+    await feed.dismissEvent(card)
+    XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id)])
+  }
+
   func testASecondPauseOfTheSameAutomationCanBeEnabled() async throws {
     let api = AutomationReminderAPI()
     api.enabled = true
     api.dismissStatus = 503
-    let feed = await open(api)
+    let feed = await open(api).forYou
     let first = try XCTUnwrap(feed.current)
     await feed.enableAutomation(first)
     XCTAssertEqual(feed.deck.enabledReminder?.title, String(localized: "Automation enabled"))
@@ -94,7 +110,7 @@ final class ForYouAutomationTests: XCTestCase {
   func testFailedEnableKeepsThePauseActionableWithoutDismissingIt() async throws {
     let api = AutomationReminderAPI()
     api.failEnable = true
-    let feed = await open(api)
+    let feed = await open(api).forYou
     let card = try XCTUnwrap(feed.current)
     await duringRefresh(feed, api: api) { await feed.enableAutomation(card) }
     XCTAssertEqual(feed.current?.id, card.id)
@@ -113,7 +129,7 @@ final class ForYouAutomationTests: XCTestCase {
 
   func testDismissAloneSurvivesALateRefreshWithoutTouchingTheSchedule() async throws {
     let api = AutomationReminderAPI()
-    let feed = await open(api)
+    let feed = await open(api).forYou
     let card = try XCTUnwrap(feed.current)
     await duringRefresh(feed, api: api) { await feed.dismissEvent(card) }
     XCTAssertNil(feed.current)
@@ -169,6 +185,7 @@ private final class AutomationReminderAPI {
       requests.append(.dismiss(eventID))
       if dismissStatus == 204 { return .init(status: 204, body: "") }
       if dismissStatus == 404 { return try .accessFailure(404, message: "Already dismissed") }
+      if dismissStatus == 426 { return try .accessFailure(426, message: "Update required") }
       return .init(
         status: dismissStatus, errorCode: "SERVICE_UNAVAILABLE", message: "Dismissal failed")
     }

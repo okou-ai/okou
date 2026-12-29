@@ -98,7 +98,8 @@ final class ForYouStore {
       }
     } catch is CancellationError {
     } catch {
-      guard revision == eventRevision else { return }
+      workspace?.reportWorkspaceFailure(error)
+      guard workspace?.isClosed == false, revision == eventRevision else { return }
       self.error = error.localizedDescription
     }
   }
@@ -179,8 +180,9 @@ final class ForYouStore {
       do {
         try await feed.dismissEvent(card.id)
       } catch {
-        guard workspace?.isClosed == false else { return }
         guard let confirmation else { throw error }
+        workspace?.reportWorkspaceFailure(error)
+        guard workspace?.isClosed == false else { return }
         // Leaving the page during dismissal cannot undo the confirmed activation.
         updateDeck { $0.enabledReminder = EnabledReminder(id: card.id, title: confirmation.text) }
         return
@@ -372,6 +374,8 @@ final class ForYouStore {
     do {
       try await operation()
     } catch is CancellationError {} catch {
+      workspace?.reportWorkspaceFailure(error)
+      guard workspace?.isClosed == false else { return }
       self.error = error.localizedDescription
     }
   }
