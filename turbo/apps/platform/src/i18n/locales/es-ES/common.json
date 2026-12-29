@@ -127,7 +127,10 @@
         "workflows": "Flujos de trabajo",
         "works": "Integraciones"
       },
+      "recents": "Recientes",
+      "recentsEmpty": "No hay chats recientes",
       "resizeChatList": "Cambiar el tamaño de la lista de chats",
+      "resizeRecents": "Ajustar la altura de los chats recientes",
       "searchWorkspace": "Buscar en el espacio de trabajo",
       "showChatList": "Mostrar lista de chats",
       "workspaceSwitcher": {

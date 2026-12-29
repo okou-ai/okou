@@ -126,7 +126,10 @@
         "workflows": "Workflows",
         "works": "Channels"
       },
+      "recents": "Recents",
+      "recentsEmpty": "No recently opened chats",
       "resizeChatList": "Resize chat list",
+      "resizeRecents": "Resize recents",
       "searchWorkspace": "Search workspace",
       "showChatList": "Show chat list",
       "workspaceSwitcher": {

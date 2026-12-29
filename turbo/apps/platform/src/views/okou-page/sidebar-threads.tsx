@@ -1,6 +1,7 @@
 import { inSelection } from "../../lib/desktop-menu.ts";
 import { markChatThreadRead$ } from "../../signals/chat-page/chat-thread-mark-read.ts";
 import { ProjectGitSummary } from "../projects/project-git.tsx";
+import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
   draggingProjectThread$,
@@ -574,6 +575,12 @@ function ChatThreadMenuPopup({
   );
 }
 
+interface ThreadMenuRow {
+  readonly kind: "thread";
+  readonly key: string;
+  readonly signals: SidebarChatThreadItemSignals;
+}
+
 // A trigger supplies only its stable key. Resolve the current row so an open
 // menu follows renames and folds and cannot target a recycled virtual slot.
 function SidebarRowMenu({
@@ -583,7 +590,7 @@ function SidebarRowMenu({
   children,
 }: {
   menu: ReturnType<typeof useDropdownMenuAtPointer>;
-  rows: readonly SidebarChatThreadRow[];
+  rows: readonly (SidebarChatThreadRow | ThreadMenuRow)[];
   touch: boolean;
   children: ReactNode;
 }) {
@@ -910,6 +917,41 @@ export function ChatThreadItem({
         />
       </div>
     </div>
+  );
+}
+
+// Recents reuses the chat row and menu without joining the virtual list's
+// shortcut order, project drop targets or keyboard navigation.
+export function RecentChatThreadRows({
+  items,
+}: {
+  items: readonly SidebarChatThreadItemSignals[];
+}) {
+  const menu = useDropdownMenuAtPointer();
+  const layoutRef = useSet(useGet(chatListBindings$).layoutRef$);
+  const rows = items.map((signals): ThreadMenuRow => {
+    return { kind: "thread", key: threadRowKey(signals.threadId), signals };
+  });
+  return (
+    <SidebarRowMenu rows={rows} touch={false} menu={menu}>
+      <div
+        onContextMenu={(event) => {
+          openThreadContextMenu(event, menu);
+        }}
+      >
+        {rows.map(({ key, signals }, index) => {
+          return (
+            <div key={key} ref={layoutRef} className="pb-1">
+              <ChatThreadItem
+                signals={signals}
+                rowIndex={index}
+                shortcutNumber={undefined}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </SidebarRowMenu>
   );
 }
 

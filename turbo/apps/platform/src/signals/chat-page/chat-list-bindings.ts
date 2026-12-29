@@ -9,6 +9,9 @@ interface ChatListBindings {
   readonly keyboardRoot$: ReturnType<typeof createChatKeyboardScrollRoot>;
   readonly layoutRef$: ReturnType<typeof createSidebarChatThreadLayoutRef>;
   readonly items: ReturnType<typeof createSidebarChatThreadItemSignalsRegistry>;
+  readonly recentItems: ReturnType<
+    typeof createSidebarChatThreadItemSignalsRegistry
+  >;
 }
 
 const bindings$ = state<ChatListBindings | null>(null);

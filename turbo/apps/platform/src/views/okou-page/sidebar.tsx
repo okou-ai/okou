@@ -48,6 +48,8 @@ import {
 import { threeColumnSidebarChatThreadScrollSignals } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 
 import { ThreeColumnSearchDialog } from "./sidebar-dialogs.tsx";
+import { ThreadRecents } from "./thread-recents.tsx";
+import { threadRecentsEnabled$ } from "../../signals/external/feature-switch.ts";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { openThreadFromSearch$ } from "../../signals/chat-page/chat-list-navigation.ts";
@@ -506,6 +508,7 @@ function ChatListHeader() {
 
 export function ChatListColumn() {
   const width = useGet(chatListWidth$);
+  const showRecents = useGet(threadRecentsEnabled$);
   return (
     <aside
       data-testid="chat-list-column"
@@ -526,6 +529,7 @@ export function ChatListColumn() {
           contentClassName={CHAT_LIST_INSET}
         />
       </div>
+      {showRecents && <ThreadRecents />}
       {/* Collapses to nothing when SidebarUpgradeCard renders null, so the
           thread list reaches the column bottom instead of clipping its last
           row above a reserved strip. */}

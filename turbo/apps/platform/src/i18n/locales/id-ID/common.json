@@ -126,7 +126,10 @@
         "workflows": "Alur kerja",
         "works": "Bekerja"
       },
+      "recents": "Terbaru",
+      "recentsEmpty": "Belum ada obrolan terbaru",
       "resizeChatList": "Ubah ukuran daftar chat",
+      "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
       "workspaceSwitcher": {
