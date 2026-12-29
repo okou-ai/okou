@@ -568,15 +568,13 @@ internal constructor(
     }
 
     private fun pruneInactive(id: String) {
-        val raw = entries.value[id] ?: return
-        if (panel.value?.entryId == id || book.isBusyOffscreen(id, raw)) return
-        val entry = book.put(id, raw)
-        val retain =
+        if (panel.value?.entryId == id) return
+        book.prune(id) { entry ->
             entry.followup.isReceipt ||
                 entry.followup == FollowupState.Failed ||
                 entry.phase == Phase.Applied ||
                 entry.phase == Phase.Unavailable
-        book.evict(id, retain)
+        }
     }
 }
 

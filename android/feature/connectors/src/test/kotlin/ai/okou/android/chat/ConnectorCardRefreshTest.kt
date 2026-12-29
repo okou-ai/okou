@@ -16,6 +16,7 @@ import ai.okou.android.connectors.ConnectorModelTestFixture
 import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -275,6 +276,35 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 check(api, auth)
             }
         }
+
+    @Test
+    fun receiptRecordedJustBeforePauseCancelsTheWaitingRead() {
+        val receipt = MutableStateFlow<FollowupDelivery?>(null)
+        withAuthorization(ConnectorTestContinuation(receipt)) { api, auth ->
+            val request =
+                ConnectorConversationRequest(
+                    "thread",
+                    "Continue",
+                    Action.Authorize(CONNECTOR_CALENDAR, null),
+                )
+            var attempts = 0
+            api.onToken = {
+                attempts++
+                throw httpError(429, retryAfter = 9)
+            }
+            auth.activate("auth", request)
+            advanceTimeBy(1_000)
+            // The receipt is readable now, but its observer has not yet run.
+            receipt.value = FollowupDelivery.Sent
+            auth.deactivate("auth")
+            runCurrent()
+            assertEquals(FollowupState.Sent, auth.currentEntry("auth")?.followup)
+            assertEquals(0, receipt.subscriptionCount.value)
+            auth.activate("auth", request)
+            advanceTimeBy(9_000)
+            assertEquals(1, attempts)
+        }
+    }
 
     @Test
     fun onlyConfirmationCanContinueSendingAfterTheCardLeaves() {

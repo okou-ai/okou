@@ -136,7 +136,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun put(id: String, entry: E): E {
         val settled = reconcile(id, entry)
         mutable.update { if (it[id] == settled) it else it + (id to settled) }
-        cards.markActive(id)
+        if (reads[id]?.paused != true) cards.markActive(id)
         return settled
     }
 
@@ -387,20 +387,25 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
             work = work,
         )
 
-    fun isBusyOffscreen(id: String, entry: E): Boolean {
-        if (cards.isVisible(id)) return true
-        if (reads[id]?.paused == true) return false
-        return cards.hasJob(id) ||
-            entry.phase == Phase.Reading ||
-            cards.hasPending(id) ||
-            entry.followup == FollowupState.Sending
-    }
-
-    fun evict(id: String, retain: Boolean) {
-        // Paused retries share the inactive card limit and still listen for a settling receipt.
-        val paused = reads[id]?.paused == true
-        if (!paused) receiptJobs.remove(id)?.cancel()
-        val evicted = cards.keyToEvict(id, retain || paused) ?: return
+    fun prune(id: String, retain: (E) -> Boolean) {
+        if (cards.isVisible(id)) return
+        val entry = entries.value[id] ?: return
+        val keep =
+            when {
+                // Keep the receipt observer in charge of settling and cancelling a paused read.
+                reads[id]?.paused == true -> true
+                cards.hasJob(id) ||
+                    cards.hasPending(id) ||
+                    entry.phase == Phase.Reading ||
+                    entry.phase == Phase.Applying ||
+                    entry.followup == FollowupState.Sending -> return
+                else -> {
+                    val settled = put(id, entry)
+                    receiptJobs.remove(id)?.cancel()
+                    retain(settled)
+                }
+            }
+        val evicted = cards.keyToEvict(id, keep) ?: return
         if (reads.remove(evicted) != null) {
             cards.cancel(evicted)
             receiptJobs.remove(evicted)?.cancel()
