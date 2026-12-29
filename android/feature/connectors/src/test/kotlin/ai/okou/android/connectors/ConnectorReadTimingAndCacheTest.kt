@@ -584,6 +584,40 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             }
         }
 
+    private fun ConnectorUiState.selectedPolicy(id: String) =
+        selectedAccountContent?.single { it.id == id }?.policy
+
+    private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
+        await { it.connected.data?.get(Target.Builtin("slack")) != null }
+        startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
+        fixture.reauthorizeCalendar()
+    }
+
+    private fun withHeldAccountList(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, release: () -> Unit) -> Unit,
+    ) =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.prepareCalendarRepair(fixture)
+            val captured = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            fixture.onAccountListReply = {
+                captured.signalAndAwait { release.await() }
+            }
+            try {
+                model.checkAuthorization()
+                withTimeout(10.seconds) { captured.await() }
+                fixture.onAccountListReply = null
+                model.setOpen(false)
+                exercise(fixture, model, release::countDown)
+            } finally {
+                fixture.onAccountListReply = null
+                release.countDown()
+            }
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
     private suspend fun ConnectorModel.openCalendarPermissions() {
         setOpen(true, loadBrowse = false)
         select(calendarTarget)
@@ -870,37 +904,6 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertEquals(2, fixture.firewallReads.size)
         }
     }
-
-    private fun ConnectorUiState.selectedPolicy(id: String) =
-        selectedAccountContent?.single { it.id == id }?.policy
-
-    private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
-        await { it.connected.data?.get(Target.Builtin("slack")) != null }
-        startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
-        fixture.reauthorizeCalendar()
-    }
-
-    private fun withHeldAccountList(
-        exercise: suspend (ConnectorApiFixture, ConnectorModel, release: () -> Unit) -> Unit,
-    ) =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            model.prepareCalendarRepair(fixture)
-            val captured = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            fixture.onAccountListReply = {
-                captured.signalAndAwait { release.await() }
-            }
-            try {
-                model.checkAuthorization()
-                withTimeout(10.seconds) { captured.await() }
-                fixture.onAccountListReply = null
-                model.setOpen(false)
-                exercise(fixture, model, release::countDown)
-            } finally {
-                fixture.onAccountListReply = null
-                release.countDown()
-            }
-        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -673,6 +673,44 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun onlyAPostGrantReadStartedAfterTheQueuedChangeCanCoverTheLastFailure() = runTest {
+        for (changeFirst in listOf(true, false)) {
+            withFixture { fixture ->
+                val grant = SuspendGate()
+                val last = SuspendGate()
+                fixture.beforeServiceGrant = { grant.hold() }
+                fixture.readDirectory = {
+                    when (fixture.directoryReads) {
+                        1 -> pendingDirectory()
+                        2,
+                        3 -> throw httpError(429, retryAfter = 0)
+                        4 -> {
+                            last.hold()
+                            throw httpError(429, retryAfter = 0)
+                        }
+                        else -> afterFirstApproval(WireAction.ASK)
+                    }
+                }
+                completeOnExit(grant.release, last.release) {
+                    fixture.activate(cardA, cardB)
+                    fixture.allow(cardA)
+                    fixture.emitDirectoryChange()
+                    assertTrue(last.started.isCompleted)
+                    if (changeFirst) fixture.emitDirectoryChange()
+                    runStep { grant.release.complete(Unit) }
+                    if (!changeFirst) fixture.emitDirectoryChange()
+                }
+                runCurrent()
+
+                assertEquals(5, fixture.directoryReads)
+                assertEquals("B2", fixture.state(cardB).deviceName)
+                assertEquals(changeFirst, fixture.state(cardB).canAllow)
+                assertEquals(!changeFirst, fixture.state(cardB).directoryFailed)
+            }
+        }
+    }
+
+    @Test
     fun supersededDirectoryDenialDoesNotDropAChangeAfterGrant() = runFixture { fixture ->
         val grant = SuspendGate()
         val background = SuspendGate()

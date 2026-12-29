@@ -351,7 +351,12 @@ class RemoteDeviceActionModel(
         val epoch = checkNotNull(activeDirectoryReadEpoch)
         val now = clock.now()
         mutable.update { snapshot ->
-            if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
+            if (epoch < snapshot.lastPublishedEpoch) {
+                // A grant can confirm one device without satisfying a queued directory change.
+                return@update if (directory == null && epoch <= invalidatedThrough) {
+                    snapshot.copy(directoryStatus = DirectoryStatus.Failed)
+                } else snapshot
+            }
             snapshot.copy(
                 devices =
                     when {
@@ -451,7 +456,11 @@ class RemoteDeviceActionModel(
                 lastPublishedEpoch = epoch,
             )
         }
-        if (updated.lastPublishedEpoch == epoch) syncHostPresence(refresh = true)
+        if (updated.lastPublishedEpoch == epoch) {
+            // A full read started after the change also covers it for the background reader.
+            if (epoch > invalidatedThrough) invalidatedThrough = 0L
+            syncHostPresence(refresh = true)
+        }
         return updated.devices.takeIf { updated.directoryStatus != DirectoryStatus.Failed }
     }
 

@@ -450,6 +450,37 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertEquals(1, fixture.grants.size)
     }
 
+    @Test
+    fun oneConfirmedGrantCannotSettleAQueuedChangeForOtherDevices() = runFixture { fixture ->
+        val card = noFollowupRequest()
+        val other = card.copy(deviceId = "other", actionId = "other-action")
+        val device = fixture.directory("Desktop").devices.single()
+        fixture.readDirectory = { directorySnapshot(device, device.copy(id = other.deviceId)) }
+        fixture.activate(card, other)
+        assertTrue(fixture.state(other).canAllow)
+
+        val grant = SuspendGate()
+        val last = SuspendGate()
+        completeOnExit(grant.release, last.release) {
+            fixture.beforeGrant = grant::hold
+            fixture.allow(card)
+            fixture.readDirectory = {
+                if (fixture.directoryReads == 4) last.hold()
+                throw httpError(429, retryAfter = 0)
+            }
+            fixture.emitDirectoryChange()
+            assertTrue(last.started.isCompleted)
+            fixture.emitDirectoryChange()
+            runStep { grant.release.complete(Unit) }
+        }
+        runCurrent()
+
+        assertEquals(4, fixture.directoryReads)
+        assertEquals(Status.Allowed, fixture.status(card))
+        assertTrue(fixture.state(other).directoryFailed)
+        assertFalse(fixture.state(other).canAllow)
+    }
+
     private fun assertAllowedAndSent(fixture: Fixture, request: RemoteDeviceRequest) {
         assertEquals(Status.Allowed, fixture.status(request))
         assertEquals(Followup.Sent, fixture.followup(request))
