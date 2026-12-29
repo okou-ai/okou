@@ -6,6 +6,7 @@ from its installed copy without a token and --wait with Actions read access.
 An unacknowledged dispatch can never check out the candidate commit.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
 ORIGIN = f"https://github.com/{REPO}.git"
-MAX_PREDECESSORS = 2
+MAX_PREDECESSORS = 5
 ACTIONS_BOT_ID = 41898282
 ACTIONS_APP_ID = 15368
 RELEASE_MANIFEST = ".release-please-manifest.json"
@@ -73,6 +74,17 @@ class QueueEntry(NamedTuple):
     @property
     def ref(self):
         return f"refs/heads/gh-readonly-queue/main/pr-{self.number}-{self.base}"
+
+
+class CheckedPR(NamedTuple):
+    entry: QueueEntry
+    tip: str
+    author: str
+    paths_digest: str
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
 
 
 def parse_entry(ref, head, actor):
@@ -397,13 +409,17 @@ def native_chain(entry, main, team, token):
     """Trace the target back to the exact revision running the trusted policy."""
     chain = []
     while entry:
-        if any(previous.number == entry.number for previous, _, _ in chain):
+        if any(item.entry.number == entry.number for item in chain):
             return None
         preceding = bool(chain)
         pr = trusted_pr(entry, team, token, preceding=preceding)
         if not pr or not (paths := native_paths(pr, token, preceding)):
             return None
-        chain.append((entry, pr["head"]["sha"], paths))
+        chain.append(
+            CheckedPR(
+                entry, pr["head"]["sha"], str(pr["user"]["id"]), digest(sorted(paths))
+            )
+        )
         if entry.base == main:
             return chain
         if len(chain) > MAX_PREDECESSORS:
@@ -412,7 +428,63 @@ def native_chain(entry, main, team, token):
     return None
 
 
-def matches_squash(git, entry, tip, paths):
+def encode_queue(chain):
+    # The parent run fixes the first head. Each base fixes the next head.
+    return json.dumps(
+        [
+            {
+                "ref": entry.ref,
+                "actor": entry.actor,
+                "author": author,
+                "tip": tip,
+                "paths": paths,
+            }
+            for entry, tip, author, paths in chain
+        ],
+        separators=(",", ":"),
+    )
+
+
+def worker_chain(parent, main, team, payload):
+    """Treat dispatch inputs as untrusted, even from the Actions bot."""
+    if not isinstance(payload, str) or not 0 < len(payload) <= 4096:
+        return None
+    try:
+        rows = json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_PREDECESSORS + 1:
+        return None
+    head = parent.head
+    chain = []
+    for row in rows:
+        fields = {"ref", "actor", "author", "tip", "paths"}
+        if not isinstance(row, dict) or set(row) != fields:
+            return None
+        if not all(isinstance(value, str) for value in row.values()):
+            return None
+        entry = parse_entry(row["ref"], head, row["actor"])
+        author = row["author"]
+        release = author == str(ACTIONS_BOT_ID)
+        if (
+            not entry
+            or (not chain and entry != parent)
+            or any(item.entry.number == entry.number for item in chain)
+            or entry.actor not in team
+            or entry.actor == str(ACTIONS_BOT_ID)
+            or (release and not chain)
+            or (not release and author not in team)
+            or not re.fullmatch(SHA, row["tip"])
+            or not re.fullmatch(r"[0-9a-f]{64}", row["paths"])
+        ):
+            return None
+        chain.append(CheckedPR(entry, row["tip"], author, row["paths"]))
+        head = entry.base
+    return chain if head == main and encode_queue(chain) == payload else None
+
+
+def matches_squash(git, item, preceding):
+    entry, tip, author, paths_digest = item
     base, head = entry.base, entry.head
     if git("rev-list", "--parents", "-n1", head).split() != [head, base]:
         return False
@@ -429,7 +501,30 @@ def matches_squash(git, entry, tip, paths):
             before,
             after,
         )
-        if set(diff.split("\0")[:-1]) != paths:
+        paths = set(diff.split("\0")[:-1])
+        if not paths or digest(sorted(paths)) != paths_digest:
+            return False
+        if not all(
+            allowed_path(path, native=True, preceding=preceding) for path in paths
+        ):
+            return False
+        # A lowercase diff filter excludes modifications. Release metadata
+        # must already exist on both sides of the squash.
+        if author == str(ACTIONS_BOT_ID) and (
+            not preceding
+            or RELEASE_MANIFEST not in paths
+            or not all(release_metadata(path) for path in paths)
+            or git(
+                "diff-tree",
+                "-r",
+                "--no-commit-id",
+                "--no-renames",
+                "--diff-filter=m",
+                "--name-only",
+                before,
+                after,
+            )
+        ):
             return False
     return git("merge-tree", "--write-tree", base, tip) == git(
         "rev-parse", f"{head}^{{tree}}"
@@ -467,7 +562,7 @@ def verify_squashes(main, chain):
             ).stdout.decode()
 
         refs = {"refs/heads/main": main}
-        for entry, tip, _ in chain:
+        for entry, tip, _, _ in chain:
             refs[entry.ref] = entry.head
             refs[f"refs/pull/{entry.number}/head"] = tip
         git("init", "--bare", "--template=", "-q")
@@ -482,8 +577,8 @@ def verify_squashes(main, chain):
             "origin",
             *refs.values(),
         )
-        for entry, tip, paths in reversed(chain):
-            if not matches_squash(git, entry, tip, paths):
+        for item in reversed(chain):
+            if not matches_squash(git, item, preceding=item != chain[0]):
                 return False
         # Reject stale PR heads, removed queue refs and main advancing mid-proof.
         return set(git("ls-remote", "--refs", "origin", *refs).splitlines()) == {
@@ -491,21 +586,23 @@ def verify_squashes(main, chain):
         }
 
 
-def eligible(event, token):
+def authorized_inputs(event, token):
     entry = queue_entry(event, token)
     if not entry:
-        return False
+        return None
     if token is None:
         directory = Path(__file__).resolve().parent
         team = (directory / "member-ids").read_text().split()
         pin = (directory / "workflow-blob").read_text().strip()
         main = os.environ["GITHUB_SHA"]
-        native = event["inputs"].get("native") in ("true", True)
+        inputs = event["inputs"]
+        native = inputs.get("native") in ("true", True)
     else:
         team = os.environ["IOS_SIMULATOR_TEAM_IDS"].split()
         pin = os.environ["IOS_SIMULATOR_WORKFLOW_BLOB"]
         main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
         native = native_job()
+        inputs = {"parent": os.environ["GITHUB_RUN_ID"], "commit": entry.head}
     if (
         not re.fullmatch(SHA, main)
         or not re.fullmatch(SHA, pin)
@@ -513,24 +610,39 @@ def eligible(event, token):
         or github(f"contents/.github/workflows/ios.yml?ref={entry.head}", token)["sha"]
         != pin
     ):
-        return False
+        return None
     if not native:
-        if entry.base != main:
-            return False
+        if entry.base != main or inputs.get("queue"):
+            return None
         pr = trusted_pr(entry, team, token)
-        return bool(pr and simulator_files(entry, pr, token))
+        return inputs if pr and simulator_files(entry, pr, token) else None
 
-    chain = native_chain(entry, main, team, token)
+    if token is None:
+        chain = worker_chain(entry, main, team, inputs.get("queue"))
+    else:
+        chain = native_chain(entry, main, team, token)
     if not chain:
-        return False
+        return None
     try:
         if not verify_squashes(main, chain):
-            return False
+            return None
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"Could not verify queue trees ({type(exc).__name__})")
-        return False
+        return None
     print(f"Verified {len(chain)} queue entries against main {main}")
-    return True
+    if token is not None:
+        inputs.update(native="true", queue=encode_queue(chain))
+    return inputs
+
+
+def grant_name(child, main, inputs):
+    # Only the acknowledged child can use the exact decision published by
+    # its pinned parent. A dispatch payload alone never authorizes checkout.
+    name = f"ios-simulator-grant-{child}"
+    if inputs.get("native") in ("true", True):
+        binding = digest([main, inputs["parent"], inputs["commit"], inputs["queue"]])
+        name += f"-{binding}"
+    return name
 
 
 def job_for(child, main, token, timeout=4):
@@ -567,22 +679,15 @@ def offer(event, token):
     """Dispatch once. No child is authorized until a separate grant is uploaded."""
     if os.environ.get("IOS_SIMULATOR_RUNNER_ID") != "21" or not token:
         return None
-    if not eligible(event, token):
+    inputs = authorized_inputs(event, token)
+    if not inputs:
         return None
-    group = event["merge_group"]
     main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
     deadline = time.monotonic() + 20
     result = github(
         f"actions/workflows/{WORKER}/dispatches",
         token,
-        post={
-            "ref": "main",
-            "inputs": {
-                "parent": os.environ["GITHUB_RUN_ID"],
-                "commit": group["head_sha"],
-                **({"native": "true"} if native_job() else {}),
-            },
-        },
+        post={"ref": "main", "inputs": inputs},
         timeout=10,
     )
     child = str(result["workflow_run_id"])
@@ -595,7 +700,7 @@ def offer(event, token):
         while (remaining := deadline - time.monotonic()) > 0:
             job = job_for(child, main, token, timeout=min(4, remaining))
             if job and job["status"] == "in_progress" and time.monotonic() < deadline:
-                return child
+                return child, grant_name(child, main, inputs)
             if job and job["status"] == "completed":
                 break
             time.sleep(max(0, min(2, deadline - time.monotonic())))
@@ -613,7 +718,7 @@ def wait_for_grant(event, token):
     child = os.environ["GITHUB_RUN_ID"]
     if not token or not all(re.fullmatch(r"[1-9][0-9]*", n) for n in (parent, child)):
         raise ValueError("Invalid worker context")
-    name = f"ios-simulator-grant-{child}"
+    name = grant_name(child, os.environ["GITHUB_SHA"], event["inputs"])
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         page = github(f"actions/runs/{parent}/artifacts?name={name}", token)
@@ -761,7 +866,7 @@ def main():
         return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     if sys.argv[1:] == ["--guard"]:
-        if not eligible(event, None):
+        if not authorized_inputs(event, None):
             raise SystemExit("Rejected simulator job outside the trusted queue")
         return
     token = os.environ["GH_TOKEN"]
@@ -773,11 +878,15 @@ def main():
         result = f"route={finish(token)}"
     elif len(sys.argv) == 1:
         try:
-            child = offer(event, token)
+            pickup = offer(event, token)
         except READ_ERRORS as exc:
             print(f"Simulator was not authorized ({type(exc).__name__})")
-            child = None
-        result = f"child={child}" if child else "route=hosted"
+            pickup = None
+        if pickup:
+            child, grant = pickup
+            result = f"child={child}\ngrant={grant}"
+        else:
+            result = "route=hosted"
     else:
         raise SystemExit(
             "Usage: select-simulator-runner.py [--guard|--wait|--finish|--destination-failure|--shutdown]"

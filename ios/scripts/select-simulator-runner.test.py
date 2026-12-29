@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Replay the hosted selection and installed guard against the GitHub HTTP boundary."""
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -44,6 +45,7 @@ class SelectionTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.event_file = Path(temp.name) / "event.json"
         self.output = Path(temp.name) / "output"
+        self.proof = None
         self.team = Path(temp.name) / "member-ids"
         self.pin = Path(temp.name) / "workflow-blob"
         self.team.write_text("24 25\n")
@@ -142,6 +144,11 @@ class SelectionTests(unittest.TestCase):
         dispatch = {"parent": "75", "commit": env["GITHUB_SHA"]}
         if env.get("GITHUB_JOB") == "select-native":
             dispatch["native"] = "true"
+            if guard or mode == "--wait":
+                if self.proof is not None:
+                    dispatch["queue"] = self.proof
+            else:
+                self.proof = None
         event = {
             "action": "checks_requested",
             "repository": {"full_name": REPO},
@@ -195,15 +202,17 @@ class SelectionTests(unittest.TestCase):
                 self.assertTrue(request.full_url.startswith(prefix))
                 self.assertTrue(0 < request.timeout <= 10)
                 key = request.full_url.removeprefix(prefix)
+                if key.startswith(GRANT + "-") and key not in self.data:
+                    self.data[key] = {"total_count": 0, "artifacts": []}
                 self.assertIn(key, self.data)
                 self.assertEqual(
                     request.get_method(), "POST" if key in (DISPATCH, CANCEL) else "GET"
                 )
                 if key == DISPATCH:
-                    self.assertEqual(
-                        json.loads(request.data),
-                        {"ref": "main", "inputs": dispatch},
-                    )
+                    body = json.loads(request.data)
+                    if "native" in dispatch:
+                        self.proof = body["inputs"].pop("queue")
+                    self.assertEqual(body, {"ref": "main", "inputs": dispatch})
                 if key == JOBS:
                     advance(lag)
                 headers = dict(request.header_items())
@@ -240,8 +249,18 @@ class SelectionTests(unittest.TestCase):
             self.assertNotIn("read-ci", logs.getvalue())
         return self.output.read_text()
 
+    def accept_native(self):
+        output = self.evaluate()
+        self.assertRegex(
+            output, r"^child=76\ngrant=ios-simulator-grant-76-[0-9a-f]{64}\n$"
+        )
+        name = output.split("grant=")[1].strip()
+        self.grant["name"] = name
+        self.data[f"{PARENT}/artifacts?name={name}"] = self.data[GRANT]
+        self.assertIsNotNone(self.proof)
+
     def test_team_pr_without_reviews_uses_an_idle_mini(self):
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(), "child=76\ngrant=ios-simulator-grant-76\n")
         self.assertEqual(self.requests[-2:], [DISPATCH, JOBS])
         self.assertEqual(self.requests.count(DISPATCH), 1)
         self.assertEqual(self.evaluate(mode="--wait"), "")
@@ -290,7 +309,7 @@ class SelectionTests(unittest.TestCase):
         self.data[MAIN]["object"]["sha"] = self.job["head_sha"] = main
         self.data[WORKER.replace(BASE, main)] = self.data[WORKER]
 
-        for number, change in enumerate(prior_paths, 30):
+        for number, change in enumerate(prior_paths, min(30, 33 - len(prior_paths))):
             self.git("checkout", "-q", "--detach", main)
             files = []
             for path in change if isinstance(change, tuple) else (change,):
@@ -368,11 +387,46 @@ class SelectionTests(unittest.TestCase):
         self.grant["workflow_run"]["head_sha"] = head
         self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
 
+    def assert_unapproved_history_rejected(self):
+        """Offer the real refs and paths even when the selector refused dispatch."""
+        rows = []
+        ref = self.group["head_ref"]
+        while True:
+            number, base = ref.split("-")[-2:]
+            tip = self.git("rev-parse", f"refs/pull/{number}/head")
+            paths = self.git(
+                "diff", "--no-renames", "--name-only", base, ref
+            ).splitlines()
+            rows.append(
+                {
+                    "ref": ref,
+                    "actor": "25",
+                    "author": str(self.data[f"pulls/{number}"]["user"]["id"]),
+                    "tip": tip,
+                    "paths": hashlib.sha256(
+                        json.dumps(sorted(paths), separators=(",", ":")).encode()
+                    ).hexdigest(),
+                }
+            )
+            if base == self.env["IOS_SIMULATOR_MAIN_SHA"]:
+                break
+            ref = self.git(
+                "for-each-ref",
+                "--format=%(refname)",
+                "--points-at",
+                base,
+                "refs/heads/gh-readonly-queue",
+            )
+        self.proof = json.dumps(rows, separators=(",", ":"))
+        with self.assertRaises(SystemExit):
+            self.evaluate(guard=True)
+
     def test_two_verified_predecessors_and_a_paginated_clean_merge(self):
         self.queue("turbo/api.ts", "android/App.kt", size=155)
-        self.assertEqual(self.evaluate(), "child=76\n")
-        self.assertEqual(self.evaluate(guard=True), "")
+        self.accept_native()
         self.assertIn(FILES + "&page=2", self.requests)
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertEqual(len(self.requests), 4)
         self.assertEqual(self.evaluate(mode="--wait"), "")
         self.native_success()
         self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
@@ -392,7 +446,7 @@ class SelectionTests(unittest.TestCase):
                 ".github/actions/web-api-env/action.yml",
             ),
         )
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.accept_native()
         self.assertEqual(self.evaluate(guard=True), "")
         with patch.dict(self.data["pulls/30"]["user"], type="Bot"):
             self.assert_hosted_and_guard_rejected()
@@ -438,7 +492,7 @@ class SelectionTests(unittest.TestCase):
             "desktop/version.txt",
             "turbo/apps/api/package.json",
         )
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.accept_native()
         self.assertEqual(self.evaluate(guard=True), "")
         run = self.data[self.lookup]["workflow_runs"][0]
         check = page["check_runs"][0]
@@ -481,6 +535,7 @@ class SelectionTests(unittest.TestCase):
     def test_release_with_unrelated_source_code_stays_hosted(self):
         self.release_queue(MANIFEST, "turbo/apps/api/src/server.ts")
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
     def test_release_without_a_manifest_update_stays_hosted(self):
         self.release_queue("desktop/version.txt")
@@ -519,7 +574,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_previous_entry_must_be_an_identifiable_team_queue_run(self):
         self.queue("turbo/a")
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.accept_native()
         self.assertEqual(self.evaluate(guard=True), "")
         page = self.data[self.lookup]
         run = page["workflow_runs"][0]
@@ -572,6 +627,7 @@ class SelectionTests(unittest.TestCase):
         self.env["GITHUB_SHA"] = self.group["head_sha"] = head
         self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
     def test_build_controls_are_protected_inside_an_allowed_directory(self):
         self.queue("turbo/Package.swift")
@@ -580,26 +636,113 @@ class SelectionTests(unittest.TestCase):
     def test_a_queue_changing_executable_lint_fixtures_stays_hosted(self):
         self.queue(extra_paths=("ios/Tools/SwiftLint/Tests/new_cases.py",))
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
-    def test_rejects_a_third_predecessor(self):
-        self.queue("turbo/a", "android/b", "turbo/c")
+    def test_five_predecessors_use_four_public_reads_and_one_bound_grant(self):
+        self.queue("turbo/a", "android/b", "turbo/c", "docs/d", "crates/e")
+        self.accept_native()
+        self.assertEqual(len(json.loads(self.proof)), 6)
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertCountEqual(
+            self.requests,
+            [
+                MAIN,
+                PARENT,
+                WORKER.replace(BASE, self.env["IOS_SIMULATOR_MAIN_SHA"]),
+                CONFIG.replace(HEAD, self.group["head_sha"]),
+            ],
+        )
+        self.assertEqual(self.evaluate(mode="--wait"), "")
+        with self.assertRaises(TimeoutError):
+            self.evaluate(mode="--wait", worker_env={"GITHUB_SHA": BASE})
+        # A still valid team ID cannot be substituted after the parent granted pickup.
+        rows = json.loads(self.proof)
+        rows[-1]["author"] = "25"
+        self.proof = json.dumps(rows, separators=(",", ":"))
+        self.assertEqual(self.evaluate(guard=True), "")
+        with self.assertRaises(TimeoutError):
+            self.evaluate(mode="--wait")
+
+    def test_rejects_a_sixth_predecessor(self):
+        self.queue(*(f"turbo/{i}" for i in range(6)))
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
+
+    def test_native_guard_rejects_invalid_or_incomplete_queue_proof(self):
+        self.queue("android/test.kt")
+        self.accept_native()
+        rows = json.loads(self.proof)
+        for payload in (
+            None,
+            "",
+            "bad",
+            "[]",
+            "{}",
+            "0" * 4097,
+            json.dumps(rows[:1], separators=(",", ":")),
+            json.dumps(rows * 4, separators=(",", ":")),
+        ):
+            with self.subTest(payload=payload), self.assertRaises(SystemExit):
+                self.proof = payload
+                self.evaluate(guard=True)
+        for index, change in (
+            (0, {"actor": "24"}),
+            (0, {"author": str(selector.ACTIONS_BOT_ID)}),
+            (0, {"tip": "-bad-option"}),
+            (0, {"tip": self.env["IOS_SIMULATOR_MAIN_SHA"]}),
+            (0, {"paths": "0" * 64}),
+            (0, {"extra": "unknown"}),
+            (1, {"actor": "77"}),
+            (1, {"author": "77"}),
+            (1, {"tip": 42}),
+            (1, {"ref": rows[0]["ref"]}),
+            (1, {"ref": "refs/heads/main"}),
+        ):
+            with (
+                self.subTest(change=change),
+                patch.dict(rows[index], change),
+                self.assertRaises(SystemExit),
+            ):
+                self.proof = json.dumps(rows, separators=(",", ":"))
+                self.evaluate(guard=True)
+
+    def test_native_guard_rechecks_refs_after_linux_approval(self):
+        self.queue("turbo/a")
+        self.accept_native()
+        self.assertEqual(self.evaluate(guard=True), "")
+        prior = json.loads(self.proof)[1]
+        for ref in (
+            "refs/heads/main",
+            "refs/pull/33/head",
+            self.group["head_ref"],
+            prior["ref"],
+            "refs/pull/30/head",
+        ):
+            with self.subTest(ref=ref):
+                original = self.git("rev-parse", ref)
+                self.git("update-ref", ref, self.git("rev-parse", "main^"))
+                with self.assertRaises(SystemExit):
+                    self.evaluate(guard=True)
+                self.git("update-ref", ref, original)
 
     def test_rejects_an_ios_predecessor(self):
         self.queue("ios/Extra.swift")
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
     def test_rejects_different_contents_even_with_the_expected_paths(self):
         self.queue("android/b", tamper=True)
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
     def test_rejects_a_conflicted_merge_even_if_the_queue_resolved_it(self):
         self.queue(conflict=True)
         self.assert_hosted_and_guard_rejected()
+        self.assert_unapproved_history_rejected()
 
     def test_native_dispatch_guard_and_recovery_use_the_same_grant(self):
         self.queue()
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.accept_native()
         self.assertEqual(self.evaluate(guard=True), "")
         self.assertEqual(self.evaluate(mode="--wait"), "")
         self.job.update(status="queued", runner_id=None)
@@ -617,7 +760,7 @@ class SelectionTests(unittest.TestCase):
         self.pr["changed_files"] = 2
         self.commit["files"].append(renamed)
         self.data[FILES].append(renamed)
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(), "child=76\ngrant=ios-simulator-grant-76\n")
         self.assertEqual(self.evaluate(guard=True), "")
         for field in ("filename", "previous_filename"):
             for path in (
@@ -738,7 +881,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_author_can_trigger_their_own_queue_run(self):
         self.env["GITHUB_ACTOR_ID"] = str(self.pr["user"]["id"])
-        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(), "child=76\ngrant=ios-simulator-grant-76\n")
         self.assertEqual(self.evaluate(guard=True), "")
 
     def test_a_writer_outside_the_team_cannot_use_the_mini(self):
@@ -773,7 +916,9 @@ class SelectionTests(unittest.TestCase):
                 self.subTest(reviews=reviews),
                 patch.dict(self.data, {REVIEWS: reviews}),
             ):
-                self.assertEqual(self.evaluate(), "child=76\n")
+                self.assertEqual(
+                    self.evaluate(), "child=76\ngrant=ios-simulator-grant-76\n"
+                )
                 self.assertEqual(self.evaluate(guard=True), "")
 
     def test_changed_tree_tip_or_workflow_is_ineligible(self):
@@ -1348,6 +1493,9 @@ class WorkflowTests(unittest.TestCase):
         worker = self.jobs(selector.WORKER)["build-test-mini"]
         self.assertEqual(hosted["runs-on"], "xcode-27")
         self.assertEqual(controller["runs-on"], "ubuntu-latest")
+        self.assertEqual(
+            controller["steps"][2]["with"]["name"], "${{ steps.offer.outputs.grant }}"
+        )
         self.assertEqual(controller["steps"][0]["with"]["ref"], "refs/heads/main")
         self.assertIn("github.run_attempt == 1", controller["if"])
         self.assertEqual(
