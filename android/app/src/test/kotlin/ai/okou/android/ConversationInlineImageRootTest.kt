@@ -141,8 +141,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val fixture = installInlineImage(configure = { invalidReadyThumbnail = true })
         openFallbackViewer(fixture.readyAlt) {
             val frame = node(noThumbnailImage(fixture.readyAlt)).bounds()
-            assertEquals(200.dp, frame.width)
-            assertEquals(180.dp, frame.height)
+            assertEquals(480.dp, frame.width)
+            assertEquals(270.dp, frame.height)
             // The frame shows the picture glyph alone; its state and action are for TalkBack.
             unmergedTag("inline_image_placeholder").assertIsDisplayed()
             unmergedText("View original").assertDoesNotExist()
@@ -185,8 +185,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val image = hasContentDescription(fixture.readyAlt)
         waitAny(loadedImage(fixture.readyAlt))
         val frame = node(image).bounds()
-        assertEquals(200.dp, frame.width)
-        assertEquals(180.dp, frame.height)
+        assertEquals(480.dp, frame.width)
+        assertEquals(270.dp, frame.height)
         assertEquals(listOf(fixture.readyReference), fixture.references.toList())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
@@ -239,8 +239,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         pager.performTouchInput { swipeLeft() }
         awaitImage("Table chart")
         compose.pressBackAndExpect { waitExists(first and isFocused()) }
-        val card = hasContentDescription("Preview List chart") and hasClickAction()
-        node(card).scrollAndClick()
+        val label = hasText("List chart", substring = true)
+        node(label).performScrollTo().performFirstLinkClick()
         awaitImage("List chart")
         val actions =
             node(viewerImage("List chart"))
@@ -252,7 +252,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val previousAction = actions.single { it.label == "Previous image" }
         onIdle { assertTrue(previousAction.action()) }
         awaitImage("First chart")
-        compose.pressBackAndExpect { waitExists(card and isFocused()) }
+        val link = keyDefined(SemanticsProperties.LinkTestMarker) and hasAnyAncestor(label)
+        compose.pressBackAndExpect { waitExists(link and isFocused(), useUnmergedTree = true) }
         val last = hasContentDescription("Table chart") and hasClickAction()
         node(last).scrollAndClick()
         awaitImage("Table chart")
@@ -369,7 +370,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    // At phone width the table's image column stays narrower than the 200dp standalone tile, so
+    // At phone width the table's image column stays narrower than the standalone gallery, so
     // the two placements request different thumbnail sizes.
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun differentExternalThumbnailSizesReuseTheSamePersistentBytes() {
@@ -453,10 +454,14 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
                 "![Duplicate](<https://app.okou.ai/artifacts/$readyReference>)\n\n" +
                 "![$deniedAlt](/artifacts/$deniedReference)"
         }
-        assertUnavailableStatic(fixture.deniedAlt, any = true)
+        awaitMatch(hasContentDescription(fixture.deniedAlt) and isNotSelected()).performClick()
+        assertUnavailableStatic(fixture.deniedAlt)
         val ready = hasContentDescription(fixture.readyAlt)
-        node(ready).performScrollTo()
-        waitAny(ready and noImageState)
+        node(ready and isNotSelected()).performClick()
+        waitExists(
+            loadedImage(fixture.readyAlt) and
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected),
+        )
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         val expected = setOf(fixture.readyReference, fixture.deniedReference)
         assertEquals(expected, fixture.references.toSet())

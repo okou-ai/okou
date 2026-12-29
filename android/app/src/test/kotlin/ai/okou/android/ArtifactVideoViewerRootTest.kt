@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import java.io.File
@@ -69,10 +70,13 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> null
             }
         }
-        awaitPosterlessVideos(2)
+        awaitPosterlessVideo("Clip without poster")
+        node(hasContentDescription("External demo") and isNotSelected()).performClick()
+        awaitPosterlessVideo("External demo")
         unmergedText("No thumbnail").assertDoesNotExist()
         assertEquals(0, videoDownloads.get())
-        desc("Clip without poster").performClick()
+        node(hasContentDescription("Clip without poster") and isNotSelected()).performClick()
+        awaitPosterlessVideo("Clip without poster").performClick()
         val firstPlayer = awaitPlaying(players)
         assertEquals(privateVideoUrl, firstPlayer.currentUriString)
         swipePager(left = true, awaitReleased = firstPlayer)
@@ -115,10 +119,12 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
-        awaitPosterlessVideos(1)
+        awaitPosterlessVideo("Doc walkthrough")
+        awaitMatch(hasContentDescription("second-doc.mp4") and isNotSelected()).performClick()
         waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
-        desc("second-doc.mp4").assertIsDisplayed()
-        desc("Doc walkthrough").performClick()
+        node(hasContentDescription("second-doc.mp4") and isSelected()).assertIsDisplayed()
+        node(hasContentDescription("Doc walkthrough") and isNotSelected()).performClick()
+        awaitPosterlessVideo("Doc walkthrough").performClick()
         assertEquals(docVideoUrl, awaitPlaying(players).currentUriString)
         swipePager(left = true)
         waitExists(hasContentDescription("second-doc.mp4"))
@@ -128,7 +134,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun videoArtifactLinkCardOpensPausedUntilPlayIsTapped() {
+    fun videoArtifactLinkOpensPausedUntilPlayIsTapped() {
         val players = registerPlayers()
         val ref = "cardvid001.mp4"
         val videoUrl = serverUrl("/artifact-bytes/card-video.mp4")
@@ -137,7 +143,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 referenceJson(videoUrl, "launch-demo.mp4", "card-vid-1")
             else null
         }
-        awaitMatch(hasContentDescription("Preview Launch demo")).performClick()
+        awaitMatch(hasText("Launch demo")).performFirstLinkClick()
         waitExists(hasContentDescription("Play"))
         assertNull(players.current)
         desc("Play").performClick()
@@ -166,9 +172,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> null
             }
         }
-        // The clip and the chart, neither of which has a thumbnail of its own.
-        awaitPosterlessVideos(2)
-        desc("First clip").performClick()
+        awaitPosterlessVideo("First clip").performClick()
         val firstPlayer = awaitPlaying(players)
         clickThrough(tag("artifact_media_speed"), text("1.25x"))
         desc("Mute").performClick()
@@ -583,10 +587,18 @@ private fun ArtifactCatalogRootTestFixture.swipePager(
 }
 
 /** A video without a poster shows the video glyph; the play mark lies over a picture only. */
-private fun ArtifactCatalogRootTestFixture.awaitPosterlessVideos(count: Int) =
-    compose.waitUntil(10_000) {
-        nodeCount(hasTestTag("inline_image_placeholder"), useUnmergedTree = true) == count
-    }
+private fun ArtifactCatalogRootTestFixture.awaitPosterlessVideo(
+    label: String,
+): SemanticsNodeInteraction {
+    val frame =
+        hasContentDescription(label) and
+            SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+    waitExists(
+        hasTestTag("inline_image_placeholder") and hasAnyAncestor(frame),
+        useUnmergedTree = true,
+    )
+    return awaitMatch(frame and hasClickAction())
+}
 
 private fun ArtifactCatalogRootTestFixture.assertPausedAt(
     players: FakeMediaPlayerRegistry,

@@ -457,20 +457,20 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 install()
                 installInlineHistory()
                 app.fixture.historyReply +=
-                    "\n\n- [${checklist.title}](/artifacts/checklist1.md)\n- [${image.title}](/artifacts/thumbnail1.png)"
+                    "\n\n- [${checklist.title}](/artifacts/checklist1.md)\n\n[${image.title}](/artifacts/thumbnail1.png)"
             }
         startChat(fixture, fixture.checklist.title)
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val summary = node(hasText(fixture.summary.title) and button)
         val checklist = node(hasText(fixture.checklist.title) and button)
-        val picture = hasContentDescription("Preview ${fixture.image.title}") and button
+        val picture = hasText(fixture.image.title)
         val image = node(picture)
         val intro = text("The release summary is ready.")
         val summaryBounds = summary.assertHeightIsAtLeast(60.dp).bounds()
         val checklistBounds = checklist.bounds()
         assertEquals(12.dp, summaryBounds.top - intro.bounds().bottom)
         assertEquals(8.dp, checklistBounds.top - summaryBounds.bottom)
-        assertEquals(8.dp, image.bounds().top - checklistBounds.bottom)
+        assertEquals(12.dp, image.bounds().top - checklistBounds.bottom)
         // A card reads its own reference for its size and picture, never the catalog.
         assertTrue(fixture.catalogScopes.isEmpty())
         summary.focus().assertIsFocused().press(Key.Enter)
@@ -480,8 +480,10 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(fixture.catalogScopes.isEmpty())
         clickBackAndExpect { waitExists(picture) }
         summary.assertIsFocused()
-        image.clickAndExpect { waitTag("artifact_image_toolbar") }
-        clickBackAndExpect { waitExists(picture and isFocused()) }
+        image.performFirstLinkClick()
+        waitTag("artifact_image_toolbar")
+        val link = keyDefined(SemanticsProperties.LinkTestMarker) and hasAnyAncestor(picture)
+        clickBackAndExpect { waitExists(link and isFocused(), useUnmergedTree = true) }
         assertTrue(fixture.catalogScopes.isEmpty())
     }
 
