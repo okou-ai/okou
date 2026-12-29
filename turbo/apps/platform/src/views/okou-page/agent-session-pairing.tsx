@@ -1,7 +1,7 @@
 import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Link2, RotateCw } from "lucide-react";
+import { Bot, Link2, PanelRightOpen, RotateCw } from "lucide-react";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
@@ -14,16 +14,24 @@ import {
   DialogBody,
   DialogFooter,
   Input,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@okouai/ui";
+import { AgentIcon, Status } from "./remote-agent.tsx";
+import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   type PairDialog,
+  type Host,
+  catalogRows,
   catalogPairDialog$,
   catalogComputers$,
+  openCatalogSession$,
   catalogLease$,
   pairCatalog$,
   closePairing$,
@@ -33,102 +41,165 @@ import {
 
 export function AgentSessionMenu({
   device,
+  offline,
 }: {
   readonly device: RemoteDirectoryDevice;
+  readonly offline: boolean;
+}) {
+  const { t } = useTranslation();
+  const computers = useGet(catalogComputers$);
+  const hosts = computers?.filter((host) => {
+    return device.connections.some((connection) => {
+      return connection.id === host.id;
+    });
+  });
+  if (!hosts?.length || device.sharedWithMe) {
+    return null;
+  }
+  const title = t(($) => {
+    return $.localAgent.home.title;
+  });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            className="@xl:col-start-2"
+            aria-label={`${title} · ${device.displayName}`}
+            showTooltip
+            highlightWhenOpen
+          />
+        }
+      >
+        <Bot aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="ph-no-capture w-72 max-w-[var(--available-width)]"
+      >
+        {hosts.map((host) => {
+          return (
+            <AgentSessionGroup
+              key={host.id}
+              computer={host}
+              label={hosts.length > 1 ? host.name : title}
+              offline={offline}
+            />
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AgentSessionGroup({
+  computer,
+  label,
+  offline,
+}: {
+  readonly computer: Host;
+  readonly label: string;
+  readonly offline: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const computers = useGet(catalogComputers$);
   const lease = useLoadableState(catalogLease$);
   const [, pair] = useLoadableSet(pairCatalog$);
   const [, retry] = useLoadableSet(retryCatalog$);
-  if (!computers || device.sharedWithMe) {
-    return null;
-  }
+  const open = useSet(openCatalogSession$);
+  const panel = useSet(openThreadRemote$);
+  const { id } = computer;
+  const reading =
+    lease === "hasError" && computer.reading !== "unpaired"
+      ? "disconnected"
+      : computer.reading;
+  const sessions = reading === "disconnected" ? [] : catalogRows(computer);
   return (
-    <>
-      {device.connections.map((connection) => {
-        const computer = computers.find((item) => {
-          return item.id === connection.id;
-        });
-        if (!computer) {
-          return null;
-        }
-        const { id, name } = computer;
-        const reading =
-          lease === "hasError" && computer.reading !== "unpaired"
-            ? "disconnected"
-            : computer.reading;
+    <DropdownMenuGroup>
+      <DropdownMenuLabel className="truncate">{label}</DropdownMenuLabel>
+      {sessions.map((session) => {
         return (
-          <DropdownMenuGroup key={id} className="ph-no-capture">
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>
-              {t(($) => {
-                return $.localAgent.home.title;
-              })}
-              {device.connections.length > 1 && (
-                <span className="ml-1 truncate">· {name}</span>
-              )}
-            </DropdownMenuLabel>
-            {reading === "subscribing" && (
-              <DropdownMenuItem disabled>
-                {t(($) => {
-                  return $.localAgent.home.syncing;
-                })}
-              </DropdownMenuItem>
-            )}
-            {(reading === "disconnected" ||
-              reading === "offline" ||
-              reading === "verify") && (
-              <DropdownMenuItem
-                onClick={() => {
-                  detach(
-                    retry(id, reading === "verify", signal),
-                    Reason.DomCallback,
-                  );
-                }}
-              >
-                <RotateCw />
-                {reading === "verify"
-                  ? t(($) => {
-                      return $.localAgent.home.verify;
-                    })
-                  : t(($) => {
-                      return $.localAgent.home.retry;
-                    })}
-                {reading !== "verify" && (
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    {reading === "offline"
-                      ? t(($) => {
-                          return $.localAgent.home.offline;
-                        })
-                      : t(($) => {
-                          return $.localAgent.home.failed;
-                        })}
-                  </span>
-                )}
-              </DropdownMenuItem>
-            )}
-            {reading !== "subscribing" && reading !== "verify" && (
-              <DropdownMenuItem
-                onClick={() => {
-                  detach(pair(id, signal), Reason.DomCallback);
-                }}
-              >
-                <Link2 />
-                {reading === "unpaired"
-                  ? t(($) => {
-                      return $.localAgent.home.pair;
-                    })
-                  : t(($) => {
-                      return $.localAgent.home.manage;
-                    })}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
+          <DropdownMenuItem
+            key={session.instanceId}
+            disabled={session.renewing}
+            onClick={() => {
+              open(session);
+            }}
+          >
+            <AgentIcon agent={session.agent} />
+            <span className="flex-1 truncate">{session.name}</span>
+            <Status session={session} />
+          </DropdownMenuItem>
         );
       })}
-    </>
+      {sessions.length > 0 && <DropdownMenuSeparator />}
+      {!sessions.length && !offline && reading !== "offline" && (
+        <DropdownMenuItem
+          onClick={() => {
+            panel(undefined, { type: "agent", connectionId: id });
+          }}
+        >
+          <PanelRightOpen />
+          {t(($) => {
+            return $.chat.sidebar.openInSidePanel;
+          })}
+        </DropdownMenuItem>
+      )}
+      {reading === "subscribing" && (
+        <DropdownMenuItem disabled>
+          {t(($) => {
+            return $.localAgent.home.syncing;
+          })}
+        </DropdownMenuItem>
+      )}
+      {(reading === "disconnected" ||
+        reading === "offline" ||
+        reading === "verify") && (
+        <DropdownMenuItem
+          onClick={() => {
+            detach(retry(id, reading === "verify", signal), Reason.DomCallback);
+          }}
+        >
+          <RotateCw />
+          {reading === "verify"
+            ? t(($) => {
+                return $.localAgent.home.verify;
+              })
+            : t(($) => {
+                return $.localAgent.home.retry;
+              })}
+          {reading !== "verify" && (
+            <span className="ml-auto text-xs text-muted-foreground">
+              {reading === "offline"
+                ? t(($) => {
+                    return $.localAgent.home.offline;
+                  })
+                : t(($) => {
+                    return $.localAgent.home.failed;
+                  })}
+            </span>
+          )}
+        </DropdownMenuItem>
+      )}
+      {reading !== "subscribing" && reading !== "verify" && (
+        <DropdownMenuItem
+          onClick={() => {
+            detach(pair(id, signal), Reason.DomCallback);
+          }}
+        >
+          <Link2 />
+          {reading === "unpaired"
+            ? t(($) => {
+                return $.localAgent.home.pair;
+              })
+            : t(($) => {
+                return $.localAgent.home.manage;
+              })}
+        </DropdownMenuItem>
+      )}
+    </DropdownMenuGroup>
   );
 }
 

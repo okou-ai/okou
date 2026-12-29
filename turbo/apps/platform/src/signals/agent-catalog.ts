@@ -32,7 +32,7 @@ import {
   searchParams$,
 } from "./route.ts";
 
-type Host = {
+export type Host = {
   id: string;
   name: string;
   reading: Reading | "unpaired" | "verify";
@@ -236,23 +236,25 @@ export const catalogComputers$ = computed((get) => {
   return undefined;
 });
 
+export function catalogRows(h: Host) {
+  const sessions = visibleRows(h) ?? [];
+  return sessions.map((s) => {
+    return {
+      ...s,
+      host: h.id,
+      computer: h.name,
+      key: h.id + "/" + s.instanceId,
+      renewing: typeof h.reading !== "object",
+    };
+  });
+}
+
 export const homeCatalog$ = computed(async (get) => {
   const hosts = get(catalogComputers$);
   if (!hosts) {
     return;
   }
-  const rows = hosts.flatMap((h) => {
-    const sessions = visibleRows(h) ?? [];
-    return sessions.map((s) => {
-      return {
-        ...s,
-        host: h.id,
-        computer: h.name,
-        key: h.id + "/" + s.instanceId,
-        renewing: typeof h.reading !== "object",
-      };
-    });
-  });
+  const rows = hosts.flatMap(catalogRows);
   if (!rows.length) {
     return;
   }

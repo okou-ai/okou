@@ -703,7 +703,6 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           className="min-w-48 max-w-[var(--available-width)]"
         >
           {history}
-          <AgentSessionMenu device={device} />
           {hasActions && <DropdownMenuSeparator />}
           {!device.services && (
             <DevicePermissions
@@ -1455,10 +1454,20 @@ function ComputerRowActions({
         // name's 52px column: the 40px tile plus its 12px gap.
         <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 pointer-coarse:mt-0 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 pointer-coarse:[&_:is(button,a)]:size-11 pointer-coarse:[&_:is(button,a)]:before:inset-0">
           <DeviceChatButton device={device} />
-          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:pointer-coarse:w-23 @xl:grid-cols-2 @xl:empty:grid">
-            {paired && !offline && (
-              <NodeActions device={device} connection={paired} time={row.time}>
+          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-26 @xl:pointer-coarse:w-35 @xl:grid-cols-3 @xl:empty:grid">
+            {paired && (
+              <NodeActions
+                device={device}
+                connection={paired}
+                time={row.time}
+                agentSessions={
+                  <AgentSessionMenu device={device} offline={offline} />
+                }
+              >
                 {(tab, Icon, label) => {
+                  if (offline) {
+                    return null;
+                  }
                   return (
                     <TooltipProvider key={tab} delay={200}>
                       <Tooltip>
@@ -1473,7 +1482,7 @@ function ComputerRowActions({
                                 size: "icon-sm",
                                 className:
                                   tab === "desktop"
-                                    ? "@xl:col-start-2"
+                                    ? "@xl:col-start-3"
                                     : "@xl:col-start-1",
                               })}
                             >

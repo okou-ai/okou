@@ -2012,7 +2012,7 @@ function catalogRelay(...connections: string[]) {
       const prefix = "okou-agent-catalog/v1/" + connectionId + "/";
       return {
         async pair(name: string) {
-          click(await findFastControl("button", "More options for " + name));
+          click(await findFastControl("button", "Agent sessions · " + name));
           click(await findFastControl("menuitem", "Pair browser"));
           const dialog = await screen.findByRole("dialog", {
             name: "Pair browser · " + name,
@@ -2104,7 +2104,7 @@ function catalogRelay(...connections: string[]) {
   };
 }
 
-async function pairingPage(two = false) {
+async function pairingPage(two = false, homeEnabled = true) {
   const id = crypto.randomUUID();
   const other = two ? crypto.randomUUID() : undefined;
   const relay = catalogRelay(id, ...(other ? [other] : []));
@@ -2117,7 +2117,7 @@ async function pairingPage(two = false) {
     auth: { user, session: { id: "first", token: "first" } },
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: homeEnabled },
   });
   return {
     relay,
@@ -2127,6 +2127,41 @@ async function pairingPage(two = false) {
     desk: other ? relay.computer(other) : undefined,
   };
 }
+
+test("an unpaired browser can open the Agent panel from Devices", async () => {
+  await pairingPage();
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  click(await findFastControl("menuitem", "Open in side panel"));
+  await expect(findFastControl("tab", /Agent.*one/)).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("the device menu opens the selected Agent instance with the Home list off", async () => {
+  const { peer } = await pairingPage(false, false);
+  await peer.pair("Build Mac");
+  const viewer = await peer.subscribe();
+  const instanceId = crypto.randomUUID();
+  await viewer.update(1, {
+    kind: "snapshot",
+    sessions: [
+      {
+        instanceId,
+        agent: "claude",
+        folderLabel: "docs",
+        name: "two",
+        state: "blocked",
+      },
+    ],
+  });
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  click(await findFastControl("menuitem", /two.*Needs input/));
+  await findFastControl("tab", /Agent.*two/);
+  expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
+    instanceId,
+  );
+});
 
 test("a renewed login by the same workspace member keeps this browser paired", async () => {
   const { peer, relay, user } = await pairingPage();
@@ -2163,12 +2198,12 @@ test("Retrying a computer leaves the other computer's live pairing controls usab
   const second = await desk!.subscribe();
   await second.update(1, { kind: "snapshot", sessions: [] });
   peer.offline();
-  click(await findFastControl("button", "More options for Build Mac"));
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
   const first = await peer.subscribe(
     await findFastControl("menuitem", /Retry.*Offline/),
   );
   await first.update(1, { kind: "snapshot", sessions: [] });
-  click(await findFastControl("button", "More options for Desk"));
+  click(await findFastControl("button", "Agent sessions · Desk"));
   const manage = await findFastControl("menuitem", "Manage pairing");
   expect(manage).toBeEnabled();
 });
@@ -2176,7 +2211,7 @@ test("Retrying a computer leaves the other computer's live pairing controls usab
 test("the pairing dialog shows an invalid key only on the computer where it was entered", async () => {
   await pairingPage(true);
   async function open(name: string) {
-    click(await findFastControl("button", "More options for " + name));
+    click(await findFastControl("button", "Agent sessions · " + name));
     click(await findFastControl("menuitem", "Pair browser"));
     return await screen.findByRole("dialog", {
       name: "Pair browser · " + name,
@@ -2251,12 +2286,12 @@ test("Devices can retry a failed subscription renewal without pairing again", as
   const { relay, peer } = await pairingPage();
   await peer.pair("Build Mac");
   relay.failRenewal();
-  click(await findFastControl("button", "More options for Build Mac"));
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
   const retry = await findFastControl("menuitem", /Retry.*Not synced/);
   await relay.retry(retry);
   const viewer = await peer.subscribe();
   await viewer.update(1, { kind: "snapshot", sessions: [] });
-  click(await findFastControl("button", "More options for Build Mac"));
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
   await findFastControl("menuitem", "Manage pairing");
   expect(queryFastControl("menuitem", /Retry/)).toBeNull();
 });
@@ -2282,7 +2317,7 @@ test("partial admission preserves the other browser pairing", async () => {
   });
   await findFastControl("button", /one.*Working/);
   click(await findFastControl("link", "Devices"));
-  click(await findFastControl("button", "More options for Desk"));
+  click(await findFastControl("button", "Agent sessions · Desk"));
   const manage = await findFastControl("menuitem", "Manage pairing");
   expect(manage).toBeEnabled();
 });
@@ -2302,7 +2337,7 @@ test("Devices manages pairing and a single computer never gets a separate home s
   });
   await peer.pair("Build Mac");
   peer.offline();
-  click(await findFastControl("button", "More options for Build Mac"));
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
   await findFastControl("menuitem", /Retry.*Offline/);
   click(await findFastControl("menuitem", "Manage pairing"));
   const pairing = await screen.findByRole("dialog", {
@@ -2484,6 +2519,7 @@ test("Agent deep links stay on the dashboard without host capability", async () 
     "true",
   );
   expect(queryFastControl("tab", "Agent")).toBeNull();
+  expect(queryFastControl("button", /Agent sessions/)).toBeNull();
   expect(requests).toStrictEqual([]);
 });
 
