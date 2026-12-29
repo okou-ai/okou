@@ -139,9 +139,13 @@ function commandWAction(input, contents, origin) {
     input.key.toLowerCase() !== "w"
   )
     return null;
+  const action = chatCloseAction(contents, origin);
+  return action && input.isAutoRepeat ? "ignore" : action;
+}
+
+function chatCloseAction(contents, origin) {
   const url = contents.getURL();
   if (!internal(url, origin)) return null;
-  if (input.isAutoRepeat) return "ignore";
   return new URL(url).pathname === "/" ? "close" : "home";
 }
 
@@ -235,28 +239,8 @@ function computerRequest(action, connectionId, sessionId) {
   return { action };
 }
 
-function settingsMenuItem(click) {
-  return { label: "Settings…", accelerator: "Command+,", click };
-}
-
-function refreshMenuItem(contents, origin, BrowserWindow) {
-  return {
-    label: "Refresh Okou",
-    accelerator: "Command+R",
-    click: () => {
-      if (
-        BrowserWindow.getAllWindows().length === 1 &&
-        internal(contents.getURL(), origin)
-      ) {
-        contents.reload();
-      }
-    },
-  };
-}
-
 module.exports = {
-  settingsMenuItem,
-  refreshMenuItem,
+  chatCloseAction,
   configureNavigation,
   computerRequest,
   canOpenExternal,

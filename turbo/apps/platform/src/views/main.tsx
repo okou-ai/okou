@@ -18,6 +18,7 @@ import { createChatKeyboardScrollRoot } from "../signals/chat-page/chat-keyboard
 import { createSidebarChatThreadLayoutRef } from "../signals/chat-page/chat-list-layout.ts";
 import { createChatListNavigation } from "../signals/chat-page/chat-list-navigation.ts";
 import { createSidebarChatThreadItemSignalsRegistry } from "../signals/chat-page/sidebar-chat-thread-item.ts";
+import { desktopMenuChatList$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
 import { pageSignal$ } from "../signals/page-signal.ts";
 import {
   installVoiceQuotaPlans$,
@@ -86,6 +87,15 @@ export const setupRouter = (
   store.set(installVoiceQuotaPlans$, () => {
     return store.set(openVoiceQuotaPlans$, store.get(pageSignal$));
   });
+  const menu = window.okouDesktop?.applicationMenu;
+  if (menu) {
+    const update = () => {
+      menu.setChatList(store.get(desktopMenuChatList$));
+    };
+    const stop = store.watch(desktopMenuChatList$, update);
+    signal.addEventListener("abort", stop, { once: true });
+    update();
+  }
   setupViewportPinchPrevention(signal);
   // Pinned previews belong to this shell even if their source page leaves.
   signal.addEventListener(

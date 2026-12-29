@@ -1,4 +1,7 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
+import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
+import { onDomEventFn } from "../utils.ts";
+import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
@@ -18,6 +21,13 @@ import {
   shouldHandleShortcutPress,
   toggleSidebarOff$,
 } from "./nav.ts";
+
+export const desktopMenuChatList$ = computed((get) => {
+  if (!get(desktopChatList$)) {
+    return null;
+  }
+  return get(storedChatListHidden$) ? "hidden" : "shown";
+});
 
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
@@ -40,6 +50,47 @@ export const setupChatListShortcut$ = command(
 
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
+    const actions = {
+      newChat: () => {
+        if (get(mobileChatViewport$)) {
+          set(navigateToNewChat$, signal);
+          return;
+        }
+        const { active, destination } = get(chatRailNavigation$);
+        if (active) {
+          set(showChatThreadInbox$);
+        }
+        set(detachedNavigateTo$, destination.pathname, destination.options);
+      },
+      copyLink: async () => {
+        await writeToClipboard(window.location.href);
+      },
+      searchWorkspace: () => {
+        set(openThreeColumnSearchDialog$);
+      },
+      showShortcuts: () => {
+        set(setChatShortcutHelpOpen$, true);
+      },
+      toggleChatList: () => {
+        if (get(desktopChatList$)) {
+          set(toggleSidebarOff$, signal);
+        }
+      },
+    };
+    const unsubscribe = window.okouDesktop?.applicationMenu?.subscribe(
+      onDomEventFn((action: DesktopMenuCommand) => {
+        if (
+          !signal.aborted &&
+          !document.querySelector('[role="dialog"]') &&
+          !document.activeElement?.closest("[data-browser-session-cdp-viewer]")
+        ) {
+          return actions[action]();
+        }
+      }),
+    );
+    if (unsubscribe) {
+      signal.addEventListener("abort", unsubscribe, { once: true });
+    }
     setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
@@ -56,36 +107,20 @@ export const setupGlobalKeyboardShortcuts$ = command(
         [GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding]: {
           allowInEditableTarget: true,
           shouldHandle: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled,
-          run: async () => {
-            await writeToClipboard(window.location.href);
-          },
+          run: actions.copyLink,
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
-          run: () => {
-            if (get(mobileChatViewport$)) {
-              set(navigateToNewChat$, signal);
-              return;
-            }
-            const { active, destination } = get(chatRailNavigation$);
-            if (active) {
-              set(showChatThreadInbox$);
-            }
-            set(detachedNavigateTo$, destination.pathname, destination.options);
-          },
+          run: actions.newChat,
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding]: {
           allowInEditableTarget: true,
           shouldHandle: shouldHandleShortcutPress,
-          run: () => {
-            set(openThreeColumnSearchDialog$);
-          },
+          run: actions.searchWorkspace,
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding]: {
-          run: () => {
-            set(setChatShortcutHelpOpen$, true);
-          },
+          run: actions.showShortcuts,
         },
       },
       signal,

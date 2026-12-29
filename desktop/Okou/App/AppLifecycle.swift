@@ -542,6 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationDidBecomeActive(_ notification: Notification) {
     DesktopTelemetry.hangs?.setActive(true)
     guard model != nil, !terminating else { return }
+    model.chat.nativeDidActivate()
     Task {
       await model.refreshPermissions()
       await model.checkCompatibility()

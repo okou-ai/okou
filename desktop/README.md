@@ -14,6 +14,10 @@ its native Status page and opens the configured Web app in the default browser.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
+The File menu follows the same rule. The chat and native windows share one
+Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
+in chat quits just the chat window. Use **Quit Okou** in the status menu to
+stop the host as well.
 
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
