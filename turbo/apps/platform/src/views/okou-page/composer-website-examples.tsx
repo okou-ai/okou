@@ -6,7 +6,10 @@ import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
-import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  WEBSITE_CARD_PREVIEW_SIZE,
+  websitePreview,
+} from "./composer-template-catalog.ts";
 import {
   buildAllHolidayWebsites,
   type HolidayWebsiteEntry,
@@ -317,10 +320,10 @@ function WebsiteExampleCard({
   const lifetime = useViewSignal();
   if (match.kind === "holiday") {
     const { site, referencePrompt } = match;
-    const coverUrl = r2ImageTransformUrl(site.previewImageUrl, {
-      width: 416,
-      height: 234,
-    });
+    const coverUrl = r2ImageTransformUrl(
+      site.previewImageUrl,
+      WEBSITE_CARD_PREVIEW_SIZE,
+    );
     return (
       <TemplateSuggestionCard
         page={page}

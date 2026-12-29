@@ -1,3 +1,5 @@
+import { PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill } from "../../../__tests__/page-helper.ts";
@@ -120,8 +122,15 @@ test.each([
       await within(picker).findByRole("tabpanel", { name: category }),
     );
     const card = styles.getByLabelText(title);
-    expect(card.querySelector("img")?.src).toContain(
-      `template-card-illustration-${slug}-512.jpg`,
+    const catalogItem = PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS.find((item) => {
+      return item.slug === slug;
+    })!;
+    expect(card.querySelector("img")?.src).toBe(
+      r2ImageTransformUrl(catalogItem.previewImage, {
+        width: 600,
+        height: 750,
+        fit: "cover",
+      }),
     );
     await useImage(card);
     await expectInlineTemplate(title);
