@@ -240,6 +240,41 @@ function ImageModelOffContent({
   );
 }
 
+// Both the phone drawer and a desktop select in a split pane can have
+// only enough room for the vendor mark. Keep the full value on the trigger.
+function ComposerImageModelValue({
+  options,
+  current,
+  valueLabel,
+}: {
+  readonly options: ReturnType<typeof useImageModelOptions>;
+  readonly current: ImageModel | null;
+  readonly valueLabel: string | null;
+}) {
+  const vendor = options.find((option) => {
+    return option.value === current;
+  })?.vendor;
+  return (
+    <>
+      {vendor && (
+        <span className="@min-[10rem]/task:hidden">
+          <ImageModelLogo vendor={vendor} />
+        </span>
+      )}
+      {/* Keep whole words on the first line, including the version before
+          a trailing qualifier like "Sunburst". */}
+      <span
+        className={cn(
+          "block h-4 min-w-0 overflow-hidden whitespace-normal text-left leading-4",
+          vendor && "hidden @min-[10rem]/task:block",
+        )}
+      >
+        {valueLabel}
+      </span>
+    </>
+  );
+}
+
 function ImageModelDrawer({
   label,
   offLabel,
@@ -273,10 +308,17 @@ function ImageModelDrawer({
           disabled={unavailable}
           aria-label={label}
           aria-description={valueLabel ?? undefined}
-          className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
+          className="flex h-8 min-w-6 items-center justify-center gap-1 border-l border-control-border px-1.5 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50 @max-[11rem]/task:px-1 task-wide:rounded-lg task-wide:border-transparent task-wide:px-2"
         >
-          <span className="truncate">{valueLabel}</span>
-          <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
+          <ComposerImageModelValue
+            options={options}
+            current={off ? null : current}
+            valueLabel={valueLabel}
+          />
+          <ChevronDown
+            aria-hidden
+            className="hidden size-3 shrink-0 opacity-70 task-wide:block"
+          />
         </button>
       }
     >
@@ -496,21 +538,22 @@ function ImageModelSelect({
       <SelectTrigger
         aria-label={label}
         variant={composer ? "default" : "neutral"}
+        aria-description={composer ? (valueLabel ?? undefined) : undefined}
         className={
-          // A narrow composer gives the task's line to its parameters, so the
-          // name truncates only when that line runs out; inline at the width
-          // rule it keeps its 160px cap.
           composer
-            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40"
+            ? "h-8 w-auto min-w-6 max-w-none justify-center gap-1 rounded-none border-transparent border-l-control-border bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover @max-[11rem]/task:px-1 task-wide:rounded-lg task-wide:border-l-transparent task-wide:px-2 @max-[22rem]/task:[&>[data-slot=select-icon]]:hidden [&>[data-slot=select-icon]>svg]:size-3"
             : undefined
         }
       >
-        <SelectValue>
+        <SelectValue
+          className={composer ? "flex min-w-0 justify-center" : undefined}
+        >
           {composer ? (
-            // Give long names their own ellipsis in the narrow footer.
-            <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-              {valueLabel}
-            </span>
+            <ComposerImageModelValue
+              options={options}
+              current={composer.off ? null : current}
+              valueLabel={valueLabel}
+            />
           ) : (
             valueLabel
           )}

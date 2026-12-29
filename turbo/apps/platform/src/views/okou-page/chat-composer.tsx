@@ -2478,7 +2478,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           variant="quiet"
           size="icon-sm"
           iconSize="md"
-          className={cn("relative shrink-0", {
+          className={cn("relative shrink-0 @max-[20rem]/composer:w-7", {
             // Background draft checks should not dim the mic on thread
             // switches. A start dims it until the recording tray takes
             // over, which happens once the microphone begins opening.
@@ -3357,10 +3357,10 @@ function ModelConfigurationWarning({
           type="button"
           onClick={blocker.onAction}
           aria-label={`${blocker.actionLabel}: ${blocker.message}`}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 @max-[20rem]/composer:w-6 @max-[20rem]/composer:px-1 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
         >
           <AlertTriangle size={15} />
-          <span className="hidden composer-wide:inline">
+          <span className="hidden @min-[48rem]/composer:inline">
             {blocker.actionLabel}
           </span>
         </button>
@@ -3407,7 +3407,7 @@ function ComposerModelConfigurationWarning({
 // composer's control row is a row of quiet controls.
 function composerModelPickerTriggerClassName(iconOnly: boolean): string {
   return cn(
-    "h-8 w-8 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
+    "h-8 w-8 @max-[20rem]/composer:w-7 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
     "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
     "[&>[data-slot=select-icon]]:hidden",
     !iconOnly &&
@@ -3458,7 +3458,9 @@ function ComposerModelPickerControls({
 }
 
 function ComposerModelSlotDivider() {
-  return <div className="mx-0 h-5 w-px bg-divider/60 composer-wide:mx-0.5" />;
+  return (
+    <div className="hidden h-5 w-px bg-divider/60 @min-[24rem]/composer:block composer-wide:mx-0.5" />
+  );
 }
 
 /** The model slot of a member who can only run Auto; see the menu's note. */
@@ -3910,28 +3912,6 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   ) : null;
 }
 
-function isStackedComposerTask(
-  task: ComposerTask | HomeExploreKind | null,
-): boolean {
-  return task === "image" || task === "presentation";
-}
-
-function composerFooterClassName(
-  hasVoiceDraft: boolean,
-  task: ComposerTask | HomeExploreKind | null,
-): string {
-  if (hasVoiceDraft) {
-    return "p-3";
-  }
-  if (isStackedComposerTask(task)) {
-    return "gap-y-1.5 px-4 pb-4 pt-1 composer-wide:gap-2";
-  }
-  if (task) {
-    return "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4";
-  }
-  return "px-4 pb-4 pt-1";
-}
-
 function ComposerIdleControls({
   signals,
   actions,
@@ -3946,58 +3926,39 @@ function ComposerIdleControls({
   const switches = useLastResolved(featureSwitches$);
   const imageOptions =
     imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
-  const stackedTask = isStackedComposerTask(task);
   return (
-    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
+    <div
+      className={cn(
+        "min-w-0 flex-1 items-center text-muted-foreground composer-wide:flex composer-wide:gap-1.5",
+        task ? "flex @min-[24rem]/composer:gap-1" : "contents",
+      )}
+    >
+      <ComposerAddMenuSlot signals={signals} />
+      <ComposerTemplatePreviewSlot signals={signals} />
+      <ComposerComputerDialog signals={signals} />
+      <ComposerProjectRow
+        project={active}
+        signals={signals}
+        compact={task !== null}
+      />
+      {task && (
+        <ComposerTaskControls
+          task={task}
+          signals={signals}
+          imageOptions={imageOptions}
+        >
+          <ComposerTools signals={signals} />
+        </ComposerTaskControls>
+      )}
       <div
         className={cn(
-          "text-muted-foreground",
-          stackedTask
-            ? "flex min-w-0 flex-1 items-center gap-1 composer-wide:contents"
-            : task
-              ? "flex min-w-0 items-center composer-wide:contents"
-              : "contents",
+          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+          task && "@max-[24rem]/composer:gap-0",
         )}
       >
-        <ComposerAddMenuSlot signals={signals} />
-        <ComposerTemplatePreviewSlot signals={signals} />
-        <ComposerComputerDialog signals={signals} />
-        <ComposerProjectRow
-          project={active}
-          signals={signals}
-          compact={task !== null}
-        />
-      </div>
-      {/* Multi-parameter tasks take their own row above the actions in narrow
-          composers so model, size, format, and slide count stay readable.
-          Single-chip tasks stay on the action row with Send. */}
-      <div
-        className={
-          task && !stackedTask
-            ? "flex flex-auto items-center composer-wide:contents"
-            : "contents"
-        }
-      >
-        {task && (
-          <ComposerTaskControls
-            task={task}
-            signals={signals}
-            imageOptions={imageOptions}
-            stacked={stackedTask}
-          >
-            <ComposerTools signals={signals} />
-          </ComposerTaskControls>
-        )}
-        <div
-          className={cn(
-            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-            task && !stackedTask && "@max-[22rem]/composer:gap-0",
-          )}
-        >
-          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-          <MicButton signals={signals} />
-          <ComposerSendControl signals={signals} actions={actions} />
-        </div>
+        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
+        <MicButton signals={signals} />
+        <ComposerSendControl signals={signals} actions={actions} />
       </div>
     </div>
   );
@@ -4041,7 +4002,11 @@ function ComposerFooter({
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
-        composerFooterClassName(activeVoiceDraftStatus !== null, task),
+        activeVoiceDraftStatus
+          ? "p-3"
+          : task
+            ? "px-2 pb-4 pt-1 @max-[20rem]/composer:px-1 composer-wide:px-4"
+            : "px-4 pb-4 pt-1",
       )}
     >
       <VoiceDraftFooter

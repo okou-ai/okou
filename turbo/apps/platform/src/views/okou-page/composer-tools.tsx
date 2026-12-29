@@ -200,19 +200,21 @@ function ToolsPopover() {
             type="button"
             variant="quiet"
             size="sm"
-            // Beside a narrow composer's actions a long translation of the
-            // label truncates; at the width rule it never gives way.
-            className="min-w-0 gap-1.5 px-2 text-muted-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground composer-wide:shrink-0"
+            className="min-w-0 gap-1.5 px-2 text-muted-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground task-wide:shrink-0"
           />
         }
       >
         <SlidersHorizontal size={16} aria-hidden />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 truncate @max-[7rem]/task:sr-only">
           {t(($) => {
             return $.settings.dialog.sections.tools.title;
           })}
         </span>
-        <ChevronDown size={12} aria-hidden />
+        <ChevronDown
+          size={12}
+          aria-hidden
+          className="@max-[9rem]/task:hidden"
+        />
       </PopoverTrigger>
       <ToolsContent />
     </Popover>

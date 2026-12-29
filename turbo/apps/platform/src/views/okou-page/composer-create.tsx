@@ -15,25 +15,17 @@ import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 const CREATE_CONTROL_FOCUS =
   "focus-visible:bg-state-hover focus-visible:text-foreground focus-visible:ring-0 focus-visible:ring-offset-0";
 
-/**
- * The footer states one type at a time, as the chip the chosen task leaves
- * behind.
- *
- * `leading-5` pairs a line height with the arbitrary font size: `text-[13px]`
- * emits `font-size` alone, so without it the control inherits whatever line
- * height the row it sits in happens to carry. Below the width rule its sides
- * close to the 8px of the icon buttons beside it, where the task chip is an
- * icon of its own.
- */
-const TASK_CONTROL_SHAPE =
-  "h-8 min-w-0 shrink-0 gap-2 px-2 text-[13px] font-normal leading-5 composer-wide:px-2.5";
-/**
- * The label appears at the composer's width rule, the same width at which the
- * model picker shows its own, so in a narrow composer the task's row leaves
- * its width to the parameters. The icon and the accessible name still carry
- * the type.
- */
-const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
+// Leave room for the controls that change the result before naming the task.
+const TASK_LABELS = {
+  image: "@min-[17rem]/task:block",
+  presentation: "@min-[20rem]/task:block",
+  visualization: "@min-[14rem]/task:block",
+  search: "@min-[13rem]/task:block",
+  research: "@min-[13rem]/task:block",
+  document: "@min-[7rem]/task:block",
+  website: "@min-[7rem]/task:block",
+  workflow: "@min-[7rem]/task:block",
+} as const;
 
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
@@ -52,7 +44,7 @@ export function ComposerChoiceChip({
   icon,
   label,
   labelClassName,
-  className,
+  grouped,
   removeLabel,
   onRemove,
 }: {
@@ -60,7 +52,7 @@ export function ComposerChoiceChip({
   readonly icon: ReactNode;
   readonly label: string;
   readonly labelClassName: string;
-  readonly className?: string;
+  readonly grouped: boolean;
   readonly removeLabel: string;
   readonly onRemove: () => void;
 }) {
@@ -70,8 +62,9 @@ export function ComposerChoiceChip({
       variant="neutral"
       className={cn(
         "group max-w-full",
-        TASK_CONTROL_SHAPE,
-        className,
+        "h-8 min-w-0 shrink-0 gap-1.5 px-2 text-[13px] font-normal leading-5 @max-[8rem]/task:px-1 task-wide:gap-2 task-wide:px-2.5",
+        grouped &&
+          "@max-[22rem]/task:rounded-r-none @max-[22rem]/task:border-0 @max-[22rem]/task:bg-transparent",
         CREATE_CONTROL_FOCUS,
       )}
       aria-label={removeLabel}
@@ -97,13 +90,13 @@ export function ComposerChoiceChip({
 }
 
 function ComposerSelectedTask({
+  grouped,
   signals,
   task,
-  stacked,
 }: {
+  readonly grouped: boolean;
   readonly signals: ComposerSignals;
   readonly task: ComposerTask | HomeExploreKind;
-  readonly stacked: boolean;
 }) {
   const { t } = useTranslation();
   const selectTask = useSet(signals.taskChips.selectTask$);
@@ -123,19 +116,12 @@ function ComposerSelectedTask({
   };
   const label = labels[task];
   const Icon = TASK_ICONS[task];
-  const showStackedLabel = stacked && task !== "presentation";
   return (
     <ComposerChoiceChip
+      grouped={grouped}
       icon={<Icon size={16} />}
       label={label}
-      className={showStackedLabel ? "@min-[18rem]/task:px-2.5" : undefined}
-      labelClassName={
-        task === "presentation"
-          ? "hidden"
-          : showStackedLabel
-            ? "hidden truncate @min-[18rem]/task:block composer-wide:block"
-            : TASK_CONTROL_LABEL
-      }
+      labelClassName={cn("hidden truncate", TASK_LABELS[task])}
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -149,43 +135,44 @@ function ComposerSelectedTask({
   );
 }
 
-/** The tag takes either its own row above the actions (for multi-parameter
- * tasks in narrow composers) or the space beside Send. Its controls adapt to
- * that container width. */
+/** The tag takes the space between the other actions. Its controls can
+ * adapt to the actual room left by the model picker and microphone. */
 export function ComposerTaskControls({
   task,
   imageOptions,
-  stacked = false,
   signals,
   children,
 }: {
   readonly task: ComposerTask | HomeExploreKind;
   readonly signals: ComposerSignals;
   readonly imageOptions: boolean;
-  readonly stacked?: boolean;
   readonly children?: ReactNode;
 }) {
+  const grouped = task === "image" || task === "presentation";
   return (
-    // Reserve space for a tag with compact controls before the footer wraps.
-    <div
-      className={cn(
-        "@container/task flex items-center text-muted-foreground composer-wide:contents",
-        stacked
-          ? "order-first min-w-0 basis-full gap-1.5"
-          : "min-w-28 flex-1 gap-0.5",
-      )}
-    >
+    <div className="@container/task flex min-w-0 flex-1 items-center gap-1 text-muted-foreground composer-wide:min-w-32 composer-wide:gap-1.5">
       <div
-        className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
+        className="hidden h-5 w-px shrink-0 bg-divider/60 task-wide:block"
         aria-hidden
       />
-      <ComposerSelectedTask signals={signals} task={task} stacked={stacked} />
-      {task === "presentation" && (
-        <ComposerPresentationOptions signals={signals} />
-      )}
-      {task === "image" && (
-        <ComposerImageModelOptions signals={signals} showSize={imageOptions} />
-      )}
+      <div
+        className={
+          grouped
+            ? "inline-flex min-w-0 max-w-full items-center rounded-lg bg-control-surface ring-1 ring-inset ring-control-border task-wide:contents"
+            : "contents"
+        }
+      >
+        <ComposerSelectedTask signals={signals} task={task} grouped={grouped} />
+        {task === "presentation" && (
+          <ComposerPresentationOptions signals={signals} />
+        )}
+        {task === "image" && (
+          <ComposerImageModelOptions
+            signals={signals}
+            showSize={imageOptions}
+          />
+        )}
+      </div>
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />
       )}

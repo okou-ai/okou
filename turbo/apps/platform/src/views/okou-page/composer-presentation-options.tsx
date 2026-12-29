@@ -1,3 +1,5 @@
+import { FileChartColumn, GalleryHorizontalEnd, Monitor } from "lucide-react";
+import { cn } from "@okouai/ui/lib/utils";
 import {
   Select,
   SelectContent,
@@ -22,7 +24,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
 const TRIGGER_CLASS =
-  "h-8 w-auto min-w-8 gap-1 border-transparent bg-transparent px-2 text-xs @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent [&>[data-slot=select-icon]>svg]:size-3";
+  "h-8 w-auto min-w-6 justify-center gap-1 rounded-none border-transparent border-l-control-border bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent @max-[10rem]/task:px-1 @max-[22rem]/task:[&>[data-slot=select-icon]]:hidden task-wide:rounded-lg task-wide:border-l-transparent task-wide:px-2 [&>[data-slot=select-icon]>svg]:size-3";
 
 export function ComposerPresentationOptions({
   signals,
@@ -80,6 +82,7 @@ function PresentationFormatSelect({
     : (selected ??
       (preference.state === "hasData" ? preference.data : null) ??
       "html");
+  const FormatIcon = format === "html" ? Monitor : FileChartColumn;
   const selectTrigger = (
     <SelectTrigger
       disabled={lockedToHtml}
@@ -89,8 +92,15 @@ function PresentationFormatSelect({
       aria-description={lockedToHtml ? htmlOnlyHint : undefined}
       className={TRIGGER_CLASS}
     >
-      <SelectValue className="@max-[12rem]/task:sr-only" />
-      <span aria-hidden className="hidden truncate @max-[12rem]/task:block">
+      <SelectValue className="@max-[9.5rem]/task:sr-only" />
+      <FormatIcon
+        aria-hidden
+        className="size-4 shrink-0 @min-[7rem]/task:hidden"
+      />
+      <span
+        aria-hidden
+        className="hidden truncate @min-[7rem]/task:@max-[9.5rem]/task:block"
+      >
         {format.toUpperCase()}
       </span>
     </SelectTrigger>
@@ -110,7 +120,7 @@ function PresentationFormatSelect({
         disabled={!lockedToHtml}
         delay={200}
         side="top"
-        render={<span className="inline-flex">{selectTrigger}</span>}
+        render={<span className="inline-flex min-w-0">{selectTrigger}</span>}
       >
         <p className="text-xs">{htmlOnlyHint}</p>
       </TooltipHint>
@@ -180,6 +190,7 @@ function PresentationSlideCountSelect({
     };
   });
 
+  const compactCount = slideCount === null ? "8" : slideCount.replace("-", "–");
   return (
     <Select
       items={items}
@@ -192,11 +203,15 @@ function PresentationSlideCountSelect({
         aria-label={t(($) => {
           return $.chat.composer.create.slideCount;
         })}
-        className={TRIGGER_CLASS}
+        className={cn(TRIGGER_CLASS, "rounded-r-lg")}
       >
         <SelectValue
           className={
-            slideCount !== "auto" ? "@max-[10rem]/task:sr-only" : undefined
+            slideCount === "auto"
+              ? "@max-[7rem]/task:sr-only"
+              : slideCount
+                ? "@max-[12rem]/task:sr-only"
+                : "@max-[10rem]/task:sr-only"
           }
           placeholder={t(
             ($) => {
@@ -205,9 +220,23 @@ function PresentationSlideCountSelect({
             { range: "8" },
           )}
         />
+        {slideCount && (
+          <GalleryHorizontalEnd
+            aria-hidden
+            className="size-4 shrink-0 @min-[7rem]/task:hidden"
+          />
+        )}
         {slideCount !== "auto" && (
-          <span aria-hidden className="hidden truncate @max-[10rem]/task:block">
-            {slideCount?.replace("-", "–") ?? "8"}
+          <span
+            aria-hidden
+            className={cn(
+              "hidden truncate",
+              slideCount
+                ? "@min-[7rem]/task:@max-[12rem]/task:block"
+                : "@max-[10rem]/task:block",
+            )}
+          >
+            {compactCount}
           </span>
         )}
       </SelectTrigger>

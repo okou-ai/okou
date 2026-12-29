@@ -188,24 +188,29 @@ export function ComposerImageSize({
     <button
       type="button"
       aria-label={`${label} · ${value}`}
-      className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover"
+      className="flex h-8 min-w-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-r-lg border-l border-control-border px-1 text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover @min-[11rem]/task:px-2 task-wide:gap-1.5 task-wide:rounded-lg task-wide:border-transparent"
     >
-      {selected ? (
-        <PlatformIcon platform={selected.platform} />
-      ) : (
-        <Scaling aria-hidden className="size-4 shrink-0" />
-      )}
-      <span className="hidden composer-wide:inline">
+      <span className="hidden @max-[6.5rem]/task:block @min-[12rem]/task:block">
+        {selected ? (
+          <PlatformIcon platform={selected.platform} />
+        ) : (
+          <Scaling aria-hidden className="size-4" />
+        )}
+      </span>
+      <span className="hidden @min-[14rem]/task:inline">
         {selected ? dimensions(selected) : auto}
       </span>
-      <span className="truncate composer-wide:hidden">
+      <span className="hidden @min-[6.5rem]/task:@max-[14rem]/task:inline">
         {selected
           ? compactRatio(selected)
           : t(($) => {
               return $.chat.composer.create.slideCountAuto;
             })}
       </span>
-      <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+      <ChevronDown
+        className="hidden size-3 shrink-0 opacity-70 task-wide:block"
+        aria-hidden
+      />
     </button>
   );
   const options = <FormatOptions create={create} mobile={mobile} auto={auto} />;
