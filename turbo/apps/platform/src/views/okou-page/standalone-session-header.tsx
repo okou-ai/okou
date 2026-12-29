@@ -60,7 +60,7 @@ function TerminalStats({
               ($) => {
                 return $.remoteDevices.latencyMs;
               },
-              { ms: latency },
+              { ms: Math.round(latency) },
             )}
       </span>
       {resources && (

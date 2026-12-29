@@ -21,7 +21,7 @@ export const openBrowserStream$ = command(
     const identity = get(authenticatedSessionKey$);
     const target =
       operation === "agent"
-        ? set(resolveCatalogTarget$, connectionId)
+        ? await set(resolveCatalogTarget$, connectionId, signal)
         : undefined;
     signal.throwIfAborted();
     if (target === null) {

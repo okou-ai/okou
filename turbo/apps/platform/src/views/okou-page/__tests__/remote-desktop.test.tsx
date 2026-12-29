@@ -2367,6 +2367,46 @@ test("home merges computers, updates status and opens only the selected Agent in
   expect(queryFastControl("button", /two.*Desk/, catalog)).toBeNull();
 });
 
+test("an Agent instance link opens once its computer supplies the directory", async () => {
+  const connectionId = crypto.randomUUID();
+  const instanceId = crypto.randomUUID();
+  const relay = catalogRelay(connectionId);
+  const peer = relay.computer(connectionId);
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({ context, path: "/computers" });
+  await peer.pair("Build Mac");
+
+  const connected = relay.nextConnection();
+  navigatePanel(
+    `/?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentRef=${instanceId}`,
+  );
+  await connected;
+  const viewer = await peer.subscribe();
+  await viewer.update(1, {
+    kind: "snapshot",
+    sessions: [
+      {
+        instanceId,
+        agent: "claude",
+        folderLabel: "docs",
+        name: "two",
+        state: "working",
+      },
+    ],
+  });
+  await findFastControl("tab", /Agent.*two/);
+  expect(requests).toContainEqual({
+    type: "attachExact",
+    name: "two",
+    instanceId,
+    permit: viewer.permit,
+  });
+});
+
 test("Agent deep links stay on the dashboard without host capability", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, false);

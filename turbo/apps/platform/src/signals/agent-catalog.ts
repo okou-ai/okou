@@ -16,7 +16,15 @@ import { apiClient$ } from "./api-client.ts";
 import { resolveApiBase } from "./api-base.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "./auth.ts";
 import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
-import { onDomEventFn, resetSignal, setLoop, detach, Reason } from "./utils.ts";
+import {
+  onDomEventFn,
+  resetSignal,
+  setLoop,
+  detach,
+  Reason,
+  createDeferredPromise,
+  type DeferredPromise,
+} from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   panelRouteParams$,
@@ -37,7 +45,10 @@ type HostRow = AgentSummary & {
   renewing?: boolean;
 };
 const store$ = state<{ owner: string; hosts: Host[] } | null>(null);
-const resume$ = state<{ run: () => void } | null>(null);
+// On a direct link the panel can open before the first encrypted snapshot.
+// Only the requested computer can unblock it. Other hosts load independently.
+type Handoff = { host: string; ready: DeferredPromise<void> };
+const resume$ = state<{ run: () => void; handoff?: Handoff } | null>(null);
 const begin$ = resetSignal();
 const resetPairing$ = resetSignal();
 const retryReader$ = state<((host: string) => Promise<boolean>) | null>(null);
@@ -128,38 +139,52 @@ export const currentCatalogTarget$ = computed((get) => {
   return null;
 });
 
-export const resolveCatalogTarget$ = command(({ get, set }, host: string) => {
-  const request = get(requestedTarget$);
-  if (!request) {
-    return;
-  }
-  const owner = get(authenticatedSessionKey$);
-  if (!owner || request.host !== host) {
-    return null;
-  }
-  const reading = get(catalogComputers$)?.find((h) => {
-    return h.id === host;
-  })?.reading;
-  if (typeof reading !== "object") {
-    return null;
-  }
-  const row = reading.sessions.find((s) => {
-    return s.instanceId === request.instanceId;
-  });
-  if (!row) {
-    return null;
-  }
-  const selected = {
-    owner,
-    host,
-    instanceId: row.instanceId,
-    name: row.name,
-    endpoint: reading.endpoint,
-    permit: reading.permit,
-  };
-  set(selected$, selected);
-  return selected;
-});
+export const resolveCatalogTarget$ = command(
+  async ({ get, set }, host: string, signal: AbortSignal) => {
+    const request = get(requestedTarget$);
+    if (!request) {
+      return;
+    }
+    const owner = get(authenticatedSessionKey$);
+    if (!owner || request.host !== host) {
+      return null;
+    }
+    const handoff = get(resume$)?.handoff;
+    if (handoff?.host === host && !handoff.ready.settled()) {
+      await handoff.ready.promise;
+      signal.throwIfAborted();
+      if (
+        get(authenticatedSessionKey$) !== owner ||
+        get(requestedTarget$)?.instanceId !== request.instanceId ||
+        get(requestedTarget$)?.host !== host
+      ) {
+        return null;
+      }
+    }
+    const reading = get(catalogComputers$)?.find((h) => {
+      return h.id === host;
+    })?.reading;
+    if (typeof reading !== "object") {
+      return null;
+    }
+    const row = reading.sessions.find((s) => {
+      return s.instanceId === request.instanceId;
+    });
+    if (!row) {
+      return null;
+    }
+    const selected = {
+      owner,
+      host,
+      instanceId: row.instanceId,
+      name: row.name,
+      endpoint: reading.endpoint,
+      permit: reading.permit,
+    };
+    set(selected$, selected);
+    return selected;
+  },
+);
 
 export const catalogPairDialog$ = computed((get): PairDialog | null => {
   return get(pairDialog$);
@@ -286,131 +311,139 @@ export const openCatalogSession$ = command(({ set }, row: HostRow) => {
   }
 });
 
-type Handoff = { host: string; open: () => void };
-const handoff$ = state<Handoff | null>(null);
-const readCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(authenticatedSessionKey$);
-  if (!owner || document.hidden) {
-    return;
+function finishHandoff(handoff?: Handoff) {
+  if (handoff && !handoff.ready.settled()) {
+    handoff.ready.resolve();
   }
-  const devices = await get(remoteDeviceDirectory$);
-  signal.throwIfAborted();
-  const eligible = devices
-    .filter((d) => {
-      return !d.sharedWithMe;
-    })
-    .flatMap((d) => {
-      return d.connections
-        .filter((c) => {
-          return (
-            c.supportsTerminal && c.supportsAgent && c.supportsAgentCatalog
-          );
-        })
-        .map((c) => {
-          return {
-            id: c.id,
-            name: d.connections.length > 1 ? c.displayName : d.displayName,
-          };
-        });
-    });
-  const transfer = get(handoff$);
-  if (!eligible.length) {
-    set(requested$, null);
-    set(store$, null);
-    transfer?.open();
-    return;
-  }
-  const member = await get(pairingOwner$);
-  signal.throwIfAborted();
-  if (
-    transfer &&
-    !eligible.some((h) => {
-      return h.id === transfer.host;
-    })
-  ) {
-    transfer.open();
-    return;
-  }
-  const { hosts, pairs } = await prepareHosts(
-    member,
-    eligible,
-    transfer,
-    get(catalogComputers$),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (owner !== get(authenticatedSessionKey$)) {
-    return;
-  }
-  set(requested$, { session: owner, connections: [...pairs.keys()] });
-  set(store$, { owner, hosts });
-  const response = await get(catalogLease$);
-  signal.throwIfAborted();
-  if (!response) {
-    transfer?.open();
-    return;
-  }
-  const publish = set(catalogPublisher$, owner, transfer, signal);
-  if (response.status === 403) {
-    for (const id of pairs.keys()) {
-      publish(id, "verify");
-    }
-    return;
-  }
-  const { url: relay, key, connections } = response.body;
-  const api = new URL(resolveApiBase(), location.href);
-  // The API may sit behind a preview gateway. Send the admission only to
-  // our configured API origin and never to an arbitrary host in a reply.
-  const address = new URL(relay);
-  if (
-    !/^\/api\/remote-devices\/agent-catalog\/live\/[0-9a-f]{64}$/u.test(
-      address.pathname,
-    ) ||
-    address.protocol !== "wss:"
-  ) {
-    throw new Error("Unexpected catalog address");
-  }
-  api.protocol = "wss:";
-  api.pathname = address.pathname;
-  const url = api.href;
-  const readers = new Map<
-    string,
-    Awaited<ReturnType<typeof createCatalogReader>>
-  >();
-  const last = new Map<string, number>();
-  const missed = new Set<string>();
-  for (const [id, pair] of pairs) {
-    if (!connections.includes(id)) {
-      publish(id, "disconnected");
-      continue;
-    }
-    readers.set(id, await createCatalogReader(id, pair, signal));
-    last.set(id, now());
-  }
-  signal.throwIfAborted();
-  if (!readers.size) {
-    return;
-  }
-  await watchCatalog(
-    {
-      url,
-      key,
-      readers,
-      last,
-      missed,
-      publish,
-      registerRetry: (retry) => {
-        set(retryReader$, () => {
-          return retry;
-        });
+}
+
+const readCatalog$ = command(
+  async ({ get, set }, onlyHost: string | undefined, signal: AbortSignal) => {
+    const handoff = get(resume$)?.handoff;
+    // Admission can fail or the stream can close before its first snapshot.
+    using _initial = {
+      [Symbol.dispose]() {
+        if (!signal.aborted) {
+          finishHandoff(handoff);
+        }
       },
-      renew: () => {
-        return set(resumeCatalog$);
+    };
+    const owner = get(authenticatedSessionKey$);
+    if (!owner || document.hidden) {
+      return;
+    }
+    const devices = await get(remoteDeviceDirectory$);
+    signal.throwIfAborted();
+    const eligible = devices
+      .filter((d) => {
+        return !d.sharedWithMe;
+      })
+      .flatMap((d) => {
+        return d.connections
+          .filter((c) => {
+            return (
+              (!onlyHost || c.id === onlyHost) &&
+              c.supportsTerminal &&
+              c.supportsAgent &&
+              c.supportsAgentCatalog
+            );
+          })
+          .map((c) => {
+            return {
+              id: c.id,
+              name: d.connections.length > 1 ? c.displayName : d.displayName,
+            };
+          });
+      });
+    if (!eligible.length) {
+      set(requested$, null);
+      set(store$, null);
+      return;
+    }
+    const member = await get(pairingOwner$);
+    signal.throwIfAborted();
+    const { hosts, pairs } = await prepareHosts(
+      member,
+      eligible,
+      get(catalogComputers$),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (owner !== get(authenticatedSessionKey$)) {
+      return;
+    }
+    set(requested$, { session: owner, connections: [...pairs.keys()] });
+    set(store$, { owner, hosts });
+    if (handoff && !pairs.has(handoff.host)) {
+      finishHandoff(handoff);
+    }
+    const response = await get(catalogLease$);
+    signal.throwIfAborted();
+    if (!response) {
+      return;
+    }
+    const publish = set(catalogPublisher$, owner, handoff, signal);
+    if (response.status === 403) {
+      for (const id of pairs.keys()) {
+        publish(id, "verify");
+      }
+      return;
+    }
+    const { url: relay, key, connections } = response.body;
+    const api = new URL(resolveApiBase(), location.href);
+    // The API may sit behind a preview gateway. Send the admission only to
+    // our configured API origin and never to an arbitrary host in a reply.
+    const address = new URL(relay);
+    if (
+      !/^\/api\/remote-devices\/agent-catalog\/live\/[0-9a-f]{64}$/u.test(
+        address.pathname,
+      ) ||
+      address.protocol !== "wss:"
+    ) {
+      throw new Error("Unexpected catalog address");
+    }
+    api.protocol = "wss:";
+    api.pathname = address.pathname;
+    const url = api.href;
+    const readers = new Map<
+      string,
+      Awaited<ReturnType<typeof createCatalogReader>>
+    >();
+    const last = new Map<string, number>();
+    const missed = new Set<string>();
+    for (const [id, pair] of pairs) {
+      if (!connections.includes(id)) {
+        publish(id, "disconnected");
+        continue;
+      }
+      readers.set(id, await createCatalogReader(id, pair, signal));
+      last.set(id, now());
+    }
+    signal.throwIfAborted();
+    if (!readers.size) {
+      return;
+    }
+    await watchCatalog(
+      {
+        url,
+        key,
+        readers,
+        last,
+        missed,
+        publish,
+        registerRetry: (retry) => {
+          set(retryReader$, () => {
+            return retry;
+          });
+        },
+        renew: () => {
+          return set(resumeCatalog$);
+        },
       },
-    },
-    signal,
-  );
-});
+      signal,
+    );
+  },
+);
 
 type Reader = Awaited<ReturnType<typeof createCatalogReader>>;
 function catalogEvents(socket: WebSocket, close: (code: number) => void) {
@@ -558,9 +591,13 @@ const resumeCatalog$ = command(({ get }) => {
 });
 
 export const setupAgentCatalog$ = command(
-  ({ set }, signal: AbortSignal, transfer?: Handoff) => {
-    set(handoff$, transfer ?? null);
+  ({ get, set }, signal: AbortSignal, onlyHost?: string) => {
+    const host = get(requestedTarget$)?.host;
+    const handoff = host
+      ? { host, ready: createDeferredPromise<void>(signal) }
+      : undefined;
     set(resume$, {
+      handoff,
       run() {
         if (signal.aborted) {
           return;
@@ -568,7 +605,7 @@ export const setupAgentCatalog$ = command(
         const active = set(begin$, signal);
         set(retryReader$, null);
         if (!document.hidden) {
-          detach(set(readCatalog$, active), Reason.Daemon);
+          detach(set(readCatalog$, onlyHost, active), Reason.Daemon);
         }
       },
     });
@@ -586,7 +623,6 @@ export const setupAgentCatalog$ = command(
     signal.addEventListener(
       "abort",
       () => {
-        set(handoff$, null);
         set(resume$, null);
         set(store$, null);
         set(requested$, null);
@@ -682,7 +718,7 @@ const catalogPublisher$ = command(
   (
     { get, set },
     owner: string,
-    transfer: Handoff | null,
+    handoff: Handoff | undefined,
     signal: AbortSignal,
   ) => {
     const publish = (id: string, reading: Host["reading"]) => {
@@ -722,13 +758,8 @@ const catalogPublisher$ = command(
           }
         );
       });
-      if (
-        transfer &&
-        get(handoff$) === transfer &&
-        id === transfer.host &&
-        reading !== "subscribing"
-      ) {
-        transfer.open();
+      if (handoff?.host === id && reading !== "subscribing") {
+        finishHandoff(handoff);
       }
     };
     return publish;
@@ -744,7 +775,6 @@ function visibleRows(host: Host) {
 async function prepareHosts(
   owner: string,
   eligible: Pick<Host, "name" | "id">[],
-  transfer: Handoff | null,
   previous: Host[] | undefined,
   signal: AbortSignal,
 ) {
@@ -754,9 +784,6 @@ async function prepareHosts(
     NonNullable<Awaited<ReturnType<typeof pairing>>> & { computer: string }
   >();
   for (const host of eligible) {
-    if (transfer && host.id !== transfer.host) {
-      continue;
-    }
     const pair = await pairing(owner, host.id);
     signal.throwIfAborted();
     if (pair?.computer) {

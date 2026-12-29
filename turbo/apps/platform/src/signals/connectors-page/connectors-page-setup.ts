@@ -25,20 +25,9 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
     }
   } else if (agent) {
     if (get(searchParams$).has("agentRef")) {
-      let started = false;
-      set(setupAgentCatalog$, signal, {
-        host: agent,
-        open() {
-          if (started || signal.aborted) {
-            return;
-          }
-          started = true;
-          set(standaloneAgent.reconnect$, agent, signal);
-        },
-      });
-    } else {
-      set(standaloneAgent.reconnect$, agent, signal);
+      set(setupAgentCatalog$, signal, agent);
     }
+    set(standaloneAgent.reconnect$, agent, signal);
   }
 });
 
