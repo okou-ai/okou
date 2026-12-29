@@ -4985,8 +4985,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
-        "developerCopy": "連結現有訂閱，即可使用方案額度執行任務。也可以稍後再連結。",
-        "developerTitle": "你使用哪個程式設計助手？",
+        "credits": "Okou 點數",
+        "creditsCopy": "無需連接訂閱。",
         "no": "直接使用 Okou",
         "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",
