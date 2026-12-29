@@ -58,6 +58,39 @@ private fun ArtifactCatalogRootTestFixture.assertPredictiveBackCancelThenCommit(
 
 internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h520dp")
+    fun workspaceCatalogKeepsTheLastVisibleRowInPlaceWhenMoreRowsArrive() {
+        val append = LatchGate()
+        releaseLatches(append.release) {
+            val fixture =
+                installAndOpen(HUB, extraFiles = 2, awaitItem = { it.checklist.title }) {
+                    pageSize = 5
+                    beforeCatalog = { request ->
+                        if (request.requestUrl?.queryParameter("cursor") != null) append.hold(10)
+                    }
+                }
+            val list = tag("artifact_list")
+            list.performScrollToKey(fixture.image.id)
+            awaitLatch(append.started, "workspace catalog append")
+            list.performScrollToKey("catalog-page-feedback")
+            tag("artifact_row_skeleton").assertIsDisplayed()
+            val retained = text(fixture.image.title)
+            val top = retained.displayedBounds().top
+
+            val last = fixture.allItems.last()
+            append.release.signalAndAwait {
+                waitMainIdle("last workspace artifact loaded") {
+                    catalogItems()?.lastOrNull()?.id == last.id
+                }
+            }
+            tag("artifact_row_skeleton").assertDoesNotExist()
+            assertEquals(top, retained.displayedBounds().top)
+            list.performScrollToKey(last.id)
+            text(last.title).assertIsDisplayed()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h380dp")
     fun chatResourcesResumesTheSameFailedPageAndEvictsOnConfirmedRevocation() {
         val fixture = installFixture { pageSize = 3 }

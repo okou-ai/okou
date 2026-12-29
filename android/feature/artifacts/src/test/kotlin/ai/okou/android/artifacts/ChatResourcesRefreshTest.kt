@@ -186,12 +186,7 @@ class ChatResourcesRefreshTest {
                 check(pages.trySend(id).isSuccess)
                 if (cursor == null) {
                     if (version == "new") check(refresh.await(8, TimeUnit.SECONDS))
-                    singleArtifactCatalogJson(id)
-                        .replace(
-                            """"nextCursor":null""",
-                            """"nextCursor":"second"""",
-                        )
-                        .toJsonResponse()
+                    singleArtifactCatalogJson(id, nextCursor = "second").toJsonResponse()
                 } else {
                     check(release.await(8, TimeUnit.SECONDS))
                     singleArtifactCatalogJson(id).toJsonResponse()
