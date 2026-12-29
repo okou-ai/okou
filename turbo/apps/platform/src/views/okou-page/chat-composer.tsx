@@ -2491,7 +2491,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           aria-busy={starting}
           aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
         >
-          <Mic size={18} />
+          <Mic />
         </Button>
       }
     >
@@ -2682,7 +2682,7 @@ function VoiceDraftRecordedTray({
           })}
           onClick={onDiscard}
         >
-          <Trash2 size={16} />
+          <Trash2 />
         </Button>
       )}
       <VoiceDraftActionButtons
@@ -2799,7 +2799,7 @@ function VoiceDraftLiveTray({
               disabled={!recording}
               onClick={onDiscard}
             >
-              <X size={16} />
+              <X />
             </Button>
           }
         >
@@ -3411,7 +3411,7 @@ function composerModelPickerTriggerClassName(iconOnly: boolean): string {
     "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
     "[&>[data-slot=select-icon]]:hidden",
     !iconOnly &&
-      "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
+      "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1.5 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
     "hover:bg-state-hover hover:text-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground",
     COMPOSER_CONTROL_FOCUS_CLASS,
   );

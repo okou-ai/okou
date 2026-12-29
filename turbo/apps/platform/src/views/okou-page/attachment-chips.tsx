@@ -92,7 +92,7 @@ function ArtifactDialogSplitViewButton({ onClick }: { onClick: () => void }) {
       })}
       onClick={onClick}
     >
-      <Columns2 size={18} />
+      <Columns2 />
     </PanelAction>
   );
 }
@@ -369,7 +369,6 @@ function ArtifactPreviewDialogActions({
           ariaLabel={t(($) => {
             return $.artifacts.actions.share;
           })}
-          iconSize={18}
           url={preview.url}
         />
       )}
@@ -383,7 +382,6 @@ function ArtifactPreviewDialogActions({
         contentType={downloadMetadata.contentType}
         previewKind={preview.kind}
         filename={filename}
-        iconSize={18}
         syncTarget={
           artifact
             ? artifactSidebarSyncTarget({
