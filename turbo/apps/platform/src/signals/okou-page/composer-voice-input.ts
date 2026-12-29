@@ -12,7 +12,7 @@ import {
   currentWorkspaceIdentity$,
 } from "../auth.ts";
 import { logger } from "../log.ts";
-import { onRef, resetSignal, settle } from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal, settle } from "../utils.ts";
 import {
   readVoiceDraftRecording,
   readVoiceDraftAudio,
@@ -409,6 +409,28 @@ function createVoiceDraftMutations(
   return { start$, finish$, discard$ };
 }
 
+function watchDesktopWindow(
+  change: (visible: boolean) => void,
+  signal: AbortSignal,
+) {
+  const desktop = window.okouDesktop;
+  if (!desktop) {
+    return;
+  }
+  // On macOS an open but occluded window can have a hidden document.
+  // Prefer the window snapshot and use page visibility on older clients.
+  if (desktop.onWindowVisibilityChange) {
+    const unsubscribe = desktop.onWindowVisibilityChange(change);
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    return;
+  }
+  const update = () => {
+    change(document.visibilityState === "visible");
+  };
+  document.addEventListener("visibilitychange", update, { signal });
+  update();
+}
+
 function createVoiceActionBindings(
   data: VoiceDraftData,
   mutations: ReturnType<typeof createVoiceDraftMutations>,
@@ -417,6 +439,8 @@ function createVoiceActionBindings(
   const { start$, finish$, discard$ } = mutations;
   const internalOwner$ = state<ComposerVoiceInputOwner | null>(null);
   const resetOwner$ = resetSignal();
+  const resetStart$ = resetSignal();
+  const windowVisible$ = state(true);
   const owner$ = computed((get) => {
     return get(internalOwner$);
   });
@@ -433,6 +457,24 @@ function createVoiceActionBindings(
     const signal = set(resetOwner$, parentSignal);
     const owner = { signal };
     set(internalOwner$, owner);
+    watchDesktopWindow(
+      onDomEventFn(async (visible: boolean) => {
+        set(windowVisible$, visible);
+        if (visible) {
+          return;
+        }
+        const invocation = get(invocation$);
+        if (get(capture.capture$)) {
+          // Flush only to the draft. Sending or transcribing requires a click.
+          get(data.currentUpload$)?.stopStaging();
+          await set(capture.finish$, signal);
+        } else if (invocation?.active && invocation.action === "starting") {
+          // Cover both draft setup and a permission prompt that outlives the window.
+          set(resetStart$);
+        }
+      }),
+      signal,
+    );
     signal.addEventListener(
       "abort",
       () => {
@@ -471,13 +513,16 @@ function createVoiceActionBindings(
             : action === "finish-text" || stopCapture
               ? "transcribing"
               : "starting";
+      if (pending === "starting" && !get(windowVisible$)) {
+        return;
+      }
       const invocation = { action: pending, active: true };
       set(invocation$, invocation);
       const operation =
         pending === "discarding"
           ? set(discard$, signal)
           : pending === "starting"
-            ? set(start$, signal)
+            ? set(start$, set(resetStart$, signal))
             : set(finish$, pending === "uploading" ? "voice" : "text", signal);
       const clipId = await operation.finally(() => {
         if (get(invocation$) === invocation) {

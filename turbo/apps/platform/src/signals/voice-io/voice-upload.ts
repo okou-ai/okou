@@ -76,8 +76,10 @@ function createPacketQueue(
         drain.resolve(stage());
       }
     },
-    drain() {
+    stopStaging() {
       staging = false;
+    },
+    get pending() {
       return pending;
     },
     async finish(samples: number, owner: AbortSignal) {
@@ -165,6 +167,7 @@ export async function startVoiceUpload(
 
   return {
     recordingId,
+    stopStaging: queue.stopStaging,
     push(input: Float32Array, sampleCount: number) {
       if (closed || failed || sampleCount <= samples) {
         return;
@@ -184,9 +187,10 @@ export async function startVoiceUpload(
     },
     async finish(count: number, owner: AbortSignal) {
       if (!closed && !failed) {
+        queue.stopStaging();
         const [flushed, staged] = await Promise.allSettled([
           encoder.flush(),
-          queue.drain(),
+          queue.pending,
         ]);
         close();
         failed = failed || flushed.status === "rejected";
