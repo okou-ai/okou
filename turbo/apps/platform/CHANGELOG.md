@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1384.2](https://github.com/okou-ai/okou/compare/app-v0.1384.1...app-v0.1384.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** reuse the sidebar chat menu on right-click ([#60866](https://github.com/okou-ai/okou/issues/60866)) ([dc988c5](https://github.com/okou-ai/okou/commit/dc988c5dd577e48f19e5afed0ee342da06a419f2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/ui bumped to 1.38.25
+
 ## [0.1384.1](https://github.com/okou-ai/okou/compare/app-v0.1384.0...app-v0.1384.1) (2026-12-29)
 
 
