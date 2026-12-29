@@ -27,8 +27,9 @@ import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts"
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   type PairDialog,
-  type Host,
   catalogRows,
+  catalogHosts,
+  ensureCatalogHosts$,
   catalogPairDialog$,
   catalogComputers$,
   openCatalogSession$,
@@ -47,20 +48,22 @@ export function AgentSessionMenu({
   readonly offline: boolean;
 }) {
   const { t } = useTranslation();
-  const computers = useGet(catalogComputers$);
-  const hosts = computers?.filter((host) => {
-    return device.connections.some((connection) => {
-      return connection.id === host.id;
-    });
-  });
-  if (!hosts?.length || device.sharedWithMe) {
+  const ensureHosts = useSet(ensureCatalogHosts$);
+  const hosts = catalogHosts(device);
+  if (!hosts.length) {
     return null;
   }
   const title = t(($) => {
     return $.localAgent.home.title;
   });
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) {
+          ensureHosts(hosts);
+        }
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
@@ -83,7 +86,7 @@ export function AgentSessionMenu({
           return (
             <AgentSessionGroup
               key={host.id}
-              computer={host}
+              id={host.id}
               label={hosts.length > 1 ? host.name : title}
               offline={offline}
             />
@@ -94,28 +97,36 @@ export function AgentSessionMenu({
   );
 }
 
+function useComputerSessions(id: string) {
+  const lease = useLoadableState(catalogLease$);
+  const computer = useGet(catalogComputers$)?.find((host) => {
+    return host.id === id;
+  });
+  const reading =
+    lease === "hasError" && computer?.reading !== "unpaired"
+      ? "disconnected"
+      : (computer?.reading ?? "subscribing");
+  const sessions =
+    computer && reading !== "disconnected" ? catalogRows(computer) : [];
+  return { reading, sessions };
+}
+
 function AgentSessionGroup({
-  computer,
+  id,
   label,
   offline,
 }: {
-  readonly computer: Host;
+  readonly id: string;
   readonly label: string;
   readonly offline: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const lease = useLoadableState(catalogLease$);
   const [, pair] = useLoadableSet(pairCatalog$);
   const [, retry] = useLoadableSet(retryCatalog$);
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);
-  const { id } = computer;
-  const reading =
-    lease === "hasError" && computer.reading !== "unpaired"
-      ? "disconnected"
-      : computer.reading;
-  const sessions = reading === "disconnected" ? [] : catalogRows(computer);
+  const { reading, sessions } = useComputerSessions(id);
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel className="truncate">{label}</DropdownMenuLabel>

@@ -2128,6 +2128,31 @@ async function pairingPage(two = false, homeEnabled = true) {
   };
 }
 
+test("a newly connected computer offers Agent pairing without reloading Devices", async () => {
+  const id = crypto.randomUUID();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [] });
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  await setupPage({ context, path: "/computers" });
+  await screen.findByRole("heading", { name: "Connect your first device" });
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("computerUseHostsChanged"),
+    ).toBeTruthy();
+  });
+  mockDevice(id, false, true);
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await findFastControl("link", "Terminal");
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  click(await findFastControl("menuitem", "Pair browser"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Pair browser · Build Mac",
+  });
+  expect(dialog).toHaveTextContent("okou-node agent-pair " + id);
+});
+
 test("an unpaired browser can open the Agent panel from Devices", async () => {
   await pairingPage();
   click(await findFastControl("button", "Agent sessions · Build Mac"));

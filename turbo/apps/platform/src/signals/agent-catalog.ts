@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { boolean, object, string, uuid } from "zod";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
@@ -32,7 +33,7 @@ import {
   searchParams$,
 } from "./route.ts";
 
-export type Host = {
+type Host = {
   id: string;
   name: string;
   reading: Reading | "unpaired" | "verify";
@@ -319,6 +320,23 @@ function finishHandoff(handoff?: Handoff) {
   }
 }
 
+export function catalogHosts(device: RemoteDirectoryDevice) {
+  if (device.sharedWithMe) {
+    return [];
+  }
+  return device.connections
+    .filter((c) => {
+      return c.supportsTerminal && c.supportsAgent && c.supportsAgentCatalog;
+    })
+    .map((c) => {
+      return {
+        id: c.id,
+        name:
+          device.connections.length > 1 ? c.displayName : device.displayName,
+      };
+    });
+}
+
 const readCatalog$ = command(
   async ({ get, set }, onlyHost: string | undefined, signal: AbortSignal) => {
     const handoff = get(resume$)?.handoff;
@@ -336,27 +354,9 @@ const readCatalog$ = command(
     }
     const devices = await get(remoteDeviceDirectory$);
     signal.throwIfAborted();
-    const eligible = devices
-      .filter((d) => {
-        return !d.sharedWithMe;
-      })
-      .flatMap((d) => {
-        return d.connections
-          .filter((c) => {
-            return (
-              (!onlyHost || c.id === onlyHost) &&
-              c.supportsTerminal &&
-              c.supportsAgent &&
-              c.supportsAgentCatalog
-            );
-          })
-          .map((c) => {
-            return {
-              id: c.id,
-              name: d.connections.length > 1 ? c.displayName : d.displayName,
-            };
-          });
-      });
+    const eligible = devices.flatMap(catalogHosts).filter((host) => {
+      return !onlyHost || host.id === onlyHost;
+    });
     if (!eligible.length) {
       set(requested$, null);
       set(store$, null);
@@ -591,6 +591,23 @@ async function watchCatalog(
 const resumeCatalog$ = command(({ get }) => {
   return get(resume$)?.run();
 });
+
+// Devices can gain a computer after the initial directory read.
+export const ensureCatalogHosts$ = command(
+  ({ get, set }, hosts: readonly Pick<Host, "id">[]) => {
+    const known = get(catalogComputers$);
+    for (const host of hosts) {
+      if (
+        !known?.some((computer) => {
+          return computer.id === host.id;
+        })
+      ) {
+        set(resumeCatalog$);
+        return;
+      }
+    }
+  },
+);
 
 export const setupAgentCatalog$ = command(
   ({ get, set }, signal: AbortSignal, onlyHost?: string) => {
