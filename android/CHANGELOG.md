@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.228.0](https://github.com/okou-ai/okou/compare/android-v0.227.7...android-v0.228.0) (2026-12-29)
+
+
+### Features
+
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
+
+### Refactoring
+
+* **android:** consume selected workspace models directly in compose ([#60972](https://github.com/okou-ai/okou/issues/60972)) ([7897d1f](https://github.com/okou-ai/okou/commit/7897d1f443585531588ad4dd551074718d6ad5e6))
+* **android:** extract workspace preparation and metadata retry ([#60974](https://github.com/okou-ai/okou/issues/60974)) ([f7dc565](https://github.com/okou-ai/okou/commit/f7dc5652f93a3170571ebb6b942c08366f0dc81d))
+* **android:** move page availability and return focus decisions into settings ([#60973](https://github.com/okou-ai/okou/issues/60973)) ([bd58ad8](https://github.com/okou-ai/okou/commit/bd58ad852d1ada6ce76c8eca609a2c653e3e1a68))
+
 ## [0.227.7](https://github.com/okou-ai/okou/compare/android-v0.227.6...android-v0.227.7) (2026-12-29)
 
 

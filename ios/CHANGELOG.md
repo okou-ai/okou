@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.143.0](https://github.com/okou-ai/okou/compare/ios-v0.142.6...ios-v0.143.0) (2026-12-29)
+
+
+### Features
+
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
 ## [0.142.6](https://github.com/okou-ai/okou/compare/ios-v0.142.5...ios-v0.142.6) (2026-12-29)
 
 
