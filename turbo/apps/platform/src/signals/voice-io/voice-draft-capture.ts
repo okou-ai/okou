@@ -43,7 +43,7 @@ interface VoiceDraftAcquisition {
   readonly signal: AbortSignal;
   readonly capture: VoiceDraftCapture | null;
   /** The capture was handed to finish; it is stopping, not starting. */
-  readonly finishing?: true;
+  readonly finishing?: Promise<void>;
 }
 
 function createAcquisitionReads(
@@ -68,6 +68,7 @@ export function createVoiceDraftCaptureSignals() {
   const samples$ = state(INITIAL_VOICE_LEVEL_SAMPLES);
   const acquisition$ = state<VoiceDraftAcquisition | null>(null);
   const resetAcquisition$ = resetSignal();
+  const resetMicrophone$ = resetSignal();
   const reads = createAcquisitionReads(acquisition$);
   const voiceLevelSamples$ = computed((get) => {
     return get(samples$);
@@ -105,7 +106,7 @@ export function createVoiceDraftCaptureSignals() {
         (async () => {
           await waitForBrowserPaint(signal);
           signal.throwIfAborted();
-          const stream = await openMedia(signal);
+          const stream = await openMedia(set(resetMicrophone$, signal));
           signal.throwIfAborted();
           if (!stream) {
             return null;
@@ -161,13 +162,24 @@ export function createVoiceDraftCaptureSignals() {
 
   const finish$ = command(async ({ get, set }, signal: AbortSignal) => {
     const acquisition = get(acquisition$);
+    if (acquisition?.finishing) {
+      // Send immediately after reopening must include the last buffered samples.
+      await acquisition.finishing;
+      signal.throwIfAborted();
+      return false;
+    }
     if (!acquisition?.capture) {
       return false;
     }
     const capture = acquisition.capture;
-    // Taking the resource makes repeated Stop events harmless, without another
-    // boolean or Promise atom mirroring the command's execution.
-    set(acquisition$, { ...acquisition, capture: null, finishing: true });
+    // Release the device synchronously. The worklet can finish writing the
+    // audio already captured without keeping the microphone open.
+    set(resetMicrophone$);
+    set(acquisition$, {
+      ...acquisition,
+      capture: null,
+      finishing: capture.pcm.completed,
+    });
     if (capture.monitor) {
       await stopAudioActivityMonitorAndWait(capture.monitor);
       signal.throwIfAborted();
