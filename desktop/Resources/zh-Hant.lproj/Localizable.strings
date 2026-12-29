@@ -9,8 +9,12 @@
 "Drag Okou to Applications, then open it from there." = "請將 Okou 拖到「應用程式」中，再從那裡打開。";
 "Connecting to Okou…" = "正在連線到 Okou…";
 "Account" = "帳號";
-"Connect your Mac to Okou" = "連接這台 Mac";
-"Sign in to use this Mac from your phone or another computer." = "登入後，你就可以透過手機或其他電腦使用這台 Mac。";
+"Welcome to Okou" = "歡迎使用 Okou";
+"Sign in to continue on this Mac." = "登入後即可在這台 Mac 上使用 Okou。";
+"Your browser will open for sign-in." = "將在瀏覽器中開啟登入頁面。";
+"Opening Okou…" = "正在開啟 Okou…";
+"Couldn’t open your workspace" = "無法開啟工作區";
+"We couldn’t load your workspace settings." = "無法載入工作區設定，請再試一次。";
 "Sign in" = "登入";
 "Finish signing in" = "請完成登入";
 "Complete sign-in in the window that opened. We’ll continue automatically." = "請在開啟的視窗中登入，完成後會自動繼續。";

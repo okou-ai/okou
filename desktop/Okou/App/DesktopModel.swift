@@ -121,11 +121,27 @@ final class DesktopModel: ObservableObject {
   private var host: HostRuntime!
   let chat: DesktopChat
   enum ChatPane { case opening, failure, permissions, chrome }
-  @Published var chatPane: ChatPane = .opening
+  @Published var chatPane: ChatPane = .opening {
+    didSet { if oldValue != chatPane { didChange?() } }
+  }
   var showChat: (() -> Void)?
+  var destination: DesktopSessionState.Destination {
+    if preparing { return .connecting }
+    if showWorkspaces { return .workspace }
+    if signingIn && signedIn { return .connecting }
+    return sessionCoordinator.state.destination
+  }
   var chatIdentity: DesktopSessionIdentity? {
-    guard workspaceReady, !preparing, !showWorkspaces else { return nil }
+    guard workspaceReady, destination == .chat else { return nil }
     return sessionCoordinator.state.webChatIdentity
+  }
+  var showsWelcome: Bool {
+    guard !compatibility.required else { return false }
+    switch destination {
+    case .signIn, .connecting, .retry: return true
+    case .chat: return windowMode == .status && chatPane == .opening
+    case .workspace, .status: return false
+    }
   }
   private var localConnectionKey: String? {
     guard let identity = lastSessionIdentity, let org = identity.organizationId else { return nil }
@@ -173,9 +189,9 @@ final class DesktopModel: ObservableObject {
     chatIdentity == nil ? WindowMode.visible(computersAvailable: computersAvailable) : [.logs, .settings]
   }
   func canShow(_ mode: WindowMode) -> Bool {
-    guard !preparing, workspaceReady else { return false }
+    guard workspaceReady, destination == .status || destination == .chat else { return false }
     switch mode {
-    case .status: return chatIdentity == nil && (permissionsReady || computersAvailable)
+    case .status: return destination == .status && (permissionsReady || computersAvailable)
     // Viewing another computer does not require permission to capture this Mac.
     case .computers: return computersAvailable
     case .logs, .settings: return permissionsReady || chatIdentity != nil
@@ -507,6 +523,11 @@ final class DesktopModel: ObservableObject {
       self.accessNow = Date()
       self.didChange?()
       self.scheduleAccessTick()
+    }
+  }
+  func retryConnection() {
+    perform {
+      await self.sessionCoordinator.synchronize(refreshSource: !self.clerkSession.snapshot.loaded)
     }
   }
   func signIn() {

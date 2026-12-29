@@ -48,16 +48,26 @@ public struct DesktopSessionState: Sendable {
   public var canAuthenticateHost = false
   public var email = ""
   public var organizationName: String?
-  fileprivate var enabledFeatures: Set<String> = []
-  public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
-  public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
-  public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
-  public var webChatIdentity: DesktopSessionIdentity? {
-    guard enabledFeatures.contains("desktopWebChat"), canAuthenticateHost,
-      let identity, identity.organizationId != nil else { return nil }
-    return identity
+  // A successful empty list selects Status. A missing response has no such meaning.
+  fileprivate var enabledFeatures: Set<String>?
+  public var developerToolsAvailable: Bool { enabledFeatures?.contains("_debug") == true }
+  public var antigravityAvailable: Bool { enabledFeatures?.contains("_geminiAntigravity") == true }
+  public var chromeAvailable: Bool { enabledFeatures?.contains("okouChromeExtension") == true }
+  public var computersAvailable: Bool { enabledFeatures?.contains("desktopComputers") == true }
+
+  public enum Destination: Equatable, Sendable {
+    case connecting, signIn, workspace, retry, status, chat
   }
-  public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
+
+  public var destination: Destination {
+    if preparing { return .connecting }
+    guard let identity else { return .signIn }
+    guard canAuthenticateHost, identity.organizationId != nil else { return .workspace }
+    guard let enabledFeatures else { return error == nil ? .connecting : .retry }
+    return enabledFeatures.contains("desktopWebChat") ? .chat : .status
+  }
+
+  public var webChatIdentity: DesktopSessionIdentity? { destination == .chat ? identity : nil }
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -234,7 +244,7 @@ public final class DesktopSessionCoordinator {
           ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
         if switches.status == 403 {
           try checkIdentity(identity, generation: current)
-          state.enabledFeatures = []
+          state.enabledFeatures = nil
           state.error = "Desktop feature switches are unavailable."
           publish()
           return
@@ -262,7 +272,13 @@ public final class DesktopSessionCoordinator {
       state.retryingConnection = code == "network_error" || error is URLError
       state.preparing = state.retryingConnection && !state.signedIn
       state.error = error.localizedDescription
-      state.enabledFeatures = []
+      if state.retryingConnection {
+        // Keep only the last verified window choice during an outage. A new
+        // session or workspace starts with fresh state and no window choice.
+        state.enabledFeatures?.formIntersection(["desktopWebChat"])
+      } else {
+        state.enabledFeatures = nil
+      }
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -348,7 +364,7 @@ public final class DesktopSessionCoordinator {
     guard !paused, !stopped else { return }
     setOnlineIntent(false)
     if failure == .permissionDenied {
-      state.enabledFeatures = []
+      state.enabledFeatures = nil
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)

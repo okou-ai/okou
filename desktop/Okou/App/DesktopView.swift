@@ -25,6 +25,18 @@ struct DesktopView: View {
   @State private var isHoveringLogsDetailDivider = false
 
   var body: some View {
+    Group {
+      if model.showsWelcome {
+        WelcomeView(model: model)
+      } else {
+        desktop
+      }
+    }
+    .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
+    .sheet(isPresented: $model.showDiagnostics) { diagnostics }
+  }
+
+  private var desktop: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
         .overlay(alignment: .bottom) {
@@ -33,17 +45,6 @@ struct DesktopView: View {
       Group {
         if model.compatibility.required {
           requiredUpgrade
-        } else if model.preparing {
-          VStack(spacing: 18) {
-            BrandImage(name: "symbol").frame(width: 92, height: 92)
-            ProgressView().controlSize(.small)
-            if let notice = model.connectionNotice {
-              Text(notice).multilineTextAlignment(.center).frame(maxWidth: 320)
-              Button("Details") { model.showDiagnostics = true }
-            } else {
-              Text("Connecting to Okou…").font(.system(size: 18, weight: .semibold))
-            }
-          }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.windowMode == .computers && model.canShow(.computers) {
           ComputersView(model: model, directory: model.computers)
         } else if model.canShow(.logs) && model.windowMode == .logs {
@@ -64,7 +65,7 @@ struct DesktopView: View {
                   hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
-                  if model.signedIn && model.organization != nil { permissionCard }
+                  if model.destination == .status { permissionCard }
                 }
                 if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
@@ -87,8 +88,6 @@ struct DesktopView: View {
         }
       }
     }
-    .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
-    .sheet(isPresented: $model.showDiagnostics) { diagnostics }
   }
   @ViewBuilder private var chatPane: some View {
     switch model.chatPane {
@@ -173,7 +172,7 @@ struct DesktopView: View {
           Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
           Button("Sign out") { model.signOut() }.disabled(model.busy)
         }
-      } else if model.signedIn {
+      } else {
         Text("Select a workspace").font(.system(size: 24, weight: .semibold))
         Text("Where would you like this Mac to appear?")
           .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
@@ -193,21 +192,6 @@ struct DesktopView: View {
           Button("Sign out") { model.signOut() }
             .disabled(model.busy)
         }
-      } else {
-        Text(
-          model.signingIn
-            ? String(localized: "Finish signing in") : String(localized: "Connect your Mac to Okou")
-        )
-          .font(.system(size: 24, weight: .semibold))
-        Text(model.signingIn
-          ? String(localized: "Complete sign-in in the window that opened. We’ll continue automatically.")
-          : String(localized: "Sign in to use this Mac from your phone or another computer."))
-          .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
-        Button {
-          model.signIn()
-        } label: {
-          Label("Sign in", systemImage: "arrow.up.right.square")
-        }.buttonStyle(.borderedProminent).disabled(model.busy)
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
@@ -1512,6 +1496,107 @@ private struct ChromeProfileRow: View {
       Text("\(profile.id.prefix(6)) · v\(profile.version)")
         .foregroundStyle(.secondary).font(.caption)
     }
+  }
+}
+
+private struct WelcomeView: View {
+  @ObservedObject var model: DesktopModel
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovering = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      BrandImage(name: "symbol").frame(width: 78, height: 78)
+      if model.destination == .signIn {
+        signIn
+      } else if model.destination == .retry || model.connectionNotice != nil {
+        retry
+      } else {
+        ProgressView(model.destination == .chat
+          ? String(localized: "Opening Okou…") : String(localized: "Connecting to Okou…"))
+          .controlSize(.small).padding(.top, 24)
+      }
+    }
+    .multilineTextAlignment(.center)
+    .padding(.horizontal, 44)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background { backdrop }
+    .ignoresSafeArea()
+  }
+
+  private var backdrop: some View {
+    let amber = Color(red: 1, green: 0.647, blue: 0)
+    return ZStack {
+      Color(nsColor: .textBackgroundColor)
+      RadialGradient(
+        colors: [amber.opacity(0.15), .clear], center: UnitPoint(x: 0.5, y: 0.09),
+        startRadius: 0, endRadius: 265)
+      ForEach(0..<5, id: \.self) { index in
+        Ellipse()
+          .stroke(amber.opacity(scheme == .dark ? 0.16 : 0.19), lineWidth: 0.85)
+          .frame(width: CGFloat(205 + index * 90), height: CGFloat(215 + index * 69))
+          .rotationEffect(.degrees(-27))
+          .offset(y: -148)
+      }
+      .mask(LinearGradient(
+        colors: [.white, .white, .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
+    }.accessibilityHidden(true)
+  }
+
+  @ViewBuilder private var signIn: some View {
+    Text(model.signingIn ? String(localized: "Finish signing in") : String(localized: "Welcome to Okou"))
+      .font(.system(size: 29, weight: .semibold)).tracking(-0.65).padding(.top, 20)
+    if model.signingIn {
+      Text("Complete sign-in in the window that opened. We’ll continue automatically.")
+        .foregroundStyle(.secondary).padding(.top, 12)
+      ProgressView().controlSize(.small).padding(.top, 24)
+    } else {
+      Text("Sign in to continue on this Mac.")
+        .font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 9)
+      Button(action: model.signIn) {
+        HStack(spacing: 8) {
+          Text("Sign in")
+          Image(systemName: "arrow.up.right").accessibilityHidden(true)
+        }
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(Color(nsColor: .textBackgroundColor))
+        .frame(width: 270, height: 44)
+        .background(
+          Color(nsColor: .labelColor).opacity(hovering ? 0.8 : 0.95),
+          in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+      .onHover { hovering = $0 }.disabled(model.busy).padding(.top, 36)
+      if let error = model.error {
+        HStack {
+          Text(error).lineLimit(2)
+          Button("Details") { model.showDiagnostics = true }
+        }.padding(.top, 15)
+      } else {
+        Text("Your browser will open for sign-in.")
+          .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 15)
+      }
+    }
+  }
+
+  private var retry: some View {
+    VStack(spacing: 16) {
+      Text("Couldn’t open your workspace").font(.system(size: 23, weight: .semibold))
+      Text(model.connectionNotice ?? String(localized: "We couldn’t load your workspace settings."))
+        .foregroundStyle(.secondary)
+      HStack {
+        Button("Try again", action: model.retryConnection)
+          .keyboardShortcut(.defaultAction).disabled(model.busy)
+        Button("Details") { model.showDiagnostics = true }
+      }
+      if model.signedIn {
+        HStack {
+          Button("Switch workspace", action: model.switchWorkspace)
+          Button("Sign out", action: model.signOut)
+        }.disabled(model.busy)
+      }
+    }.padding(.top, 20)
   }
 }
 

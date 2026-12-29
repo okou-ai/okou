@@ -6,6 +6,12 @@ uses Clerk's native macOS SDK.
 
 ## Open Okou
 
+A signed-out Mac shows a native welcome window. Choose **Sign in** to start
+Clerk authentication. A returning session skips sign-in. Desktop verifies the
+account and workspace before selecting a window. If workspace settings cannot
+be loaded on first use, choose **Try again**. A temporary connection failure
+keeps the last window choice for the same verified session and workspace.
+
 With `desktopWebChat` enabled for the verified workspace, foreground launch,
 Dock reopen and **Open Okou** go straight to one sandboxed chat window.
 Closing chat leaves the host running. Sign-in, required updates and startup
