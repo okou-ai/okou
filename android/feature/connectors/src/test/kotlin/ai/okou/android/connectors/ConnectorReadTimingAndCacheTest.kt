@@ -779,6 +779,38 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun lateAccountListDoesNotRetryGrantsDeniedWithTheSameOverviewAccounts() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
+            model.setOpen(true, loadBrowse = false)
+            model.await { it.connected.data?.get(calendarTarget) != null }
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(calendarTarget)
+                model.await { it.detail.data?.hasPermissions == true }
+                fixture.firewallGrantReadStatus = 403
+                model.showPermissions()
+                val denied = model.await {
+                    it.permissionGrants.failure == ConnectorReadFailure.Unavailable
+                }
+                assertNotNull(denied.accounts.startedAt)
+                assertNull(denied.accounts.data)
+                assertEquals(1, fixture.firewallReads.size)
+                fixture.firewallGrantReadStatus = null
+            }
+
+            val settled = model.await { it.accounts.data != null }
+            assertEquals(ConnectorPermissionAccess.Denied, settled.permissionAccess)
+            assertNull(settled.permissionGrants.data)
+            assertEquals(1, fixture.firewallReads.size)
+
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val recovered = model.await { it.permissionGrants.data != null }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
     fun successfulResetKeepsTheCatalogDeadlineAndConfirmedGrants() =
         resetDuringCatalogBackoff(rejected = false)
 

@@ -1967,7 +1967,7 @@ class ConnectorModel(
                     if (
                         state.target == target &&
                             accounts.isNotEmpty() &&
-                            state.accounts.data.isNullOrEmpty() &&
+                            state.selectedAccountContent.isNullOrEmpty() &&
                             state.permissionGrants.failure == ConnectorReadFailure.Unavailable
                     )
                         ConnectorRead()
