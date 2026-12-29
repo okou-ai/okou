@@ -5950,6 +5950,8 @@
         "disconnectDescription": "中斷連線後，Okou 會移除這個帳號。你向服務商訂閱的方案不會取消。",
         "disconnecting": "正在中斷連線…",
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
+        "estimatedUsage": "Codex 尚未回報最新用量，目前顯示的是估算值。",
+        "globalReset": "全域重設",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "noAccounts": "尚未連結任何帳號。",
@@ -5965,6 +5967,7 @@
           "week": "本週",
           "weekShort": "週"
         },
+        "usageUpdatesOnUse": "使用此帳號時，用量會自動更新。",
         "useAccount": "使用"
       },
       "picker": {

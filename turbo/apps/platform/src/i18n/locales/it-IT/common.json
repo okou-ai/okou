@@ -6032,6 +6032,8 @@
         "disconnectDescription": "Questa azione rimuove l'account da Okou. Non annulla l'abbonamento con il provider.",
         "disconnecting": "Disconnessione…",
         "disconnectTitle": "Disconnettere {{account}}?",
+        "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
+        "globalReset": "Ripristino globale",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
         "noAccounts": "Nessun account collegato.",
@@ -6047,6 +6049,7 @@
           "week": "Settimana",
           "weekShort": "S"
         },
+        "usageUpdatesOnUse": "I dati di utilizzo si aggiornano quando usi questo account.",
         "useAccount": "Usa"
       },
       "picker": {

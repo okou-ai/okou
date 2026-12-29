@@ -5978,6 +5978,8 @@
         "disconnectDescription": "This removes the account from Okou. It won’t cancel your subscription with the provider.",
         "disconnecting": "Disconnecting…",
         "disconnectTitle": "Disconnect {{account}}?",
+        "estimatedUsage": "Estimated until Codex reports usage.",
+        "globalReset": "Global reset",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
         "noAccounts": "No accounts connected.",
@@ -5993,6 +5995,7 @@
           "week": "Week",
           "weekShort": "W"
         },
+        "usageUpdatesOnUse": "Usage updates when you use this account.",
         "useAccount": "Use"
       },
       "picker": {

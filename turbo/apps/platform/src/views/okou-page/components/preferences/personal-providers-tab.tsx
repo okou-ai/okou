@@ -16,6 +16,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Skeleton,
   Tooltip,
   TooltipContent,
@@ -24,7 +27,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { EllipsisVertical, Plus } from "lucide-react";
+import { CircleDashed, EllipsisVertical, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   fallbackSubscriptionUsage,
@@ -32,6 +35,7 @@ import {
 } from "../../../../lib/subscription-usage-windows.ts";
 import { now } from "../../../../lib/time.ts";
 import {
+  monthDayTimeFormat$,
   numberFormat$,
   twoDecimalMaxFormat$,
 } from "../../../../signals/locale-formatters.ts";
@@ -46,6 +50,7 @@ import {
   confirmSettingsCodexUsageReset$,
   confirmPersonalAccountDisconnect$,
   personalAccountDisconnectDialog$,
+  type SettingsAccount,
   settingsProviders$,
   setPersonalAccountDisconnectDialog$,
   setSettingsCodexResetDialog$,
@@ -100,7 +105,7 @@ type PersonalProviderAccountGroup = {
   readonly type: PersonalSubscriptionProviderType;
   readonly title: string;
   readonly canAdd: boolean;
-  readonly accounts: readonly ModelProviderResponse[];
+  readonly accounts: readonly SettingsAccount[];
 };
 
 function OAuthAccountGroupsSection() {
@@ -143,13 +148,18 @@ function OAuthAccountGroupsSection() {
   };
   const accountGroups: readonly PersonalProviderAccountGroup[] = groupTypes.map(
     (type) => {
+      const accounts = providers.filter((provider) => {
+        return provider.type === type;
+      });
       return {
         type,
         title: groupTitles[type],
-        canAdd: type !== "antigravity" || canAddAntigravity,
-        accounts: providers.filter((provider) => {
-          return provider.type === type;
-        }),
+        canAdd:
+          (type !== "antigravity" || canAddAntigravity) &&
+          accounts.every((account) => {
+            return account.hideAccountIdentity === true;
+          }),
+        accounts,
       };
     },
   );
@@ -336,6 +346,10 @@ function PersonalProviderAccountTable({
 }) {
   const { t } = useTranslation();
   const headingId = `personal-provider-accounts-${group.type}`;
+  const dateFormat = useGet(monthDayTimeFormat$);
+  const globalResetAt = group.accounts.find((account) => {
+    return account.globalResetAt;
+  })?.globalResetAt;
   // A provider without accounts is a single row: the status sits under its
   // name instead of reserving an empty table body.
   const empty = !isLoading && group.accounts.length === 0;
@@ -359,6 +373,27 @@ function PersonalProviderAccountTable({
             >
               {group.title}
             </h4>
+            {globalResetAt && (
+              <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                <span>
+                  {t(($) => {
+                    return $.settings.models.personal.globalReset;
+                  })}
+                  {" · "}
+                  <time dateTime={globalResetAt}>
+                    {dateFormat.format(new Date(globalResetAt))}
+                  </time>
+                </span>
+                <a
+                  href="https://codex-reset.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  codex-reset.com
+                </a>
+              </p>
+            )}
             {empty && (
               <p className="text-xs text-muted-foreground">
                 {t(($) => {
@@ -503,7 +538,7 @@ function OAuthAccountTableRow({
   onDisconnect,
   onReset,
 }: {
-  readonly account: ModelProviderResponse;
+  readonly account: SettingsAccount;
   readonly fallbackIndex: number;
   readonly onReconnect: () => void;
   readonly onDisconnect: () => void;
@@ -556,7 +591,11 @@ function OAuthAccountTableRow({
           account={account}
           detail={detail}
           identity={visibleIdentity}
-          updatedAt={hasUsage ? account.subscriptionUsageCachedAt : null}
+          updatedAt={
+            hasUsage && !account.globalResetAt
+              ? account.subscriptionUsageCachedAt
+              : null
+          }
         />
       </div>
       <div className={ACCOUNT_DETAILS_CLASS}>
@@ -591,7 +630,7 @@ function OAuthAccountTableRow({
               details={<AccountUsageDetails account={account} />}
             />
           ) : (
-            <span className="text-xs text-muted-foreground">—</span>
+            <MissingAccountUsage account={account} />
           )}
         </div>
         <div
@@ -616,14 +655,81 @@ function OAuthAccountTableRow({
   );
 }
 
-function AccountUsageDetails({
+function MissingAccountUsage({
   account,
 }: {
   readonly account: ModelProviderResponse;
 }) {
+  const { t } = useTranslation();
+  if (
+    account.type !== "codex-oauth-token" ||
+    account.subscriptionUsageCachedAt ||
+    account.subscriptionNextResetAt ||
+    account.subscriptionResetPeriod ||
+    account.lastRefreshErrorCode
+  ) {
+    return <span className="text-xs text-muted-foreground">—</span>;
+  }
+  const unknown = t(($) => {
+    return $.chat.subscriptionReset.unknown;
+  });
+  const hint = t(($) => {
+    return $.settings.models.personal.usageUpdatesOnUse;
+  });
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={240}
+        closeDelay={180}
+        render={
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-description={hint}
+            className="max-w-full gap-1 rounded-lg py-0 pr-1 pl-0 text-xs font-medium whitespace-normal [&_svg]:size-7"
+          />
+        }
+      >
+        <span
+          aria-hidden="true"
+          className="relative flex size-7 shrink-0 items-center justify-center font-semibold"
+        >
+          <CircleDashed
+            className="absolute inset-0 opacity-60"
+            strokeWidth={1.5}
+          />
+          ?
+        </span>
+        <span>{unknown}</span>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={unknown}
+        side="top"
+        className="w-fit max-w-[var(--available-width)] rounded-lg px-3 py-2 text-xs wrap-anywhere"
+      >
+        {hint}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function AccountUsageDetails({
+  account,
+}: {
+  readonly account: SettingsAccount;
+}) {
+  const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
     <div className="space-y-1 border-t border-border pt-2 empty:hidden">
+      {account.globalResetAt && (
+        <p className="text-xs text-muted-foreground">
+          {t(($) => {
+            return $.settings.models.personal.estimatedUsage;
+          })}
+        </p>
+      )}
       <SubscriptionUsageUpdatedAt
         timestamp={account.subscriptionUsageCachedAt}
       />

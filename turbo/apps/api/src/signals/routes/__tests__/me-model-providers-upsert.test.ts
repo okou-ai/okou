@@ -250,6 +250,7 @@ test("me-model-providers-upsert-006 reuses a legacy Claude account after recover
     [201],
   );
   expect(legacy.body.provider).toMatchObject({
+    hideAccountIdentity: false,
     accountEmail: null,
     workspaceName: null,
   });

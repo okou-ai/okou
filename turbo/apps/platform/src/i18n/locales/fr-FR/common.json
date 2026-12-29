@@ -6032,6 +6032,8 @@
         "disconnectDescription": "Ce compte sera retiré d’Okou. Votre abonnement auprès du fournisseur ne sera pas résilié.",
         "disconnecting": "Déconnexion…",
         "disconnectTitle": "Déconnecter {{account}} ?",
+        "estimatedUsage": "Estimation en attendant les données d’utilisation de Codex.",
+        "globalReset": "Réinitialisation globale",
         "loadError": "Impossible de charger vos comptes.",
         "loadingAccounts": "Chargement des comptes…",
         "noAccounts": "Aucun compte connecté.",
@@ -6047,6 +6049,7 @@
           "week": "Semaine",
           "weekShort": "S"
         },
+        "usageUpdatesOnUse": "Les données d’utilisation se mettent à jour quand vous utilisez ce compte.",
         "useAccount": "Utiliser"
       },
       "picker": {
