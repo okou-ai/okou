@@ -420,7 +420,7 @@ test("shared-thread-diagrams-001 downloads the displayed SVG from the conversati
   });
   await setupSharedThreadPage(context);
   await expect(screen.findByAltText("Diagram")).resolves.toBeInTheDocument();
-  click(getNamedButton("Expand diagram"));
+  click(getNamedButton("View diagram"));
   const viewer = await screen.findByRole("dialog");
   const preview = await within(viewer).findByRole("img", {
     name: "diagram.svg",
@@ -433,7 +433,7 @@ test("shared-thread-diagrams-001 downloads the displayed SVG from the conversati
   expect(svg?.type).toBe("image/svg+xml");
   for (const name of [
     "Close",
-    "Fill view",
+    "Enter fullscreen",
     "Zoom in",
     "Zoom out",
     "Reset zoom",
@@ -1083,7 +1083,7 @@ test("shared-thread-artifact-lightbox-015 Escape unwinds the diagram then fullsc
     within(panel).findByText("Take a reading."),
   ).resolves.toBeVisible();
   await pressLightboxButton(panel, "Enter fullscreen");
-  const expand = await findAction("button", "Expand diagram", panel);
+  const expand = await findAction("button", "View diagram", panel);
   click(expand);
   const layer = await screen.findByTestId("artifact-diagram-lightbox");
   await expect(within(layer).findByRole("img")).resolves.toBeVisible();

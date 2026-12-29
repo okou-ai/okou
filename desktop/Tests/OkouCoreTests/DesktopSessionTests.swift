@@ -173,6 +173,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
     let id = UUID().uuidString
+    let session = UUID().uuidString
+    let terminal = #"{"action":"terminal","connectionId":"\#(id)","sessionId":"\#(session)"}"#
+    XCTAssertEqual(DesktopChatRequest.parse(terminal)?.sessionId, session)
+    XCTAssertNil(DesktopChatRequest.parse(terminal.replacingOccurrences(of: session, with: "invalid")))
+    XCTAssertNil(DesktopChatRequest.parse(terminal.replacingOccurrences(of: "terminal", with: "desktop")))
     for action in ["desktop", "terminal"] {
       XCTAssertEqual(
         DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#)?.connectionId, id)

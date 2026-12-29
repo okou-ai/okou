@@ -177,20 +177,20 @@
       "downloadArtifact": "Unduh artefak",
       "downloadMarkdownAs": "Unduh sebagai {{format}}",
       "downloadOptions": "Opsi unduhan",
-      "enlargeImage": "Perbesar gambar",
       "enterFullscreen": "Masuk ke layar penuh",
       "exitFullscreen": "Keluar dari layar penuh",
       "markdownExportFailed": "Ekspor gagal. Pilih format untuk mencoba lagi.",
       "more": "Aksi artefak lainnya",
       "nextImage": "Artefak gambar berikutnya",
       "openInSidebar": "Buka di bilah sisi",
-      "openNewTab": "Buka di tab baru",
+      "openNewWindow": "Buka di jendela baru",
       "openSplitView": "Buka dalam tampilan terbagi",
       "previousImage": "Artefak gambar sebelumnya",
       "resetZoom": "Atur ulang zoom",
       "retry": "Coba lagi",
       "share": "Bagikan",
       "shareArtifact": "Bagikan artefak",
+      "viewImage": "Lihat gambar",
       "zoomIn": "Perbesar",
       "zoomOut": "Perkecil"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "Tidak dapat memperbarui akses"
     },
     "sidebar": {
-      "openSharedConversation": "Buka percakapan yang dibagikan",
       "panelTitle": "Artefak",
       "singularTitle": "Artefak",
       "unavailable": "Artefak ini tidak lagi tersedia."
@@ -1186,7 +1185,6 @@
     "notFound": "Browser tidak ditemukan",
     "open": "Buka browser {{name}}",
     "openAction": "Buka",
-    "openNewPage": "Buka browser ini di halaman baru",
     "panel": {
       "notLive": "Browser belum live",
       "start": "Mulai browser",
@@ -4018,7 +4016,6 @@
     "imageError": "Pratinjau tidak tersedia",
     "included": "Isi yang disertakan",
     "nextPage": "Halaman contoh berikutnya",
-    "openLarger": "Buka pratinjau lebih besar",
     "page": "Halaman {{page}}",
     "previousPage": "Halaman contoh sebelumnya",
     "title": "Dokumen"
@@ -5444,7 +5441,6 @@
     "download": "Unduh",
     "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
     "frames": "Pembaruan layar",
-    "fullscreen": "Alihkan layar penuh",
     "history": "Unduh · 60 dtk",
     "input": "Kontrol jarak jauh",
     "latency": "Waktu bolak-balik",
@@ -5452,8 +5448,6 @@
     "offline": "Pastikan perangkat online.",
     "options": "Opsi desktop",
     "pathRelay": "Relai jalur aktif",
-    "popout": "Buka di tab baru",
-    "popoutWindow": "Buka di jendela baru",
     "primaryDisplay": "Utama",
     "privacy": "Layar privasi",
     "privacyBlack": "Layar hitam",
@@ -6417,9 +6411,7 @@
     },
     "mermaid": {
       "diagramLabel": "Diagram",
-      "expand": "Perbesar diagram",
-      "fillView": "Perluas tampilan",
-      "restoreView": "Pulihkan tampilan",
+      "expand": "Lihat diagram",
       "viewSource": "Sumber diagram"
     },
     "notFound": {

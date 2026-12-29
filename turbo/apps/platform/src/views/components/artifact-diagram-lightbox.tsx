@@ -1,7 +1,7 @@
 import { Button, Dialog, DialogContent, DialogTitle } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Download, Loader2, Maximize2, Minimize2, X } from "lucide-react";
+import { Download, Loader2, Maximize, Minimize, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ArtifactDiagramPreview,
@@ -36,6 +36,7 @@ function ArtifactDiagramDialog({
   const expanded = useGet(signals.expanded$);
   const close = useSet(signals.close$);
   const finishClose = useSet(signals.finishClose$);
+  const toggleExpanded = useSet(signals.toggleExpanded$);
   const restoreFocus = useSet(signals.restoreFocus$);
 
   return (
@@ -48,14 +49,9 @@ function ArtifactDiagramDialog({
         if (open) {
           return;
         }
-        if (
-          details.reason === "escape-key" &&
-          portalContainer &&
-          portalContainer.ownerDocument.fullscreenElement === portalContainer
-        ) {
-          // The browser owns native Escape. Its fullscreenchange must leave
-          // this overlay open, including when keydown precedes that event.
+        if (expanded && details.reason === "escape-key") {
           details.cancel();
+          toggleExpanded();
           return;
         }
         close();
@@ -124,7 +120,9 @@ function ArtifactDiagramHeader({
     return $.artifacts.actions.close;
   });
   const expandLabel = t(($) => {
-    return expanded ? $.shared.mermaid.restoreView : $.shared.mermaid.fillView;
+    return expanded
+      ? $.artifacts.actions.exitFullscreen
+      : $.artifacts.actions.enterFullscreen;
   });
   const downloadLabel = t(($) => {
     return $.artifacts.actions.download;
@@ -157,7 +155,7 @@ function ArtifactDiagramHeader({
           aria-label={expandLabel}
           onClick={toggleExpanded}
         >
-          {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
         </Button>
         <Button
           variant="quiet"

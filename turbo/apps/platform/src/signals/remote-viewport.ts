@@ -1,0 +1,73 @@
+import { command, computed, state } from "ccstate";
+import { animationFrame } from "signal-timers";
+import { nodePanel } from "./remote-node.ts";
+import { standaloneAgent } from "./remote-agent.ts";
+import { standaloneTerminal } from "./remote-terminal.ts";
+import { onRef } from "./utils.ts";
+
+function createRemoteViewport(sidebar: boolean) {
+  const agent = sidebar ? nodePanel.agent : standaloneAgent;
+  const terminal = sidebar ? nodePanel.terminal : standaloneTerminal;
+  const expanded$ = state(false);
+  const toggle$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(expanded$, !get(expanded$));
+    // Refit only after the shell's new layout has committed. Hidden streams
+    // ignore resize, and the stream lifetime is independent of this layout.
+    animationFrame(
+      () => {
+        set(terminal.resize$);
+        set(agent.resize$);
+      },
+      { signal },
+    );
+  });
+  return {
+    active$: computed((get) => {
+      return get(expanded$);
+    }),
+    toggle$,
+    mount$: onRef(
+      command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(expanded$, false);
+          },
+          { once: true },
+        );
+        // Capture before Ghostty or remote desktop forwards Escape. Portaled
+        // dialogs and menus own their key events outside the panel.
+        element.ownerDocument.addEventListener(
+          "keydown",
+          (event) => {
+            if (
+              event.key !== "Escape" ||
+              event.isComposing ||
+              event.keyCode === 229 ||
+              event.defaultPrevented ||
+              element.ownerDocument.fullscreenElement ||
+              !get(expanded$) ||
+              get(agent.dialog$) ||
+              !(event.target instanceof Element) ||
+              (!element.contains(event.target) &&
+                event.target !== element.ownerDocument.body) ||
+              event.target.closest(
+                '[role="dialog"], [role="menu"], [role="listbox"]',
+              )
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            set(toggle$, signal);
+          },
+          { capture: true, signal },
+        );
+      }),
+    ),
+  };
+}
+
+export const sidebarViewport = createRemoteViewport(true);
+export const standaloneViewport = createRemoteViewport(false);

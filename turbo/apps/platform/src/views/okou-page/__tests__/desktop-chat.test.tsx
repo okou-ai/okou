@@ -375,7 +375,10 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   await within(panel).findByRole("region", { name: "Terminal" });
   expect(open).not.toHaveBeenCalled();
   expect(queryFastControl("tab", "Desktop", panel)).not.toBeInTheDocument();
+  const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
+  expect(panel).toBeInTheDocument();
+  expect(location.href).toBe(before);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
 });
 
@@ -392,15 +395,24 @@ test("a link to this Mac's desktop cannot open a viewer", async () => {
 });
 
 test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
-  const { open } = thisMacWindow();
+  const { open, update } = thisMacWindow();
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
   });
-  await setupPage({ context, path: `/computers?terminal=${localId}` });
+  const session = crypto.randomUUID();
+  await setupPage({
+    context,
+    path: `/computers?terminal=${localId}&session=${session}`,
+  });
+  await screen.findByText(
+    "This configuration is unavailable or you no longer have access.",
+  );
+  expect(queryFastControl("button", "Open Terminal")).toBeNull();
+  update({ supportsTerminalSession: true });
   const button = await findFastControl("button", "Open Terminal");
   expect(open).not.toHaveBeenCalled();
   click(button);
-  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId, session);
   await screen.findByRole("heading", { name: "Remote devices" });
   expect(verifySession).not.toHaveBeenCalled();
 });
@@ -420,7 +432,10 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   await within(panel).findByRole("region", { name: "Desktop" });
   expect(new URLSearchParams(location.search).get("pnl_type")).toBe("desktop");
   expect(open).not.toHaveBeenCalled();
+  const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
+  expect(panel).toBeInTheDocument();
+  expect(location.href).toBe(before);
   expect(open).toHaveBeenCalledExactlyOnceWith("desktop", deviceId);
 });
 

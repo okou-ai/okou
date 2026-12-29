@@ -28,6 +28,7 @@ export function createZoomableImageCanvasSignals(): ZoomableImageCanvasSignals {
   const viewport$ = state<HTMLDivElement | null>(null);
   const transform$ = state<ReactZoomPanPinchRef | null>(null);
   const navigationOwner$ = state<HTMLDivElement | null>(null);
+  const layout$ = state<ImageLayout | null>(null);
   const internalZoom$ = state(1);
   const internalMaxZoom$ = state(IMAGE_LIGHTBOX_MAX_ZOOM);
   const setZoom$ = command(({ set }, zoom: number) => {
@@ -51,26 +52,19 @@ export function createZoomableImageCanvasSignals(): ZoomableImageCanvasSignals {
     if (!image || !viewport || !transform) {
       return;
     }
-    const imageWidth = image.offsetWidth;
-    const viewportWidth = viewport.clientWidth;
-    if (imageWidth <= 0 || viewportWidth <= 0 || viewport.clientHeight <= 0) {
-      // A collapsed surface has no layout to synchronize. Its opening commit
-      // or transition completion will supply the actual available space.
+    const measured = measureImage(image, viewport);
+    if (!measured) {
       return;
     }
-
-    // Preserve the product's zoom reach without using measurements to size the
-    // image: at least 3x fit, native resolution, and 3x the viewport's width.
-    const maxZoom =
-      Math.round(
-        Math.max(
-          IMAGE_LIGHTBOX_MAX_ZOOM,
-          image.naturalWidth / imageWidth,
-          (viewportWidth * IMAGE_MAX_WIDTH_VIEWPORT_RATIO) / imageWidth,
-        ) * 10_000,
-      ) / 10_000;
-    set(internalMaxZoom$, maxZoom);
-    transform.centerView(Math.min(transform.state.scale, maxZoom), 0);
+    const previous = get(layout$);
+    set(layout$, measured.layout);
+    set(internalMaxZoom$, measured.maxZoom);
+    restoreImagePosition(
+      transform,
+      previous,
+      measured.layout,
+      measured.maxZoom,
+    );
   });
 
   return {
@@ -138,6 +132,7 @@ export function createZoomableImageCanvasSignals(): ZoomableImageCanvasSignals {
             () => {
               if (get(image$) === element) {
                 set(image$, null);
+                set(layout$, null);
               }
             },
             { once: true },
@@ -153,4 +148,70 @@ export function createZoomableImageCanvasSignals(): ZoomableImageCanvasSignals {
     }),
     setZoom$,
   };
+}
+
+function panOffset(viewport: number, image: number, center: number): number {
+  if (image <= viewport) {
+    return (viewport - image) / 2;
+  }
+  return Math.max(viewport - image, Math.min(0, viewport / 2 - center * image));
+}
+
+interface ImageLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly imageWidth: number;
+  readonly imageHeight: number;
+}
+function measureImage(image: HTMLImageElement, viewport: HTMLDivElement) {
+  const imageWidth = image.offsetWidth;
+  const viewportWidth = viewport.clientWidth;
+  if (imageWidth <= 0 || viewportWidth <= 0 || viewport.clientHeight <= 0) {
+    // A collapsed surface has no layout to synchronize. Its opening commit
+    // or transition completion will supply the actual available space.
+    return;
+  }
+
+  // Preserve the product's zoom reach without using measurements to size the
+  // image: at least 3x fit, native resolution, and 3x the viewport's width.
+  const maxZoom =
+    Math.round(
+      Math.max(
+        IMAGE_LIGHTBOX_MAX_ZOOM,
+        image.naturalWidth / imageWidth,
+        (viewportWidth * IMAGE_MAX_WIDTH_VIEWPORT_RATIO) / imageWidth,
+      ) * 10_000,
+    ) / 10_000;
+
+  const imageHeight = image.offsetHeight;
+  const height = viewport.clientHeight;
+  const layout = { width: viewportWidth, height, imageWidth, imageHeight };
+  return { layout, maxZoom };
+}
+
+function restoreImagePosition(
+  transform: ReactZoomPanPinchRef,
+  previous: ImageLayout | null,
+  layout: ImageLayout,
+  maxZoom: number,
+) {
+  const { width: viewportWidth, height, imageWidth, imageHeight } = layout;
+  const { positionX, positionY, scale } = transform.state;
+  const nextScale = Math.min(scale, maxZoom);
+  if (!previous || !previous.imageHeight || !imageHeight || scale <= 1) {
+    transform.centerView(nextScale, 0);
+    return;
+  }
+  // Preserve the image point under the viewport center when the fitted
+  // image or the viewport changes size. Clamp to the new pan bounds.
+  const centerX =
+    (previous.width / 2 - positionX) / (previous.imageWidth * scale);
+  const centerY =
+    (previous.height / 2 - positionY) / (previous.imageHeight * scale);
+  transform.setTransform(
+    panOffset(viewportWidth, imageWidth * nextScale, centerX),
+    panOffset(height, imageHeight * nextScale, centerY),
+    nextScale,
+    0,
+  );
 }

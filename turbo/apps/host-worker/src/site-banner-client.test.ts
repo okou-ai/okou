@@ -63,6 +63,25 @@ function controls() {
   };
 }
 
+it("expands the site in place and restores it by button or Escape", () => {
+  const banner = document.getElementById("okou-site-banner")!;
+  const toggle = banner.shadowRoot!.querySelector<HTMLButtonElement>(
+    "[data-okou-banner-fullscreen]",
+  )!;
+  const original = location.href;
+  toggle.click();
+  expect(banner.hasAttribute("data-expanded")).toBe(true);
+  expect(toggle.getAttribute("aria-label")).toBe("Exit fullscreen");
+  expect(location.href).toBe(original);
+  toggle.click();
+  expect(banner.hasAttribute("data-expanded")).toBe(false);
+  toggle.click();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(banner.hasAttribute("data-expanded")).toBe(false);
+  expect(toggle.getAttribute("aria-label")).toBe("Enter fullscreen");
+  expect(location.href).toBe(original);
+});
+
 it("favorites the Site in place and lets the viewer undo it", async () => {
   const requests: unknown[] = [];
   server.use(

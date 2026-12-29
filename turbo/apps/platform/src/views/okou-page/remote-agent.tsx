@@ -1,3 +1,4 @@
+import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
 import {
@@ -446,11 +447,7 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
         }
       }}
     >
-      <DialogContent
-        maxWidth="sm"
-        portalContainer={dialog?.container}
-        hideWhenNestedOpen
-      >
+      <DialogContent maxWidth="sm" hideWhenNestedOpen>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {ending && (
@@ -623,10 +620,7 @@ export function StandaloneAgent({
       };
     });
   return (
-    <section
-      aria-label={title}
-      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
-    >
+    <RemoteViewport label={title}>
       <StandaloneSessionHeader
         connectionId={connectionId}
         icon={
@@ -661,6 +655,6 @@ export function StandaloneAgent({
         onClose={close}
       />
       <AgentPanel panel={standaloneAgent} connectionId={connectionId} />
-    </section>
+    </RemoteViewport>
   );
 }

@@ -1,7 +1,7 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowUpRight,
+  ExternalLink,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -86,9 +86,9 @@ export function DocumentTemplatePreviewPage({
           className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t(($) => {
-            return $.documentTemplates.openLarger;
+            return $.artifacts.actions.openNewWindow;
           })}
-          <ArrowUpRight className="size-3.5" aria-hidden />
+          <ExternalLink className="size-3.5" aria-hidden />
         </a>
         <Button
           type="button"

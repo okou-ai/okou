@@ -46,7 +46,7 @@ function BrowserSessionActions({
           target="_blank"
           rel="noreferrer"
           aria-label={t(($) => {
-            return $.browserSession.openNewPage;
+            return $.artifacts.actions.openNewWindow;
           })}
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
         >
@@ -91,12 +91,10 @@ export function BrowserSessionSidebar({
     true;
   const actions = (
     <>
-      {refined || fullscreen ? (
-        <SidebarFullscreenAction
-          fullscreen={fullscreen}
-          onToggleFullscreen={onToggleFullscreen}
-        />
-      ) : null}
+      <SidebarFullscreenAction
+        fullscreen={fullscreen}
+        onToggleFullscreen={onToggleFullscreen}
+      />
       <BrowserSessionActions signals={signals} closeSidebar$={closeSidebar$} />
     </>
   );

@@ -1,3 +1,4 @@
+import { ArtifactWindowAction } from "./artifact-window-action.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import {
   useAttachmentLink,
@@ -26,8 +27,8 @@ import {
   Download,
   Image,
   Loader2,
-  Maximize2,
-  Minimize2,
+  Maximize,
+  Minimize,
   Play,
   RotateCw,
   Video,
@@ -110,7 +111,7 @@ function ArtifactDialogFullscreenButton({
       }
       onClick={onClick}
     >
-      {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+      {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
     </DialogIconButton>
   );
 }
@@ -333,7 +334,7 @@ function ArtifactPreviewDialogActions({
     toggleLightboxDialogFullscreen$,
   );
   const share = useLoadable(preview.shareUrl$);
-  const shareUrl = useLastResolved(preview.shareUrl$);
+  const shareUrl = share.state === "hasData" ? share.data : undefined;
   const downloadMetadata = artifact ?? preview;
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const showShare = preview.shareAvailable !== false;
@@ -395,6 +396,16 @@ function ArtifactPreviewDialogActions({
             onClick={() => {
               toggleLightboxDialogFullscreen();
             }}
+          />
+        )}
+        {share.state === "hasData" && (
+          <ArtifactWindowAction
+            url={preview.url}
+            publication={
+              preview.artifactKind === "hosted-site" ||
+              preview.artifactKind === "presentation-html"
+            }
+            shareUrl={shareUrl}
           />
         )}
       </ArtifactPreviewActionGroup>

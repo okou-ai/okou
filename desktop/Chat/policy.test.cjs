@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
   computerRequest,
+  configureNavigation,
   canOpenExternal,
   secure,
   trustedFrame,
@@ -246,6 +247,86 @@ test("computer requests accept panel names or a single typed viewer target", () 
 
 const { EventEmitter } = require("node:events");
 const { installContextMenu } = require("./context-menu.cjs");
+
+test("only a terminal can target a specific shell on a specific computer", () => {
+  const connectionId = "40000000-0000-4000-8000-000000000001";
+  const sessionId = "40000000-0000-4000-8000-000000000002";
+  assert.deepEqual(computerRequest("terminal", connectionId, sessionId), {
+    action: "terminal",
+    connectionId,
+    sessionId,
+  });
+  assert.equal(computerRequest("terminal", connectionId, "unknown"), null);
+  assert.equal(computerRequest("terminal", undefined, sessionId), null);
+  assert.equal(computerRequest("desktop", connectionId, sessionId), null);
+  assert.equal(computerRequest("logs", undefined, sessionId), null);
+});
+
+function navigation() {
+  const opened = [];
+  const chat = Object.assign(new EventEmitter(), {
+    getURL: () => origin + "/chats/123",
+    setWindowOpenHandler(handler) {
+      this.open = handler;
+    },
+    session: {
+      setPermissionCheckHandler(handler) {
+        this.check = handler;
+      },
+      setPermissionRequestHandler(handler) {
+        this.request = handler;
+      },
+    },
+  });
+  configureNavigation(chat, origin, {
+    allowed: (url) => canNavigate(url, origin, null),
+    preferences: { sandbox: true },
+    shell: { openExternal: async (url) => opened.push(url) },
+  });
+  return { chat, opened };
+}
+
+test("separate links leave chat once, while navigation and sign-in stay in the app", () => {
+  const { chat, opened } = navigation();
+  const links = [
+    origin + "/connectors?scope=remote-control&localAgent=mac&session=a%2Bb",
+    origin + "/browsers/123",
+    ...externalLinks,
+  ];
+  chat.emit("will-navigate", {
+    url: origin + "/chats/456",
+    preventDefault: assert.fail,
+  });
+  const popup = chat.open({ url: "about:blank" });
+  assert.equal(popup.action, "allow");
+  assert.equal(popup.overrideBrowserWindowOptions.webPreferences.sandbox, true);
+  for (const url of [...links, ...blockedLinks]) {
+    assert.equal(chat.open({ url }).action, "deny");
+  }
+  chat.getURL = () => "https://clerk.okou.ai/transfer";
+  assert.equal(chat.open({ url: links[0] }).action, "deny");
+  assert.deepEqual(opened, links);
+});
+
+test("window expansion requires no native fullscreen permission", async () => {
+  const { chat } = navigation();
+  for (const [sender, site, isMainFrame, allowed] of [
+    [chat, origin, true, false],
+    [chat, origin, false, false],
+    [chat, "https://clerk.okou.ai", true, false],
+    [{}, origin, true, false],
+  ]) {
+    const details = { isMainFrame, requestingUrl: site + "/chats/123" };
+    assert.equal(
+      chat.session.check(sender, "fullscreen", site, details),
+      allowed,
+    );
+    const granted = await new Promise((resolve) =>
+      chat.session.request(sender, "fullscreen", resolve, details),
+    );
+    assert.equal(granted, allowed);
+  }
+});
 
 function chatWindow() {
   const mainFrame = { url: origin + "/chats/123" };

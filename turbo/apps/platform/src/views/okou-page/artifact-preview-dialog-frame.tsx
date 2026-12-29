@@ -15,6 +15,7 @@ import {
   closeLightboxWithDialogExit$,
   completeLightboxDialogExit$,
   lightboxDialogFullscreen$,
+  toggleLightboxDialogFullscreen$,
   lightboxDialogInitialFocus$,
   lightboxDialogMountRef$,
   lightboxDialogVisible$,
@@ -84,12 +85,18 @@ export function ArtifactPreviewDialogFrame({
   const closeWithAnimation = useCloseArtifactPreview();
   const visible = useGet(lightboxDialogVisible$);
   const fullscreen = useGet(lightboxDialogFullscreen$);
+  const toggle = useSet(toggleLightboxDialogFullscreen$);
 
   return (
     <Dialog
       open={visible}
       onOpenChangeComplete={completeDialogExit}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && fullscreen && details.reason === "escape-key") {
+          details.cancel();
+          toggle();
+          return;
+        }
         if (!nextOpen && visible) {
           closeWithAnimation();
         }

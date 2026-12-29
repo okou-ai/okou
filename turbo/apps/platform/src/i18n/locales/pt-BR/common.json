@@ -178,20 +178,20 @@
       "downloadArtifact": "Baixar artefato",
       "downloadMarkdownAs": "Baixar como {{format}}",
       "downloadOptions": "Opções de download",
-      "enlargeImage": "Ampliar imagem",
       "enterFullscreen": "Entrar em tela cheia",
       "exitFullscreen": "Sair da tela cheia",
       "markdownExportFailed": "Falha na exportação. Selecione um formato para tentar novamente.",
       "more": "Mais ações do artefato",
       "nextImage": "Próximo artefato de imagem",
       "openInSidebar": "Abrir na barra lateral",
-      "openNewTab": "Abrir em nova guia",
+      "openNewWindow": "Abrir em uma nova janela",
       "openSplitView": "Abrir em visualização dividida",
       "previousImage": "Artefato de imagem anterior",
       "resetZoom": "Redefinir zoom",
       "retry": "Tentar novamente",
       "share": "Compartilhar",
       "shareArtifact": "Compartilhar artefato",
+      "viewImage": "Ver imagem",
       "zoomIn": "Ampliar zoom",
       "zoomOut": "Reduzir zoom"
     },
@@ -457,7 +457,6 @@
       "updateFailed": "Não foi possível atualizar o acesso"
     },
     "sidebar": {
-      "openSharedConversation": "Abrir conversa compartilhada",
       "panelTitle": "Artefatos",
       "singularTitle": "Artefato",
       "unavailable": "Este artefato não está mais disponível."
@@ -1197,7 +1196,6 @@
     "notFound": "Navegador não encontrado",
     "open": "Abrir o navegador {{name}}",
     "openAction": "Abrir",
-    "openNewPage": "Abrir este navegador em uma nova página",
     "panel": {
       "notLive": "Navegador não está ao vivo",
       "start": "Iniciar navegador",
@@ -4086,7 +4084,6 @@
     "imageError": "Prévia indisponível",
     "included": "O que está incluído",
     "nextPage": "Próxima página de exemplo",
-    "openLarger": "Abrir prévia ampliada",
     "page": "Página {{page}}",
     "previousPage": "Página de exemplo anterior",
     "title": "Documento"
@@ -5523,7 +5520,6 @@
     "download": "Download",
     "expired": "A sessão expirou. Verifique o acesso e reconecte.",
     "frames": "Atualizações de tela",
-    "fullscreen": "Alternar tela cheia",
     "history": "Download · 60 s",
     "input": "Controle remoto",
     "latency": "Ida e volta",
@@ -5531,8 +5527,6 @@
     "offline": "Confira se o dispositivo está online.",
     "options": "Opções da área de trabalho",
     "pathRelay": "Relay da rota ativa",
-    "popout": "Abrir em nova guia",
-    "popoutWindow": "Abrir em uma nova janela",
     "primaryDisplay": "Principal",
     "privacy": "Tela de privacidade",
     "privacyBlack": "Tela preta",
@@ -6502,9 +6496,7 @@
     },
     "mermaid": {
       "diagramLabel": "Diagrama",
-      "expand": "Ampliar diagrama",
-      "fillView": "Expandir visualização",
-      "restoreView": "Restaurar visualização",
+      "expand": "Ver diagrama",
       "viewSource": "Código do diagrama"
     },
     "notFound": {

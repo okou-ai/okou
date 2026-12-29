@@ -317,7 +317,7 @@ test("each website keeps its own request and adds the selected reference to the 
   const dialog = await screen.findByRole("dialog");
   const preview = within(dialog).getByTitle("Christmas photo booth");
   await expect(
-    findAction("link", "Open website", dialog),
+    findAction("link", "Open in a new window", dialog),
   ).resolves.toHaveAttribute("href", preview.getAttribute("src"));
   click(await findAction("button", "Use example", dialog));
   const request = await within(dialog).findByLabelText("Your request");

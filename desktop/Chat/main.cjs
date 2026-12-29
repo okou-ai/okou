@@ -12,11 +12,10 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
-  canOpenExternal,
+  configureNavigation,
   secure,
   internal,
   trustedFrame,
-  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
@@ -58,71 +57,6 @@ function finish(event) {
 
 function fail() {
   finish("failed");
-}
-
-function configureNavigation(contents, origin, allowed) {
-  const openExternal = (url) => {
-    if (canOpenExternal(url, origin)) shell.openExternal(url).catch(() => {});
-  };
-  contents.on("will-navigate", (event) => {
-    if (allowed(event.url)) return;
-    event.preventDefault();
-    if (internal(contents.getURL(), origin)) openExternal(event.url);
-  });
-  contents.on("will-redirect", (event) => {
-    if (event.isMainFrame && !allowed(event.url)) event.preventDefault();
-  });
-  contents.on("will-attach-webview", (event) => event.preventDefault());
-  contents.setWindowOpenHandler(({ url }) => {
-    if (!internal(contents.getURL(), origin)) return { action: "deny" };
-    // The Web connector flows open a synchronous placeholder before obtaining
-    // the provider URL. Preserve their WindowProxy, close and postMessage APIs.
-    if (url === "about:blank") {
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          width: 640,
-          height: 760,
-          webPreferences: {
-            ...preferences,
-            preload: undefined,
-            additionalArguments: [],
-          },
-        },
-      };
-    }
-    if (internal(url, origin)) {
-      contents.loadURL(url).catch(fail);
-    } else {
-      openExternal(url);
-    }
-    return { action: "deny" };
-  });
-  contents.on("did-create-window", (popup) => {
-    const child = popup.webContents;
-    const restrict = (event) => {
-      if (
-        event.isMainFrame &&
-        event.url !== "about:blank" &&
-        !secure(event.url)
-      ) {
-        event.preventDefault();
-      }
-    };
-    child.on("will-navigate", restrict);
-    child.on("will-redirect", restrict);
-    child.setWindowOpenHandler(() => ({ action: "deny" }));
-    child.on("will-attach-webview", (event) => event.preventDefault());
-  });
-  contents.session.setPermissionCheckHandler(
-    (wc, permission, url) =>
-      wc === contents &&
-      internal(url, origin) &&
-      ["media", "notifications"].includes(permission),
-  );
-  contents.session.setPermissionRequestHandler(
-    permissionRequestHandler(contents, origin),
-  );
 }
 
 // Poll only an idle hidden window. A failed check leaves its Web app intact.
@@ -226,9 +160,11 @@ async function openChat(config, lines) {
   });
   const contents = win.webContents;
   const trusted = (event) => trustedFrame(event, contents, origin);
-  configureNavigation(contents, origin, (url) =>
-    canNavigate(url, origin, signInOrigin),
-  );
+  configureNavigation(contents, origin, {
+    allowed: (url) => canNavigate(url, origin, signInOrigin),
+    preferences,
+    shell,
+  });
   if (config.previewCredential) {
     // Keep the preview value in the main process. Re-evaluate redirects and
     // never forward the header on behalf of another frame, origin or popup.

@@ -535,13 +535,11 @@ function ImageBody({
                   });
                 }
               }}
-              key={
-                dialog ? src : `${fullscreen ? "fullscreen" : "sidebar"}:${url}`
-              }
+              key={dialog ? src : url}
               src={src}
               alt={filename}
               signals={imageCanvasSignals}
-              expanded={dialog ? fullscreen : undefined}
+              expanded={fullscreen}
               imageTestId={
                 dialog
                   ? "attachment-lightbox-image"

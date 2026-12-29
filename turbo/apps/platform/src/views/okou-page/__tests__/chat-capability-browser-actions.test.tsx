@@ -670,9 +670,7 @@ test("chat-capability-browser-actions-003 the paused Research panel offers a res
   expect(queryButton("Close cloud browser", sidebar)).toBeEnabled();
   expect(
     queryAllByRoleFast("link", sidebar).find((link) => {
-      return (
-        link.getAttribute("aria-label") === "Open this browser in a new page"
-      );
+      return link.getAttribute("aria-label") === "Open in a new window";
     }),
   ).toHaveAttribute("href", "/browsers/" + browser.tid);
   expect(panel.getByLabelText("Remote browser input")).toBeDisabled();

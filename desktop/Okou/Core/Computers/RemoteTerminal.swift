@@ -59,6 +59,7 @@ public final class RemoteTerminal {
   public private(set) var busy = false
   public private(set) var finished = false
   public private(set) var recent: [String]
+  private let initialSessionId: String?
   private enum SelectionReason { case opening, returning }
   @ObservationIgnored private var nextSelection: SelectionReason? = .opening
   @ObservationIgnored private var requestControl = false
@@ -76,10 +77,11 @@ public final class RemoteTerminal {
   @ObservationIgnored private var closed = false
 
   init(
-    channel: ComputerChannel, recent: [String] = [], agentName: String? = nil,
+    channel: ComputerChannel, recent: [String] = [], agentName: String? = nil, sessionId: String? = nil,
     disconnected: @escaping @Sendable () -> Void
   ) {
     self.agentName = agentName
+    initialSessionId = sessionId
     self.recent = recent
     self.channel = channel
     self.disconnected = disconnected
@@ -183,7 +185,14 @@ public final class RemoteTerminal {
       // attached shell should cause a selection, never a background update.
       if let reason = nextSelection {
         nextSelection = nil
-        if let id = recent.last ?? ids.first {
+        if reason == .opening, let initialSessionId {
+          // The requested shell may have ended while the native window opened.
+          guard ids.contains(initialSessionId) else {
+            unavailable = true
+            return
+          }
+          attach(initialSessionId)
+        } else if let id = recent.last ?? ids.first {
           // After shell exit or output lag, respect the host's current controller.
           attach(id, requestControl: reason == .opening)
         } else if reason == .opening {

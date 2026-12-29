@@ -1,6 +1,6 @@
 "use strict";
 
-// PR runner only. Exercise the actual packaged preload and menu code with a
+// PR runner only. Exercise the packaged preload, navigation and menu code with a
 // local fixture, without a workspace, account, server or real attachment.
 const assert = require("node:assert/strict");
 const { readFileSync, mkdtempSync } = require("node:fs");
@@ -10,6 +10,9 @@ const electron = require("electron");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
+const { configureNavigation, canNavigate } = require(
+  path.join(bundle, "policy.cjs"),
+);
 const origin = "https://chat.example.test";
 const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
 <img src="/thumb.png" draggable="false">
@@ -24,6 +27,39 @@ image.addEventListener("contextmenu", async e=>{
   window.finish(await choice.deliver(data));
 });
 </script>`;
+
+async function checkNavigation(win) {
+  const wc = win.webContents;
+  const opened = [];
+  configureNavigation(wc, origin, {
+    allowed: (url) => canNavigate(url, origin, null),
+    preferences: wc.getLastWebPreferences(),
+    shell: { openExternal: async (url) => opened.push(url) },
+  });
+  const links = [
+    origin + "/connectors?scope=remote-control&localAgent=mac&session=a%2Bb",
+    origin + "/browsers/123",
+    "https://example.org/page?q=1#section",
+  ];
+  await wc.executeJavaScript(`
+    const panel = document.body.appendChild(document.createElement("section"));
+    const draft = panel.appendChild(document.createElement("textarea"));
+    draft.value = "unsent";
+    const link = panel.appendChild(document.createElement("a"));
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  `);
+  for (const url of links) {
+    await wc.executeJavaScript(
+      `link.href = ${JSON.stringify(url)}; link.click()`,
+      true,
+    );
+  }
+  assert.equal(wc.getURL(), origin + "/");
+  assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
+  assert.deepEqual(opened, links);
+  console.log("Separate links preserved the original page and draft");
+}
 
 async function run() {
   await app.whenReady();
@@ -98,6 +134,7 @@ async function run() {
   });
   await wc.loadURL(origin);
   win.focus();
+  await checkNavigation(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(
     "image.decode().then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))",
@@ -169,7 +206,7 @@ async function run() {
 }
 app.enableSandbox();
 setTimeout(() => {
-  console.error("Context menu check timed out");
+  console.error("Chat navigation or context menu check timed out");
   app.exit(1);
 }, 20000);
 run().catch((error) => {

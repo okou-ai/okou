@@ -110,7 +110,7 @@ test("closing an expanded diagram preserves its document, source and reading pos
       "Publishing waits for the final review.",
     ].join("\n\n"),
   );
-  const trigger = await findNamedButton("Expand diagram", preview);
+  const trigger = await findNamedButton("View diagram", preview);
   const inlineUrl = await waitFor(() => {
     const src = within(trigger)
       .getByRole("img", { name: "Diagram" })
@@ -140,8 +140,8 @@ test("closing an expanded diagram preserves its document, source and reading pos
     return src as string;
   });
   expect(expandedUrl).not.toBe(inlineUrl);
-  click(await findNamedButton("Fill view", expanded));
-  await findNamedButton("Restore view", expanded);
+  click(await findNamedButton("Enter fullscreen", expanded));
+  await findNamedButton("Exit fullscreen", expanded);
   click(await findNamedButton("Download", expanded));
   await waitFor(() => {
     expect(
@@ -150,6 +150,8 @@ test("closing an expanded diagram preserves its document, source and reading pos
       }),
     ).toStrictEqual(["diagram.svg"]);
   });
+  pressEscape();
+  await findNamedButton("Enter fullscreen", expanded);
   pressEscape();
 
   await waitFor(() => {

@@ -177,20 +177,20 @@
       "downloadArtifact": "アーティファクトをダウンロードする",
       "downloadMarkdownAs": "{{format}} としてダウンロード",
       "downloadOptions": "ダウンロードオプション",
-      "enlargeImage": "画像を拡大",
       "enterFullscreen": "全画面表示に入る",
       "exitFullscreen": "全画面表示を終了する",
       "markdownExportFailed": "エクスポートに失敗しました。形式を選んで再試行してください。",
       "more": "その他のアーティファクトアクション",
       "nextImage": "次の画像アーティファクト",
       "openInSidebar": "サイドバーで開く",
-      "openNewTab": "新しいタブで開く",
+      "openNewWindow": "新しいウィンドウで開く",
       "openSplitView": "分割ビューで開く",
       "previousImage": "前の画像アーティファクト",
       "resetZoom": "ズームをリセットする",
       "retry": "再試行",
       "share": "シェアする",
       "shareArtifact": "アーティファクトを共有する",
+      "viewImage": "画像を見る",
       "zoomIn": "Zoom 内",
       "zoomOut": "Zoom アウト"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "アクセス権を更新できませんでした"
     },
     "sidebar": {
-      "openSharedConversation": "共有された会話を開く",
       "panelTitle": "アーティファクト",
       "singularTitle": "アーティファクト",
       "unavailable": "このアーティファクトはもう入手できません。"
@@ -1186,7 +1185,6 @@
     "notFound": "ブラウザが見つかりません",
     "open": "{{name}} ブラウザを開きます",
     "openAction": "開く",
-    "openNewPage": "このブラウザを新しいページで開く",
     "panel": {
       "notLive": "ブラウザが稼働していない",
       "start": "ブラウザを開始",
@@ -4018,7 +4016,6 @@
     "imageError": "プレビューを表示できません",
     "included": "含まれる内容",
     "nextPage": "次のサンプルページ",
-    "openLarger": "大きいプレビューを開く",
     "page": "{{page}} ページ",
     "previousPage": "前のサンプルページ",
     "title": "ドキュメント"
@@ -5444,7 +5441,6 @@
     "download": "ダウンロード",
     "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
     "frames": "画面更新",
-    "fullscreen": "全画面表示の切り替え",
     "history": "ダウンロード · 60 秒",
     "input": "リモート操作",
     "latency": "往復遅延",
@@ -5452,8 +5448,6 @@
     "offline": "デバイスがオンラインか確認してください。",
     "options": "デスクトップのオプション",
     "pathRelay": "現在の経路のリレー",
-    "popout": "新しいタブで開く",
-    "popoutWindow": "新しいウィンドウで開く",
     "primaryDisplay": "メイン",
     "privacy": "プライバシー画面",
     "privacyBlack": "黒い画面",
@@ -6417,9 +6411,7 @@
     },
     "mermaid": {
       "diagramLabel": "図",
-      "expand": "図を拡大",
-      "fillView": "ビュー全体に表示",
-      "restoreView": "表示を元に戻す",
+      "expand": "図を見る",
       "viewSource": "図のソース"
     },
     "notFound": {

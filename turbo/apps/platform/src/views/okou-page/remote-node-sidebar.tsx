@@ -1,3 +1,4 @@
+import { RemoteViewport } from "./remote-viewport.tsx";
 import {
   thisMac$,
   openMacAgent$,
@@ -11,7 +12,6 @@ import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   panelHeaderClassName,
   cn,
-  panelSurfaceClassName,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -261,15 +261,23 @@ function useNode(connectionId: string) {
     native: mac !== undefined,
   };
 }
-function usePopout(tab: NodeTab, connectionId: string) {
+function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
+  const requested = useGet(nodePanel.terminal.sessionId$);
   const session = useGet(nodePanel.terminal.terminalView$).id;
   const agent = useGet(nodePanel.agent.view$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
   const openAgent = useSet(openMacAgent$);
+  // While the host confirms a switch, a generic pop-out could pick another shell.
+  if (tab === "terminal" && requested && requested !== session) {
+    return undefined;
+  }
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
+    if (tab === "terminal" && session && !mac?.supportsTerminalSession) {
+      return undefined;
+    }
     return () => {
-      open(tab, connectionId);
+      open(tab, connectionId, tab === "terminal" ? session : undefined);
     };
   }
   if (tab === "agent") {
@@ -280,6 +288,8 @@ function usePopout(tab: NodeTab, connectionId: string) {
       }
       return () => {
         openAgent(connectionId, name);
+        // The native Agent takes over the named session from the panel.
+        onClose();
       };
     }
     const params = new URLSearchParams({
@@ -376,7 +386,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
-  const popout = usePopout(tab, connectionId);
+  const popout = usePopout(tab, connectionId, onClose);
   if (
     native &&
     ((requested === "terminal" && (!terminalOpen || !terminal)) ||
@@ -394,10 +404,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
     );
   }
   return (
-    <section
-      aria-label={title}
-      className={cn(panelSurfaceClassName, "@container")}
-    >
+    <RemoteViewport sidebar label={title}>
       <header className={cn(panelHeaderClassName, "border-b-0")}>
         {kind === "android" ? (
           <Smartphone size={18} className="shrink-0" />
@@ -409,7 +416,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         </h2>
         <NodeStats />
         <div className="ml-auto flex shrink-0">
-          <RemotePanelActions popout={popout} onClose={onClose} />
+          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
         </div>
       </header>
       <Tabs
@@ -452,6 +459,6 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           </TabsContent>
         )}
       </Tabs>
-    </section>
+    </RemoteViewport>
   );
 }

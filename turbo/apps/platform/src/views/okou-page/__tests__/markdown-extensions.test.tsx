@@ -48,7 +48,7 @@ const SURVIVING = "flowchart LR\n  Draft --> Review";
 
 function expandActions(): HTMLElement[] {
   return queryAllByRoleFast("button").filter((button) => {
-    return button.getAttribute("aria-label") === "Expand diagram";
+    return button.getAttribute("aria-label") === "View diagram";
   });
 }
 
@@ -547,7 +547,7 @@ test("markdown-mermaid-003 closing the live fence replaces readable source with 
     expect(code).toBeVisible();
     return code;
   });
-  expect(screen.getAllByLabelText("Expand diagram")).toHaveLength(1);
+  expect(screen.getAllByLabelText("View diagram")).toHaveLength(1);
   chunk(1, "\n```");
   await waitFor(() => {
     return expect(screen.getAllByRole("img", { name: "Diagram" })).toHaveLength(
@@ -555,7 +555,7 @@ test("markdown-mermaid-003 closing the live fence replaces readable source with 
     );
   });
   expect(partial).not.toBeVisible();
-  expect(screen.getAllByLabelText("Expand diagram")).toHaveLength(2);
+  expect(screen.getAllByLabelText("View diagram")).toHaveLength(2);
 });
 
 test("markdown-mermaid-001 A finished diagram opens from its inline image and returns to both inline diagrams", async () => {
@@ -565,14 +565,14 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
   );
   await setupPage({ context, path });
   await waitFor(() => {
-    return expect(screen.getAllByLabelText("Expand diagram")).toHaveLength(2);
+    return expect(screen.getAllByLabelText("View diagram")).toHaveLength(2);
   });
   let reads = 0;
   context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
     reads++;
     return respond(200, chatEventRowsResponse([], query));
   });
-  click(screen.getAllByLabelText("Expand diagram")[0]!);
+  click(screen.getAllByLabelText("View diagram")[0]!);
   const close = await findFastControl("button", "Close artifact");
   const side = screen.getByTestId("artifact-sidebar");
   const image = await within(side).findByRole("img");

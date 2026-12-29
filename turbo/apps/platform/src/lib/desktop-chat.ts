@@ -11,6 +11,7 @@ export interface DesktopComputer {
   readonly computersAvailable: boolean;
   readonly supportsLocalTerminal?: boolean;
   readonly supportsAgentViewer?: boolean;
+  readonly supportsTerminalSession?: boolean;
   readonly canCheckForUpdates: boolean;
   readonly busy: boolean;
   readonly access?: string;
@@ -35,6 +36,7 @@ export interface DesktopComputerBridge {
       | [action: MacPanel]
       | [action: "agent", connectionId: string, name: string]
       | [action: "terminal" | "desktop", connectionId: string]
+      | [action: "terminal", connectionId: string, sessionId: string]
   ) => void;
 }
 

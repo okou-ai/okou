@@ -177,20 +177,20 @@
       "downloadArtifact": "下載成果",
       "downloadMarkdownAs": "下載為 {{format}}",
       "downloadOptions": "下載選項",
-      "enlargeImage": "放大圖片",
       "enterFullscreen": "進入全屏",
       "exitFullscreen": "退出全屏",
       "markdownExportFailed": "匯出失敗。選擇一種格式即可重試。",
       "more": "更多成果操作",
       "nextImage": "下一張圖片成果",
       "openInSidebar": "在側邊欄中開啟",
-      "openNewTab": "在新標籤頁開啟",
+      "openNewWindow": "在新視窗開啟",
       "openSplitView": "在分屏中開啟",
       "previousImage": "上一張圖片成果",
       "resetZoom": "重置縮放",
       "retry": "重試",
       "share": "分享",
       "shareArtifact": "分享成果",
+      "viewImage": "檢視圖片",
       "zoomIn": "放大",
       "zoomOut": "縮小"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "無法更新存取權限"
     },
     "sidebar": {
-      "openSharedConversation": "開啟分享的對話",
       "panelTitle": "成果",
       "singularTitle": "成果",
       "unavailable": "這個成果已不再可用。"
@@ -1186,7 +1185,6 @@
     "notFound": "未找到瀏覽器",
     "open": "開啟 {{name}} 瀏覽器",
     "openAction": "開啟",
-    "openNewPage": "在新頁面中開啟這個瀏覽器",
     "panel": {
       "notLive": "瀏覽器未在執行",
       "start": "啟動瀏覽器",
@@ -4018,7 +4016,6 @@
     "imageError": "預覽暫時無法使用",
     "included": "包含內容",
     "nextPage": "下一頁樣張",
-    "openLarger": "查看大圖",
     "page": "第 {{page}} 頁",
     "previousPage": "上一頁樣張",
     "title": "文件"
@@ -5444,7 +5441,6 @@
     "download": "下載速率",
     "expired": "工作階段已過期。請檢查裝置授權後重新連線。",
     "frames": "畫面更新",
-    "fullscreen": "切換全螢幕",
     "history": "下載速率 · 60 秒",
     "input": "遠端控制",
     "latency": "往返延遲",
@@ -5452,8 +5448,6 @@
     "offline": "裝置無法使用。請確認裝置在線上。",
     "options": "桌面選項",
     "pathRelay": "目前路徑中繼",
-    "popout": "在新分頁開啟",
-    "popoutWindow": "在新視窗開啟",
     "primaryDisplay": "主螢幕",
     "privacy": "隱私螢幕",
     "privacyBlack": "黑畫面",
@@ -6417,9 +6411,7 @@
     },
     "mermaid": {
       "diagramLabel": "圖表",
-      "expand": "放大圖表",
-      "fillView": "鋪滿視圖",
-      "restoreView": "還原視圖",
+      "expand": "檢視圖表",
       "viewSource": "圖表原始碼"
     },
     "notFound": {

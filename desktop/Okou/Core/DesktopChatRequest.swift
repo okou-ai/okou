@@ -9,11 +9,15 @@ public struct DesktopChatRequest: Decodable, Sendable {
   public let action: Action
   public let connectionId: String?
   public let agentName: String?
+  public let sessionId: String?
 
   public static func parse(_ line: String) -> Self? {
     guard line.utf8.count <= 256,
       let request = try? JSONDecoder().decode(Self.self, from: Data(line.utf8))
     else { return nil }
+    if let session = request.sessionId {
+      guard request.action == .terminal, UUID(uuidString: session) != nil else { return nil }
+    }
     if request.action == .agent {
       guard let name = request.agentName,
         name.wholeMatch(of: /[a-z][a-z0-9_-]{0,31}/) != nil,

@@ -183,7 +183,11 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   );
   return {
     ...connection,
+    resize$: command(({ get }) => {
+      get(screen$)?.resize();
+    }),
     terminalView$: view$,
+    sessionId$,
     terminalAction$,
     ensureSession$,
     sync$: command(
