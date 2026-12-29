@@ -5,6 +5,7 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { http, HttpResponse } from "msw";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -740,7 +741,10 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
   if (!secondId) {
     throw new Error("Expected table confirmation");
   }
-  expect(calls.at(-1)?.arguments.disableConversionToGoogleType).toBeFalsy();
+  const proposed = calls.at(-1)?.arguments;
+  expect(proposed?.disableConversionToGoogleType).toBeFalsy();
+  expect(proposed?.base64Content).toEqual(expect.any(String));
+  mockNow(now() + 60_000);
   await accept(
     save(workspace, {
       mode: "google",
@@ -748,6 +752,7 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
     }),
     [200],
   );
+  expect(calls.at(-1)?.arguments.base64Content).toBe(proposed?.base64Content);
   expect(
     new Set(
       calls.map((call) => {
