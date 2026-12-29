@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   PanelActions,
@@ -11,6 +12,7 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
+import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
   WorkspacePanelClose,
@@ -28,10 +30,16 @@ export function ChatPageLayout({
   readonly footer: ReactNode;
 }) {
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
+  const showToggle = useGet(chatPanelToggle$) === "show";
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {desktop && (
-        <PanelHeader className="@container/chat-header h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0 mac-window:gap-x-10">
+        <PanelHeader
+          className={cn(
+            "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0 mac-window:gap-x-10",
+            showToggle && "@container/chat-header",
+          )}
+        >
           {header}
         </PanelHeader>
       )}
@@ -57,7 +65,7 @@ export function ChatPageActions({
 }) {
   const { t } = useTranslation();
   return (
-    <PanelActions className="ml-auto max-w-full gap-0.5">
+    <PanelActions className="ml-auto gap-0.5 @max-[28rem]/chat-header:max-w-full">
       {children}
       {onClose ? (
         <>

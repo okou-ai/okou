@@ -82,7 +82,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.WorkspacePanelToggle]: {
     maintainer: "ethan@okou.ai",
-    description: "Show a button in chats to hide and restore the right panel.",
+    description:
+      "Show the right panel button and guide on Home, project and chat pages. Keep only Share in side chat headers.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

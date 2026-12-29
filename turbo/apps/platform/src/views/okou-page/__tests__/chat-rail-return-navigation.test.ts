@@ -330,15 +330,10 @@ test("The home header opens the device directory without a chat and restores it 
   expect(location.pathname).toBe("/");
 });
 
-test("A guide carried home from a chat opens all artifacts without the previous thread filter", async () => {
-  const requests: unknown[] = [];
+function mockReportPreview() {
   const report = artifactSummary(crypto.randomUUID(), "file", "report.pdf");
   context.mocks.api(artifactFavoritesContract.resolve, ({ respond }) => {
     return respond(200, { artifactId: report.id, favorited: false });
-  });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    requests.push(query);
-    return respond(200, { artifacts: [report], nextCursor: null });
   });
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(
@@ -350,6 +345,35 @@ test("A guide carried home from a chat opens all artifacts without the previous 
         url: "https://files.example.test/report.pdf",
       }),
     );
+  });
+  return report;
+}
+
+test("Turning off the panel beta keeps a bookmarked preview but removes the beta controls", async () => {
+  const report = mockReportPreview();
+  const path =
+    "/?pnl_type=artifact&pnl_artifactId=" +
+    report.id +
+    "&pnl_artifactSource=panel";
+  await openChatWorkspace([release], path, false, false);
+  const preview = await screen.findByTestId("artifact-sidebar");
+  expect(preview).toHaveTextContent(report.title);
+  expect(
+    queryFastControl("button", "Back to all artifacts", preview),
+  ).toBeNull();
+  expect(queryFastControl("button", "Toggle right panel")).toBeNull();
+  click(await findFastControl("button", "Close artifact", preview));
+  await waitFor(() => {
+    expect(location.search).toBe("");
+  });
+});
+
+test("A guide carried home from a chat opens all artifacts without the previous thread filter", async () => {
+  const requests: unknown[] = [];
+  const report = mockReportPreview();
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    requests.push(query);
+    return respond(200, { artifacts: [report], nextCursor: null });
   });
   await openChatWorkspace([release], "/chats/" + release.id, true);
   fireEvent.keyDown(document, panelKey());
@@ -428,12 +452,16 @@ test.each(["/", "/projects/" + projectId])(
   },
 );
 
-test("With the switch off the home shortcut leaves a fresh composer alone", async () => {
-  await openChatWorkspace([release], "/", false, false);
-  expect(queryFastControl("button", "Toggle right panel")).toBeNull();
-  fireEvent.keyDown(document, panelKey());
-  expect(location.search).toBe("");
-});
+test.each(["/", "/projects/" + projectId])(
+  "With the switch off the shortcut leaves the composer alone on %s",
+  async (path) => {
+    mockLaunchProject();
+    await openChatWorkspace([release], path, false, false);
+    expect(queryFastControl("button", "Toggle right panel")).toBeNull();
+    fireEvent.keyDown(document, panelKey());
+    expect(location.search).toBe("");
+  },
+);
 
 test("A folded device list can be reopened from its own chat action", async () => {
   await openChatWorkspace([release], "/chats/" + release.id);
@@ -541,6 +569,10 @@ test("Without the toggle Ctrl+Shift+B opens artifacts and a side chat replaces t
   });
   expect(title).toBeVisible();
   expect(location.search).toBe(`?pnl_type=chat&pnl_threadId=${incident.id}`);
+  const side = title.closest("header")!;
+  await findFastControl("button", "More actions", side);
+  await findFastControl("button", "Close", side);
+  expect(queryFastControl("button", "Toggle right panel")).toBeNull();
 });
 
 test.each([
