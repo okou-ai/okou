@@ -1,3 +1,5 @@
+import { isStandalonePwa } from "./keyboard-dismiss-gesture.ts";
+
 export const GLOBAL_KEYBOARD_SHORTCUTS = {
   showShortcuts: {
     binding: "shift+/",
@@ -10,6 +12,13 @@ export const GLOBAL_KEYBOARD_SHORTCUTS = {
   newChat: {
     binding: "mod+shift+o",
     ariaKeyShortcuts: "Meta+Shift+O Control+Shift+O",
+  },
+  copyLink: {
+    binding: "mod+l",
+    ariaKeyShortcuts: "Meta+L Control+L",
+    isEnabled: () => {
+      return window.okouDesktop !== undefined || isStandalonePwa();
+    },
   },
   toggleChatList: {
     binding: "mod+b",
