@@ -108,8 +108,9 @@ class RemoteDeviceActionModel(
         val directoryStatus: DirectoryStatus,
         val deviceName: String?,
         val unifiedAccess: Boolean,
-        val available: Boolean,
         val choice: GrantChoice,
+        val canSelectDuration: Boolean,
+        val canAllow: Boolean,
         val durations: List<RemoteDeviceDuration> = emptyList(),
         val names: Map<String, String> = emptyMap(),
         val granted: Set<RemoteBatchItem> = emptySet(),
@@ -124,16 +125,6 @@ class RemoteDeviceActionModel(
                     followup != FollowupState.Sending &&
                     (status.canRequestGrant || status == Status.Allowed) &&
                     directoryStatus == DirectoryStatus.Failed
-
-        val canSelectDuration: Boolean
-            get() =
-                available &&
-                    followup == FollowupState.Idle &&
-                    status.canRequestGrant &&
-                    directoryStatus == DirectoryStatus.Ready
-
-        val canAllow: Boolean
-            get() = canSelectDuration && choice.duration in durations
 
         val canCancel: Boolean
             get() = followup == FollowupState.Idle && status.canRequestGrant && hasLoadedDirectory
@@ -201,7 +192,7 @@ class RemoteDeviceActionModel(
     private var invalidatedThrough = 0L
     private var activeDirectoryReadEpoch: Long? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
-    private val retained = ConversationCardTracker<Pair<String, String>>(scope)
+    private val actions = ConversationCardTracker<Pair<String, String>>(scope)
     private val directoryRead =
         CoalescedRead(
             scope = scope,
@@ -267,7 +258,7 @@ class RemoteDeviceActionModel(
     fun activate(request: RemoteDeviceRequest) {
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
-        retained.markActive(request.key)
+        actions.markActive(request.key)
         advanceClock()
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
@@ -290,38 +281,40 @@ class RemoteDeviceActionModel(
         !mutable.value.isPermanentlyUnavailable(it)
     }
 
+    private fun Snapshot.visibleHosts(): Set<String> = buildSet {
+        for (request in visible.keys) {
+            if (isPermanentlyUnavailable(request)) continue
+            for (id in request.deviceIds) {
+                addAll(devices[id]?.ownedDesktopHostIds.orEmpty())
+            }
+        }
+        // While replacing the directory, scrolling may release hosts but cannot add stale ones.
+        if (directoryStatus != DirectoryStatus.Ready) retainAll(hostStates.keys)
+    }
+
+    // A pending approval can keep a presence check alive, but only visibility starts a new one.
+    private fun Snapshot.hostsInUse(visibleHosts: Set<String>): Set<String> = buildSet {
+        addAll(visibleHosts)
+        for (entry in entries.values) {
+            if (entry.approval != ApprovalState.Submitting) continue
+            for (id in entry.request.deviceIds) {
+                devices[id]?.ownedDesktopHostIds?.filterTo(this) { it in hostStates }
+            }
+        }
+    }
+
     private fun syncHostPresence(refresh: Boolean = false) {
         val snapshot = mutable.value
-        val ready = snapshot.directoryStatus == DirectoryStatus.Ready
         val previous = snapshot.hostStates
-        val visibleHosts = buildSet {
-            for (request in visible.keys) {
-                if (snapshot.isPermanentlyUnavailable(request)) continue
-                for (id in request.deviceIds) {
-                    addAll(snapshot.devices[id]?.ownedDesktopHostIds.orEmpty())
-                }
-            }
-            // While replacing the directory, scrolling may release hosts but cannot add stale ones.
-            if (!ready) retainAll(previous.keys)
-        }
-        // Retaining a result for a pending approval must not skip the next visibility check.
+        val visibleHosts = snapshot.visibleHosts()
         val needed =
             when {
-                !ready -> emptySet()
+                snapshot.directoryStatus != DirectoryStatus.Ready -> emptySet()
                 refresh -> visibleHosts
                 else -> visibleHosts - lastVisibleHosts
             }
         lastVisibleHosts = visibleHosts
-        // A paused approval still needs its existing presence checks, but starts no new ones.
-        val hosts = buildSet {
-            addAll(visibleHosts)
-            for (entry in snapshot.entries.values) {
-                if (entry.approval != ApprovalState.Submitting) continue
-                for (id in entry.request.deviceIds) {
-                    snapshot.devices[id]?.ownedDesktopHostIds?.filterTo(this) { it in previous }
-                }
-            }
-        }
+        val hosts = snapshot.hostsInUse(visibleHosts)
         val removed = previous.keys - hosts
         if (removed.isEmpty() && needed.isEmpty()) return
         removed.forEach { presenceReads.cancel(it) }
@@ -476,32 +469,29 @@ class RemoteDeviceActionModel(
     fun continueAccess(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt ?: return
         if (!currentState(request, advanceClock()).canContinue) return
-        launchAction(
-            request,
-            start = { it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending) },
-        ) {
-            sendFollowup(request, prompt, alreadyMarkedSending = true)
+        launchAction(request, start = { it.finishReview(followup = FollowupState.Sending) }) {
+            sendFollowup(request, prompt)
         }
     }
 
-    private fun isCurrent(choice: GrantChoice, submitting: Boolean): Boolean {
-        val request = choice.request
+    private fun currentGrant(request: RemoteDeviceRequest): GrantEligibility? {
         val snapshot = mutable.value
-        val entry = snapshot.entryFor(request) ?: return false
-        if (submitting && entry.approval != ApprovalState.Submitting) return false
+        if (snapshot.entryFor(request) == null) return null
         val recorded = continuation.recorded(request.threadId, request.actionId)
         val now = maxOf(snapshot.evaluatedAt, clock.now())
-        val card = project(request, snapshot, recorded, now, ignoreSubmitting = submitting).state
-        return card.canAllow && card.choice == choice
+        return grantEligibility(request, snapshot, recorded, now)
     }
 
     fun allow(choice: GrantChoice) {
-        if (choice.request !in visible) return
-        advanceClock()
-        if (!isCurrent(choice, submitting = false)) return
         val (request, target, duration) = choice
+        if (request !in visible) return
+        advanceClock()
+        val current = currentGrant(request) ?: return
+        if (current.submitting || current.eligibleChoice != choice) return
+
         fun requireCurrent() {
-            if (!isCurrent(choice, submitting = true)) {
+            val latest = currentGrant(request)
+            if (latest?.submitting != true || latest.eligibleChoice != choice) {
                 throw CancellationException("Computer approval no longer available")
             }
         }
@@ -563,13 +553,13 @@ class RemoteDeviceActionModel(
             } catch (failure: ApiFailure) {
                 if (!publishRecorded(request)) {
                     val httpStatus = (failure as? ApiFailure.Http)?.status
-                    val next =
+                    updateEntry(request) {
                         if (httpStatus == 400 || httpStatus == 403 || httpStatus == 404) {
-                            ApprovalState.Unavailable
+                            it.finishReview(ApprovalState.Unavailable)
                         } else {
-                            ApprovalState.Failed
+                            it.copy(approval = ApprovalState.Failed)
                         }
-                    updateEntry(request) { it.copy(approval = next) }
+                    }
                 }
                 reportSessionFailure(failure)
             }
@@ -581,7 +571,7 @@ class RemoteDeviceActionModel(
         start: (Entry) -> Entry,
         work: suspend () -> Unit,
     ) {
-        retained.launchExclusive(
+        actions.launchExclusive(
             key = request.key,
             onStarted = { updateEntry(request, start) },
             onFinally = {
@@ -630,28 +620,23 @@ class RemoteDeviceActionModel(
         val recorded = continuation.recorded(request.threadId, request.actionId)
         val followup = entry.followup.reconcile(recorded)
         if (!followup.isReceipt) return false
-        updateEntry(request) { it.copy(approval = ApprovalState.Idle, followup = followup) }
+        updateEntry(request) { it.finishReview(followup = followup) }
         return true
     }
 
     private suspend fun settleGrant(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt
-        when {
-            prompt == null ->
-                updateEntry(request) {
-                    it.copy(
-                        approval = ApprovalState.Idle,
-                        chosenDuration = RemoteDeviceDuration.HOUR_1,
-                    )
-                }
-            publishRecorded(request) -> Unit
-            else -> sendFollowup(request, prompt)
+        if (prompt == null) {
+            updateEntry(request) { it.finishReview() }
+        } else if (!publishRecorded(request)) {
+            updateEntry(request) { it.finishReview(followup = FollowupState.Sending) }
+            sendFollowup(request, prompt)
         }
     }
 
     fun cancel(request: RemoteDeviceRequest) {
         if (currentState(request, advanceClock()).canCancel) {
-            updateEntry(request) { it.copy(approval = ApprovalState.Cancelled) }
+            updateEntry(request) { it.finishReview(ApprovalState.Cancelled) }
         }
     }
 
@@ -663,16 +648,7 @@ class RemoteDeviceActionModel(
         return maxOf(now, mutable.value.evaluatedAt)
     }
 
-    private suspend fun sendFollowup(
-        request: RemoteDeviceRequest,
-        prompt: String,
-        alreadyMarkedSending: Boolean = false,
-    ) {
-        if (!alreadyMarkedSending) {
-            updateEntry(request) {
-                it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
-            }
-        }
+    private suspend fun sendFollowup(request: RemoteDeviceRequest, prompt: String) {
         try {
             val delivery = continuation.send(request.threadId, request.actionId, prompt)
             val followup =
@@ -687,23 +663,18 @@ class RemoteDeviceActionModel(
         }
     }
 
+    private fun Entry.finishReview(
+        approval: ApprovalState = ApprovalState.Idle,
+        followup: FollowupState = this.followup,
+    ): Entry =
+        copy(approval = approval, followup = followup, chosenDuration = RemoteDeviceDuration.HOUR_1)
+
     private fun updateEntry(request: RemoteDeviceRequest, transform: (Entry) -> Entry) {
         mutable.update { snapshot ->
             val existing = snapshot.entries[request.key]
             if (existing != null && existing.request != request) return@update snapshot
             val updated = transform(existing ?: Entry(request))
-            // A failed follow-up can outlive access. Keep the new choice when review reopens.
-            val normalized =
-                if (
-                    updated.approval == ApprovalState.Cancelled ||
-                        updated.approval == ApprovalState.Unavailable ||
-                        (updated.approval != ApprovalState.Submitting && !updated.followup.canSend)
-                ) {
-                    updated.copy(chosenDuration = RemoteDeviceDuration.HOUR_1)
-                } else {
-                    updated
-                }
-            snapshot.copy(entries = snapshot.entries + (request.key to normalized))
+            snapshot.copy(entries = snapshot.entries + (request.key to updated))
         }
         pruneInactive(request.key)
     }
@@ -713,11 +684,11 @@ class RemoteDeviceActionModel(
         val entry = snapshot.entries[key] ?: return
         if (visible.any { it.key == key }) return
         if (
-            retained.hasJob(key) ||
+            actions.hasJob(key) ||
                 entry.approval == ApprovalState.Submitting ||
                 entry.followup == FollowupState.Sending
         ) {
-            retained.markActive(key)
+            actions.markActive(key)
             return
         }
         val retain =
@@ -727,7 +698,7 @@ class RemoteDeviceActionModel(
                 entry.followup == FollowupState.Failed ||
                 entry.followup.isReceipt ||
                 entry.chosenDuration != RemoteDeviceDuration.HOUR_1
-        val evicted = retained.keyToEvict(key, retain) ?: return
+        val evicted = actions.keyToEvict(key, retain) ?: return
         mutable.update { it.copy(entries = it.entries - evicted) }
     }
 
@@ -735,15 +706,33 @@ class RemoteDeviceActionModel(
         if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
     }
 
-    private data class Projection(val state: CardState, val nextExpiry: Instant?)
+    private data class GrantEligibility(
+        val choice: GrantChoice,
+        val approval: ApprovalState,
+        val followup: FollowupState,
+        val activeAccess: Boolean,
+        val unifiedAccess: Boolean,
+        val available: Boolean,
+        val durations: List<RemoteDeviceDuration>,
+        val granted: Set<RemoteBatchItem>,
+        val offlineDeviceIds: Set<String>,
+        val nextExpiry: Instant?,
+        val eligible: Boolean,
+    ) {
+        val submitting: Boolean
+            get() = approval == ApprovalState.Submitting
 
-    private fun project(
+        // A pending grant can still be valid while its controls are disabled.
+        val eligibleChoice: GrantChoice?
+            get() = choice.takeIf { eligible && it.duration in durations }
+    }
+
+    private fun grantEligibility(
         request: RemoteDeviceRequest,
         snapshot: Snapshot,
         recorded: FollowupDelivery?,
         now: Instant,
-        ignoreSubmitting: Boolean = false,
-    ): Projection {
+    ): GrantEligibility {
         val device = snapshot.devices[request.deviceId]
         val existing = snapshot.entries[request.key]
         val conflicting = existing != null && existing.request != request
@@ -762,8 +751,6 @@ class RemoteDeviceActionModel(
             val expiry = grant.expiresAt ?: continue
             if (nextExpiry == null || expiry < nextExpiry) nextExpiry = expiry
         }
-        val hasLoadedDirectory =
-            device?.displayName != null || snapshot.directoryStatus == DirectoryStatus.Ready
         val activeAccess = activePolicy != null && granted.size == items.size
         val pending =
             if (items.isEmpty()) listOfNotNull(device)
@@ -777,78 +764,114 @@ class RemoteDeviceActionModel(
                     }
                 }
         val available = policy != null && batchAvailable && (activeAccess || durations.isNotEmpty())
-        val unifiedAccess =
-            !conflicting && request.service == null && device?.isUnifiedAccess() == true
-        val approval = existing?.approval ?: ApprovalState.Idle
-        // A dispatch check needs the underlying grant and receipt even while Allow is disabled.
-        val submitting = approval == ApprovalState.Submitting && !ignoreSubmitting
+        val approval =
+            if (conflicting) ApprovalState.Unavailable else existing?.approval ?: ApprovalState.Idle
         val rawFollowup = existing?.followup ?: FollowupState.Idle
-        val reconciledFollowup =
+        val followup =
             if (request.callbackPrompt != null) rawFollowup.reconcile(recorded) else rawFollowup
-        val effectiveFollowup =
-            when {
-                conflicting || approval == ApprovalState.Unavailable -> FollowupState.Idle
-                submitting -> FollowupState.Idle
-                reconciledFollowup == FollowupState.Sending || reconciledFollowup.isReceipt ->
-                    reconciledFollowup
-                approval == ApprovalState.Cancelled -> FollowupState.Idle
-                activeAccess && reconciledFollowup == FollowupState.Failed -> FollowupState.Failed
-                else -> FollowupState.Idle
-            }
-        val status =
-            when {
-                conflicting || approval == ApprovalState.Unavailable -> Status.Unavailable
-                submitting -> Status.Approving
-                effectiveFollowup == FollowupState.Sending || effectiveFollowup.isReceipt ->
-                    Status.Allowed
-                approval == ApprovalState.Cancelled -> Status.Cancelled
-                snapshot.directoryStatus == DirectoryStatus.Ready && !available ->
-                    Status.Unavailable
-                activeAccess -> Status.Allowed
-                approval == ApprovalState.Failed -> Status.ApprovalFailed
-                else -> Status.Ready
-            }
-        // A receipt can arrive while the card still shows an in-flight approval.
-        if (
-            reconciledFollowup.isReceipt ||
-                status == Status.Cancelled ||
-                status == Status.Unavailable
-        ) {
-            nextExpiry = null
-        }
+        val pendingGrant =
+            approval != ApprovalState.Cancelled &&
+                approval != ApprovalState.Unavailable &&
+                !activeAccess &&
+                followup.canSend
         val offlineDeviceIds =
-            if (status.canRequestGrant) {
+            if (pendingGrant) {
                 request.deviceIds.filterTo(mutableSetOf()) { id ->
                     val hosts = snapshot.devices[id]?.ownedDesktopHostIds.orEmpty()
                     hosts.isNotEmpty() &&
                         hosts.all { snapshot.hostStates[it] == RemoteDeviceHostLiveState.Offline }
                 }
             } else emptySet()
+        return GrantEligibility(
+            choice =
+                GrantChoice(
+                    request,
+                    device?.approvalTarget(request.service),
+                    if (conflicting) RemoteDeviceDuration.HOUR_1
+                    else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
+                ),
+            approval = approval,
+            followup = followup,
+            activeAccess = activeAccess,
+            unifiedAccess =
+                !conflicting && request.service == null && device?.isUnifiedAccess() == true,
+            available = available,
+            durations = durations,
+            granted = granted,
+            offlineDeviceIds = offlineDeviceIds,
+            nextExpiry = nextExpiry,
+            eligible =
+                pendingGrant &&
+                    available &&
+                    snapshot.directoryStatus == DirectoryStatus.Ready &&
+                    offlineDeviceIds.isEmpty(),
+        )
+    }
+
+    private data class Projection(val state: CardState, val nextExpiry: Instant?)
+
+    private fun project(
+        request: RemoteDeviceRequest,
+        snapshot: Snapshot,
+        recorded: FollowupDelivery?,
+        now: Instant,
+    ): Projection {
+        val grant = grantEligibility(request, snapshot, recorded, now)
+        val device = snapshot.devices[request.deviceId]
+        val approval = grant.approval
+        val effectiveFollowup =
+            when {
+                approval == ApprovalState.Unavailable || grant.submitting -> FollowupState.Idle
+                grant.followup == FollowupState.Sending || grant.followup.isReceipt ->
+                    grant.followup
+                approval == ApprovalState.Cancelled -> FollowupState.Idle
+                grant.activeAccess -> grant.followup
+                else -> FollowupState.Idle
+            }
+        val status =
+            when {
+                approval == ApprovalState.Unavailable -> Status.Unavailable
+                grant.submitting -> Status.Approving
+                effectiveFollowup == FollowupState.Sending || effectiveFollowup.isReceipt ->
+                    Status.Allowed
+                approval == ApprovalState.Cancelled -> Status.Cancelled
+                snapshot.directoryStatus == DirectoryStatus.Ready && !grant.available ->
+                    Status.Unavailable
+                grant.activeAccess -> Status.Allowed
+                approval == ApprovalState.Failed -> Status.ApprovalFailed
+                else -> Status.Ready
+            }
+        // A receipt can arrive while the card still shows an in-flight approval.
+        val nextExpiry =
+            grant.nextExpiry.takeUnless {
+                grant.followup.isReceipt ||
+                    status == Status.Cancelled ||
+                    status == Status.Unavailable
+            }
         val card =
             CardState(
                 status = status,
                 directoryStatus = snapshot.directoryStatus,
                 deviceName = device?.displayName,
-                unifiedAccess = unifiedAccess,
-                available = available && durations.isNotEmpty() && offlineDeviceIds.isEmpty(),
-                offlineDeviceIds = offlineDeviceIds,
-                choice =
-                    GrantChoice(
-                        request,
-                        device?.approvalTarget(request.service),
-                        if (conflicting) RemoteDeviceDuration.HOUR_1
-                        else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
-                    ),
-                durations = durations,
-                granted = granted,
+                unifiedAccess = grant.unifiedAccess,
+                offlineDeviceIds =
+                    if (status.canRequestGrant) grant.offlineDeviceIds else emptySet(),
+                choice = grant.choice,
+                canSelectDuration = !grant.submitting && grant.eligible,
+                canAllow = !grant.submitting && grant.eligibleChoice != null,
+                durations = grant.durations,
+                granted = grant.granted,
                 names =
-                    items
+                    request.batch
+                        ?.items
+                        .orEmpty()
                         .mapNotNull { item ->
                             snapshot.devices[item.deviceId]?.let { it.id to it.displayName }
                         }
                         .toMap(),
                 followup = effectiveFollowup,
-                hasLoadedDirectory = hasLoadedDirectory,
+                hasLoadedDirectory =
+                    device != null || snapshot.directoryStatus == DirectoryStatus.Ready,
                 hasCallbackPrompt = request.callbackPrompt != null,
             )
         return Projection(card, nextExpiry)

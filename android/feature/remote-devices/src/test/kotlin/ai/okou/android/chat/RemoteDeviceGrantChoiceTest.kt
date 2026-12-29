@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.SuspendGate
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
@@ -37,6 +38,44 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun decliningVerificationKeepsTheChoiceUntilTheRequestIsCancelled() = runFixture { fixture ->
+        val card = serviceRequest()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
+        val verification = fixture.startApproval(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        runStep { verification.release.cancel() }
+
+        assertNoWrites(fixture)
+        assertTrue(fixture.state(card).canAllow)
+        assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
+        assertEquals(0, fixture.receiptCollectors)
+
+        fixture.model.cancel(card)
+        assertEquals(Status.Cancelled, fixture.status(card))
+        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
+    }
+
+    @Test
+    fun retryUsesTheConfirmedDurationUntilTheDeviceBecomesUnavailable() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
+        fixture.beforeServiceGrant = { throw networkError() }
+        fixture.allow(card)
+        assertEquals(Status.ApprovalFailed, fixture.status(card))
+        assertTrue(fixture.state(card).canAllow)
+
+        fixture.beforeServiceGrant = { throw httpError(404) }
+        fixture.allow(card)
+        assertEquals(List(2) { RemoteDeviceDuration.HOURS_24 }, fixture.grantDurations)
+        assertEquals(Status.Unavailable, fixture.status(card))
+        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
+    }
+
+    @Test
     fun withdrawnDurationRequiresAValidNewChoiceAndConfirmation() = runFixture { fixture ->
         val card = noFollowupService()
         fixture.setExecPolicy()
@@ -59,6 +98,7 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         assertEquals(2, fixture.directoryReads)
         assertEquals(0, fixture.directoryChangedCallbacks)
         assertEquals(Status.Ready, fixture.status(card))
+        assertEquals(RemoteDeviceDuration.ALWAYS, fixture.state(card).choice.duration)
         assertFalse(fixture.state(card).canAllow)
         assertTrue(fixture.state(card).canSelectDuration)
 
@@ -292,6 +332,7 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
 
         assertNoWrites(fixture)
         assertEquals(FollowupState.Revoked, fixture.followup(card))
+        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
         assertEquals(1, fixture.directoryReads)
         assertEquals(0, fixture.receiptCollectors)
     }
@@ -371,6 +412,8 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
         allow(card)
         assertTrue(gate.started.isCompleted)
         assertEquals(Status.Approving, status(card))
+        assertFalse(state(card).canSelectDuration)
+        assertFalse(state(card).canAllow)
         return gate
     }
 }
