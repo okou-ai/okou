@@ -110,12 +110,14 @@ class ConversationFindVisit(
     awaitingSnapshot: Boolean = false,
 ) {
     private class Snapshot(
-        val messages: List<HistoryMessage>,
-        val rows: List<HistoryEvent>,
+        messages: List<HistoryMessage>,
+        rows: List<HistoryEvent>,
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
         val actionContext: ConversationActionContext?,
-    )
+    ) {
+        val searchRows = ConversationFindRows(messages, rows)
+    }
 
     private var snapshot by
         mutableStateOf<Snapshot?>(
@@ -144,7 +146,7 @@ class ConversationFindVisit(
         get() = snapshot == null
 
     val hasLoadedMessages: Boolean
-        get() = snapshot?.messages?.isNotEmpty() == true
+        get() = snapshot?.searchRows?.hasMessages == true
 
     val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
     val input: TextFieldState
@@ -271,9 +273,7 @@ class ConversationFindVisit(
                 }
                 val matches =
                     withContext(dispatcher) {
-                        conversationFindResults(
-                            loaded.messages,
-                            loaded.rows,
+                        loaded.searchRows.results(
                             loaded.artifactCards,
                             names,
                             request.keyword,
@@ -485,115 +485,149 @@ class ConversationFindTextCache(private val directory: File? = null) : AutoClose
 
 data class FindText(val value: String, val passages: List<FindPassage>)
 
-suspend fun conversationFindResults(
-    messages: List<HistoryMessage>,
-    rows: List<HistoryEvent>,
-    artifactCards: Boolean,
-    imageNames: Map<String, String>,
-    keyword: String,
-    cache: ConversationFindTextCache = ConversationFindTextCache(),
-    actionContext: ConversationActionContext? = null,
-    timeFormat: MarkdownTimeFormat? = null,
-    optionsText: OptionsText? = null,
-    artifactParser: ConversationArtifactParser? = null,
-    externalActions: ConversationExternalActions? = null,
-): List<FindResult> {
-    val context = currentCoroutineContext()
-    cache.forRenderInputs(
-        imageNames,
-        timeFormat,
-        artifactParser?.cacheKey,
-        externalActions?.cacheKey,
-    )
-    val byId = messages.associateBy { it.id }
-    return rows
-        .asReversed()
-        .mapNotNull { row ->
-            context.ensureActive()
-            val message = byId[row.id] ?: return@mapNotNull null
-            if (message.role == HistoryRole.System || message.rejected || message.queued)
-                return@mapNotNull null
-            if (keyword.isEmpty() && message.role != HistoryRole.User) return@mapNotNull null
+/** Stable association for one visit. Render inputs only affect the text cache. */
+class ConversationFindRows(
+    private val messages: List<HistoryMessage>,
+    private val rows: List<HistoryEvent>,
+) {
+    // Store the two references together by position without allocating a pair per message.
+    private class Index(capacity: Int) {
+        val messages = ArrayList<HistoryMessage>(capacity)
+        val events = ArrayList<HistoryEvent>(capacity)
+    }
 
-            val indexed =
-                if (keyword.isEmpty()) {
-                    message.findText(
-                        artifactCards,
-                        imageNames,
-                        withPassages = false,
-                        context = context,
-                        actionContext = actionContext,
-                        artifactParser = artifactParser,
-                        externalActions = externalActions,
-                    )
-                } else {
-                    cache.text(message.id) {
+    @Volatile private var index: Index? = null
+
+    internal val hasMessages: Boolean
+        get() = messages.isNotEmpty()
+
+    private fun indexMessages(context: CoroutineContext): Index {
+        // Projection can reorder turns. Join in reverse event order to preserve timestamp ties.
+        val byId =
+            buildMap(messages.size) {
+                for (message in messages) {
+                    context.ensureActive()
+                    put(message.id, message)
+                }
+            }
+        val result = Index(minOf(messages.size, rows.size))
+        for (row in rows.asReversed()) {
+            context.ensureActive()
+            val message = byId[row.id] ?: continue
+            if (message.role == HistoryRole.System || message.rejected || message.queued) continue
+            result.events.add(row)
+            result.messages.add(message)
+        }
+        return result
+    }
+
+    suspend fun results(
+        artifactCards: Boolean,
+        imageNames: Map<String, String>,
+        keyword: String,
+        cache: ConversationFindTextCache = ConversationFindTextCache(),
+        actionContext: ConversationActionContext? = null,
+        timeFormat: MarkdownTimeFormat? = null,
+        optionsText: OptionsText? = null,
+        artifactParser: ConversationArtifactParser? = null,
+        externalActions: ConversationExternalActions? = null,
+    ): List<FindResult> {
+        val context = currentCoroutineContext()
+        cache.forRenderInputs(
+            imageNames,
+            timeFormat,
+            artifactParser?.cacheKey,
+            externalActions?.cacheKey,
+        )
+        val searchable = index ?: indexMessages(context).also { index = it }
+        return searchable.messages
+            .mapIndexedNotNull { position, message ->
+                context.ensureActive()
+                if (keyword.isEmpty() && message.role != HistoryRole.User)
+                    return@mapIndexedNotNull null
+                val row = searchable.events[position]
+
+                val indexed =
+                    if (keyword.isEmpty()) {
                         message.findText(
                             artifactCards,
                             imageNames,
-                            withPassages = true,
+                            withPassages = false,
                             context = context,
                             actionContext = actionContext,
-                            timeFormat = timeFormat,
-                            optionsText = optionsText,
                             artifactParser = artifactParser,
                             externalActions = externalActions,
                         )
+                    } else {
+                        cache.text(message.id) {
+                            message.findText(
+                                artifactCards,
+                                imageNames,
+                                withPassages = true,
+                                context = context,
+                                actionContext = actionContext,
+                                timeFormat = timeFormat,
+                                optionsText = optionsText,
+                                artifactParser = artifactParser,
+                                externalActions = externalActions,
+                            )
+                        }
+                    }
+                val text = indexed.value
+                if (keyword.isNotEmpty()) {
+                    val match = text.indexOf(keyword, ignoreCase = true)
+                    if (match >= 0) {
+                        val passage =
+                            indexed.passages.firstOrNull {
+                                match >= it.start && match + keyword.length <= it.end
+                            }
+                        return@mapIndexedNotNull message.excerpt(
+                            text,
+                            match,
+                            keyword.length,
+                            passage,
+                            message.occurredAtMillis ?: row.timeMillis(),
+                        )
                     }
                 }
-            val text = indexed.value
-            if (keyword.isNotEmpty()) {
-                val match = text.indexOf(keyword, ignoreCase = true)
-                if (match >= 0) {
-                    val passage =
-                        indexed.passages.firstOrNull {
-                            match >= it.start && match + keyword.length <= it.end
-                        }
-                    return@mapNotNull message.excerpt(
-                        text,
-                        match,
-                        keyword.length,
-                        passage,
-                        message.occurredAtMillis ?: row.timeMillis(),
+                if (message.role != HistoryRole.User) return@mapIndexedNotNull null
+                val references =
+                    message.blocks.filter {
+                        it.kind == HistoryBlockKind.Attachment ||
+                            it.kind == HistoryBlockKind.Reference ||
+                            it.kind == HistoryBlockKind.Feedback
+                    }
+                if (keyword.isEmpty()) {
+                    if (text.isEmpty() && references.isEmpty()) return@mapIndexedNotNull null
+                    val end = text.codePointBoundary(minOf(text.length, FindPromptPreviewChars))
+                    val preview = if (end == text.length) text else text.substring(0, end) + "…"
+                    return@mapIndexedNotNull FindResult(
+                        message.id,
+                        message.role,
+                        preview,
+                        occurredAtMillis = message.occurredAtMillis ?: row.timeMillis(),
+                        attachmentOnly =
+                            text.isEmpty() && references.all { it.isAttachmentBlock() },
                     )
                 }
-            }
-            if (message.role != HistoryRole.User) return@mapNotNull null
-            val references =
-                message.blocks.filter {
-                    it.kind == HistoryBlockKind.Attachment ||
-                        it.kind == HistoryBlockKind.Reference ||
-                        it.kind == HistoryBlockKind.Feedback
+                for (reference in references) {
+                    if (!reference.isAttachmentBlock()) continue
+                    val filename = (reference.attachment?.filename ?: reference.title) ?: continue
+                    val normalized = normalizeFindText(filename)
+                    val match = normalized.indexOf(keyword, ignoreCase = true)
+                    if (match >= 0)
+                        return@mapIndexedNotNull message.excerpt(
+                            normalized,
+                            match,
+                            keyword.length,
+                            null,
+                            message.occurredAtMillis ?: row.timeMillis(),
+                        )
                 }
-            if (keyword.isEmpty()) {
-                if (text.isEmpty() && references.isEmpty()) return@mapNotNull null
-                val end = text.codePointBoundary(minOf(text.length, FindPromptPreviewChars))
-                val preview = if (end == text.length) text else text.substring(0, end) + "…"
-                return@mapNotNull FindResult(
-                    message.id,
-                    message.role,
-                    preview,
-                    occurredAtMillis = message.occurredAtMillis ?: row.timeMillis(),
-                    attachmentOnly = text.isEmpty() && references.all { it.isAttachmentBlock() },
-                )
+                null
             }
-            for (reference in references) {
-                if (!reference.isAttachmentBlock()) continue
-                val filename = (reference.attachment?.filename ?: reference.title) ?: continue
-                val normalized = normalizeFindText(filename)
-                val match = normalized.indexOf(keyword, ignoreCase = true)
-                if (match >= 0)
-                    return@mapNotNull message.excerpt(
-                        normalized,
-                        match,
-                        keyword.length,
-                        null,
-                        message.occurredAtMillis ?: row.timeMillis(),
-                    )
-            }
-            null
-        }
-        .sortedByDescending { it.occurredAtMillis }
+            .sortedByDescending { it.occurredAtMillis }
+    }
 }
 
 private fun HistoryMessage.findText(

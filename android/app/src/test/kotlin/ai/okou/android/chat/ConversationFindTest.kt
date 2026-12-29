@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.chat.ConversationFindVisit as FindVisit
 import androidx.compose.runtime.snapshots.Snapshot
 import java.time.Instant
@@ -14,6 +15,16 @@ import org.junit.rules.TemporaryFolder
 
 class ConversationFindTest {
     @get:Rule val files = TemporaryFolder()
+
+    private fun observeMessages(source: List<HistoryMessage>, onRead: () -> Unit) =
+        object : AbstractList<HistoryMessage>() {
+            override val size = source.size
+
+            override fun get(index: Int): HistoryMessage {
+                onRead()
+                return source[index]
+            }
+        }
 
     private fun textMessage(
         event: HistoryEvent,
@@ -119,6 +130,87 @@ class ConversationFindTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun repeatedQueriesKeepEventOrderAndSkipUnsearchableRowsWithoutRescanningMessages() = runTest {
+        val rows = (1..6).map { testHistoryEvent(uuid(it), it.toLong()) }
+        val projected =
+            listOf(
+                textMessage(rows.last(), "Shared reply"),
+                textMessage(rows[1], "Shared system", HistoryRole.System),
+                textMessage(rows[2], "Shared rejected", HistoryRole.User).copy(rejected = true),
+                textMessage(rows[3], "Shared queued", HistoryRole.User).copy(queued = true),
+                // The fifth event has no projected message.
+                textMessage(rows.first(), "Shared prompt", HistoryRole.User),
+            )
+        var reads = 0
+        val messages = observeMessages(projected) { reads++ }
+        val transcript = HistoryTranscript(messages, HistoryExecution.Idle, 0)
+        val visit = FindVisit(transcript, rows, false, false)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) }
+        expectCurrent { assertEquals(rows.first().id, visit.results?.single()?.id) }
+
+        reads = 0
+        commitAndRun(visit, "shared")
+        assertEquals(listOf(rows.last().id, rows.first().id), visit.results?.map { it.id })
+        commitAndRun(visit, "reply")
+        assertEquals(rows.last().id, visit.results?.single()?.id)
+        commitAndRun(visit, "")
+        assertEquals(rows.first().id, visit.results?.single()?.id)
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun cancelledPreparationStopsEarlyAndTheNextQuerySeesAllMessages() = runTest {
+        val rows = (1..8).map { testHistoryEvent(uuid(it), it.toLong()) }
+        val projected = projectEvents(rows).messages
+        var firstSearch: Job? = null
+        var reads = 0
+        val messages =
+            observeMessages(projected) {
+                reads++
+                firstSearch?.cancel()
+            }
+        val search = ConversationFindRows(messages, rows)
+        val first = launch {
+            firstSearch = coroutineContext.job
+            search.results(false, emptyMap(), "Native")
+        }
+        first.join()
+        assertTrue(first.isCancelled)
+        assertTrue(reads < messages.size)
+
+        firstSearch = null
+        val results = search.results(false, emptyMap(), "history")
+        assertEquals(rows.reversed().map { it.id }, results.map { it.id })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun renamedImageRefreshesTheHitAndOpensTheSamePassage() = runTest {
+        val row = testHistoryEvent()
+        val source = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
+        val names = MutableStateFlow(mapOf(source to "before.png"))
+        val message = textMessage(row, "Intro\n\nSee ![Diagram]($source)")
+        val transcript = HistoryTranscript(listOf(message), HistoryExecution.Idle, 0)
+        val visit = FindVisit(transcript, listOf(row), true, false, names, initialQuery = "before")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        backgroundScope.launch(dispatcher) {
+            visit.search(dispatcher = dispatcher, artifactParser = WorkspaceArtifactParser)
+        }
+        expectCurrent { assertEquals(row.id, visit.results?.single()?.id) }
+
+        names.value = mapOf(source to "after.png")
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
+        commitAndRun(visit, "after")
+        visit.open(checkNotNull(visit.results).single())
+        assertEquals(row.id, visit.target?.id)
+        assertEquals("1", visit.target?.markdownBlockPath)
+        assertEquals(0, visit.target?.bodyIndex)
+        assertEquals("1/0", visit.target?.markdownImage)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun standaloneMailActionUrlsAreOmittedFromFindWhileInlineLinksKeepBlockIndices() = runTest {
         val row = testHistoryEvent()
         val body =
@@ -157,10 +249,9 @@ class ConversationFindTest {
         val messages = listOf(reply, textMessage(code, "```html\n$html\n```"))
         val expected = "Before\n\nSales & Tax\n\nAfter\n\n$html"
         assertEquals(expected, messages.copyText("Image", null, null))
+        val search = ConversationFindRows(messages, listOf(preview, code))
         suspend fun find(keyword: String) =
-            conversationFindResults(
-                messages,
-                listOf(preview, code),
+            search.results(
                 false,
                 emptyMap(),
                 keyword,
@@ -180,15 +271,9 @@ class ConversationFindTest {
         val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))
         val model: OptionsActionModel? = null
         val pending = model.textFor(row.threadId, enabled = true)
+        val search = ConversationFindRows(messages, listOf(row))
         suspend fun find(keyword: String) =
-            conversationFindResults(
-                messages,
-                listOf(row),
-                false,
-                emptyMap(),
-                keyword,
-                optionsText = pending,
-            )
+            search.results(false, emptyMap(), keyword, optionsText = pending)
         assertEquals("Choose\n\nAfter", messages.copyText("Image", null, null, pending))
         assertTrue(find("First preview").isEmpty())
         assertEquals(2, find("After").single().passage?.index)
@@ -204,15 +289,9 @@ class ConversationFindTest {
         val options = OptionsText(row.threadId)
         val visible = "Read more or https://example.org/visible"
         assertEquals("Plan\nBrief\n$visible", messages.copyText("Image", null, null, options))
+        val search = ConversationFindRows(messages, listOf(row))
         suspend fun find(keyword: String) =
-            conversationFindResults(
-                messages,
-                listOf(row),
-                false,
-                emptyMap(),
-                keyword,
-                optionsText = options,
-            )
+            search.results(false, emptyMap(), keyword, optionsText = options)
         assertTrue(find("hidden-target").isEmpty())
         assertEquals("Plan Brief $visible", find("Read more").single().text)
     }
@@ -222,15 +301,14 @@ class ConversationFindTest {
         val row = testHistoryEvent(seq = 1)
         val body = "Choose\n\n$PlanOptionsFence\n\nAfter"
         suspend fun find(keyword: String, source: String = body, enabled: Boolean = true) =
-            conversationFindResults(
-                listOf(textMessage(row, source, streaming = true)),
-                listOf(row),
-                false,
-                emptyMap(),
-                keyword,
-                actionContext = ConversationActionContext(row.threadId),
-                optionsText = if (enabled) OptionsText(row.threadId) else null,
-            )
+            ConversationFindRows(listOf(textMessage(row, source, streaming = true)), listOf(row))
+                .results(
+                    false,
+                    emptyMap(),
+                    keyword,
+                    actionContext = ConversationActionContext(row.threadId),
+                    optionsText = if (enabled) OptionsText(row.threadId) else null,
+                )
 
         assertTrue(find("Hidden detail").isEmpty())
         assertTrue(find("actions").isEmpty())
@@ -304,7 +382,8 @@ class ConversationFindTest {
         val rows = listOf(reply, request, undated)
         val transcript = projectEvents(rows, threadId = reply.threadId)
         val results =
-            conversationFindResults(transcript.messages, rows, false, emptyMap(), "Native history")
+            ConversationFindRows(transcript.messages, rows)
+                .results(false, emptyMap(), "Native history")
 
         assertEquals(listOf(reply.id, request.id, undated.id), results.map { it.id })
         assertEquals(Instant.parse(replyTime).toEpochMilli(), results.first().occurredAtMillis)
@@ -319,8 +398,8 @@ class ConversationFindTest {
         val messages =
             listOf(textMessage(older, reply, HistoryRole.User), textMessage(newer, reply))
         val rows = listOf(older, newer)
-        suspend fun find(keyword: String) =
-            conversationFindResults(messages, rows, false, emptyMap(), keyword)
+        val search = ConversationFindRows(messages, rows)
+        suspend fun find(keyword: String) = search.results(false, emptyMap(), keyword)
 
         val results = find("chosen phrase")
         assertEquals(listOf(newer.id, older.id), results.map { it.id })
@@ -348,16 +427,15 @@ class ConversationFindTest {
             val context =
                 ConversationActionContext(row.threadId, orgId = "org_1", userId = "user_1")
             suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
-                conversationFindResults(
-                    msgs,
-                    listOf(row),
-                    artifactCards = true,
-                    imageNames = emptyMap(),
-                    keyword = keyword,
-                    actionContext = context,
-                    artifactParser = WorkspaceArtifactParser,
-                    externalActions = WorkspaceExternalActions(),
-                )
+                ConversationFindRows(msgs, listOf(row))
+                    .results(
+                        artifactCards = true,
+                        imageNames = emptyMap(),
+                        keyword = keyword,
+                        actionContext = context,
+                        artifactParser = WorkspaceArtifactParser,
+                        externalActions = WorkspaceExternalActions(),
+                    )
 
             assertTrue(find("connectors/accounts").isEmpty())
             assertEquals(0, find("Approve GitHub").single().passage?.index)
