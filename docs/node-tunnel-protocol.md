@@ -1097,8 +1097,9 @@ The host returns the smaller of the two limits in the same header on the
 101 response. Both values are required. Reject a response that exceeds the
 advertised limit. The native limits are 2,048 entries for a soft file
 descriptor limit of at least 8,192, 1,024 for at least 4,096,
-256 for at least 1,024 and 64 otherwise. The sender pins one window, one
-frame of the following window and at most one pending item. Both endpoints
+256 for at least 1,024 and 64 otherwise. The sender pins one window and
+at most one pending item from a frame split. It releases the current
+window's source files before scanning the next window. Both endpoints
 retain directory handles.
 
 After upgrade the source streams depth-first arrays of up to 256 entries

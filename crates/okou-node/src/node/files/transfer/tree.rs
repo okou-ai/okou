@@ -39,8 +39,8 @@ const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
 fn window_for(soft_limit: libc::rlim_t) -> usize {
-    // A sender also pins a lookahead frame and open directories. Reserving at
-    // most a quarter for the window leaves room for simultaneous transfers.
+    // Keep the window within a quarter of the descriptor budget, leaving
+    // room for open directories and simultaneous transfers.
     WINDOWS
         .into_iter()
         .rev()
@@ -234,7 +234,7 @@ impl Endpoint {
 
     async fn transfer(
         self,
-        io: http::UpgradedIo,
+        io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
         window: usize,
     ) -> Result<Stats, TransferError> {

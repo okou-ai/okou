@@ -321,50 +321,45 @@ impl Block {
     }
 }
 
-type Scan = Result<(Walk, Vec<Item>), TransferError>;
-
 struct Window {
     items: Vec<Item>,
     frames: u64,
-    next: Option<Scan>,
-}
-
-async fn scanned(scan: Scan, io: &mut (impl AsyncWrite + Unpin)) -> Scan {
-    if let Err(error) = &scan {
-        let _ = frame::write_json(io, &serde_json::json!({"scanError":error.to_string()})).await;
-    }
-    scan
+    next: Option<Walk>,
 }
 
 async fn offer(
     mut writer: impl AsyncWrite + Unpin,
-    scan: Scan,
+    mut walk: Walk,
     window: usize,
 ) -> Result<Window, TransferError> {
-    let (mut walk, mut items) = scanned(scan, &mut writer).await?;
-    frame::write_json(&mut writer, &entries(&items)).await?;
-    let mut frames = 1;
-    let mut len = items.len();
-    while more_frames(len, items.len(), window, !walk.stack.is_empty()) {
+    let mut items = Vec::new();
+    let mut frames = 0;
+    loop {
         let frame;
-        (walk, frame) = scanned(walk.advance().await, &mut writer).await?;
+        (walk, frame) = match walk.advance().await {
+            Ok(next) => next,
+            Err(error) => {
+                let failure = serde_json::json!({"scanError":error.to_string()});
+                let _ = frame::write_json(&mut writer, &failure).await;
+                return Err(error);
+            }
+        };
         frame::write_json(&mut writer, &entries(&frame)).await?;
         frames += 1;
-        len = frame.len();
+        let len = frame.len();
         items.extend(frame);
+        let open = !walk.stack.is_empty() || walk.pending.is_some();
+        if !more_frames(len, items.len(), window, open) {
+            // Keep just the cursor. Opening the next frame here would double
+            // the source handles for a single-frame window. The next offer
+            // starts after verification releases them, alongside the receipt.
+            return Ok(Window {
+                items,
+                frames,
+                next: open.then_some(walk),
+            });
+        }
     }
-    // Only pin the first frame of the next window before the current files
-    // are released. The rest can be sent while awaiting the last receipt.
-    let next = if walk.stack.is_empty() && walk.pending.is_none() {
-        None
-    } else {
-        Some(walk.advance().await)
-    };
-    Ok(Window {
-        items,
-        frames,
-        next,
-    })
 }
 
 async fn send_window(
@@ -472,9 +467,8 @@ pub(super) async fn tree(
     };
     let mut stats = Stats::default();
     let (mut reader, writer) = tokio::io::split(&mut io);
-    let first = walk.advance().await;
     let mut exchange = Some(tokio::try_join!(
-        offer(writer, first, window),
+        offer(writer, walk, window),
         read_requests(&mut reader)
     )?);
     while let Some((mut manifest, requests)) = exchange {

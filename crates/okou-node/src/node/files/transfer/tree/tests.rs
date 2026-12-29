@@ -585,22 +585,52 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
 }
 
 #[test]
-fn multi_frame_windows_allow_concurrent_senders_with_lookahead() {
-    assert_eq!(window_for(4095), MAX_ENTRIES);
-    for (limit, window) in [(4096, 1024), (8191, 1024), (8192, 2048)] {
+fn manifest_windows_follow_the_descriptor_budget() {
+    for (limit, window) in [(1024, 256), (4096, 1024), (8192, 2048)] {
+        assert!(window_for(limit - 1) < window);
         assert_eq!(window_for(limit), window);
-        let sender = window + MAX_ENTRIES + 1 + MAX_DEPTH;
-        assert!(2 * sender < limit as usize);
     }
 }
 
-#[test]
-fn limited_process_caps_batches_in_both_directions() {
+async fn concurrent_downloads() {
+    let window = local_window();
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir(&src).unwrap();
+    for i in 0..2 * window {
+        fs::write(src.join(i.to_string()), b"some data").unwrap();
+    }
+    let download = async |name: &str| {
+        let dst = tmp.path().join(name);
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (sender, receiver) = duplex(1024);
+        let (sent, received) = tokio::join!(
+            send::tree(sender, src.clone(), window),
+            receive::tree(receiver, dest, None, window)
+        );
+        assert_eq!(sent.unwrap().files, 2 * window as u64);
+        assert_eq!(received.unwrap().files, 2 * window as u64);
+        for i in 0..2 * window {
+            assert_eq!(fs::read(dst.join(i.to_string())).unwrap(), b"some data");
+        }
+    };
+    tokio::join!(download("one"), download("two"));
+}
+
+#[tokio::test]
+async fn limited_process_negotiates_windows_and_serves_concurrent_downloads() {
     use nix::sys::resource::{Resource, setrlimit};
 
     const CHILD: &str = "OKOU_TREE_LIMITED_PEER";
     if std::env::var_os(CHILD).is_some() {
+        // Two senders share the process limit. Opening a second full frame
+        // before releasing the first exhausts both of these budgets.
+        if crate::config::open_file_limit().unwrap().rlim_max >= 1024 {
+            setrlimit(Resource::RLIMIT_NOFILE, 1024, 1024).unwrap();
+            concurrent_downloads().await;
+        }
         setrlimit(Resource::RLIMIT_NOFILE, 256, 256).unwrap();
+        concurrent_downloads().await;
         let open = request(Direction::Upload, "~/dest").unwrap();
         assert_eq!(open.headers().get(WINDOW_HEADER).unwrap(), "64");
         let mut offer = HeaderMap::new();
@@ -610,7 +640,10 @@ fn limited_process_caps_batches_in_both_directions() {
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("limited_process_caps_batches_in_both_directions")
+        .args([
+            "--exact",
+            "node::files::transfer::tree::tests::limited_process_negotiates_windows_and_serves_concurrent_downloads",
+        ])
         .env(CHILD, "1")
         .status()
         .unwrap();
@@ -1104,8 +1137,8 @@ async fn consecutive_packed_blocks_resume_partial_writes_without_repeating_bytes
     let (sender, receiver) = duplex(8);
     let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::join!(
-            send::tree(sender, src.clone(), MAX_ENTRIES),
-            receive::tree(receiver, dest, None, MAX_ENTRIES)
+            Endpoint::Send(src.clone()).transfer(sender, None, MAX_ENTRIES),
+            Endpoint::Receive(dest).transfer(receiver, None, MAX_ENTRIES)
         )
     })
     .await
@@ -1115,6 +1148,7 @@ async fn consecutive_packed_blocks_resume_partial_writes_without_repeating_bytes
     assert_eq!(sent.batches, 2);
     assert_eq!(sent.bytes, MAX_BYTES + 2);
     assert_eq!(sent.payload_bytes, received.payload_bytes);
+    assert!(sent.control_bytes > 0);
     assert_eq!(sent.control_bytes, received.control_bytes);
     for name in ["one", "two"] {
         assert_eq!(
