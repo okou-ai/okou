@@ -63,6 +63,17 @@ final class SearchExcerptTests: XCTestCase {
     XCTAssertEqual(highlights(result), ["Sales"])
   }
 
+  func testHiddenSVGPathDoesNotHideTheNextChartLabel() async throws {
+    let source = """
+      ~~~html-preview
+      <svg><path id="Sales" style="display:none" d="M0,0 L1,1"/><text>Sales</text></svg>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… Sales …")
+    XCTAssertEqual(highlights(result), ["Sales"])
+  }
+
   func testVisibleProseTakesPriorityOverEarlierHiddenMatches() async throws {
     let prefix = "```mermaid\ngraph TD\nA-->B\n```"
     let diagram = try await search("graph", in: prefix)

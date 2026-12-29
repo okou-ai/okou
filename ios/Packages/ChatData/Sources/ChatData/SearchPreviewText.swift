@@ -56,6 +56,11 @@ struct SearchPreviewText {
           if let start = stack.lastIndex(where: { $0.name == name }) {
             stack.removeSubrange(start...)
           }
+        } else if match.3.hasSuffix("/"),
+          name == "svg" || stack.contains(where: { $0.name == "svg" })
+        {
+          // Self-closing SVG elements have no descendants. A hidden path must not hide labels.
+          continue
         } else if name == "script" || name == "style" {
           // Raw text in a script or stylesheet may itself look like HTML.
           guard let end = rest.range(of: "</\(name)>", options: .caseInsensitive) else { break }
