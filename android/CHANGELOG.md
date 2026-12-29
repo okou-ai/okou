@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.229.0](https://github.com/okou-ai/okou/compare/android-v0.228.3...android-v0.229.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* **connectors:** support google postmaster tools oauth ([#61108](https://github.com/okou-ai/okou/issues/61108)) ([ecee44b](https://github.com/okou-ai/okou/commit/ecee44b242b3786789476350dfb5d0b1f31c8fed))
+* **node:** bind device registrations to the live iroh endpoint ([#61164](https://github.com/okou-ai/okou/issues/61164)) ([b697908](https://github.com/okou-ai/okou/commit/b697908e163b89ad35be51c463e8edd7bdd44d17))
+* order sidebar recents by latest run end ([#61181](https://github.com/okou-ai/okou/issues/61181)) ([2fdb528](https://github.com/okou-ai/okou/commit/2fdb5286c94423eeba848659ef570202288962a9))
+
+
+### Bug Fixes
+
+* **android:** block repeat saves when automation creation is uncertain ([#61176](https://github.com/okou-ai/okou/issues/61176)) ([8b24bd9](https://github.com/okou-ai/okou/commit/8b24bd98dc2cf00969d49c74bd05c0900eec0792))
+* **android:** clear rejected and revoked options from cards and text ([#61174](https://github.com/okou-ai/okou/issues/61174)) ([05fd585](https://github.com/okou-ai/okou/commit/05fd5855286014aaa968118b9ee4107b83a7edc8))
+* **android:** keep uncertain gmail attachment submissions pending across chats ([#61177](https://github.com/okou-ai/okou/issues/61177)) ([3c50ec6](https://github.com/okou-ai/okou/commit/3c50ec6ce845e8c0ac7debbb370052e35159f7bd))
+* **android:** keep withdrawn chat resources hidden across cache reopens ([#61122](https://github.com/okou-ai/okou/issues/61122)) ([4781b89](https://github.com/okou-ai/okou/commit/4781b89d884fd5cc49cce700c7386cff2a41c2ba))
+* **android:** preserve retry deadlines and attempt limits for settings reads ([#61178](https://github.com/okou-ai/okou/issues/61178)) ([da7e545](https://github.com/okou-ai/okou/commit/da7e545c9a4a3d232a8298fdea6f4b88bce57ace))
+* **android:** refresh widget timestamps when the local day or clock settings change ([#61062](https://github.com/okou-ai/okou/issues/61062)) ([bdbe99e](https://github.com/okou-ai/okou/commit/bdbe99ecf7687c580ca5ef6fc6e17bcdc87d89d0))
+
+
+### CI
+
+* **android:** validate the gradle wrapper once per verification run ([#61142](https://github.com/okou-ai/okou/issues/61142)) ([4b2f845](https://github.com/okou-ai/okou/commit/4b2f845bd248f22a99491232156767ecd8a60623))
+
+
+### Refactoring
+
+* **android:** derive workspace conversation and composer targets consistently ([#61162](https://github.com/okou-ai/okou/issues/61162)) ([2b39380](https://github.com/okou-ai/okou/commit/2b393805001f43e5a4af8937d61bf9e3a47238c6))
+* **android:** keep workflow draft handoffs in the workspace ([#61156](https://github.com/okou-ai/okou/issues/61156)) ([7fc6233](https://github.com/okou-ai/okou/commit/7fc6233103ab7d1b018488538a0ed1aa851dfcb3))
+* **android:** move gmail trigger review and confirmation rules into workflows ([#61160](https://github.com/okou-ai/okou/issues/61160)) ([c5023a6](https://github.com/okou-ai/okou/commit/c5023a6d9c0041efc278158b1383f257f7c4e041))
+* **android:** move settings overview and page composition into the settings feature ([#61161](https://github.com/okou-ai/okou/issues/61161)) ([1faffa7](https://github.com/okou-ai/okou/commit/1faffa7fbabd8c055acbb64b1991f9b065bdcae8))
+* **android:** require service policies for computer card approvals ([#61112](https://github.com/okou-ai/okou/issues/61112)) ([940b2e1](https://github.com/okou-ai/okou/commit/940b2e1c8d550a0e52029a0907ca0ab34b75227b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.228.3](https://github.com/okou-ai/okou/compare/android-v0.228.2...android-v0.228.3) (2026-12-29)
 
 

@@ -17,6 +17,29 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1059.0](https://github.com/okou-ai/okou/compare/core-v8.1058.0...core-v8.1059.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* **connectors:** support google postmaster tools oauth ([#61108](https://github.com/okou-ai/okou/issues/61108)) ([ecee44b](https://github.com/okou-ai/okou/commit/ecee44b242b3786789476350dfb5d0b1f31c8fed))
+* **core:** enable app store connect for everyone ([#61130](https://github.com/okou-ai/okou/issues/61130)) ([3b65fc4](https://github.com/okou-ai/okou/commit/3b65fc48bbd8aff4839355188fda7d43094f2ebd))
+* install local coding agents from the computer panel ([#61163](https://github.com/okou-ai/okou/issues/61163)) ([70143cc](https://github.com/okou-ai/okou/commit/70143ccf273a643b39c88bf01798fc6905dc9462))
+* order sidebar recents by latest run end ([#61181](https://github.com/okou-ai/okou/issues/61181)) ([2fdb528](https://github.com/okou-ai/okou/commit/2fdb5286c94423eeba848659ef570202288962a9))
+
+
+### Refactoring
+
+* **desktop:** retire the optional mac onboarding panels ([#61129](https://github.com/okou-ai/okou/issues/61129)) ([da8a754](https://github.com/okou-ai/okou/commit/da8a75428c39fd9222f9353291a2baf353f1af76))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.123.0
+
 ## [8.1058.0](https://github.com/okou-ai/okou/compare/core-v8.1057.1...core-v8.1058.0) (2026-12-29)
 
 

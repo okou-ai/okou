@@ -14,6 +14,44 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1391.0](https://github.com/okou-ai/okou/compare/app-v0.1390.0...app-v0.1391.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* **app:** unify remote device controls in a compact toolbar ([#61139](https://github.com/okou-ai/okou/issues/61139)) ([2b4e7d1](https://github.com/okou-ai/okou/commit/2b4e7d13b8ee3c2ff92b3cc3f77e887fb0d87f99))
+* install local coding agents from the computer panel ([#61163](https://github.com/okou-ai/okou/issues/61163)) ([70143cc](https://github.com/okou-ai/okou/commit/70143ccf273a643b39c88bf01798fc6905dc9462))
+* order sidebar recents by latest run end ([#61181](https://github.com/okou-ai/okou/issues/61181)) ([2fdb528](https://github.com/okou-ai/okou/commit/2fdb5286c94423eeba848659ef570202288962a9))
+
+
+### Bug Fixes
+
+* **app:** keep fullscreen computer headers clear of Mac window controls ([#61133](https://github.com/okou-ai/okou/issues/61133)) ([80dc66c](https://github.com/okou-ai/okou/commit/80dc66c26bc9f84e3542382563c459fb2263adc4))
+* **app:** keep the right panel toggle aligned across chat headers ([#61188](https://github.com/okou-ai/okou/issues/61188)) ([f05b136](https://github.com/okou-ai/okou/commit/f05b136a6764ea564ebb6f1f891d398ebd5057ab))
+* **app:** remove the image counter from the chat preview header ([#61155](https://github.com/okou-ai/okou/issues/61155)) ([8686ebe](https://github.com/okou-ai/okou/commit/8686ebe1e6b29beed0488f299f578bb5d32b0ffe))
+* **app:** show the project plus on row hover or its own keyboard focus ([#61175](https://github.com/okou-ai/okou/issues/61175)) ([4634a86](https://github.com/okou-ai/okou/commit/4634a86bd05b2eb4178f9bc0adf6a2159c589615))
+* **app:** stop the microphone when voice draft writes fail ([#61154](https://github.com/okou-ai/okou/issues/61154)) ([1eeaf86](https://github.com/okou-ai/okou/commit/1eeaf86c1a548e18b536633b547291c2b013860c))
+* **app:** stop voice recording when Mac chat closes or minimizes ([#61131](https://github.com/okou-ai/okou/issues/61131)) ([dc26409](https://github.com/okou-ai/okou/commit/dc264095b38c723121cc03e2e44de141407878d4))
+* **app:** treat retired remote desktop sessions as local cancellation ([#60831](https://github.com/okou-ai/okou/issues/60831)) ([f1187d4](https://github.com/okou-ai/okou/commit/f1187d4791def3ebb90651f19c5d9cd73857a148))
+* **desktop:** keep mac settings interactions in the chat window ([#61146](https://github.com/okou-ai/okou/issues/61146)) ([0d40205](https://github.com/okou-ai/okou/commit/0d402053e09641e5df09a77a8462cdcc98ea3afa))
+* **desktop:** keep replies unread while chat is hidden ([#61117](https://github.com/okou-ai/okou/issues/61117)) ([306dac9](https://github.com/okou-ai/okou/commit/306dac983f130350a6380b42f352766dbef3af45))
+
+
+### Refactoring
+
+* **desktop:** remove local antigravity subscription sync ([#61137](https://github.com/okou-ai/okou/issues/61137)) ([5ed35a0](https://github.com/okou-ai/okou/commit/5ed35a0917625206619044af3713fc2343612fbc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.123.0
+    * @okouai/connectors bumped to 3.40.0
+    * @okouai/core bumped to 8.1059.0
+    * @okouai/ui bumped to 1.38.32
+
 ## [0.1390.0](https://github.com/okou-ai/okou/compare/app-v0.1389.0...app-v0.1390.0) (2026-12-29)
 
 

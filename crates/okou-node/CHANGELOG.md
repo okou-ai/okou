@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.56.0](https://github.com/okou-ai/okou/compare/okou-node-v1.55.0...okou-node-v1.56.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* install local coding agents from the computer panel ([#61163](https://github.com/okou-ai/okou/issues/61163)) ([70143cc](https://github.com/okou-ai/okou/commit/70143ccf273a643b39c88bf01798fc6905dc9462))
+* **node:** bind device registrations to the live iroh endpoint ([#61164](https://github.com/okou-ai/okou/issues/61164)) ([b697908](https://github.com/okou-ai/okou/commit/b697908e163b89ad35be51c463e8edd7bdd44d17))
+
+
+### Performance Improvements
+
+* **okou-node:** batch linux writeback for new tree files ([#61183](https://github.com/okou-ai/okou/issues/61183)) ([f4e0f09](https://github.com/okou-ai/okou/commit/f4e0f09ed18e50ffbb4caf58a423b02b818974a7))
+
 ## [1.55.0](https://github.com/okou-ai/okou/compare/okou-node-v1.54.2...okou-node-v1.55.0) (2026-12-29)
 
 

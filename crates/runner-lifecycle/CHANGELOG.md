@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.16...runner-lifecycle-v0.24.17) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
 ## [0.24.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.15...runner-lifecycle-v0.24.16) (2026-12-29)
 
 ## [0.24.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.14...runner-lifecycle-v0.24.15) (2026-12-29)

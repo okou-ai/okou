@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.66.0](https://github.com/okou-ai/okou/compare/desktop-v1.65.0...desktop-v1.66.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* **node:** bind device registrations to the live iroh endpoint ([#61164](https://github.com/okou-ai/okou/issues/61164)) ([b697908](https://github.com/okou-ai/okou/commit/b697908e163b89ad35be51c463e8edd7bdd44d17))
+
+
+### Bug Fixes
+
+* **desktop:** keep mac settings interactions in the chat window ([#61146](https://github.com/okou-ai/okou/issues/61146)) ([0d40205](https://github.com/okou-ai/okou/commit/0d402053e09641e5df09a77a8462cdcc98ea3afa))
+* **desktop:** keep replies unread while chat is hidden ([#61117](https://github.com/okou-ai/okou/issues/61117)) ([306dac9](https://github.com/okou-ai/okou/commit/306dac983f130350a6380b42f352766dbef3af45))
+
+
+### Refactoring
+
+* **desktop:** remove local antigravity subscription sync ([#61137](https://github.com/okou-ai/okou/issues/61137)) ([5ed35a0](https://github.com/okou-ai/okou/commit/5ed35a0917625206619044af3713fc2343612fbc))
+* **desktop:** retire the optional mac onboarding panels ([#61129](https://github.com/okou-ai/okou/issues/61129)) ([da8a754](https://github.com/okou-ai/okou/commit/da8a75428c39fd9222f9353291a2baf353f1af76))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.65.0](https://github.com/okou-ai/okou/compare/desktop-v1.64.0...desktop-v1.65.0) (2026-12-29)
 
 

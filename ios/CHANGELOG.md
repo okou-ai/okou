@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.144.0](https://github.com/okou-ai/okou/compare/ios-v0.143.2...ios-v0.144.0) (2026-12-29)
+
+
+### Features
+
+* order sidebar recents by latest run end ([#61181](https://github.com/okou-ai/okou/issues/61181)) ([2fdb528](https://github.com/okou-ai/okou/commit/2fdb5286c94423eeba848659ef570202288962a9))
+
+
+### Bug Fixes
+
+* **ios:** keep automation enable confirmation when reminder dismissal fails ([#61111](https://github.com/okou-ai/okou/issues/61111)) ([1ac6330](https://github.com/okou-ai/okou/commit/1ac63302775fff7a79d0e99617269f2be052b4c5))
+
+
+### Performance Improvements
+
+* **ios:** skip character rebuilding when typing around inline references ([#61132](https://github.com/okou-ai/okou/issues/61132)) ([fee341d](https://github.com/okou-ai/okou/commit/fee341da9c5e571e670b4e1cdb8c9bfeb3cc23f3))
+
 ## [0.143.2](https://github.com/okou-ai/okou/compare/ios-v0.143.1...ios-v0.143.2) (2026-12-29)
 
 
