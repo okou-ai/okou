@@ -299,7 +299,7 @@ mod tests {
         let mut owner = claims(true, SUB, &[SCOPE_TERMINAL]);
         assert!(!advertised(owner.clone(), "web"));
         owner.access_version = Some(crate::node::ticket::AccessVersion {
-            generation: 1,
+            generation: None,
             member_id: Some("alice".into()),
             control: 0,
             network: 0,

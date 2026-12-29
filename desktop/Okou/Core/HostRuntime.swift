@@ -89,14 +89,17 @@ public actor HostRuntime {
   private var acceptingCommands = false
   private struct Connection: Sendable {
     let id: String
-    let generation: Int
+    let endpointId: String?
+    let legacyGeneration: Int?
     let channel: String
     init?(registration: ComputerUseHostRegistration) {
       guard !registration.v3Channel.isEmpty,
-        UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
+        UUID(uuidString: registration.hostId) != nil,
+        registration.endpointId != nil || (registration.connectionGeneration ?? 0) > 0
       else { return nil }
       id = registration.hostId
-      generation = registration.connectionGeneration
+      endpointId = registration.endpointId
+      legacyGeneration = registration.connectionGeneration
       channel = registration.v3Channel
     }
     func body(_ value: JSONValue, for route: ApiRoute) -> JSONValue {
@@ -107,7 +110,12 @@ public actor HostRuntime {
       {
         fields["hostId"] = .string(id)
       }
-      fields["connectionGeneration"] = .number(Double(generation))
+      if let endpointId {
+        fields["endpointId"] = .string(endpointId)
+      } else if let legacyGeneration {
+        // Remove once pre-endpoint APIs are no longer serving or rollback targets.
+        fields["connectionGeneration"] = .number(Double(legacyGeneration))
+      }
       return .object(fields)
     }
     var stopBody: JSONValue { body(.object([:]), for: ApiRoutes.nodeV3Unregister) }
@@ -201,8 +209,9 @@ public actor HostRuntime {
       "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
-    if let irohTransport {
-      fields["irohTransport"] = irohTransport
+    if case .object(var transport) = irohTransport {
+      transport["endpointRegistration"] = .bool(true)
+      fields["irohTransport"] = .object(transport)
     }
     return .object(fields)
   }
@@ -285,6 +294,9 @@ public actor HostRuntime {
   private func register(generation current: Int) async throws {
     let advertised = await body()
     try checkGeneration(current)
+    if node.isAvailable, advertised["irohTransport"]["endpointId"].string == nil {
+      throw DesktopFailure("network_error", "The local Node has not provided its endpoint.")
+    }
     let provider = tokenProvider
     let response = try await api.authenticatedRequest(
       ApiRoutes.nodeV3Register, body: advertised, timeout: 10,
@@ -343,12 +355,14 @@ public actor HostRuntime {
         "Unable to register Computer Use host (HTTP \(response.status))")
     }
     let registration = try response.decode(ComputerUseHostRegistration.self)
-    guard let connection = Connection(registration: registration) else {
+    guard let connection = Connection(registration: registration),
+      connection.endpointId == nil || connection.endpointId == advertised["irohTransport"]["endpointId"].string
+    else {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
     await node.setConnectionId(connection.id)
-    let requests = await node.startPresence(connection.channel)
+    let requests = await node.startPresence(connection.channel, endpointId: connection.endpointId)
     presenceTask = Task {
       for await message in requests {
         guard !Task.isCancelled, generation == current, acceptingCommands else { return }
@@ -402,18 +416,7 @@ public actor HostRuntime {
     running = false
     generation += 1
     stateTask?.cancel()
-    stateTask = nil
-    workspaceSyncTask?.cancel()
-    workspaceSyncTask = nil
-    pendingWorkspaceSync = false
-    accessSyncTask?.cancel()
-    accessSyncTask = nil
-    pendingAccessSync = false
-    skillWatcher?.stop()
-    skillWatcher = nil
-    watchedSkillPaths = []
-    lastObservedState = nil
-    pendingStateRefresh = false
+    clearRegistrationTasks()
     stateDiagnostics.finish(outcome: .stopped)
     if let connection {
       do {
@@ -430,6 +433,20 @@ public actor HostRuntime {
     state.connectionId = nil
     state.accessState = nil
     await publish()
+  }
+  private func clearRegistrationTasks() {
+    stateTask = nil
+    workspaceSyncTask?.cancel()
+    workspaceSyncTask = nil
+    pendingWorkspaceSync = false
+    accessSyncTask?.cancel()
+    accessSyncTask = nil
+    pendingAccessSync = false
+    skillWatcher?.stop()
+    skillWatcher = nil
+    watchedSkillPaths = []
+    lastObservedState = nil
+    pendingStateRefresh = false
   }
   private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
@@ -451,6 +468,21 @@ public actor HostRuntime {
         pendingStateRefresh = false
         let advertised = await body()
         try checkGeneration(current)
+        guard acceptingCommands, stopTask == nil else { return }
+        if let endpoint = advertised["irohTransport"]["endpointId"].string,
+          let registered = connection.endpointId, registered != endpoint
+        {
+          // The child has already restarted. Register its new endpoint before
+          // joining presence. Retire work owned by the exited child.
+          presenceTask?.cancel()
+          presenceTask = nil
+          presenceReady = false
+          clearRegistrationTasks()
+          self.connection = nil
+          running = false
+          await start()
+          return
+        }
         let response = try await request(
           ApiRoutes.nodeV3State, connection: connection, body: advertised, timeout: 10,
           generation: current, trace: trace)

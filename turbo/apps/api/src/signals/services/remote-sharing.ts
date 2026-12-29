@@ -24,6 +24,7 @@ import {
   publishComputerUseAccessChangedSafely$,
   publishRemoteDevicesChangedSafely$,
 } from "../external/realtime";
+import { registeredEndpointSql } from "./computer-use-host-auth.service";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
@@ -227,6 +228,7 @@ export const shareConnection$ = command(
       .select({
         connectionId: hosts.id,
         hostKind: hosts.hostKind,
+        endpointId: registeredEndpointSql,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)
@@ -287,6 +289,7 @@ export const removeMemberRemoteAccess$ = command(
         userId: hosts.userId,
         orgId: hosts.orgId,
         hostKind: hosts.hostKind,
+        endpointId: registeredEndpointSql,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)

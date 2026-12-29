@@ -3445,6 +3445,9 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostRegistration",
     domain: "remote-devices",
     schema: deviceNodeContract.register.responses[200],
+    readSchema: deviceNodeContract.register.responses[200].partial({
+      connectionGeneration: true,
+    }),
     direction: "output",
   },
   {
@@ -3481,6 +3484,9 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "NodeHostV3Access",
     domain: "remote-devices",
     schema: computerUseSessionHostsContract.v3Access.responses[200],
+    readSchema: computerUseSessionHostsContract.v3Access.responses[200].partial(
+      { generation: true },
+    ),
     direction: "output",
   },
   {

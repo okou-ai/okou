@@ -1147,6 +1147,59 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.stop()
   }
 
+  func testReplacementChildRegistersBeforeJoiningItsOwnChannel() async throws {
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let first = String(repeating: "a", count: 64)
+    let second = String(repeating: "b", count: 64)
+    let crashes = RequestCount()
+    let recorder = NodeLaunchRecorder(automaticallyReady: true) { message, process in
+      if message["type"].string == "refreshIrohTransport" {
+        let endpoint = crashes.value == 0 ? first : second
+        process.output(
+          #"{"type":"irohTransport","irohTransport":{"endpointId":"\#(endpoint)","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":[]}}"#)
+      }
+    }
+    let hostId = "00000000-0000-0000-0000-000000000001"
+    let stopped = expectation(description: "The replacement endpoint is withdrawn")
+    URLProtocolFixture.boundary.set { request in
+      let path = request.request.url!.path
+      let body = request.body
+      if path.hasSuffix("/register") {
+        let transport = body["irohTransport"]
+        XCTAssertEqual(transport["endpointRegistration"], .bool(true))
+        let endpoint = transport["endpointId"]
+        request.reply(.object([
+          "hostId": .string(hostId), "endpointId": endpoint, "v3Channel": endpoint,
+        ]))
+      } else if path.hasSuffix("/state") {
+        XCTAssertNotEqual(body["irohTransport"]["endpointId"], .string(second))
+        request.reply(stateResponse())
+      } else if path.hasSuffix("/unregister") {
+        XCTAssertEqual(body, .object(["hostId": .string(hostId), "endpointId": .string(second)]))
+        stopped.fulfill()
+        request.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request \(path)")
+        request.reply(.object([:]), status: 404)
+      }
+    }
+    let runtime = nodeTestRuntime(session: session, recorder: recorder)
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    let previous = try XCTUnwrap(recorder.processes.first)
+    XCTAssertTrue(previous.messages.contains { $0["channel"].string == first })
+    _ = crashes.next()
+    previous.crash()
+    await waitForNode("replacement presence") {
+      recorder.processes.count == 2 && recorder.processes[1].messages.contains { $0["channel"].string == second }
+    }
+    let replacement = try XCTUnwrap(recorder.processes.last)
+    XCTAssertEqual(replacement.messages.compactMap { $0["channel"].string }, [second])
+    await runtime.stop()
+    await fulfillment(of: [stopped], timeout: 3)
+  }
+
   func testHostReadvertisesTheTunnelAfterANodeRestart() async throws {
     let withdrawn = expectation(description: "The exited node's tunnel is withdrawn")
     let readvertised = expectation(description: "The restarted node's tunnel is advertised")

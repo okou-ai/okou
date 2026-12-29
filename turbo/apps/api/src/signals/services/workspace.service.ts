@@ -8,6 +8,7 @@ import type {
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { projects } from "@okouai/db/schema/project";
 import { workspaces } from "@okouai/db/schema/workspace";
+import { registeredEndpointSql } from "./computer-use-host-auth.service";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/contracts/realtime";
@@ -91,6 +92,7 @@ const publishHostWorkspacesChangedIfConnected$ = command(
       | {
           readonly id: string;
           readonly connectionGeneration: number;
+          readonly endpointId: string | null;
           readonly hostKind: typeof computerUseHosts.$inferSelect.hostKind;
         }
       | undefined,
@@ -101,6 +103,7 @@ const publishHostWorkspacesChangedIfConnected$ = command(
         orgId: params.orgId,
         connectionId: host.id,
         hostKind: host.hostKind,
+        endpointId: host.endpointId,
         connectionGeneration: host.connectionGeneration,
       });
     }
@@ -127,6 +130,7 @@ export const upsertWorkspace$ = command(
       .select({
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
+        endpointId: registeredEndpointSql,
         connectionGeneration: computerUseHosts.connectionGeneration,
         status: computerUseHosts.status,
       })
@@ -293,6 +297,7 @@ export const updateWorkspace$ = command(
         .select({
           id: computerUseHosts.id,
           hostKind: computerUseHosts.hostKind,
+          endpointId: registeredEndpointSql,
           connectionGeneration: computerUseHosts.connectionGeneration,
         })
         .from(computerUseHosts)
@@ -332,6 +337,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
       .select({
         id: computerUseHosts.id,
         hostKind: computerUseHosts.hostKind,
+        endpointId: registeredEndpointSql,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)

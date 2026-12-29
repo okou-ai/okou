@@ -60,6 +60,7 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
         then.respond_with(move |req: &HttpMockRequest| {
             let body: RegisterPayload =
                 serde_json::from_slice(req.body_ref()).expect("valid register payload");
+            assert!(body.iroh_transport.endpoint_registration);
             captured
                 .lock()
                 .unwrap()

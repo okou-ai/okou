@@ -124,7 +124,8 @@ pub struct HostRuntimeBody {
     #[serde(rename = "hostId")]
     pub connection_id: String,
     pub installation_id: String,
-    pub connection_generation: i64,
+    #[serde(flatten)]
+    pub authority: HostAuthority,
     pub host_name: String,
     pub app_version: String,
     pub os_version: String,
@@ -148,11 +149,28 @@ pub struct HostRegisterResponse {
     pub v3_channel: String,
     #[serde(rename = "hostId")]
     pub connection_id: String,
-    pub connection_generation: i64,
+    pub endpoint_id: Option<String>,
+    pub connection_generation: Option<i64>,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
     pub iroh_relay_token: Option<String>,
+}
+
+// Drop ConnectionGeneration once no API from before endpoint registration can serve or roll back.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HostAuthority {
+    EndpointId(String),
+    ConnectionGeneration(i64),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostRequest<'a> {
+    host_id: &'a str,
+    #[serde(flatten)]
+    authority: &'a HostAuthority,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -457,10 +475,13 @@ impl ApiClient {
     pub(crate) async fn realtime_token(
         &self,
         connection_id: &str,
-        generation: i64,
+        authority: &HostAuthority,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
-        let body = serde_json::json!({"hostId":connection_id, "connectionGeneration":generation});
+        let body = HostRequest {
+            host_id: connection_id,
+            authority,
+        };
         let response = self
             .authed_post(&url, &body, Duration::from_secs(10))
             .await?;
@@ -474,27 +495,26 @@ impl ApiClient {
     pub(crate) async fn v3_access(
         &self,
         connection_id: &str,
-        generation: i64,
+        authority: &HostAuthority,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!(
             "{}/api/computer-use/hosts/{connection_id}/v3-access",
             self.base_url
         );
-        let body = serde_json::json!({"connectionGeneration":generation});
-        self.authed_post_json(&url, &body, Duration::from_secs(10))
+        self.authed_post_json(&url, authority, Duration::from_secs(10))
             .await
     }
 
     pub async fn stop_host(
         &self,
         connection_id: &str,
-        connection_generation: i64,
+        authority: &HostAuthority,
     ) -> Result<(), ApiError> {
         let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
-        let payload = serde_json::json!({
-            "hostId": connection_id,
-            "connectionGeneration": connection_generation,
-        });
+        let payload = HostRequest {
+            host_id: connection_id,
+            authority,
+        };
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
             .await?;
@@ -570,5 +590,62 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
     ApiError::Http {
         status: status.as_u16(),
         message,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use httpmock::prelude::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn host_requests_use_only_the_authority_issued_at_registration() {
+        let api = MockServer::start_async().await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let client = ApiClient::with_token_manager(api.base_url(), Arc::new(token)).unwrap();
+        for (authority, body) in [
+            (
+                HostAuthority::EndpointId("a".repeat(64)),
+                json!({"endpointId": "a".repeat(64)}),
+            ),
+            (
+                HostAuthority::ConnectionGeneration(7),
+                json!({"connectionGeneration": 7}),
+            ),
+        ] {
+            let mut device = body.clone();
+            device["hostId"] = json!("host");
+            let access = api
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path("/api/computer-use/hosts/host/v3-access")
+                        .json_body(body);
+                    then.json_body(json!({"control":0,"network":0}));
+                })
+                .await;
+            let token = api
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path("/api/node-tunnel/v3/realtime-token")
+                        .json_body(device.clone());
+                    then.status(403);
+                })
+                .await;
+            let unregister = api
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path("/api/node-tunnel/v3/unregister")
+                        .json_body(device);
+                    then.json_body(json!({"ok":true}));
+                })
+                .await;
+            client.v3_access("host", &authority).await.unwrap();
+            assert!(client.realtime_token("host", &authority).await.is_err());
+            client.stop_host("host", &authority).await.unwrap();
+            access.assert_async().await;
+            token.assert_async().await;
+            unregister.assert_async().await;
+        }
     }
 }

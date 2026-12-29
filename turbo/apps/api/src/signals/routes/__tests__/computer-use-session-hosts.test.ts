@@ -845,6 +845,176 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
+  it("keeps the channel issued by an older API until the host registers again", async () => {
+    const owner = createBddApi(context).user();
+    signInDesktop(owner);
+    const v3 = deviceHost();
+    const body = runtimeBody();
+    const { transport } = makeIrohTransport(body.installationId);
+    const {
+      body: { hostId, connectionGeneration, v3Channel },
+    } = await accept(
+      v3.register({
+        headers: sessionHeaders,
+        body: { ...body, irohTransport: transport },
+      }),
+      [200],
+    );
+    expect(v3Channel).toBe(
+      `computer-use-host:${owner.userId}:${owner.orgId}:${hostId}:${connectionGeneration}`,
+    );
+    const registration = { hostId, connectionGeneration };
+    await accept(
+      v3.state({
+        headers: sessionHeaders,
+        body: {
+          ...body,
+          ...registration,
+          irohTransport: {
+            ...transport,
+            endpointRegistration: true,
+            directAddrs: ["127.0.0.1:51334"],
+          },
+        },
+      }),
+      [200],
+    );
+    await accept(
+      v3.unregister({ headers: sessionHeaders, body: registration }),
+      [200],
+    );
+  });
+
+  it("keeps the current endpoint online when a replaced host syncs or withdraws late", async () => {
+    const owner = createBddApi(context).user();
+    signInDesktop(owner);
+    const v3 = deviceHost();
+    const installed = sessionHosts();
+    const headers = sessionHeaders;
+    const body = runtimeBody();
+    const first = makeIrohTransport(body.installationId);
+    const next = makeIrohTransport(body.installationId);
+    const register = (irohTransport: typeof first.transport) => {
+      return accept(
+        v3.register({
+          headers,
+          body: {
+            ...body,
+            irohTransport: { ...irohTransport, endpointRegistration: true },
+          },
+        }),
+        [200],
+      );
+    };
+    const original = await register(first.transport);
+    const { hostId } = original.body;
+    const params = { hostId };
+    const old = { hostId, endpointId: first.endpointId };
+    const current = { hostId, endpointId: next.endpointId };
+    expect(original.body).toMatchObject(old);
+    await accept(
+      v3.state({
+        headers,
+        body: {
+          ...body,
+          ...old,
+          irohTransport: {
+            ...first.transport,
+            endpointRegistration: true,
+            directAddrs: ["127.0.0.1:51334"],
+          },
+        },
+      }),
+      [200],
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: {
+          ...body,
+          ...old,
+          irohTransport: { ...next.transport, endpointRegistration: true },
+        },
+      }),
+      [403],
+    );
+    const replacement = await register(next.transport);
+    expect(replacement.body).toMatchObject(current);
+    expect(replacement.body.v3Channel).toBe(
+      `computer-use-host:${owner.userId}:${owner.orgId}:${hostId}:${next.endpointId}`,
+    );
+    context.mocks.ably.createTokenRequest.mockResolvedValue({
+      keyName: "test.key",
+      timestamp: nowDate().getTime(),
+      capability: "{}",
+      clientId: owner.userId,
+      nonce: "nonce",
+      mac: "mac",
+    });
+    await accept(v3.realtimeToken({ headers, body: current }), [200]);
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: { [replacement.body.v3Channel]: ["subscribe", "presence"] },
+      }),
+    );
+    await accept(
+      v3.unregister({
+        headers,
+        body: {
+          hostId,
+          connectionGeneration: replacement.body.connectionGeneration,
+        },
+      }),
+      [409],
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: { ...body, ...old, irohTransport: first.transport },
+      }),
+      [409],
+    );
+    await accept(v3.realtimeToken({ headers, body: old }), [409]);
+    await accept(v3.unregister({ headers, body: old }), [409]);
+    await accept(v3.unregister({ headers, body: { hostId } }), [409]);
+    await accept(
+      v3.unregister({
+        headers,
+        body: {
+          ...old,
+          connectionGeneration: replacement.body.connectionGeneration,
+        },
+      }),
+      [409],
+    );
+    await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: first.endpointId },
+      }),
+      [409],
+    );
+    const active = await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: next.endpointId },
+      }),
+      [200],
+    );
+    expect(active.body.endpointId).toBe(next.endpointId);
+    await accept(v3.unregister({ headers, body: current }), [200]);
+    await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: next.endpointId },
+      }),
+      [409],
+    );
+  });
+
   it("uses one host generation across v3 and installed Desktop routes", async () => {
     const desktop = createBddApi(context).user();
     signInDesktop(desktop);
@@ -3755,14 +3925,24 @@ describe("Native Computer Use session authentication", () => {
     expect(stopped.body).toMatchObject({ ok: true });
 
     // A stopped (non-revoked) node host can reconnect with its per-host credential.
+    const replacement = makeIrohTransport(installationIdA);
     const reconnectedA = await accept(
       deviceHost().register({
         headers: hostAHeaders,
-        body: registerBodyA,
+        body: {
+          ...registerBodyA,
+          irohTransport: {
+            ...replacement.transport,
+            endpointRegistration: true,
+          },
+        },
       }),
       [200],
     );
     expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
+    expect(reconnectedA.body.v3Channel).toBe(
+      `computer-use-node:${registeredA.body.hostId}:${replacement.endpointId}`,
+    );
 
     // Revoking an online Host A publishes accessChanged to its active channel and permanently invalidates its credential (no resurrection).
     const revoked = await accept(
