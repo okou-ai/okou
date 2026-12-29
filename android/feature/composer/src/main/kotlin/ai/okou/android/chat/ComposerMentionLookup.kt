@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.rerunWhileRetriesRemain
@@ -16,9 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 data class MentionDestination(
     val threadId: String?,
@@ -72,7 +74,7 @@ internal class MentionChoices(
 internal class MentionSnapshot<T>(val result: Result<T>)
 
 internal class MentionLookup<T>(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
     read: suspend () -> T,
@@ -80,11 +82,11 @@ internal class MentionLookup<T>(
     override var value by mutableStateOf<MentionSnapshot<T>?>(null)
         private set
 
-    private var active = false
+    private var subscription: Job? = null
     private val request: CoalescedRead<MentionSnapshot<T>> =
         CoalescedRead(
             scope = scope,
-            canRead = { active && authorized() },
+            canRead = { subscription != null && authorized() },
             read = { MentionSnapshot(Result.success(read())) },
             onSuccess = { if (!request.pending) value = it },
             onFailure = { error, _ -> value = MentionSnapshot(Result.failure(error)) },
@@ -92,20 +94,23 @@ internal class MentionLookup<T>(
             rerunPendingOnFailure = ::rerunWhileRetriesRemain,
         )
 
-    fun resume() {
-        active = true
+    fun resume(invalidations: Flow<Unit>) {
+        // Device changes have no replay. Subscribe before dispatch, even before the next frame.
+        subscription =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                invalidations.collect {
+                    value = null
+                    request.refresh()
+                }
+            }
         request.join()
     }
 
     fun pause() {
-        active = false
+        subscription?.cancel()
+        subscription = null
         request.cancel(keepScheduledRetry = authorized())
         value = null
-    }
-
-    fun invalidate() {
-        value = null
-        request.refresh()
     }
 }
 
@@ -120,13 +125,10 @@ internal fun <T> mentionRead(
     val scope = rememberCoroutineScope()
     val lookup = remember { MentionLookup(scope, authorized, sessionFailure, read) }
     if (LocalDestinationInteractive.current) {
-        LifecycleResumeEffect(lookup) {
-            lookup.resume()
+        LifecycleResumeEffect(lookup, invalidations) {
+            lookup.resume(invalidations)
             onPauseOrDispose { lookup.pause() }
         }
-    }
-    LaunchedWhileInteractive(lookup, invalidations) {
-        invalidations.collect { lookup.invalidate() }
     }
     return lookup
 }

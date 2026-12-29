@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,11 +13,12 @@ import org.junit.Test
 internal class ComposerMentionLookupTest {
     @Test
     fun resumeRetainsTheWaitAndOnlySuccessCanRunTheQueuedRefreshAfterAttemptThree() = runTest {
+        val changes = MutableSharedFlow<Unit>()
         for (succeeds in listOf(false, true)) {
             val start = currentTime
             val times = mutableListOf<Long>()
             val last = CompletableDeferred<Unit>()
-            val refreshed = CompletableDeferred<String>()
+            var refreshed = CompletableDeferred<String>()
             val lookup =
                 MentionLookup(this, { true }, { throw it }) {
                     times += currentTime - start
@@ -25,20 +28,20 @@ internal class ComposerMentionLookupTest {
                     }
                     if (times.size == 3) "stale" else refreshed.await()
                 }
-            lookup.resume()
+            lookup.resume(changes)
             advanceTimeBy(1_000)
             lookup.pause()
             advanceTimeBy(1_000)
-            lookup.resume()
+            lookup.resume(changes)
             advanceUntilIdle()
             assertEquals(listOf(0L, 9_000L, 18_000L), times)
-            lookup.invalidate()
+            changes.emit(Unit)
             last.complete(Unit)
             runCurrent()
             if (!succeeds) {
                 assertTrue(checkNotNull(lookup.value).result.isFailure)
                 assertEquals(3, times.size)
-                lookup.invalidate()
+                changes.emit(Unit)
                 runCurrent()
             }
             assertEquals(4, times.size)
@@ -46,14 +49,45 @@ internal class ComposerMentionLookupTest {
             refreshed.complete("current")
             runCurrent()
             assertEquals("current", lookup.value?.result?.getOrThrow())
-            lookup.invalidate()
+            refreshed = CompletableDeferred()
+            changes.emit(Unit)
+            runCurrent()
             assertNull(lookup.value)
             lookup.pause()
         }
     }
 
     @Test
+    fun deviceChangeDuringTheFirstReadAfterResumeReplacesTheStaleResult() = runTest {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val response = CompletableDeferred<Unit>()
+        var device = "before"
+        val lookup =
+            MentionLookup(this, { true }, { throw it }) {
+                val result = device
+                if (result == "old") {
+                    device = "current"
+                    changes.emit(Unit)
+                    response.await()
+                }
+                result
+            }
+        lookup.resume(changes)
+        runCurrent()
+        assertEquals("before", lookup.value?.result?.getOrThrow())
+        lookup.pause()
+        device = "old"
+        lookup.resume(changes)
+        runCurrent()
+        response.complete(Unit)
+        runCurrent()
+        assertEquals("current", lookup.value?.result?.getOrThrow())
+        lookup.pause()
+    }
+
+    @Test
     fun anInactiveLookupCannotRetryOrDelayAnotherLookup() = runTest {
+        val changes = MutableSharedFlow<Unit>()
         val times = mutableListOf<Long>()
         var authorized = true
         val first =
@@ -61,21 +95,22 @@ internal class ComposerMentionLookupTest {
                 times += currentTime
                 throw httpError(429, retryAfter = 9)
             }
-        first.resume()
+        first.resume(changes)
         advanceTimeBy(1_000)
         first.pause()
-        first.invalidate()
+        changes.emit(Unit)
         val other = MentionLookup(this, { true }, { throw it }) { "other" }
-        other.resume()
+        other.resume(emptyFlow())
         runCurrent()
         assertEquals("other", other.value?.result?.getOrThrow())
         advanceUntilIdle()
         assertEquals(listOf(0L), times)
-        first.resume()
+        first.resume(changes)
         runCurrent()
         authorized = false
         advanceUntilIdle()
         assertEquals(listOf(0L, 9_000L), times)
         assertNull(first.value)
+        first.pause()
     }
 }
