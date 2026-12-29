@@ -310,6 +310,7 @@ data class ArtifactDetailVariant1GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant1GoogleDriveSync
 
 @Serializable
@@ -640,6 +641,7 @@ data class ArtifactDetailVariant2GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant2GoogleDriveSync
 
 @Serializable
@@ -972,6 +974,7 @@ data class ArtifactDetailVariant3GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant3GoogleDriveSync
 
 @Serializable
@@ -1304,6 +1307,7 @@ data class ArtifactDetailVariant4GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant4GoogleDriveSync
 
 @Serializable
@@ -1635,6 +1639,7 @@ data class ArtifactDetailVariant5GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant5GoogleDriveSync
 
 @Serializable
@@ -1966,6 +1971,7 @@ data class ArtifactDetailVariant6GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant6GoogleDriveSync
 
 @Serializable

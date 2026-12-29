@@ -2,6 +2,7 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
   googleWorkspaceConversion,
+  isGoogleWorkspaceMimeType,
   type GoogleDriveUploadMode,
   type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
@@ -14,7 +15,11 @@ import type {
   ChatThreadArtifactGoogleDriveRecovery,
   ChatThreadArtifactGoogleDriveSync,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -190,6 +195,7 @@ interface DriveArtifactStatusSource {
 
 interface DriveSyncStatusResult extends DriveSyncResult {
   readonly originalUploaded: boolean;
+  readonly originalWebViewLink?: string | null;
 }
 
 type DriveStatusLookup =
@@ -227,12 +233,6 @@ function artifactKey(runId: string, fileId: string): string {
 
 function escapeQuery(value: string): string {
   return value.replace(/\\/g, String.raw`\\`).replace(/'/g, String.raw`\'`);
-}
-
-function isGoogleWorkspaceMimeType(mimeType: string | undefined): boolean {
-  return Object.values(GOOGLE_WORKSPACE_MIME_TYPES).some((mime) => {
-    return mime === mimeType;
-  });
 }
 
 function googleWorkspaceEditorUrl(
@@ -494,6 +494,7 @@ async function listArtifactFiles(
 
 function buildStatusMap(
   files: readonly zInfer<typeof driveFileSchema>[],
+  includeOriginalLink: boolean,
 ): ReadonlyMap<string, DriveSyncStatusResult> {
   const map = new Map<string, DriveSyncStatusResult>();
   for (const file of files) {
@@ -521,14 +522,23 @@ function buildStatusMap(
     };
     for (const key of keys) {
       const existing = map.get(key);
-      const originalUploaded =
-        existing?.originalUploaded === true || !isNativeWorkspace;
-      // Retain both actions' completion while preferring the native editor link.
-      if (existing && isGoogleWorkspaceMimeType(existing.mimeType)) {
-        map.set(key, { ...existing, originalUploaded });
-        continue;
+      if (
+        existing &&
+        isNativeWorkspace !== isGoogleWorkspaceMimeType(existing.mimeType)
+      ) {
+        // Keep the editor as the primary result in either listing order.
+        const editor = isNativeWorkspace ? entry : existing;
+        const original = isNativeWorkspace ? existing : entry;
+        map.set(key, {
+          ...editor,
+          originalUploaded: true,
+          ...(includeOriginalLink
+            ? { originalWebViewLink: original.webViewLink }
+            : {}),
+        });
+      } else if (!existing || !isNativeWorkspace) {
+        map.set(key, entry);
       }
-      map.set(key, { ...entry, originalUploaded });
     }
   }
   return map;
@@ -715,7 +725,13 @@ export const googleDriveArtifactStatusLookup$ = command(
     return {
       type: "ready",
       connectionId: tokens.connection.connectorId,
-      syncedByKey: buildStatusMap(listed.files),
+      syncedByKey: buildStatusMap(
+        listed.files,
+        isFeatureEnabled(
+          FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+          featureSwitchContext,
+        ),
+      ),
     };
   },
 );

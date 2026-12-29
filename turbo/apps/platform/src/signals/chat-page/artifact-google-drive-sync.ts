@@ -215,7 +215,8 @@ type GoogleDriveArtifactOperation = {
   readonly ready: boolean;
   readonly recoveryAtStart?: ChatThreadArtifactGoogleDriveRecovery | undefined;
   readonly recovery?: NonNullable<GoogleDriveUploadDenied["body"]["recovery"]>;
-  readonly googleImport?: GoogleDriveUploadedFile | undefined;
+  readonly uploads:
+    Partial<Record<GoogleDriveUploadMode, GoogleDriveUploadedFile>> | undefined;
 };
 
 type GoogleDriveArtifactOperations = ReadonlyMap<
@@ -292,8 +293,7 @@ export const googleDriveArtifactOperation$ = computed((get) => {
   };
 });
 
-// Retain the selected account and acknowledged native import for menu state.
-// Explicit saves still reach the API so every attempt gets current feedback.
+// Retain both receipts for the selected account until the preview is released.
 export const syncArtifactAndRefresh$ = command(
   async (
     { get, set },
@@ -325,7 +325,7 @@ export const syncArtifactAndRefresh$ = command(
           recoveryAtStart: params.recoveryAtStart,
           ready: false,
           recovery: result.recovery,
-          googleImport: account?.googleImport,
+          uploads: account?.uploads,
         },
         signal,
       );
@@ -350,10 +350,10 @@ export const syncArtifactAndRefresh$ = command(
             : params.recoveryAtStart,
           ready: !needsReconnect,
           ...(needsReconnect ? { recovery: pendingScope } : {}),
-          googleImport:
-            result.kind === "uploaded" && params.mode === "google"
-              ? result.file
-              : account?.googleImport,
+          uploads:
+            result.kind === "uploaded"
+              ? { ...account?.uploads, [params.mode]: result.file }
+              : account?.uploads,
         },
         signal,
       );
@@ -388,7 +388,7 @@ export const finishArtifactDriveReconnect$ = command(
         connectionId: params.connectionId,
         ready: true,
         recoveryAtStart: account.recoveryAtStart,
-        googleImport: account.googleImport,
+        uploads: account.uploads,
       },
       signal,
     );

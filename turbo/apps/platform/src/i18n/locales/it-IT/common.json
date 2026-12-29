@@ -305,6 +305,7 @@
       "conversionUnconfirmed": "Impossibile confermare la conversione Google. Controlla Drive prima di riprovare.",
       "largeFileAccess": "Questo file richiede una connessione separata a Google Drive. Usa lo stesso Account Google per caricarlo.",
       "openDocs": "Apri in Google Docs",
+      "openDrive": "Apri in Google Drive",
       "openSheets": "Apri in Google Sheets",
       "openSlides": "Apri in Google Slides",
       "pickerAccess": "Collega Google Drive per scegliere i file di questo account.",
