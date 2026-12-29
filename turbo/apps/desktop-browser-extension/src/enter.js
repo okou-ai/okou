@@ -11,7 +11,11 @@ function installEnterGuard() {
     takenOver = true;
     pending = undefined;
   };
-  document.addEventListener("visibilitychange", stop, { once: true });
+  // Editing can temporarily emulate focus. The worker permanently revokes
+  // eligibility on tab activation, including while the document appears visible.
+  document.addEventListener("visibilitychange", () => {
+    if (pending) stop();
+  });
   window.addEventListener("pagehide", stop, { once: true });
 
   // Keep the route in this document. Chrome chooses the submitter, including
