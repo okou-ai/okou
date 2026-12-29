@@ -3,6 +3,10 @@ import {
   readClipboardItemText,
   parseChatClipboardPayload,
 } from "./chat-clipboard-test-helpers.ts";
+import {
+  openAccountMenu,
+  setupAddAccountPage,
+} from "./sidebar-account-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -271,7 +275,7 @@ function computerWindow(initial: Partial<DesktopComputer> = {}) {
   return bridge;
 }
 
-test("Mac chat opens local controls in personal settings before registration", async () => {
+test("older Mac chat opens local controls in personal settings before registration", async () => {
   const { open, update } = computerWindow();
   context.mocks.data.org({ role: "member" });
   await setupPage({ context, path: "/?settings=preference" });
@@ -313,10 +317,163 @@ test("Mac chat opens local controls in personal settings before registration", a
   expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
 });
 
+function macSettings() {
+  return {
+    keepAwake: false,
+    accessibility: true,
+    screenRecording: true,
+    accessUpdating: false,
+    profiles: [],
+    email: "alex@example.test",
+    workspace: "Acme",
+    antigravity: false,
+    syncing: false,
+  };
+}
+
+test("Mac Settings opens General after Personal, and the account menu resumes the same page", async () => {
+  const { open, showSettings } = computerWindow({
+    settings: { ...macSettings(), antigravity: true },
+    permissionsReady: true,
+    status: "online",
+    access: "3h left",
+  });
+  context.mocks.data.org({ role: "admin" });
+  showSettings();
+  await setupAddAccountPage(context);
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const view = within(settings);
+  const groups = view.getAllByRole("group", {
+    name: /^(Personal|App|Workspace)$/u,
+  });
+  expect(
+    groups.map((group) => {
+      return group.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Personal", "App", "Workspace"]);
+  const app = view.getByRole("group", { name: "App" });
+  await expect(
+    findFastControl("button", "General", app),
+  ).resolves.toHaveAttribute("aria-current", "page");
+  expect(queryFastControl("button", "This Mac", settings)).toBeNull();
+  await view.findByText("Local Mac");
+  expect(view.getByText("alex@example.test")).toBeInTheDocument();
+  click(view.getByRole("switch", { name: "Keep this Mac awake" }));
+  for (const label of [
+    "Go offline",
+    "Open logs",
+    "Sync subscription",
+    "Switch workspace",
+    "Sign out",
+    "Check for updates…",
+  ]) {
+    click(await findFastControl("button", label, settings));
+  }
+  expect(open.mock.calls).toStrictEqual([
+    ["keepAwake"],
+    ["offline"],
+    ["logs"],
+    ["confirmSync"],
+    ["confirmWorkspace"],
+    ["confirmSignOut"],
+    ["updates"],
+  ]);
+  click(await findFastControl("button", /Agent access.*3h left/u, settings));
+  await view.findByRole("heading", { name: "Computer use" });
+  showSettings();
+  click(await findFastControl("button", "Agent access", settings));
+  expect(open).toHaveBeenLastCalledWith("accessMenu");
+  click(await findFastControl("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
+  const menu = await openAccountMenu();
+  click(within(menu).getByText("Settings"));
+  const reopened = await screen.findByRole("dialog", { name: "Settings" });
+  await within(reopened).findByRole("heading", { name: "Computer use" });
+});
+
+test("a legacy This Mac link opens General and walks through the missing permission", async () => {
+  const { open, update } = computerWindow({
+    settings: { ...macSettings(), screenRecording: false },
+    chromeAvailable: false,
+    canCheckForUpdates: false,
+  });
+  await setupPage({ context, path: "/?settings=this-mac" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const view = within(settings);
+  await view.findByRole("heading", { name: "General" });
+  for (const label of [
+    "Chrome extension",
+    "Sync subscription",
+    "Check for updates…",
+  ]) {
+    expect(queryFastControl("button", label, settings)).toBeNull();
+  }
+  click(await findFastControl("button", "Set up computer use", settings));
+  const accessibility = await view.findByRole("group", {
+    name: "Accessibility",
+  });
+  expect(within(accessibility).getByText("Enabled")).toBeInTheDocument();
+  const recording = view.getByRole("group", { name: "Screen Recording" });
+  click(await findFastControl("button", "Enable", recording));
+  click(await findFastControl("button", "System Settings", recording));
+  update({ settings: macSettings(), permissionsReady: true });
+  click(await findFastControl("button", "Go online", settings));
+  expect(open.mock.calls).toStrictEqual([
+    ["enableScreenRecording"],
+    ["recordingSettings"],
+    ["online"],
+  ]);
+});
+
+test("Chrome extension follows online state and scopes native actions to the chosen profile", async () => {
+  const { open, update } = computerWindow({
+    settings: macSettings(),
+    permissionsReady: true,
+  });
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Go online", settings));
+  update({ status: "online" });
+  click(await findFastControl("button", "Install…", settings));
+  const profile = {
+    profileId: localId,
+    name: "Work",
+    version: "1.2",
+    active: 2,
+    compatible: true,
+  };
+  update({
+    status: "online",
+    settings: {
+      ...macSettings(),
+      profiles: [
+        profile,
+        { ...profile, profileId: deviceId, name: "Personal" },
+      ],
+    },
+  });
+  const work = await within(settings).findByRole("group", { name: "Work" });
+  click(await findFastControl("button", "Rename Work", settings));
+  click(await findFastControl("button", "Stop", work));
+  click(await findFastControl("button", "Stop all", settings));
+  expect(open.mock.calls).toStrictEqual([
+    ["online"],
+    ["installChrome"],
+    ["renameProfile", localId],
+    ["stopProfile", localId],
+    ["stopAllProfiles"],
+  ]);
+  update({ chromeAvailable: false });
+  await within(settings).findByRole("heading", { name: "General" });
+});
+
 test("a browser opening a local Mac settings link stays in personal preferences", async () => {
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
+  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 

@@ -140,7 +140,13 @@ final class DesktopModel: ObservableObject {
       status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
       chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
       canCheckForUpdates: canCheckForUpdates, busy: busy,
-      access: accessState?.accessLabel(at: accessNow))
+      access: accessState.flatMap { $0.services.isEmpty ? nil : $0.accessLabel(at: accessNow) },
+      settings: .init(
+        keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,
+        screenRecording: permissions["screenRecording"].bool == true, accessUpdating: accessUpdating,
+        accessError: accessError, profiles: chromeProfiles, chromeNotice: chromeNotice,
+        email: email, workspace: organization ?? "", antigravity: antigravityAvailable,
+        syncing: subscriptionSyncing, syncMessage: subscriptionSyncMessage, syncError: subscriptionSyncError))
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
@@ -553,13 +559,13 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, source: clerkSession,
-      onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
@@ -693,7 +699,10 @@ final class DesktopModel: ObservableObject {
           self.chromeProfiles = status.profiles
           self.didChange?()
         }
-        if self.chromeNotice != status.notice { self.chromeNotice = status.notice }
+        if self.chromeNotice != status.notice {
+          self.chromeNotice = status.notice
+          self.didChange?()
+        }
       }
     }
   }
