@@ -967,16 +967,17 @@ describe.each([
   { schedule: cron, next: "2019-01-01T12:10:00.000Z" },
 ])("skipping the queued $schedule.type occurrence", ({ schedule, next }) => {
   let scene: Awaited<ReturnType<typeof recurringSchedule>>;
+  let active: Awaited<ReturnType<typeof scene.startManual>>;
 
   beforeEach(async () => {
     scene = await recurringSchedule(schedule);
+    active = await scene.startManual();
   });
 
   it(
     "schedules just one successor",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const active = await scene.startManual();
       scene.at(5);
       await scene.tick();
       const { skip } = await scene.pending(active.threadId);
@@ -1019,15 +1020,18 @@ describe.each([
         body: { success: true, status: "completed" },
       });
       const finish = await scene.nextRun();
+      // Both rules are polled at 12:11, one minute after the cron slot.
+      const successorAt = "2019-01-01T12:11:00.000Z";
       await expect(scene.read()).resolves.toMatchObject({
-        lastOccurrence: { status: "running" },
+        lastRunAt: successorAt,
+        lastOccurrence: { triggeredAt: successorAt, status: "running" },
         nextRunAt: null,
       });
       scene.at(12);
       await finish();
       await expect(scene.read()).resolves.toMatchObject({
         enabled: true,
-        lastOccurrence: { status: "completed" },
+        lastOccurrence: { triggeredAt: successorAt, status: "completed" },
         nextRunAt:
           schedule.type === "loop"
             ? "2019-01-01T12:17:00.000Z"
