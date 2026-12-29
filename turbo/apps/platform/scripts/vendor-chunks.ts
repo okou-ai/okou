@@ -12,6 +12,11 @@ function vendorPackageName(moduleId: string): string | undefined {
   if (normalized === "\0vite/preload-helper.js") {
     return "vite:preload-helper";
   }
+  // HPKE uses native Web Crypto in browsers. Keep Vite's empty stub for
+  // its dynamic Node fallback in the vendor dependency graph.
+  if (normalized === "__vite-browser-external") {
+    return "vite:browser-external";
+  }
   if (!isVendorModule(normalized)) {
     return undefined;
   }

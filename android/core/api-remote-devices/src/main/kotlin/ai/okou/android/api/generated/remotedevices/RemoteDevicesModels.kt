@@ -102,6 +102,7 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsAgent`: Boolean? = null,
+    val `supportsAgentCatalog`: Boolean? = null,
     val `supportsBrowser`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
@@ -875,6 +876,13 @@ data class NodeHostRealtimeToken(
 @Serializable
 data class NodeHostV3AccessRequest(
     val `connectionGeneration`: Long,
+    val `catalog`: Boolean? = null,
+)
+
+@Serializable
+data class NodeHostV3AccessCatalog(
+    val `url`: String,
+    val `key`: String,
 )
 
 @Serializable
@@ -886,6 +894,7 @@ data class NodeHostV3AccessMembersItem(
 
 @Serializable
 data class NodeHostV3Access(
+    val `catalog`: NodeHostV3AccessCatalog? = null,
     val `control`: Long,
     val `network`: Long,
     val `generation`: Long,
