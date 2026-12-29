@@ -8,6 +8,8 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Ellipsis,
+  LayoutGrid,
   Monitor,
   RotateCw,
   Search,
@@ -22,6 +24,11 @@ import {
   DialogDescription,
   DialogBody,
   DialogFooter,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
 } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -173,52 +180,56 @@ function SessionList({ children }: { readonly children: ReactNode }) {
   return (
     <>
       <section
-        className="ph-no-capture flex min-w-0 flex-col gap-2"
+        className="ph-no-capture @container flex min-w-0 flex-col gap-2"
         aria-label={t(($) => {
           return $.localAgent.home.title;
         })}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="text-sm font-medium">
-            {t(($) => {
-              return $.localAgent.home.title;
-            })}
-          </h2>
-          {live > 0 && (
-            <span className="rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums">
-              {total}
-            </span>
-          )}
-          {pending > 0 && (
-            <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-              {t(
-                ($) => {
-                  return $.localAgent.home.pending;
-                },
-                { n: pending },
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-medium">
+                {t(($) => {
+                  return $.localAgent.home.title;
+                })}
+              </h2>
+              {live > 0 && (
+                <span className="rounded-md bg-muted px-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+                  {total}
+                </span>
               )}
-            </span>
-          )}
-          {idle && (
-            <span className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.localAgent.idle;
-              })}
-            </span>
-          )}
-          {incomplete && hosts.length > 1 && (
-            <span className="text-xs text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.localAgent.home.synced;
-                },
-                {
-                  n: live,
-                  total: hosts.length,
-                },
-              )}
-            </span>
-          )}
+            </div>
+            {pending > 0 && (
+              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                {t(
+                  ($) => {
+                    return $.localAgent.home.pending;
+                  },
+                  { n: pending },
+                )}
+              </span>
+            )}
+            {idle && (
+              <span className="text-xs text-muted-foreground">
+                {t(($) => {
+                  return $.localAgent.idle;
+                })}
+              </span>
+            )}
+            {incomplete && hosts.length > 1 && (
+              <span className="text-xs text-muted-foreground">
+                {t(
+                  ($) => {
+                    return $.localAgent.home.synced;
+                  },
+                  {
+                    n: live,
+                    total: hosts.length,
+                  },
+                )}
+              </span>
+            )}
+          </div>
           <ListActions compact={compact} />
         </div>
         {expanded && (
@@ -352,33 +363,40 @@ function Computers() {
   if (!directory) {
     return null;
   }
-  const { hosts, expanded } = directory;
+  const { hosts } = directory;
   return (
     <>
-      {" "}
       {hosts.map(({ id, name, reading, cached }) => {
-        const connected = typeof reading === "object";
-        if (connected && !expanded) {
+        if (typeof reading === "object") {
           return null;
         }
         return (
-          <div key={id} className="min-w-0 text-xs text-muted-foreground">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Monitor className="size-3.5 shrink-0" />
-              <span className="max-w-[42%] truncate">{name}</span>
-              {reading === "offline"
-                ? t(($) => {
-                    return $.localAgent.home.offline;
-                  })
-                : reading === "loading"
-                  ? t(($) => {
-                      return $.localAgent.home.syncing;
-                    })
-                  : reading === "failed"
+          <div
+            key={id}
+            className="min-w-0 rounded-2xl border bg-background px-4 py-2 text-xs text-muted-foreground"
+          >
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Monitor className="size-4 shrink-0" />
+                <span className="truncate text-sm font-medium text-foreground">
+                  {name}
+                </span>
+                <span className="shrink-0">
+                  {reading === "offline"
                     ? t(($) => {
-                        return $.localAgent.home.failed;
+                        return $.localAgent.home.offline;
                       })
-                    : null}
+                    : reading === "loading"
+                      ? t(($) => {
+                          return $.localAgent.home.syncing;
+                        })
+                      : reading === "failed"
+                        ? t(($) => {
+                            return $.localAgent.home.failed;
+                          })
+                        : null}
+                </span>
+              </div>
               {(reading === "failed" ||
                 reading === "offline" ||
                 reading === "verify") && (
@@ -402,7 +420,7 @@ function Computers() {
                       })}
                 </Button>
               )}
-              {reading === "unpaired" ? (
+              {reading === "unpaired" && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -414,21 +432,6 @@ function Computers() {
                     return $.localAgent.home.pair;
                   })}
                 </Button>
-              ) : (
-                reading !== "verify" &&
-                reading !== "loading" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      detach(pair(id, signal), Reason.DomCallback);
-                    }}
-                  >
-                    {t(($) => {
-                      return $.localAgent.home.manage;
-                    })}
-                  </Button>
-                )
               )}
             </div>
             {cached && cached.sessions.length > 0 && (
@@ -457,44 +460,94 @@ function ListActions({ compact }: { readonly compact: boolean }) {
   const directory = useGet(homeCatalog$);
   const expand = useSet(expandCatalog$);
   const explore = useSet(exploreCapabilities$);
+  const signal = useViewSignal();
+  const [, pair] = useLoadableSet(pairCatalog$);
   if (!directory) {
     return null;
   }
-  const { exploring, total, expanded } = directory;
+  const { exploring, total, expanded, hosts } = directory;
+  const paired = hosts.filter(({ reading }) => {
+    return (
+      typeof reading === "object" ||
+      reading === "offline" ||
+      reading === "failed"
+    );
+  });
   return (
-    <div className="ml-auto flex items-center gap-1">
-      {!compact && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={explore}
-          aria-expanded={exploring}
-        >
-          {exploring
-            ? t(($) => {
-                return $.localAgent.home.hide;
-              })
-            : t(($) => {
-                return $.localAgent.home.explore;
-              })}
-        </Button>
-      )}
+    <div className="flex shrink-0 items-center gap-1">
       {(total > 0 || expanded) && (
         <Button
           size="sm"
           variant="ghost"
+          className="px-2"
           onClick={expand}
           aria-expanded={expanded}
         >
-          {expanded
-            ? t(($) => {
-                return $.localAgent.home.less;
-              })
-            : t(($) => {
-                return $.localAgent.home.all;
-              })}
-          {expanded ? <ChevronUp /> : <ChevronDown />}
+          <span className="@max-xs:sr-only">
+            {expanded
+              ? t(($) => {
+                  return $.localAgent.home.less;
+                })
+              : t(($) => {
+                  return $.localAgent.home.all;
+                })}
+          </span>
+          {expanded ? (
+            <ChevronUp className="@xs:hidden @md:block" />
+          ) : (
+            <ChevronDown className="@xs:hidden @md:block" />
+          )}
         </Button>
+      )}
+      {(!compact || paired.length > 0) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="quiet"
+                aria-label={t(($) => {
+                  return $.settings.shared.moreOptions;
+                })}
+              />
+            }
+          >
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="ph-no-capture max-w-72">
+            {!compact && (
+              <DropdownMenuItem onClick={explore}>
+                <LayoutGrid />
+                {exploring
+                  ? t(($) => {
+                      return $.localAgent.home.hide;
+                    })
+                  : t(($) => {
+                      return $.localAgent.home.explore;
+                    })}
+              </DropdownMenuItem>
+            )}
+            {!compact && paired.length > 0 && <DropdownMenuSeparator />}
+            {paired.map(({ id, name }) => {
+              return (
+                <DropdownMenuItem
+                  key={id}
+                  onClick={() => {
+                    detach(pair(id, signal), Reason.DomCallback);
+                  }}
+                >
+                  <Monitor />
+                  {t(($) => {
+                    return $.localAgent.home.manage;
+                  })}
+                  <span className="ml-auto truncate text-muted-foreground">
+                    {name}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   );

@@ -605,10 +605,10 @@
     {
       "file": "apps/platform/src/views/okou-page/home-agent-sessions.tsx",
       "token": "ph-no-capture",
-      "count": 2,
+      "count": 3,
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker to exclude Agent session metadata and the pairing dialog from autocapture.",
+      "rationale": "PostHog checks this marker to exclude Agent session metadata, the pairing menu and the pairing dialog from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

@@ -2002,6 +2002,20 @@ test("home pairs, updates status and opens only the selected Agent instance", as
   ];
   await viewer.update(1, { kind: "snapshot", sessions });
   await findFastControl("button", /two.*Needs input/);
+  const catalog = screen.getByRole("region", { name: "Agent sessions" });
+  click(await findFastControl("button", "View all", catalog));
+  expect(queryFastControl("button", "Manage pairing", catalog)).toBeNull();
+  click(await findFastControl("button", "More options", catalog));
+  await findFastControl("menuitem", "Explore features");
+  click(await findFastControl("menuitem", /Manage pairing.*Build Mac/));
+  const pairing = await screen.findByRole("dialog", {
+    name: /Manage pairing.*Build Mac/,
+  });
+  expect(pairing).toHaveTextContent("--revoke");
+  fireEvent.keyDown(pairing, { key: "Escape" });
+  await waitFor(() => {
+    expect(pairing).not.toBeInTheDocument();
+  });
   await viewer.update(2, { kind: "status", instanceId, state: "working" });
   const selected = await findFastControl("button", /two.*Working/);
   expect(requests).toStrictEqual([]);
