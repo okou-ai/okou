@@ -456,6 +456,11 @@ export const chatThreadsContract = c.router({
           "Scope active and unread threads to this Project before applying each limit.",
         )
         .optional(),
+      includeRecents: string()
+        .describe(
+          'Set to "true" on workspace requests to include the six most recently finished chats.',
+        )
+        .optional(),
     }),
     responses: {
       200: indicatorsSchema,

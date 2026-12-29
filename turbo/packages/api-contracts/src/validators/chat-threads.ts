@@ -48,6 +48,8 @@ export const persistedAttachmentSchema = object({
   size: number(),
 });
 
+export const RECENT_CHAT_THREAD_LIMIT = 6;
+
 export const indicatorSchema = zEnum(["active", "unread"]);
 
 /**
@@ -79,6 +81,8 @@ export const indicatorsSchema = object({
   unreadAt: record(uuid(), iso.datetime()),
   /** Project queries report whether the unread window includes every eligible thread. */
   unreadComplete: boolean().optional(),
+  /** Visible, unmuted workspace chats ordered by latest Run end, including failures and cancellations. */
+  recentThreadIds: array(uuid()).max(RECENT_CHAT_THREAD_LIMIT).optional(),
 });
 
 export const chatThreadEventIdSchema = uuid();

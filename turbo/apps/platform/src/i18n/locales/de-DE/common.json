@@ -132,8 +132,8 @@
         "workflows": "Workflows",
         "works": "Kanäle"
       },
-      "recents": "Zuletzt geöffnet",
-      "recentsEmpty": "Keine kürzlich geöffneten Chats",
+      "recents": "Letzte Chats",
+      "recentsEmpty": "Keine aktuellen Chats",
       "resizeChatList": "Größe der Chatliste ändern",
       "resizeRecents": "Höhe der zuletzt geöffneten Chats ändern",
       "searchWorkspace": "Arbeitsbereich durchsuchen",

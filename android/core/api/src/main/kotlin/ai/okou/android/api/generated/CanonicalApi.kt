@@ -226,6 +226,7 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
         @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null,
         @Query("projectId") `queryProjectId`: String? = null,
+        @Query("includeRecents") `queryIncludeRecents`: String? = null,
     ): Response<Indicators>
 
     @GET("/api/chat-thread-drafts")
