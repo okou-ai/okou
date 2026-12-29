@@ -593,7 +593,8 @@ async fn serve_stream(
         ) => {
             write_json(&mut stream, &Control::Opened).await?;
             if scope == super::ticket::SCOPE_AGENT_SESSIONS {
-                super::terminal::agent::serve(stream, &ctx).await?
+                super::terminal::agent::serve(stream, &ctx, super::terminal::agent::Client::Cli)
+                    .await?
             } else {
                 super::terminal::serve(stream, &ctx.agent_terminals).await?
             }
@@ -618,7 +619,12 @@ async fn serve_stream(
             if scope == super::ticket::SCOPE_TERMINAL {
                 write_json(&mut stream, &Control::Opened).await?;
                 if grant.is_agent() {
-                    return super::terminal::agent::serve(stream, &ctx).await;
+                    return super::terminal::agent::serve(
+                        stream,
+                        &ctx,
+                        super::terminal::agent::Client::Web,
+                    )
+                    .await;
                 }
                 return super::terminal::serve(stream, &ctx.terminals).await;
             }
