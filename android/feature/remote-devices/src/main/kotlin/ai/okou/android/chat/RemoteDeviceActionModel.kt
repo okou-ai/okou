@@ -195,6 +195,7 @@ class RemoteDeviceActionModel(
 
     private val mutable = MutableStateFlow(Snapshot(evaluatedAt = clock.now()))
     private val directoryEpoch = AtomicLong(0L)
+    private var invalidatedThrough = 0L
     private var activeDirectoryReadEpoch: Long? = null
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
     private val retained = ConversationCardTracker<Pair<String, String>>(scope)
@@ -249,6 +250,13 @@ class RemoteDeviceActionModel(
     }
 
     fun onDirectoryInvalidated() {
+        // A paused approval can outlive the last visible card, when refresh skips the read.
+        invalidatedThrough = directoryEpoch.get()
+        mutable.update {
+            if (it.directoryStatus == DirectoryStatus.Ready)
+                it.copy(directoryStatus = DirectoryStatus.Initial)
+            else it
+        }
         directoryRead.refresh()
     }
 
@@ -426,7 +434,13 @@ class RemoteDeviceActionModel(
                 directoryRead.running && snapshot.directoryStatus == DirectoryStatus.Loading
             snapshot.copy(
                 devices = fetched,
-                directoryStatus = if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready,
+                // An older read can reconcile this write but cannot authorize another one.
+                directoryStatus =
+                    when {
+                        loading -> DirectoryStatus.Loading
+                        epoch <= invalidatedThrough -> DirectoryStatus.Initial
+                        else -> DirectoryStatus.Ready
+                    },
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
                 lastPublishedEpoch = epoch,
             )

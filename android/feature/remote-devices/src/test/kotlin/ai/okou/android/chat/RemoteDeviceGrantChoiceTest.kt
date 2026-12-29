@@ -68,6 +68,28 @@ internal class RemoteDeviceGrantChoiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun directoryChangeWhilePausedInvalidatesApprovalWithoutAHiddenRead() = runFixture { fixture ->
+        val card = noFollowupService()
+        fixture.setExecPolicy()
+        fixture.activate(card)
+        fixture.model.selectDuration(card, RemoteDeviceDuration.ALWAYS)
+        val verification = fixture.startApproval(card)
+        fixture.model.deactivate(card)
+        fixture.emitDirectoryChange()
+        runStep { verification.release.complete(Unit) }
+
+        assertNoWrites(fixture)
+        assertEquals(1, fixture.directoryReads)
+        assertEquals(Status.Ready, fixture.status(card))
+
+        fixture.activate(card)
+        assertEquals(2, fixture.directoryReads)
+        assertTrue(fixture.state(card).canAllow)
+        fixture.allow(card)
+        assertEquals(listOf(RemoteDeviceDuration.ALWAYS), fixture.grantDurations)
+    }
+
+    @Test
     fun connectionAndUnifiedMacChoicesCannotReplaceEachOther() = runFixture { fixture ->
         fixture.activate(request)
         val connection = fixture.state(request).choice

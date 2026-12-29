@@ -517,6 +517,35 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
         )
 
     @Test
+    fun olderPostGrantReadCannotReenableAPausedApprovalAfterInvalidation() = runFixture { fixture ->
+        val postGrant = SuspendGate()
+        fixture.readDirectory = {
+            if (fixture.directoryReads == 1) pendingDirectory()
+            else {
+                postGrant.hold()
+                afterFirstApproval(WireAction.ASK)
+            }
+        }
+        fixture.activate(cardA, cardB)
+        fixture.allow(cardA)
+        assertTrue(postGrant.started.isCompleted)
+        val verification = SuspendGate()
+        fixture.reverify = verification::hold
+        fixture.allow(cardB)
+        assertTrue(verification.started.isCompleted)
+        fixture.model.deactivate(cardA)
+        fixture.model.deactivate(cardB)
+        fixture.emitDirectoryChange()
+        runStep { postGrant.release.complete(Unit) }
+        runStep { verification.release.complete(Unit) }
+
+        assertEquals(listOf(cardA.deviceId), fixture.serviceGrants.map { it.first })
+        assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
+        assertEquals(Status.Ready, fixture.status(cardB))
+        assertEquals(2, fixture.directoryReads)
+    }
+
+    @Test
     fun supersededPostApprovalRefreshFailurePreservesNewerReadyDirectoryInBothCompletionOrders() =
         runTest {
             suspend fun verifyOrder(newerReadFirst: Boolean) = withFixture { fixture ->
