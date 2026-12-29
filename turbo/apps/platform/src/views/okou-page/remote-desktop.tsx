@@ -415,7 +415,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
     return null;
   }
   return (
-    <div className="absolute inset-x-2 bottom-2 flex justify-center pointer-events-none">
+    <div className="flex justify-center">
       <Card
         role={operation.state === "hasError" ? "alert" : "status"}
         className="pointer-events-auto flex min-w-0 max-w-md items-center gap-2 p-3 text-sm"
@@ -599,36 +599,40 @@ export function RemoteDesktop({
             })}
           </div>
         )}
-        {embedded && connected && (
-          <div ref={monitor}>
-            {(!catalog?.privacy || catalog.privacy.current === "off") && (
-              <Collapsible.Root defaultOpen>
-                <Collapsible.Panel className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center">
-                  <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
-                    {t(($) => {
-                      return $.remoteDesktop.visibility;
-                    })}
-                    <Collapsible.Trigger
-                      render={
-                        <Button
-                          variant="quiet"
-                          size="icon-sm"
-                          className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
-                          aria-label={t(($) => {
-                            return $.browserViewer.dismiss;
-                          })}
-                        />
-                      }
-                    >
-                      <X />
-                    </Collapsible.Trigger>
-                  </div>
-                </Collapsible.Panel>
-              </Collapsible.Root>
-            )}
+        {connected && (
+          <div
+            ref={embedded ? monitor : undefined}
+            className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2"
+          >
+            {embedded &&
+              (!catalog?.privacy || catalog.privacy.current === "off") && (
+                <Collapsible.Root defaultOpen>
+                  <Collapsible.Panel className="flex justify-center">
+                    <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
+                      {t(($) => {
+                        return $.remoteDesktop.visibility;
+                      })}
+                      <Collapsible.Trigger
+                        render={
+                          <Button
+                            variant="quiet"
+                            size="icon-sm"
+                            className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
+                            aria-label={t(($) => {
+                              return $.browserViewer.dismiss;
+                            })}
+                          />
+                        }
+                      >
+                        <X />
+                      </Collapsible.Trigger>
+                    </div>
+                  </Collapsible.Panel>
+                </Collapsible.Root>
+              )}
+            {phase === "controlling" && <ClipboardBar signals={signals} />}
           </div>
         )}
-        {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
             <DesktopPrompt

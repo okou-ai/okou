@@ -1740,9 +1740,8 @@ test("switching away from the desktop shortcut releases control without discardi
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "true");
-  const notice = screen.getByText(
-    "Anyone with access to this computer can see this desktop.",
-  );
+  const warning = "Anyone with access to this computer can see this desktop.";
+  const notice = screen.getByText(warning);
   expect(input).toHaveTextContent("In control");
   expect(notice).toBeVisible();
   click(await findFastControl("button", "Dismiss"));
@@ -1768,16 +1767,17 @@ test("switching away from the desktop shortcut releases control without discardi
     expect(display).not.toBeVisible();
   });
   click(await findFastControl("tab", "Desktop"));
-  expect(screen.getByRole("region", { name: "Desktop" })).toBe(display);
   const restored = await screen.findByLabelText("Remote input");
   expect(restored).toHaveAttribute("aria-pressed", "false");
   expect(restored).toHaveTextContent("View only");
+  const viewer = screen.getByRole("region", { name: "Desktop" });
+  expect(within(viewer).queryByText(warning)).not.toBeInTheDocument();
   const panel = screen.getByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Enter fullscreen", panel));
   click(await findFastControl("button", "More options", panel));
   click(await findFastControl("menuitem", "Disconnect", panel));
   await waitFor(() => {
-    expect(display).not.toBeInTheDocument();
+    expect(viewer).not.toBeInTheDocument();
   });
   expect(panel).toBeInTheDocument();
   expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
@@ -2941,6 +2941,42 @@ function clipPacket(kind: number, body = Buffer.alloc(0)) {
   frame.writeUInt32BE(body.length, 1);
   return Buffer.concat([frame, body]);
 }
+
+test("the desktop visibility warning and a clipboard file offer can be dismissed independently", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop(undefined, async (stream, kind) => {
+    if (kind === "display") {
+      return openScreen(stream, []);
+    }
+    const peer = await quicPeer(stream);
+    await peer.send(clipPacket(9));
+    await peer.send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("notes.txt")])),
+    );
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=desktop&pnl_connectionId=${connectionId}`,
+  });
+  const viewer = await screen.findByRole("region", { name: "Desktop" });
+  const desktop = within(viewer);
+  await desktop.findByText("notes.txt");
+  click(await findFastControl("button", "Dismiss", viewer));
+  await waitFor(() => {
+    expect(queryFastControl("button", "Dismiss", viewer)).toBeNull();
+  });
+  expect(queryFastControl("button", "Download", viewer)).toBeEnabled();
+  click(await findFastControl("button", "Close", viewer));
+  await waitFor(() => {
+    expect(desktop.queryByText("notes.txt")).not.toBeInTheDocument();
+  });
+  expect(desktop.getByRole("application")).toBeInTheDocument();
+});
 
 type ClipboardPeer = Awaited<ReturnType<typeof quicPeer>>;
 async function desktopWithClipboard(
