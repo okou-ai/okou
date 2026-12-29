@@ -351,7 +351,9 @@ A [share link for a reply](sharing.md#single-reply) includes the saved reply
 and any eligible prompts that led to it.
 
 **Android** orders `Copy reply`, `Share reply`, `Good response`, `Bad response`,
-`More reply actions` (`⋮`) and [Credit usage](#credit-usage). Omit the row
+[Credit usage](#credit-usage) and `More reply actions` (`⋮`). Keep the primary
+actions together and align `⋮` to the trailing edge of the last line. Count
+pending credit usage as an action. Omit the row
 on an unfinished user-only instruction. Keep a row with available actions
 under the identity header even on a completed turn without text. Use `32dp`
 circles with `4dp` wrap gaps, `8dp` start outset and `8dp` above except directly
@@ -454,4 +456,5 @@ Combine built-in defaults and presets under `Okou`.
   forking a selection. On iOS check what `Share text…` and a share link
   include. Check focus on return.
 - Check feedback cancellation and failed saves, private ratings and a zero
-  credit total in light and dark themes.
+  credit total in light and dark themes. On Android, check the alignment of
+  `⋮` as the credit total loads, clears or wraps.

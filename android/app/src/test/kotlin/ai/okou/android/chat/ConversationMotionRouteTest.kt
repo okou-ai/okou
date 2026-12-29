@@ -19,7 +19,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -357,43 +356,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             display("no-motion", zero)
             assertEquals(settled, darkestPixel())
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h780dp-420dpi")
-    fun usageKeepsOtherActionsInPlaceAtLargeFontScale() {
-        val result = mutableStateOf<RunUsageResult?>(null)
-        val reply = testReply("Ready.", runId = "run")
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
-            ) {
-                OkouTheme {
-                    val resolvedTurnActions =
-                        ResolvedTurnActions(
-                            copyReply = listOf(reply),
-                            shareReplyId = reply.id,
-                            usageRunId = reply.runId,
-                            usageResult = result.value,
-                        )
-                    ConversationReplyActions(actions = resolvedTurnActions, onShare = { true })
-                }
-            }
-        }
-        fun bounds() =
-            listOf(tag("conversation_reply_actions"), desc("Copy reply"), desc("Share reply")).map {
-                it.bounds()
-            }
-
-        val pending = bounds()
-        compose.runOnIdle { result.value = RunUsageResult(0, null) }
-        desc("Credit usage").assertDoesNotExist()
-        assertEquals(pending, bounds())
-
-        val usage = SettledRunUsage(CanonicalInteger1, 148, "settled", emptyList())
-        compose.runOnIdle { result.value = RunUsageResult(1, usage) }
-        desc("Credit usage").assertIsDisplayed()
-        assertEquals(pending, bounds())
     }
 
     @Test
