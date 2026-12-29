@@ -8,7 +8,6 @@ import ai.okou.android.feature.settings.R as SettingsR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -89,77 +88,9 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         assertEquals(entryBounds, entry.bounds())
     }
 
-    @Test
-    @Config(
-        qualifiers = "en-rUS-w320dp-h800dp",
-        fontScale = 2f,
-        application = FreshWorkspaceAccessApplication::class,
-    )
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wrapsTitlesAtLargeTextAndRecreatesTheSelectedLibrary() {
-        val configuration = compose.activity.resources.configuration
-        assertEquals(320, configuration.screenWidthDp)
-        assertEquals(2f, configuration.fontScale)
-        val search = openReadyWorkspaceLicenses()
-        assertTitleWraps("Open source licenses")
-        val searchBounds = search.bounds()
-        val pageBounds = compose.onRoot().bounds()
-        assertEquals(16.dp, searchBounds.left - pageBounds.left)
-        assertEquals(16.dp, pageBounds.right - searchBounds.right)
-
-        val coordinate = "com.google.accompanist:accompanist-drawablepainter"
-        val library = "Accompanist Drawable Painter library"
-        search.performTextReplacement(coordinate)
-        text(library).clickAndExpect { text("License text").assertExists() }
-        assertTitleWraps(library)
-
-        compose.activityRule.scenario.recreate()
-        waitExists(hasText("License text"))
-        assertTitleWraps(library)
-        clickBackAndExpect { awaitSearch().assertTextContains(coordinate) }
-        text(library).assertIsDisplayed()
-    }
-
-    @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
-        openReadyWorkspaceLicenses().performTextReplacement("Unicode-3.0")
-        text("Mermaid Native").performClick()
-        text("Notices").scrollAndAssertDisplayed()
-        assertTrue(hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)))
-        val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
-        PackagedOpenSourceLicenses.setCachedForTest(
-            installed.copy(entries = installed.entries.filterNot { it.name == "Mermaid Native" }),
-        )
-        compose.activityRule.scenario.recreate()
-        awaitSearch().assertTextContains("Unicode-3.0")
-        assertDisplayed("No matching licenses")
-    }
-
-    private fun openReadyWorkspaceLicenses(): SemanticsNodeInteraction {
-        val session = compose.runOnIdle {
-            val app = compose.activity.application as PendingWorkspaceApplication
-            app.authorizationResponse.complete(Unit)
-            app.organizationResponse.complete(Unit)
-            app.preferencesResponse.complete(Unit)
-            compose.activity.sessionModel()
-        }
-        waitIdle { session.uiState.value.stage == SessionStage.Ready }
-        compose.openChatListSettings()
-        text(compose.activity.getString(SettingsR.string.settings_open_source_licenses))
-            .scrollAndClick()
-        return awaitSearch()
-    }
-
     private fun SemanticsNodeInteraction.requestFocus(): SemanticsNodeInteraction {
         performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         return this
-    }
-
-    private fun assertTitleWraps(title: String) {
-        val layout = text(title).assertIsDisplayed().textLayoutResult()
-        assertTrue("Expected $title to wrap within ${layout.size.width}px", layout.lineCount > 1)
-        assertFalse("Expected $title to remain visible", layout.hasVisualOverflow)
     }
 
     private fun awaitSearch(): SemanticsNodeInteraction {

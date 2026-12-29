@@ -215,17 +215,15 @@ public struct ForYouFeed: Sendable {
     _ = try await client.data("/api/chat-threads/\(id)/metadata")
   }
 
-  public func resolve(_ event: ForYouAutomation, cardID: String, enable: Bool) async throws {
-    if enable {
-      struct Automation: Decodable { let enabled: Bool }
-      let automation: Automation = try await client.request(
-        "/api/workflow-automations/\(event.automationId)")
-      if !automation.enabled {
-        try await client.data(
-          "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
-      }
+  /// Recovery or another client may already have enabled the schedule.
+  public func enableAutomation(_ event: ForYouAutomation) async throws {
+    struct Automation: Decodable { let enabled: Bool }
+    let automation: Automation = try await client.request(
+      "/api/workflow-automations/\(event.automationId)")
+    if !automation.enabled {
+      try await client.data(
+        "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
     }
-    try await dismissEvent(cardID)
   }
 
   public func dismissEvent(_ cardID: String) async throws {

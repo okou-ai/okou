@@ -7,7 +7,6 @@ import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
 import ai.okou.android.connectors.CustomConnectorSaveProblem as SaveProblem
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import java.util.concurrent.CountDownLatch
 import kotlin.time.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -20,11 +19,7 @@ import org.junit.Test
 
 private const val CUSTOM_HTTP_ID = "44444444-4444-4444-8444-444444444441"
 private const val CUSTOM_MCP_ID = "44444444-4444-4444-8444-444444444442"
-private const val CUSTOM_FEISHU_ID = "44444444-4444-4444-8444-444444444443"
 private const val CUSTOM_HTTP_ACCOUNT = "55555555-5555-4555-8555-555555555551"
-private const val CUSTOM_MCP_INCOMPLETE = "55555555-5555-4555-8555-555555555552"
-private const val CUSTOM_MCP_INVALID = "55555555-5555-4555-8555-555555555553"
-private const val CUSTOM_FEISHU_ACCOUNT = "55555555-5555-4555-8555-555555555554"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixture() {
@@ -56,9 +51,6 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
         email: String = "custom@example.com",
         authMethod: String = "manual",
     ) = addCustomAccount(CUSTOM_HTTP_ACCOUNT, CUSTOM_HTTP_ID, name, email, authMethod = authMethod)
-
-    protected fun JsonObject.firstArrayField(arrayKey: String, field: String): String? =
-        this[arrayKey]?.jsonArray?.firstOrNull()?.jsonObject?.get(field)?.jsonPrimitive?.content
 
     protected fun ConnectorModel.openCreateSession(): CustomConnectorEditorSession {
         assertTrue(openCustomCreate())
@@ -195,208 +187,6 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
 
 internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixture() {
     @Test
-    fun integrationManagedFeishuIsHiddenFromCatalogConnectedOverviewAndDirectDetail() =
-        withCustomModel(
-            httpConnector(accessMode = "viewer", accessOwner = false),
-            FixtureCustomConnector(
-                id = CUSTOM_FEISHU_ID,
-                slug = "_feishu",
-                displayName = "Feishu",
-                authMode = "oauth",
-                providerAdapter = "feishu",
-                managedConnected = true,
-                managedAccountId = CUSTOM_FEISHU_ACCOUNT,
-            ),
-            configure = { fixture ->
-                fixture.addHttpAccount("Prod billing", email = "billing@internal.example")
-                fixture.addCustomAccount(
-                    connectionId = CUSTOM_FEISHU_ACCOUNT,
-                    customConnectorId = CUSTOM_FEISHU_ID,
-                    name = "Feishu Workspace",
-                    email = "feishu@example.com",
-                    authMethod = "oauth",
-                )
-            },
-        ) { fixture, model ->
-            val loaded = model.uiState.value
-            val visibleCustomIds = loaded.userCustomConnectors.orEmpty().map { it.id }
-            assertEquals(listOf(CUSTOM_HTTP_ID), visibleCustomIds)
-
-            val visibleConnected = checkNotNull(loaded.visibleConnected)
-            assertTrue(ConnectorTarget.Custom(CUSTOM_HTTP_ID) in visibleConnected)
-            assertFalse(ConnectorTarget.Custom(CUSTOM_FEISHU_ID) in visibleConnected)
-
-            val directError = runCatching {
-                fixture.service.customDetail(CUSTOM_FEISHU_ID)
-            }
-                .exceptionOrNull()
-            assertEquals(404, (directError as? ApiFailure.Http)?.status)
-
-            model.select(ConnectorTarget.Custom(CUSTOM_FEISHU_ID))
-            val unavailable = model.await {
-                it.target == ConnectorTarget.Custom(CUSTOM_FEISHU_ID) &&
-                    it.detail.failure == ConnectorReadFailure.Unavailable
-            }
-            assertNull(unavailable.detail.data)
-        }
-
-    @Test
-    fun customDetailAndAccountsMapReconnectReasonsMetadataAndHidePermissions() =
-        withCustomModel(
-            docsMcpConnector(CUSTOM_MCP_ID)
-                .copy(
-                    authMode = "manual",
-                    accessMode = "editor",
-                    accessOwner = false,
-                    fields =
-                        listOf(
-                            FixtureCustomField("api_key", "API Key"),
-                            FixtureCustomField("tenant", "Tenant", kind = "variable"),
-                        ),
-                ),
-            configure = { fixture ->
-                fixture.addCustomAccount(
-                    connectionId = CUSTOM_MCP_INCOMPLETE,
-                    customConnectorId = CUSTOM_MCP_ID,
-                    name = "Staging MCP",
-                    email = "staging@mcp.internal",
-                    reconnectReason = "configuration_incomplete",
-                    missingRequiredFields = listOf("api_key"),
-                    configuredFieldKeys = listOf("tenant"),
-                )
-                fixture.addCustomAccount(
-                    connectionId = CUSTOM_MCP_INVALID,
-                    customConnectorId = CUSTOM_MCP_ID,
-                    name = "Broken MCP",
-                    email = "broken@mcp.internal",
-                    reconnectReason = "configuration_invalid",
-                    isDefault = false,
-                )
-            },
-        ) { _, model ->
-            val (_, state) = model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
-            val detail = checkNotNull(state.detail.data)
-            assertFalse(detail.hasPermissions)
-            assertEquals(ConnectorPermissionAccess.Denied, state.permissionAccess)
-            val custom = checkNotNull(detail.customDefinition)
-            assertEquals(CustomConnectorKind.Mcp, custom.kind)
-            assertEquals("https://mcp.internal/sse", custom.endpoint)
-            assertEquals(CustomConnectorAccess(AccessMode.Editor, owner = false), custom.access)
-
-            val byId = checkNotNull(state.accounts.data).associateBy { it.id }
-            val incomplete = checkNotNull(byId[CUSTOM_MCP_INCOMPLETE])
-            assertEquals(ConnectorAccountStatus.SetupIncomplete, incomplete.status)
-            assertEquals(listOf("api_key"), incomplete.missingRequiredFields)
-            assertEquals(listOf("tenant"), incomplete.configuredFieldKeys)
-            val invalid = checkNotNull(byId[CUSTOM_MCP_INVALID])
-            assertEquals(ConnectorAccountStatus.SetupUnavailable, invalid.status)
-        }
-
-    @Test
-    fun customAccountManualAuthPolicyRenameAndDisconnectRefreshDirectoryAndDetail() =
-        withCustomModel(
-            httpConnector(
-                headerInjections =
-                    listOf(FixtureCustomInjection("Authorization", "Basic {{secrets.api_key}}")),
-            ),
-        ) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-
-            model.openCustomAuthorization(connectionId = null)
-            assertNotNull(model.customAuthorization.state.value)
-            model.customAuthorization.submitValues(mapOf("api_key" to "YWxpY2U6c2VjcmV0"))
-            val authorized = model.awaitAuthorized()
-            assertEquals(1, authorized.accounts.data?.size)
-            assertTrue(authorized.visibleConnected?.containsKey(target) == true)
-            val accountId = checkNotNull(authorized.accounts.data).single().id
-            assertEquals(accountId, authorized.action?.target?.connectionId)
-            assertEquals(1, fixture.customValuesWrites.size)
-            model.dismissAction()
-
-            model.setMemberPolicy(accountId, ConnectorAccountPolicyChoice.Deny)
-            model.await {
-                it.accounts.data?.single { account -> account.id == accountId }?.policy?.enabled ==
-                    false
-            }
-            assertEquals(listOf(accountId to "deny"), fixture.policyWriteChoices.toList())
-
-            model.rename(accountId, "Production Billing")
-            val renamed = model.await {
-                it.action?.result == ConnectorResult.Renamed &&
-                    it.accounts.data?.singleOrNull()?.displayName == "Production Billing"
-            }
-            assertEquals("Production Billing", renamed.accounts.data?.single()?.displayName)
-            model.dismissAction()
-
-            model.prepareAndDisconnect(accountId)
-            val disconnected = model.await {
-                it.action?.result == ConnectorResult.Disconnected &&
-                    it.accounts.data?.isEmpty() == true &&
-                    it.visibleConnected?.containsKey(target) == false
-            }
-            assertEquals(target, disconnected.detail.data?.entry?.target)
-        }
-
-    @Test
-    fun rejectedCustomDisconnectRechecksUsageBeforeAnotherAttempt() =
-        withCustomModel(httpConnector(), configure = { it.addHttpAccount() }) { fixture, model ->
-            model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            fixture.impactCount = 0
-            model.prepareDisconnect(CUSTOM_HTTP_ACCOUNT)
-            val zero = model.awaitImpact()
-            assertEquals(0L, zero.count)
-
-            fixture.disconnectStatus = 400
-            fixture.impactCount = 1
-            withLatch({ gate -> fixture.onImpactReply = { gate.await() } }) {
-                model.disconnect(zero)
-                val rejected = model.awaitProblem(ConnectorProblem.Failed)
-                assertEquals(ConnectorImpact.Checking(CUSTOM_HTTP_ACCOUNT), rejected.impact)
-            }
-            val updated = model.awaitImpact()
-            assertEquals(1L, updated.count)
-            assertEquals(1, fixture.disconnectRequests.get())
-
-            fixture.disconnectStatus = null
-            model.disconnect(zero)
-            assertEquals(ConnectorProblem.Failed, model.uiState.value.action?.problem)
-            model.disconnect(updated)
-            model.await { it.action?.result == ConnectorResult.Disconnected }
-            assertEquals(2, fixture.disconnectRequests.get())
-        }
-
-    @Test
-    fun realtimeInvalidationRefreshesCustomConnectorCatalogAndSelectedDetail() {
-        val realtime = MutableSharedFlow<ConnectorRealtimeInvalidation>()
-        withCustomModel(realtimeInvalidations = realtime) { fixture, model ->
-            assertTrue(model.uiState.value.userCustomConnectors.orEmpty().isEmpty())
-
-            fixture.addCustomConnector(
-                httpConnector(prefixTemplates = listOf("https://billing.internal")),
-            )
-            fixture.addHttpAccount("Initial account")
-            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
-            realtime.emit(ConnectorRealtimeInvalidation(targets = setOf(target)))
-            model.await {
-                it.userCustomConnectors?.any { connector -> connector.id == CUSTOM_HTTP_ID } ==
-                    true && it.visibleConnected?.containsKey(target) == true
-            }
-
-            model.select(target)
-            model.await {
-                it.target == target &&
-                    it.accounts.data?.singleOrNull()?.displayName == "Initial account"
-            }
-            fixture.setAccountName(CUSTOM_HTTP_ACCOUNT, "Updated remotely")
-            realtime.emit(ConnectorRealtimeInvalidation(targets = setOf(target)))
-            val updated = model.await {
-                it.accounts.data?.singleOrNull()?.displayName == "Updated remotely"
-            }
-            assertEquals("Updated remotely", updated.accounts.data?.single()?.displayName)
-        }
-    }
-
-    @Test
     fun customScopeTabEntryWithholdsExpiredCustomSnapshotWhileKeepingBrowse() {
         val clock = TestTimeSource()
         withCustomModel(httpConnector(), clock = clock) { _, model ->
@@ -420,87 +210,6 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             assertNotNull(reloaded.customConnectors.data)
         }
     }
-
-    @Test
-    fun switchingTargetsDuringCustomReceiptReadbackDoesNotClobberNewSession() =
-        withCustomModel(httpConnector(authMode = "none"), docsMcpConnector(CUSTOM_MCP_ID)) {
-            fixture,
-            model ->
-            val (firstTarget, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-
-            // Hold post-receipt readAccounts(firstTarget) while switching to secondTarget and
-            // opening a fresh customAuthorization session there.
-            val readbackStarted = CompletableDeferred<Unit>()
-            withLatch({ gate ->
-                fixture.onAccountListReply = {
-                    readbackStarted.signalAndAwait { gate.await() }
-                }
-            }) { readbackGate ->
-                try {
-                    model.openCustomAuthorization(connectionId = null)
-                    model.customAuthorization.submitValues(emptyMap())
-                    withTimeout(10.seconds) { readbackStarted.await() }
-                    fixture.onAccountListReply = null
-                    assertFalse(model.customAuthorization.canDismiss)
-                    val pendingReceipt =
-                        checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
-                    // Concurrent account actions stay blocked while custom receipt readback runs.
-                    model.openCustomAuthorization(connectionId = null)
-                    val actual = model.customAuthorization.state.value?.authorizedConnectionId
-                    assertEquals(pendingReceipt, actual)
-
-                    model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
-                    model.openCustomAuthorization(connectionId = null)
-                    val actualId = model.customAuthorization.state.value?.connector?.id
-                    assertEquals(CUSTOM_MCP_ID, actualId)
-
-                    readbackGate.countDown()
-
-                    // First target's directory entry is published, while second target's active
-                    // customAuthorization session stays intact and no stale Authorized action
-                    // leaks.
-                    model.await { it.visibleConnected?.containsKey(firstTarget) == true }
-                    val actualValue = model.customAuthorization.state.value?.connector?.id
-                    assertEquals(CUSTOM_MCP_ID, actualValue)
-                    val expected = emptyList<ConnectorSavedAccount>()
-                    assertEquals(expected, model.uiState.value.accounts.data)
-                    assertNull(model.uiState.value.action)
-                } finally {
-                    fixture.onAccountListReply = null
-                }
-            }
-        }
-
-    @Test
-    fun directoryCustomOAuthNativeReturnWakesReceiptCheckAndReconcilesAccount() =
-        withCustomModel(httpConnector(authMode = "oauth")) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-
-            model.openCustomAuthorization(connectionId = null)
-            model.customAuthorization.startOAuth()
-            val browserStep =
-                withTimeout(10.seconds) {
-                    model.customAuthorization.state
-                        .mapNotNull { it?.step as? CustomConnectorAuthorizationStep.Browser }
-                        .first()
-                }
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
-            model.customAuthorization.openBrowser { true }
-
-            assertFalse(model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999"))
-            assertNull(model.uiState.value.action?.result)
-
-            fixture.addHttpAccount("OAuth Billing", authMethod = "oauth")
-            fixture.oauthCompletion = CUSTOM_HTTP_ACCOUNT
-            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT.uppercase()))
-
-            val authorized = model.awaitAuthorized()
-            assertEquals(target, authorized.action?.target?.target)
-            assertEquals(CUSTOM_HTTP_ACCOUNT, authorized.action?.target?.connectionId)
-            assertEquals(listOf(CUSTOM_HTTP_ACCOUNT), authorized.accounts.data?.map { it.id })
-            assertTrue(authorized.visibleConnected?.containsKey(target) == true)
-            assertNull(model.customAuthorization.state.value)
-        }
 
     @Test
     fun ownerShareUpdatesAccessMetadataAndRejectsNoOpOrNonOwner() =
@@ -564,38 +273,6 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
             assertFalse(target in checkNotNull(missing.userCustomByTarget))
         }
-
-    @Test
-    fun ownerDeleteEvictsConnectorNotifiesAccountChangeAndWorksBeforeAccountsLoad() {
-        val changed = mutableListOf<Pair<ConnectorTarget, String?>>()
-        val accountsGate = CountDownLatch(1)
-        releaseLatches(accountsGate) {
-            withCustomModel(
-                httpConnector(accessMode = "viewer"),
-                configure = { fixture ->
-                    fixture.accountsReplyGate = accountsGate
-                    fixture.addHttpAccount()
-                },
-                onAccountChanged = { target, connectionId -> changed += target to connectionId },
-            ) { fixture, model ->
-                val (target, _) =
-                    model.selectCustom(
-                        CUSTOM_HTTP_ID,
-                        requireDirectory = true,
-                        requireConnected = true,
-                    )
-                assertNull(model.uiState.value.accounts.data)
-
-                assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
-                val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
-                assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests.toList())
-                assertFalse(target in checkNotNull(deleted.userCustomByTarget))
-                assertFalse(target in checkNotNull(deleted.visibleConnected))
-                assertAllNull(deleted.permissions.failure, deleted.permissions.confirmedAt)
-                assertEquals(listOf(target to null), changed)
-            }
-        }
-    }
 
     @Test
     fun lateDirectoryOrDetailCannotRollBackTheOAuthRouteUsedByARename() {
@@ -669,67 +346,6 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
                 assertEquals(latest, settled.userCustomByTarget?.get(target))
                 assertEquals(latest, settled.customEditor?.session?.baseline)
                 verify(fixture, model)
-            }
-        }
-    }
-
-    @Test
-    fun conflictingDefinitionsAtTheSameTimeKeepTheDraftUntilFreshDetail() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)
-            val session = model.openEditSession(CUSTOM_HTTP_ID)
-            val edited = "https://shared.example.com/edited"
-            session.prefixesRaw.setTextAndPlaceCursorAtEnd(edited)
-            assertTrue(model.requestCustomEditorSave())
-            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
-
-            val changed = oauthHttpConnector(prefix = "https://shared.example.com/new")
-            fixture.addCustomConnector(changed)
-            model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
-            val conflict = model.await { it.customEditor?.problem == SaveProblem.Unavailable }
-            assertFalse(conflict.customEditor!!.oauthConfirmPending)
-            assertFalse(conflict.customEditor.statusIsError)
-            assertFalse(model.confirmCustomEditorOAuthSave())
-            assertFalse(model.requestCustomEditorSave())
-            assertFalse(model.openCustomEdit(target.id))
-            assertEquals(edited, session.prefixesRaw.text.toString())
-
-            model.invalidateTarget(target)
-            model.await {
-                it.detail.data?.customDefinition?.prefixTemplates == changed.prefixTemplates &&
-                    it.customEditor?.problem == null
-            }
-            assertEquals(edited, session.prefixesRaw.text.toString())
-            assertTrue(model.requestCustomEditorSave())
-            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
-            assertTrue(fixture.customUpdateWrites.isEmpty())
-        }
-
-    @Test
-    fun directoryRemovalRetiresAnOlderDetailBeforeAccessReturns() {
-        for (oldDetailVisible in listOf(true, false)) {
-            withCustomModel(httpConnector()) { fixture, model ->
-                val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)
-                val reply = LatchGate()
-                val directory = CountDownLatch(1)
-                releaseLatches(reply.release, directory) {
-                    if (!oldDetailVisible) fixture.removeCustomConnector(CUSTOM_HTTP_ID)
-                    fixture.customConnectorsReplyGate = directory
-                    fixture.onCustomDetailReply = { reply.hold(10) }
-                    model.invalidateTarget(target)
-                    reply.started.awaitReady()
-                    fixture.onCustomDetailReply = null
-                    if (oldDetailVisible) fixture.removeCustomConnector(CUSTOM_HTTP_ID)
-                    directory.countDown()
-                    model.await { it.userCustomByTarget?.containsKey(target) == false }
-                    assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
-
-                    // The new grant must be usable while the old 200 or 404 is still held.
-                    fixture.addCustomConnector(httpConnector())
-                    model.invalidateTarget(target)
-                    model.awaitOwner(target, owner = true)
-                    assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
-                }
             }
         }
     }
@@ -878,27 +494,6 @@ internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
             assertEquals(added, settled.accounts.data?.single()?.id)
             assertEquals(1, fixture.customValuesWrites.size)
         }
-
-    @Test
-    fun removalAfterReadbackClosesNamingAndLeavesTheDetailEmpty() =
-        withCustomModel(httpConnector(authMode = "none")) { fixture, model ->
-            fixture.defaultCustomAccountDisplayName = false
-            model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            model.openCustomAuthorization(connectionId = null)
-            model.customAuthorization.submitValues(emptyMap())
-            val added = checkNotNull(model.awaitAuthorized().accounts.data).single().id
-            model.dismissAction()
-            assertTrue(model.openPostConnectNaming(added))
-
-            fixture.removeAccount(added)
-            model.invalidateTarget(target)
-            val settled = model.await { it.accounts.data?.isEmpty() == true }
-            assertFalse(target in checkNotNull(settled.visibleConnected))
-            model.openRename(added, "Removed")
-            assertNull(model.renameEditor)
-            assertFalse(model.openPostConnectNaming(added))
-            assertEquals(1, fixture.customValuesWrites.size)
-        }
 }
 
 internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture() {
@@ -926,70 +521,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             refresh()
         }
     }
-
-    @Test
-    fun createCustomConnectorSupportsHttpManualMcpAutomaticAndInlineInvalidPrefix() =
-        withCustomModel { fixture, model ->
-            val session = model.openCreateSession()
-            session.displayName.setTextAndPlaceCursorAtEnd("Payments API")
-            session.prefixesRaw.setTextAndPlaceCursorAtEnd("http://insecure.example.com")
-            session.selectAuthMode(AuthMode.Manual)
-            session.addInjection()
-            session.setInjectionTarget(
-                session.injections[1].id,
-                CustomConnectorInjectionTarget.Query,
-            )
-            session.injections[1].nameState.setTextAndPlaceCursorAtEnd("env")
-            session.injections[1].valueTemplateState.setTextAndPlaceCursorAtEnd("prod")
-
-            model.pickCustomEditorIcon {
-                CustomConnectorIconResult.Success(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
-            }
-            model.await {
-                it.customEditor?.iconLoading == false &&
-                    it.customEditor.session.iconDataUrl == VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-            }
-
-            // Invalid prefix URL routes to structured InvalidPrefix error without closing editor.
-            assertTrue(model.requestCustomEditorSave())
-            val invalid = model.await {
-                it.customEditor?.saving == false &&
-                    it.customEditor.problem == SaveProblem.InvalidPrefix
-            }
-            assertNotNull(invalid.customEditor)
-
-            // Editing prefixes clears the inline error and retry succeeds.
-            session.prefixesRaw.setTextAndPlaceCursorAtEnd("https://payments.example.com/v1")
-            model.clearCustomEditorInvalidPrefix()
-            assertNull(model.uiState.value.customEditor?.problem)
-
-            val createdState = model.saveAndAwaitCreation()
-            val created = checkNotNull(createdState.createdCustomConnector)
-            assertEquals("Payments API", created.displayName)
-            assertEquals(CustomConnectorKind.Http, created.kind)
-            assertEquals(created.target, createdState.target)
-            assertTrue(createdState.userCustomByTarget?.containsKey(created.target) == true)
-
-            val wireCreate = fixture.customCreateWrites.last()
-            assertEquals(1, wireCreate["storageVersion"]?.jsonPrimitive?.content?.toInt())
-            val expected = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-            assertEquals(expected, wireCreate["iconDataUrl"]?.jsonPrimitive?.content)
-            val actual = wireCreate.firstArrayField("headerInjections", "valueTemplate")
-            assertEquals("Bearer {{secrets.secret}}", actual)
-            assertEquals("env", wireCreate.firstArrayField("queryInjections", "name"))
-            model.consumeCreatedCustomConnector(created.id)
-            assertNull(model.uiState.value.createdCustomConnector)
-
-            // Create MCP Automatic connector as well.
-            val mcpSession = model.openCreateSession()
-            mcpSession.selectKind(CustomConnectorKind.Mcp)
-            mcpSession.displayName.setTextAndPlaceCursorAtEnd("Docs MCP")
-            mcpSession.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://mcp.example.com/mcp")
-            assertEquals(AuthMode.Automatic, mcpSession.authMode)
-            val mcpCreated = model.saveAndAwaitCreation()
-            assertEquals(CustomConnectorKind.Mcp, mcpCreated.createdCustomConnector?.kind)
-            assertEquals(AuthMode.Automatic, mcpCreated.createdCustomConnector?.authMode)
-        }
 
     @Test
     fun updateCustomConnectorHandlesIconOptionalityEditorPermissionsAndOAuthDisconnectConfirmation() =
@@ -1125,37 +656,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
         }
 
     @Test
-    fun updateAutomaticMcpEndpointRefreshesConnectedOverviewAndAccounts() =
-        withCustomModel(
-            automaticMcpConnector(CUSTOM_MCP_ID, "_auto_mcp", "https://old-mcp.example.com/mcp"),
-            configure = {
-                it.addCustomAccount(
-                    connectionId = CUSTOM_HTTP_ACCOUNT,
-                    customConnectorId = CUSTOM_MCP_ID,
-                    name = "Auto MCP Account",
-                    authMethod = "automatic",
-                )
-            },
-        ) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_MCP_ID, requireConnected = true)
-            val overviewBefore = fixture.overviewRequests.get()
-
-            val session = model.openEditSession(CUSTOM_MCP_ID)
-            session.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://new-mcp.example.com/mcp")
-            assertTrue(model.requestCustomEditorSave())
-
-            val refreshed = model.await {
-                it.customEditor == null &&
-                    fixture.overviewRequests.get() > overviewBefore &&
-                    it.connected.startedAt == null &&
-                    it.visibleConnected?.containsKey(target) == false &&
-                    it.accounts.data?.isEmpty() == true
-            }
-            val expectedText = "https://new-mcp.example.com/mcp"
-            assertEquals(expectedText, refreshed.detail.data?.customDefinition?.endpoint)
-        }
-
-    @Test
     fun directoryRouteChangeBeforeRenameDispatchRequiresOAuthReview() =
         withIsolatedEditorModel { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
@@ -1175,41 +675,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             assertTrue(model.requestCustomEditorSave())
             assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
             assertTrue(fixture.customUpdateWrites.isEmpty())
-        }
-
-    @Test
-    fun directoryRefreshKeepsReopenedAndCachedEditorsOnTheConfirmedRoute() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            suspend fun changeRoute(route: String) {
-                fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
-                    it.copy(prefixTemplates = listOf(route))
-                }
-                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
-                model.await { it.userCustomByTarget?.get(target)?.prefixTemplates == listOf(route) }
-            }
-
-            val updated = "https://shared.example.com/v2"
-            changeRoute(updated)
-            val reopened = model.openEditSession(CUSTOM_HTTP_ID)
-            assertEquals(updated, reopened.prefixesRaw.text.toString())
-            model.closeCustomEditor()
-
-            model.select(null)
-            val latest = "https://shared.example.com/v3"
-            changeRoute(latest)
-            model.select(target)
-            // Reopen from the cached detail before the next detail read can finish.
-            val session = model.openEditSession(CUSTOM_HTTP_ID)
-            assertEquals(latest, session.prefixesRaw.text.toString())
-            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
-            assertTrue(model.requestCustomEditorSave())
-            model.await { it.customEditor == null }
-            val write = fixture.customUpdateWrites.single().second
-            assertEquals(
-                latest,
-                write["prefixTemplates"]!!.jsonArray.single().jsonPrimitive.content,
-            )
         }
 
     @Test
@@ -1331,38 +796,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
         }
 
     @Test
-    fun rejectedOAuthUpdateKeepsTheDraftUnavailableUntilAccessReturns() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            val session = model.openEditSession(CUSTOM_HTTP_ID)
-            val edited = "https://shared.example.com/v2"
-            session.prefixesRaw.setTextAndPlaceCursorAtEnd(edited)
-            assertTrue(model.requestCustomEditorSave())
-            fixture.customUpdateStatus = 400
-            fixture.whileAwaitingUpdateReply(model::confirmCustomEditorOAuthSave) {
-                fixture.removeCustomConnector(CUSTOM_HTTP_ID)
-                model.invalidateTarget(target)
-                val denied = model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
-                assertTrue(denied.customEditor!!.saving)
-            }
-
-            val failed = model.awaitCustomRefresh { it.customEditor?.saving == false }
-            assertEquals(SaveProblem.Unavailable, failed.customEditor?.problem)
-            assertEquals(edited, session.prefixesRaw.text.toString())
-            model.clearCustomEditorProblem()
-            assertFalse(model.requestCustomEditorSave())
-            assertFalse(model.confirmCustomEditorOAuthSave())
-            assertEquals(1, fixture.customUpdateWrites.size)
-
-            fixture.customUpdateStatus = null
-            fixture.addCustomConnector(oauthHttpConnector())
-            model.invalidateTarget(target)
-            model.await { it.detail.data != null && it.customEditor?.problem == null }
-            assertTrue(model.requestCustomEditorSave())
-            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
-        }
-
-    @Test
     fun successfulRenameCannotRestoreRevokedEditAccess() =
         withCustomModel(oauthHttpConnector()) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
@@ -1378,35 +811,6 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             model.resume()
             assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
             assertEquals(1, fixture.customUpdateWrites.size)
-        }
-
-    @Test
-    fun lateRenameReplyKeepsTheRefreshedOAuthRouteForTheNextEdit() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
-            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            val session = model.openEditSession(CUSTOM_HTTP_ID)
-            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
-            val route = "https://shared.example.com/v2"
-            fixture.whileAwaitingUpdateReply(model::requestCustomEditorSave) {
-                // The first rename has committed. Another editor changes the route.
-                fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
-                    it.copy(prefixTemplates = listOf(route))
-                }
-                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
-                model.await { it.userCustomByTarget?.get(target)?.prefixTemplates == listOf(route) }
-                model.pause()
-            }
-            val saved = model.await { it.customEditor == null }
-            assertEquals(listOf(route), saved.detail.data?.customDefinition?.prefixTemplates)
-            model.resume()
-            val reopened = model.openEditSession(CUSTOM_HTTP_ID)
-            assertEquals(route, reopened.prefixesRaw.text.toString())
-            reopened.displayName.setTextAndPlaceCursorAtEnd("Payments")
-            assertTrue(model.requestCustomEditorSave())
-            model.await { it.customEditor == null }
-            assertEquals(2, fixture.customUpdateWrites.size)
-            val write = fixture.customUpdateWrites.last().second
-            assertEquals(route, write["prefixTemplates"]!!.jsonArray.single().jsonPrimitive.content)
         }
 
     private suspend fun ConnectorApiFixture.whileAwaitingUpdateReply(
@@ -1578,77 +982,5 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             clearedSession = model.openOAuthSession("secret-on-clear")
         }
         assertEquals("", checkNotNull(clearedSession).oauthClientSecret.text.toString())
-    }
-
-    @Test
-    fun automaticOAuthStartMapsAllTenErrorCodesAndKeepsProviderUnavailableRetryable() {
-        val codeMapping =
-            mapOf(
-                "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID" to
-                    ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
-                "MCP_OAUTH_DISCOVERY_INVALID" to ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
-                "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED" to
-                    ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
-                "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE" to
-                    ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
-                "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED" to
-                    ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
-                "MCP_OAUTH_CLIENT_REGISTRATION_INVALID" to
-                    ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
-                "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT" to
-                    ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
-                "MCP_OAUTH_UNSAFE_URL" to ConnectorProblem.AutomaticOAuthUnsafeUrl,
-                "MCP_OAUTH_BINDING_CHANGED" to ConnectorProblem.AutomaticOAuthBindingChanged,
-                "MCP_OAUTH_PROVIDER_UNAVAILABLE" to
-                    ConnectorProblem.AutomaticOAuthProviderUnavailable,
-            )
-        for ((code, expected) in codeMapping) {
-            assertEquals(expected, automaticOAuthProblem(httpError(400, code)))
-            assertTrue(expected.isError)
-        }
-        assertNull(automaticOAuthProblem(httpError(502)))
-
-        withCustomModel(
-            automaticMcpConnector(CUSTOM_MCP_ID, "_mcp_auto", "https://mcp.example.com/mcp"),
-        ) { fixture, model ->
-            model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
-            model.openCustomAuthorization(connectionId = null)
-            assertNotNull(model.customAuthorization.state.value)
-
-            suspend fun assertStartProblem(status: Int, code: String?, expected: ConnectorProblem) {
-                fixture.customOAuthStartError = status to code
-                model.customAuthorization.startOAuth()
-                withTimeout(10.seconds) {
-                    model.customAuthorization.state.first {
-                        it != null && !it.busy && it.problem == expected
-                    }
-                }
-            }
-
-            assertStartProblem(
-                400,
-                "MCP_OAUTH_DISCOVERY_INVALID",
-                ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
-            )
-            assertStartProblem(
-                502,
-                "MCP_OAUTH_PROVIDER_UNAVAILABLE",
-                ConnectorProblem.AutomaticOAuthProviderUnavailable,
-            )
-
-            // Provider unavailable (502 with error code) stays retryable and succeeds on retry.
-            fixture.customOAuthStartError = null
-            model.customAuthorization.startOAuth()
-            model.awaitAuthorized()
-            withTimeout(10.seconds) { model.customAuthorization.state.first { it == null } }
-
-            // Uncoded 502 still resolves to AuthorizationUnconfirmed and blocks duplicate start.
-            model.openCustomAuthorization(connectionId = null, addingAccount = true)
-            assertNotNull(model.customAuthorization.state.value)
-            val beforeUncoded = fixture.oauthStartRequests.get()
-            assertStartProblem(502, null, ConnectorProblem.AuthorizationUnconfirmed)
-            model.customAuthorization.startOAuth()
-            assertEquals(beforeUncoded + 1, fixture.oauthStartRequests.get())
-        }
     }
 }

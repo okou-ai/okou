@@ -23,7 +23,6 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import okhttp3.mockwebserver.*
-import okio.Buffer
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -246,11 +245,6 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
         return """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$filename","contentType":"$contentType"$preview,"downloadAllowed":true,"target":{"kind":"file","id":"$targetId"}}"""
             .toJsonResponse()
     }
-
-    internal fun posterResponse(): MockResponse =
-        MockResponse()
-            .setHeader("Content-Type", "image/png")
-            .setBody(Buffer().write(samplePngBytes()))
 }
 
 internal const val SOURCE_ACTION = "View source conversation"
@@ -330,17 +324,6 @@ internal fun ArtifactCatalogRootTestFixture.failPath(
         } else respond(request)
     }
 }
-
-internal fun ArtifactCatalogRootTestFixture.holdPath(
-    path: String,
-    latch: CountDownLatch,
-    onHit: (() -> Unit)? = null,
-) =
-    interceptPath(path) { request, respond ->
-        onHit?.invoke()
-        latch.waitOrFail()
-        respond(request)
-    }
 
 internal fun ArtifactCatalogRootTestFixture.openFilteredItem(
     fixture: ArtifactApiFixture,
@@ -461,5 +444,3 @@ class ConversationClipboardShadow : ShadowClipboardManager() {
         super.setPrimaryClip(clip)
     }
 }
-
-internal fun multilinePrompt(prefix: String) = (1..24).joinToString("\n") { "$prefix line $it" }

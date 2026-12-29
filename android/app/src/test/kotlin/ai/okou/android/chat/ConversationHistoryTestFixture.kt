@@ -103,21 +103,10 @@ internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
         scope: WorkspaceIdentity = identity,
     ): ChatCacheStore.Lease = store.open(scope) { true }
 
-    protected fun HistoryModel.openVisit(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationReadSession {
-        open(thread(threadId))
-        return beginCurrentVisit(threadId)
-    }
-
     protected suspend fun HistoryModel.openReady(
         threadId: String = CHAT_PERSONAL,
     ): ConversationUiState {
         open(thread(threadId))
         return uiState.first { it.thread?.id == threadId && it.phase == HistoryPhase.Ready }
     }
-
-    protected fun HistoryModel.beginCurrentVisit(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationReadSession = checkNotNull(beginVisit(threadId, uiState.value.generation))
 }

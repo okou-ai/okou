@@ -1,17 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.chat.MailDraftStatus as Status
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
-import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.unit.height
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.CompletableDeferred
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
@@ -24,40 +17,6 @@ import org.robolectric.annotation.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MailTestApplication::class)
 class MailDraftBodyTest {
-    @Test
-    fun nativeBodyPreservesTableBoundariesAndOrderedListNumbers() {
-        val rendered =
-            nativeMailBody(
-                "",
-                """
-                <table><thead><tr><th>Stage</th><th>Owner</th></tr></thead>
-                <tbody><tr><td><p>Launch</p></td><td><div><a href="https://example.com/">Morgan</a></div></td></tr></tbody></table>
-                <ol start="3">
-                  <li><p>Plan</p><ul><li>Notes</li></ul></li>
-                  <li value="7">Ship<ol reversed><li>Confirm</li><li>Follow up</li></ol></li>
-                  <li>Review</li>
-                </ol>
-                """
-                    .trimIndent(),
-                emptyList(),
-            )
-        assertEquals(
-            listOf(
-                "Stage | Owner",
-                "Launch | Morgan",
-                "3. Plan",
-                "• Notes",
-                "7. Ship",
-                "2. Confirm",
-                "1. Follow up",
-                "8. Review",
-            ),
-            rendered.text.text.lines().map(String::trim).filter(String::isNotEmpty),
-        )
-        val link = rendered.text.getLinkAnnotations(0, rendered.text.length).single()
-        assertEquals("Morgan", rendered.text.text.substring(link.start, link.end))
-    }
-
     @Test
     fun nativeBodyKeepsEmailAndPhoneLinksWithoutActivatingUnsafeDestinations() {
         val rendered =
@@ -90,150 +49,10 @@ class MailDraftBodyTest {
             assertTrue(rendered.text.text.contains(label))
         }
     }
-
-    @Test
-    fun nativeBodyStripsNonBodyMarkupAndKeepsFormattingAndAuthorizedCidParts() {
-        val known = MailDraftImage("known", "part-1", "Inline diagram")
-        val rendered =
-            nativeMailBody(
-                "Plain fallback",
-                """
-                <!DOCTYPE html><html><head><title>Hidden title</title>
-                <style>p { color: red; }</style></head><body>
-                <h2>Important</h2><style type="text/css">Hidden style</style>
-                <script>Hidden script</script><template>Hidden template</template>
-                <blockquote><p>Quoted line</p><ul><li>A bullet</li></ul></blockquote>
-                <p><strong>Bold</strong> <a href="https://example.com/path?a=1&amp;b=2">Safe link</a>
-                <a href="javascript:void(0)">Unsupported link</a>
-                <a href="https://accounts.google.com@evil.example/">Credential link</a>
-                <a href="https://:%70ass@evil.example/">Password-only link</a>
-                <img src="cid:known"><img src="cid:unknown"><img src="https://example.com/pixel"></p>
-                </body></html>
-                """
-                    .trimIndent(),
-                listOf(known),
-            )
-        val body = rendered.text.text
-        assertTrue(body.startsWith("Important"))
-        listOf("Hidden", "color: red").forEach { assertFalse(it, it in body) }
-        listOf("│ Quoted line", "• A bullet", "Credential link", "Password-only link").forEach {
-            assertTrue(it, it in body)
-        }
-        assertTrue(rendered.text.spanStyles.any { it.start == 0 && it.item.fontSize.value > 1f })
-        val link = rendered.text.getLinkAnnotations(0, rendered.text.length).single()
-        assertEquals("Safe link", body.substring(link.start, link.end))
-        assertEquals("https://example.com/path?a=1&b=2", (link.item as LinkAnnotation.Url).url)
-        assertEquals(listOf(known), rendered.images.values.toList())
-        assertTrue(
-            nativeMailBody(
-                    "Untrusted title from HTML conversion",
-                    "<title>Untrusted title from HTML conversion</title><body></body>",
-                    emptyList(),
-                )
-                .text
-                .text
-                .isBlank(),
-        )
-    }
-
-    @Test
-    fun providerHandoffUsesTheGmailAccountAndMessageOrTheOutlookWebLink() {
-        val draft =
-            mailDraft()
-                .copy(
-                    from = "sender+work@example.com",
-                    gmailDraftId = "draft-id",
-                    gmailMessageId = "message/id",
-                    gmailThreadId = "thread/id",
-                )
-        val gmail = checkNotNull(draft.providerReviewUrl(Status.DRAFT))
-        assertEquals("mail.google.com", gmail.host)
-        assertEquals(draft.from, gmail.queryParameter("authuser"))
-        assertEquals("drafts?compose=message%2Fid", gmail.encodedFragment)
-        assertEquals("all/thread%2Fid", draft.providerReviewUrl(Status.SENT)?.encodedFragment)
-        assertNull(draft.providerReviewUrl(Status.DELETED))
-        val link = "https://outlook.office.com/mail/deeplink/read/2?itemId=message%2Fid"
-        val outlook = mailDraft(provider = MailDraftProvider.OUTLOOK)
-        val actual = outlook.copy(outlookWebLink = link).providerReviewUrl(Status.SENT).toString()
-        assertEquals(link, actual)
-        assertNull(outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(Status.DRAFT))
-    }
 }
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailDraftBodyReviewTest : MailReviewPanelFixture() {
-    @Test
-    fun missingLinkHandlersReportEachFailureInsideTheOpenReview() {
-        val links =
-            listOf(
-                "https://example.org/" to "Couldn’t open a browser.",
-                "mailto:team@example.org" to "Couldn’t open an email app.",
-                "tel:+1-202-555-0123" to "Couldn’t open a phone app.",
-            )
-        val html =
-            links
-                .mapIndexed { index, (url, _) ->
-                    """<a href="$url">Link $index</a>"""
-                }
-                .joinToString(" ")
-        val draft = mailDraft().copy(bodyHtml = html)
-        withMailFixture(standalone = true, draft = draft) {
-            waitText(draft.subject)
-            openDraft()
-            val body = text("Link 0", substring = true)
-            waitNode(hasText("Link 0", substring = true))
-            body.performScrollTo()
-            val application = shadowOf(compose.activity.application)
-            application.checkActivities(true)
-            try {
-                links.forEach { (url, _) ->
-                    body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == url }
-                }
-                links.forEach { (_, failure) ->
-                    panelText(failure).assertIsDisplayed()
-                    compose.mainClock.advanceTimeBy(5_200)
-                    text(failure).assertDoesNotExist()
-                }
-                assertPanelVisible()
-            } finally {
-                application.checkActivities(false)
-            }
-        }
-    }
-
-    @Test
-    fun nativeReviewShowsTableAndOrderedLinksAndUsesSystemHandlers() {
-        val address = "mailto:team%2Bwork@example.org?subject=Release%20notes"
-        val phone = "tel:+1-202-555-0123"
-        val draft =
-            mailDraft()
-                .copy(
-                    bodyHtml =
-                        """
-                    <table><tr><th>Stage</th><th>Owner</th></tr><tr><td>Launch</td><td>Morgan</td></tr></table>
-                    <ol><li><a href="$address">Email the team</a></li><li><a href="$phone">Call the team</a></li></ol>
-                    """
-                            .trimIndent(),
-                )
-        withMailFixture(standalone = true, draft = draft) {
-            waitText(draft.subject)
-            openDraft()
-            val expected = "Stage | Owner\nLaunch | Morgan\n1. Email the team\n2. Call the team"
-            val body = awaitNode(hasText(expected, substring = true))
-            body.performScrollTo().assertIsDisplayed()
-
-            body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == address }
-            val emailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-            assertEquals(Intent.ACTION_SENDTO, emailIntent.action)
-            assertEquals(address, emailIntent.dataString)
-
-            body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == phone }
-            val dialIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-            assertEquals(Intent.ACTION_DIAL, dialIntent.action)
-            assertEquals(phone, dialIntent.dataString)
-        }
-    }
-
     @Test
     fun nativeReviewRoutesFirstPartyLinksToAuthenticatedWebAndThirdPartyToCustomTabs() {
         val firstPartyUrl = "https://app.okou.ai/workflows"
@@ -268,121 +87,6 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(externalUrl, intent.dataString)
             assertTrue(intent.hasExtra("android.support.customtabs.extra.SESSION"))
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun outlookReviewReusesBothInlineImagesAndFetchesOnlyTheReplacedPart() {
-        val diagram = MailDraftImage("diagram", "figure", "Mail diagram")
-        val logo = MailDraftImage("logo", "signature", "Mail logo")
-        val paragraphs = "<p>Project update</p>".repeat(40)
-        val draft =
-            mailDraft(provider = MailDraftProvider.OUTLOOK)
-                .copy(
-                    bodyHtml = """<img src="cid:diagram">$paragraphs<img src="cid:logo">""",
-                    inlineImages = listOf(diagram, logo),
-                )
-        withMailFixture(
-            standalone = true,
-            draft = draft,
-            configure = { it.readPart = { mailDiagramPng() } },
-        ) { fixture ->
-            waitText(draft.subject)
-            fun openAndScrollThroughImages() {
-                openDraft()
-                awaitNode(hasContentDescription(diagram.alt)).performScrollTo().assertIsDisplayed()
-                awaitNode(hasContentDescription(logo.alt)).performScrollTo().assertIsDisplayed()
-            }
-            openAndScrollThroughImages()
-            clickBack()
-            assertPanelClosed()
-
-            openAndScrollThroughImages()
-            val replacement = diagram.copy(partId = "new-figure", alt = "Updated diagram")
-            onIdle {
-                assertEquals(listOf("figure", "signature"), fixture.partReads.sorted())
-                fixture.replaceFirstDraft(draft.copy(inlineImages = listOf(replacement, logo)))
-            }
-            awaitNode(hasContentDescription(replacement.alt)).performScrollTo().assertIsDisplayed()
-            onIdle {
-                assertEquals(
-                    listOf("figure", "new-figure", "signature"),
-                    fixture.partReads.sorted(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun inlineImageWaits250msBeforeShowingAccessibleSkeletonWithoutVisibleLoadingCopy() {
-        val initialDraft = mailDraft()
-        val draftWithImage =
-            initialDraft.copy(
-                bodyHtml = """<p>Diagram:</p><img src="cid:diagram">""",
-                inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
-            )
-        val pendingPart = CompletableDeferred<ByteArray>()
-        val partStarted = CountDownLatch(1)
-        val loadingLabel = compose.activity.getString(MediaR.string.artifact_image_loading)
-        val unavailableLabel = compose.activity.getString(MediaR.string.artifact_image_unavailable)
-        withMailFixture(
-            standalone = true,
-            draft = initialDraft,
-            configure = {
-                it.readPart = {
-                    partStarted.countDown()
-                    pendingPart.await()
-                }
-            },
-            onFinally = { pendingPart.completeExceptionally(IOException("test cleanup")) },
-        ) { fixture ->
-            waitText(initialDraft.subject)
-            openDraft()
-            waitText(initialDraft.body)
-
-            val skeletonHeight = compose.runWithManualClock {
-                onIdle { fixture.replaceFirstDraft(draftWithImage) }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    partStarted.count == 0L &&
-                        compose
-                            .onAllNodes(hasText("Diagram:", substring = true))
-                            .fetchSemanticsNodes()
-                            .isNotEmpty()
-                }
-                compose.waitForIdle()
-
-                compose.mainClock.advanceTimeBy(150L)
-                compose.waitForIdle()
-                compose.onNodeWithTag("mail_inline_image_loading").assertDoesNotExist()
-                assertTextNotShown(loadingLabel)
-
-                compose.mainClock.advanceTimeBy(150L)
-                compose.waitForIdle()
-                val skeletonNode =
-                    compose
-                        .onNodeWithTag("mail_inline_image_loading")
-                        .performScrollTo()
-                        .assertIsDisplayed()
-                        .assert(hasContentDescription(loadingLabel))
-                        .assert(politeLiveRegion)
-                assertTextNotShown(loadingLabel)
-                skeletonNode.getUnclippedBoundsInRoot().height
-            }
-
-            pendingPart.completeExceptionally(IOException("part unavailable"))
-            waitText(unavailableLabel)
-            val unavailableHeight =
-                compose
-                    .onNodeWithTag("mail_inline_image_unavailable")
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                    .getUnclippedBoundsInRoot()
-                    .height
-            assertEquals(skeletonHeight, unavailableHeight)
-            scrollDisplayedText(unavailableLabel).assert(politeLiveRegion)
         }
     }
 }

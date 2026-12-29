@@ -247,21 +247,6 @@ internal fun ChatListRootTestFixture.waitFor(
 internal fun ChatListRootTestFixture.waitAnyText(text: String, substring: Boolean = false) =
     waitAny(hasText(text, substring = substring))
 
-internal fun projectJson(
-    id: String = CHAT_PROJECT,
-    name: String = "Research",
-    sortOrder: String? = null,
-    archived: Boolean? = null,
-): String {
-    val rank = sortOrder?.let { ""","sortOrder":"$it"""" }.orEmpty()
-    val archivedField = archived?.let { ""","archived":$it""" }.orEmpty()
-    return """{"id":"$id","name":"$name"$rank$archivedField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
-}
-
-internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
-    """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}"""
-        .toJsonResponse()
-
 internal fun projectEventJson(
     id: String,
     seq: Long,
@@ -293,10 +278,6 @@ internal fun ChatApi.setInitialEvents(events: String) {
 
 internal fun ChatApi.setInitialEvents(events: List<String>) =
     setInitialEvents(events.joinToString(","))
-
-internal fun ChatApi.setEmptyCatchUp() {
-    historyCatchUp = { emptyCatchUpResponse() }
-}
 
 internal fun ChatApi.interceptThreadHistory(
     threadId: String = CHAT_PERSONAL,

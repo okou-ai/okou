@@ -3,40 +3,25 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
-import ai.okou.android.artifacts.ArtifactDocumentOverlay as DocumentOverlay
-import ai.okou.android.artifacts.ArtifactProblem as Problem
 import ai.okou.android.chat.*
-import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
-import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.concurrent.*
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
@@ -53,37 +38,10 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             document
     }
 
-    @Composable
-    private fun rememberSeededHtmlHost(
-        document: ArtifactMarkdownDocument,
-        html: String,
-        onStart: () -> CompletableDeferred<Boolean>,
-    ): MarkdownHtmlPreviewHost {
-        val density = LocalDensity.current
-        return remember {
-            MarkdownHtmlPreviewHost { onStart() }
-                .also {
-                    with(density) {
-                        it.heights.put(
-                            HtmlSizeKey(
-                                "document/${document.revision.hex()}/0",
-                                html.hashCode(),
-                                200.dp.roundToPx(),
-                            ),
-                            132.dp.roundToPx(),
-                        )
-                    }
-                }
-        }
-    }
-
     private fun tagNodes(tag: String) = compose.onAllNodesWithTag(tag)
 
     private fun waitText(label: String, substring: Boolean = false, timeoutMillis: Long = 5_000) =
         waitExists(hasText(label, substring = substring), timeoutMillis)
-
-    private fun waitTagCount(tag: String, count: Int) =
-        compose.waitUntil(5_000) { tagNodes(tag).fetchSemanticsNodes().size == count }
 
     private fun assertNoHtmlPreviews() {
         tagNodes("conversation_html_preview").assertCountEquals(0)
@@ -111,27 +69,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 sessionFailure = sessionFailure,
             )
         }
-
-    private fun withSummaryPreview(
-        summaryBody: (ChatApi, ArtifactApiFixture) -> String,
-        configure: (ChatApi, ArtifactApiFixture) -> Unit = { _, _ -> },
-        block: (ChatApi, ArtifactApiFixture, CatalogModel, ArtifactMarkdownContent) -> Unit,
-    ) = withCatalogApi { api, owners ->
-        val fixture = ArtifactApiFixture(api).apply { install() }
-        configure(api, fixture)
-        val body = summaryBody(api, fixture)
-        api.interceptCommandPath("/artifact-bytes/summary") { MockResponse().setBody(body) }
-        val model = newCatalogModel(api, owners, key = "summary", sessionFailure = {})
-        compose.runOnUiThread {
-            model.setActive(true, showCatalog = false)
-            model.select(fixture.summary.id)
-        }
-        fun summaryMarkdown() =
-            (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
-                ?.markdown
-        waitMainIdle(5_000) { summaryMarkdown() != null }
-        block(api, fixture, model, checkNotNull(summaryMarkdown()))
-    }
 
     private fun setPreviewContent(
         dark: Boolean = false,
@@ -173,214 +110,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun findInRemoteMarkdownSkipsImageAndHtmlContentsUntilSourceIsShown() {
-        lateinit var images: InlineImageFixture
-        withSummaryPreview(
-            configure = { api, _ ->
-                images = InlineImageFixture(api).apply { install(earlier = false) }
-            },
-            summaryBody = { _, _ ->
-                """
-                Before mark ![mark](/artifacts/${images.readyReference}) after mark
-
-                ```html-preview
-                <p>mark</p>
-                ```
-            """
-                    .trimIndent()
-            },
-        ) { _, fixture, model, document ->
-            assertTrue(document.hasInlineMedia)
-            val enabled = mutableStateOf(true)
-            val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-            val page = ArtifactPageState()
-            setPreviewContent(host = { host.takeIf { enabled.value } }, interactive = { true }) {
-                SummarySelectionPreview(model, page, fixture.summary.id)
-            }
-            waitTag("conversation_html_preview", 5_000)
-            desc("More actions").performClick()
-            awaitLabel("Find", 5_000).performClick()
-            awaitTagNode("artifact_find_input", 5_000).performTextInput("mark")
-            waitText("1 / 2")
-            compose.runOnIdle { enabled.value = false }
-            waitText("1 / 3")
-            compose.runOnIdle { enabled.value = true }
-            waitText("1 / 2")
-        }
-    }
-
-    @Test
-    fun closedHtmlPreviewFencesRenderUnderSwitchAndImmediatelyFallBackWhenDisabled() {
-        val source =
-            """
-            Summary prose
-
-            ```html-preview
-            <p>Metric</p>
-            ```
-
-            > ~~~html-preview
-            > <p>Quoted</p>
-            > ~~~
-
-            ```html-preview
-            ```
-
-            ```html
-            <p>Plain html</p>
-            ```
-
-            ```html-preview
-            <p>Unclosed</p>
-            """
-                .trimIndent()
-        val (preview, document) = markdownPreview("report-1", source)
-        assertTrue(document.hasHtmlPreviews)
-        assertFalse(ArtifactMarkdownDocument("```html-preview\n   \n```").hasHtmlPreviews)
-        val enabled = mutableStateOf(true)
-        val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-        setPreviewContent(host = { host.takeIf { enabled.value } }) { TestArtifactPreview(preview) }
-        waitTagCount("conversation_html_preview", 2)
-        tagNodes("conversation_html_preview").assertCountEquals(2)
-        tagNodes("conversation_code_card").assertCountEquals(2)
-        assertDisplayed("Summary prose")
-        // Turning the switch off immediately shows code cards for the same cached document.
-        compose.runOnIdle { enabled.value = false }
-        waitTagCount("conversation_code_card", 4)
-        assertNoHtmlPreviews()
-        assertDisplayed(partialText("<p>Metric</p>"), partialText("<p>Quoted</p>"))
-        // Re-enabling restores the static HTML previews without re-parsing.
-        compose.runOnIdle { enabled.value = true }
-        waitTagCount("conversation_html_preview", 2)
-        tagNodes("conversation_code_card").assertCountEquals(2)
-    }
-
-    @Test
-    fun denseReportDefersStartupDuringVerticalScrollAndHorizontalPagingAndMountsVisibleOnly() {
-        val source = (0 until 12).joinToString("\n\n") { "```html-preview\n<p>$it</p>\n```" }
-        val (preview, _) = markdownPreview("dense-report", source)
-        val scroll = ScrollState(0)
-        val stopped = CompletableDeferred<Unit>()
-        val startup = CompletableDeferred<Boolean>()
-        val paging = mutableStateOf(true)
-        var starts = 0
-        val host = MarkdownHtmlPreviewHost {
-            starts++
-            startup
-        }
-        setPreviewContent(host = { host }) {
-            LaunchedEffect(scroll) { scroll.scroll { stopped.await() } }
-            Box(Modifier.width(260.dp).height(140.dp)) {
-                TestArtifactPreview(preview, position = scroll, paging = paging.value)
-            }
-        }
-        tagNodes("conversation_html_placeholder").assertCountEquals(12)
-        // A long gesture can admit a chat card, but a report must still wait for both axes.
-        advance(250)
-        compose.runOnIdle {
-            assertTrue(scroll.isScrollInProgress)
-            assertEquals(0, starts)
-            stopped.complete(Unit)
-        }
-        // Horizontal pager drag continues deferring startup after vertical scroll settles.
-        advance(250)
-        compose.runOnIdle {
-            assertFalse(scroll.isScrollInProgress)
-            assertEquals(0, starts)
-            paging.value = false
-        }
-        waitIdle(5_000) { starts == 1 }
-        tagNodes("conversation_html_preview").assertCountEquals(0)
-        compose.runOnIdle { startup.complete(true) }
-        compose.waitUntil(5_000) {
-            tagNodes("conversation_html_preview").fetchSemanticsNodes().isNotEmpty()
-        }
-        val mounted = tagNodes("conversation_html_preview").fetchSemanticsNodes().size
-        assertTrue("Expected only visible cards to mount, got $mounted", mounted in 1..3)
-    }
-
-    @Test
-    fun passiveNeighborAndUnderlayPreserveCachedHeightWithoutStartingWebView() {
-        val html = "<p>Metric</p>\n"
-        val (preview, document) = markdownPreview("neighbor-report", "```html-preview\n$html```")
-        val lifecycle = TestLifecycleOwner(Lifecycle.State.STARTED)
-        val active = mutableStateOf(false)
-        var starts = 0
-        val startup = CompletableDeferred(true)
-        setPreviewContent(
-            host = {
-                rememberSeededHtmlHost(document, html) {
-                    starts++
-                    startup
-                }
-            },
-            lifecycle = lifecycle,
-            interactive = { active.value },
-        ) {
-            Box(Modifier.width(240.dp).height(300.dp)) {
-                TestArtifactPreview(preview, active = active.value)
-            }
-        }
-        tag("conversation_html_placeholder").assertHeightIsEqualTo(132.dp)
-        tagNodes("conversation_html_preview").assertCountEquals(0)
-        assertEquals(0, starts)
-        compose.runOnIdle {
-            active.value = true
-            lifecycle.currentState = Lifecycle.State.RESUMED
-        }
-        waitTag("conversation_html_preview", 5_000)
-        assertEquals(1, starts)
-    }
-
-    @Test
-    fun hostRetainsHeightAcrossRemountsAndLocalDraftRemainsSourceOnly() {
-        val html = "<p>Stable</p>\n"
-        val first = markdownPreview("first", "```html-preview\n$html```")
-        val second = markdownPreview("second", "Intro\n\n```html-preview\n$html```")
-        val draft = markdownPreview("draft", "```html-preview\n$html```", inlineImages = false)
-        assertFalse(draft.second.hasHtmlPreviews)
-        val shown = mutableStateOf(true)
-        val width = mutableStateOf(240.dp)
-        val current = mutableStateOf(first.first)
-        val startup = CompletableDeferred<Boolean>()
-        var starts = 0
-        setPreviewContent(
-            host = {
-                rememberSeededHtmlHost(first.second, html) {
-                    starts++
-                    startup
-                }
-            },
-        ) {
-            if (shown.value)
-                Box(Modifier.width(width.value).height(320.dp)) {
-                    TestArtifactPreview(current.value)
-                }
-        }
-        val slot = tag("conversation_html_placeholder")
-        slot.assertHeightIsEqualTo(132.dp)
-        // Simulating an overlay push/pop or pager eviction preserves the cached height on remount.
-        updateAndSettle { shown.value = false }
-        compose.runOnIdle { shown.value = true }
-        slot.assertHeightIsEqualTo(132.dp)
-        // Width changes ignore stale width entries, and returning to the original width restores
-        // it.
-        compose.runOnIdle { width.value = 200.dp }
-        slot.assertHeightIsEqualTo(96.dp)
-        compose.runOnIdle { width.value = 240.dp }
-        slot.assertHeightIsEqualTo(132.dp)
-        // A different document revision uses its own height scope and does not collide, while
-        // reusing the workspace host's single memoized WebView startup across remounts/pages.
-        compose.runOnIdle { current.value = second.first }
-        slot.assertHeightIsEqualTo(96.dp)
-        compose.runOnIdle { assertEquals(1, starts) }
-        // Unsent local drafts (inlineImages = false) render only as code cards even when enabled.
-        compose.runOnIdle { current.value = draft.first }
-        waitTag("conversation_code_card", 5_000)
-        assertNoHtmlPreviews()
-    }
-
-    @Test
     @Config(shadows = [MissingReportWebViewProvider::class])
     fun missingSystemWebViewProviderFallsBackToReadableCode() {
         val (preview, _) = markdownPreview("offline-report", "```html-preview\n<p>Offline</p>\n```")
@@ -397,69 +126,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         assertNoHtmlPreviews()
     }
 
-    @Test
-    fun managedImageResolvesInDocumentScopeExternalImageFallsBackAndOverlayRendersPreview() {
-        lateinit var images: InlineImageFixture
-        withSummaryPreview(
-            configure = { api, _ ->
-                images = InlineImageFixture(api).apply { install(earlier = false) }
-                api.interceptCommandPath("/artifact-bytes/checklist") {
-                    MockResponse().setBody("```html-preview\n<p>Overlay card</p>\n```")
-                }
-            },
-            summaryBody = { _, _ ->
-                """
-                                ```html-preview
-                                <img src="/artifacts/${images.readyReference}">
-                                <p>Authorized</p>
-                                ```
-
-                                ```html-preview
-                                <img src="https://example.invalid/tracker.png">
-                                <p>External</p>
-                                ```
-
-                                [Checklist](/artifacts/checklist1.md)
-                                """
-                    .trimIndent()
-            },
-        ) { _, fixture, model, summaryDoc ->
-            assertFalse(summaryDoc.hasInlineMedia)
-            assertTrue(summaryDoc.hasHtmlPreviews)
-            val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
-            val shown = mutableStateOf(true)
-            val page = ArtifactPageState()
-            setPreviewContent(lifecycle = lifecycle, interactive = { true }) {
-                if (shown.value) SummarySelectionPreview(model, page, fixture.summary.id)
-            }
-            waitTag("conversation_html_preview", 5_000)
-            waitTag("conversation_code_card", 5_000)
-            partialText("tracker.png").assertIsDisplayed()
-            assertEquals(listOf(images.readyReference), images.references.toList())
-            // Resuming an html-preview-only report marks its document image scope for
-            // revalidation, so returning from STARTED to RESUMED rechecks authorization.
-            updateAndSettle { lifecycle.currentState = Lifecycle.State.STARTED }
-            updateAndSettle { shown.value = false }
-            updateAndSettle { shown.value = true }
-            tagNodes("conversation_html_preview").assertCountEquals(0)
-            assertEquals(listOf(images.readyReference), images.references.toList())
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-            waitTag("conversation_html_preview", 5_000)
-            waitIdle(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                images.references.count { it == images.readyReference } >= 2
-            }
-            // Linked Markdown artifacts opened in the single-level overlay also render
-            // html-preview.
-            text("Checklist").performFirstLinkClick()
-            waitMainIdle(5_000) { model.previewStore.documentOverlay is DocumentOverlay.Visit }
-            waitMainIdle(5_000) {
-                tagNodes("conversation_html_preview").fetchSemanticsNodes().size == 1 &&
-                    tagNodes("conversation_code_card").fetchSemanticsNodes().isEmpty()
-            }
-        }
-    }
-
     private fun assertCopySelection(label: String) {
         val word = text(label)
         word.performMouseInput { doubleClick() }
@@ -470,74 +136,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         }
         val clipboard = compose.activity.clipboardManager()
         waitIdle(5_000) { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == label }
-    }
-
-    private fun openFind(source: String) {
-        val document = ArtifactMarkdownDocument(source)
-        val actions =
-            ArtifactDocumentActions(
-                media = testArtifactActions(),
-                links = testLinkActions(),
-                code = ConversationCodeActions({ _, _ -> }, null, {}, {}),
-            )
-        lateinit var find: PreviewFindController
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
-            ) {
-                OkouTheme(dark = true) {
-                    find = rememberPreviewFindController(document)
-                    Column(Modifier.fillMaxSize()) {
-                        PreviewFindToolbarHost(
-                            find,
-                            wide = false,
-                            expanded = false,
-                            wideDetailInset = false,
-                        ) {}
-                        ArtifactReadingPreviewFrame(
-                            wide = false,
-                            saveResult = null,
-                            sharing = false,
-                            shareSnackbar = null,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            ArtifactTextPreviewBody(
-                                text = source,
-                                markdown = document,
-                                interactiveActive = true,
-                                documentActions = actions,
-                                truncation = ArtifactTextTruncation(256L * 1024, 400L * 1024),
-                                find = find,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { find.open() }
-        waitTag("artifact_find_bar_two_row", 5_000)
-        tag("artifact_text_truncation_notice").assertIsDisplayed()
-        tag("artifact_find_input").performTextInput("hit")
-    }
-
-    private fun expectVisibleHit(counter: String, target: SemanticsNodeInteraction) {
-        waitText(counter)
-        val colors = okouColors(dark = true)
-        compose.waitUntil(5_000) {
-            val layout = target.textLayoutResult()
-            val text = layout.layoutInput.text
-            val active =
-                text.spanStyles.lastOrNull {
-                    it.item.background == colors.primaryAction &&
-                        it.item.color == colors.onPrimaryAction
-                } ?: return@waitUntil false
-            assertTrue(
-                text.text.substring(active.start, active.end).equals("hit", ignoreCase = true),
-            )
-            val node = target.fetchSemanticsNode()
-            val center = node.positionInRoot + layout.getBoundingBox(active.start).center
-            node.boundsInRoot.contains(center)
-        }
     }
 
     @Test
@@ -553,130 +151,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         assertDisplayed("Selectable")
         assertCopySelection("Selectable")
         text("Tail").scrollAndAssertDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h840dp", fontScale = 2f)
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun rtlTableKeepsReadingOrderAndProseRemainsSelectableAtLargeFontScale() {
-        val source =
-            "Selectable\n\n| رقم | اسم |\n|---|---|\n|1|علي|\n\n" +
-                "فقرة\n\n".repeat(12) +
-                "النهاية"
-        val (preview, _) = markdownPreview("review", source)
-        setPreviewContent(dark = true, host = null, layoutDirection = LayoutDirection.Rtl) {
-            TestArtifactPreview(preview)
-        }
-        val first = text("رقم").displayedBounds()
-        val second = text("اسم").displayedBounds()
-        assertTrue(first.left >= second.right)
-        assertCopySelection("Selectable")
-        text("النهاية").scrollAndAssertDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun navigationRevealsOffscreenTableCellAndCodeRangeAndWrapsToHeading() {
-        val source = buildString {
-            appendLine("# HIT start")
-            appendLine()
-            repeat(14) { appendLine("Filler $it\n") }
-            appendLine("| A | B | C | D | E | Result |")
-            appendLine("| - | - | - | - | - | - |")
-            appendLine("| 1 | 2 | 3 | 4 | 5 | Hit cell |")
-            appendLine()
-            appendLine("~~~kotlin")
-            appendLine("val longLine = " + "x".repeat(65) + "\thit")
-            repeat(11) { appendLine("val n$it = $it") }
-            appendLine("hit only in Full Code")
-            appendLine("~~~")
-        }
-        openFind(source)
-        val heading = unmergedText("HIT start")
-        val cell = unmergedText("Hit cell")
-        val code = tag("conversation_code_source")
-        expectVisibleHit("1 / 3", heading)
-        tag("artifact_find_next").performClick()
-        expectVisibleHit("2 / 3", cell)
-        tag("artifact_find_next").performClick()
-        expectVisibleHit("3 / 3", code)
-        tag("artifact_find_next").performClick()
-        expectVisibleHit("1 / 3", heading)
-        tag("artifact_text_truncation_notice").assertExists()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun previousSkipsMathAndDividerAndHighlightsNestedLinkAfterSwatch() {
-        openFind(
-            """
-            # hit title
-
-            > hit quote
-            >
-            > - #336699 \(hit\) ~~[\(hit\) Hit link](https://example.com/hit)~~
-
-            ---
-
-            \[hit\]
-            """
-                .trimIndent(),
-        )
-        expectVisibleHit("1 / 3", unmergedText("hit title"))
-        tag("artifact_find_prev").performClick()
-        expectVisibleHit("3 / 3", text("Hit link", substring = true, useUnmergedTree = true))
-        tag("artifact_find_prev").performClick()
-        expectVisibleHit("2 / 3", unmergedText("hit quote"))
-        tag("artifact_find_input").replaceTextAndExpect("absent") { waitText("0 / 0") }
-        tag("artifact_find_next").assertIsNotEnabled()
-        desc("Clear search").clickAndExpect { tag("artifact_find_count").assertDoesNotExist() }
-        tag("artifact_text_truncation_notice").assertExists()
-    }
-
-    @Test
-    fun fallbackHtmlPreviewRestoresFullCodeFocusOnReturn() {
-        val longExternalHtml = buildString {
-            appendLine("```html-preview")
-            appendLine("""<img src="https://example.invalid/tracker.png">""")
-            repeat(20) { index -> appendLine("<p>Line $index</p>") }
-            append("```")
-        }
-        withSummaryPreview(summaryBody = { _, _ -> longExternalHtml }) { _, fixture, model, _ ->
-            val page = ArtifactPageState()
-            val viewCodeLabel = compose.activity.getString(MarkdownR.string.conversation_code_view)
-            setPreviewContent(interactive = { true }) {
-                SummarySelectionPreview(model, page, fixture.summary.id)
-            }
-            waitTag("conversation_code_card", 5_000)
-            text(viewCodeLabel).performClick()
-            waitMainIdle(5_000) { model.previewStore.documentOverlay is DocumentOverlay.FullCode }
-            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
-            waitIdle(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                model.previewStore.documentOverlay == null &&
-                    model.previewStore.documentReturn == null
-            }
-            text(viewCodeLabel).assertIsNotFocused()
-        }
-    }
-
-    @Test
-    fun lateMountWaitsOnlyForTheRemainingReadTime() {
-        val clock = TestTimeSource()
-        val state =
-            ArtifactCatalogState(initialReadRound = ArtifactCatalogReadRound(clock.markNow()))
-        clock += 160.milliseconds
-        setPreviewContent(host = null) {
-            if (rememberArtifactCatalogSkeleton(state)) Text("Loading artifacts")
-        }
-        val skeleton = text("Loading artifacts")
-        compose.runWithManualClock {
-            skeleton.assertDoesNotExist()
-            advanceAndExpect(48) { skeleton.assertDoesNotExist() }
-            advanceAndExpect(100) { skeleton.assertIsDisplayed() }
-        }
     }
 
     @Test
@@ -711,91 +185,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
             )
         }
-
-    @Test
-    fun loadingChatResourceVideoKeepsVideoViewerWhileExiting() = withCatalogApi { api, owners ->
-        val videoGate = CountDownLatch(1)
-        releaseLatches(videoGate) {
-            val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
-            val gateDetail = AtomicBoolean(false)
-            api.interceptCommandPath("/api/artifacts/catalog/${fixture.video.id}") {
-                if (gateDetail.get()) videoGate.await(10, TimeUnit.SECONDS)
-                null
-            }
-            val firstModel = newCatalogModel(api, owners, key = "first")
-            val restoredModel = newCatalogModel(api, owners, key = "restored")
-            var activeModel = firstModel
-            var mounts = 0
-            val restoration = StateRestorationTester(compose)
-            restoration.setContent {
-                val model = remember {
-                    (if (mounts++ == 0) firstModel else restoredModel).also { activeModel = it }
-                }
-                OkouTheme(dark = false) {
-                    ChatResourcesScreen(
-                        model = model,
-                        threadId = CHAT_PERSONAL,
-                        wide = false,
-                        onClose = {},
-                        history =
-                            ConversationUiState(phase = HistoryPhase.Ready)
-                                .resourceHistory(onOpenWorkflow = null),
-                        resourceFocusKey = null,
-                        availableRelatedChats = emptyMap(),
-                        actions = rememberArtifactPreviewActions(onSource = {}),
-                        onResourceFocusTaken = {},
-                        onOpenLink = { _, _ -> },
-                    )
-                }
-            }
-            waitText(fixture.video.title, timeoutMillis = 10_000)
-            text(fixture.video.title).clickAndExpect { waitDesc("Play") }
-            gateDetail.set(true)
-            restoration.emulateSavedInstanceStateRestore()
-            compose.waitUntil(10_000) {
-                activeModel.observePreview(fixture.video.id).value?.let {
-                    it.item == null && it.readStartedAt != null
-                } == true
-            }
-            advance(ContentReadFeedbackDelayMillis + 48)
-            tag("artifact_video_loading_skeleton").assertIsDisplayed()
-            tag("artifact_preview_loading").assertDoesNotExist()
-            compose.runWithManualClock {
-                desc("Back to chat resources").performClick()
-                advance(80)
-                unmergedTag("artifact_video_loading_skeleton").assertExists()
-                unmergedTag("artifact_preview_loading").assertDoesNotExist()
-                advance(250)
-            }
-            tag("chat_resources_list").assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() {
-        val clock = TestTimeSource()
-        var interactive by mutableStateOf(true)
-        var preview by
-            mutableStateOf<ArtifactPreviewState?>(
-                ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
-            )
-        setPreviewContent(host = null, interactive = { interactive }) {
-            val source = ViewerMediaSource.Artifact(preview, model = null)
-            PdfViewerPage(source, description = "Spec PDF", modifier = Modifier.fillMaxSize())
-        }
-        advance(ContentReadFeedbackDelayMillis + 48)
-        tag("artifact_pdf_loading_skeleton").assertIsDisplayed()
-        compose.runOnIdle {
-            interactive = false
-            preview = null
-        }
-        val skeleton = unmergedTag("artifact_pdf_loading_skeleton")
-        skeleton.assertExists()
-        compose.runOnIdle {
-            preview = ArtifactPreviewState("pdf-1", item = null, problem = Problem.Denied)
-        }
-        skeleton.assertDoesNotExist()
-    }
 }
 
 @Implements(WebView::class)

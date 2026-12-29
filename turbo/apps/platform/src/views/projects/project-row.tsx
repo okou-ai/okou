@@ -246,6 +246,8 @@ function ProjectMenuTrigger({
           iconSize="md"
           className={cn(
             "group/project-menu pointer-events-auto shrink-0",
+            indicator === null &&
+              "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 data-popup-open:opacity-100",
             touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
           )}
           aria-label={t(
@@ -357,9 +359,6 @@ function ProjectActions({
   active: boolean;
 }) {
   const { t } = useTranslation();
-  // The state glyph stands where the menu dots would, so it keeps the menu
-  // visible at rest and only the other actions wait for hover or focus.
-  const resting = indicator !== null;
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -369,8 +368,7 @@ function ProjectActions({
   return (
     <div
       className={cn(
-        "group/project-actions pointer-events-none col-start-1 row-start-1 flex items-center justify-self-end group-hover/project:opacity-100 group-focus-within/project:opacity-100 has-[[data-popup-open]]:opacity-100",
-        !resting && "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
+        "pointer-events-none col-start-1 row-start-1 flex items-center justify-self-end",
         layout === "list" ? "gap-1" : "gap-0.5",
       )}
     >
@@ -387,10 +385,8 @@ function ProjectActions({
                 size: "icon-sm",
                 iconSize: "md",
               }),
-              "pointer-events-auto shrink-0",
+              "pointer-events-auto shrink-0 md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100",
               touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
-              resting &&
-                "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
             )}
           >
             <Plus />
@@ -455,7 +451,7 @@ function ProjectTrigger({
         layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
         touch
           ? "pr-24"
-          : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-focus-within/project:pr-18 group-has-[[data-popup-open]]/project:pr-18",
+          : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-has-[a:focus-visible]/project:pr-18",
         active && "font-medium",
       )}
     >

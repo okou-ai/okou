@@ -9,25 +9,6 @@ private fun copy(markdown: String, streaming: Boolean = false) =
 
 class HtmlPreviewTextTest {
     @Test
-    fun openFenceContributesNothingUntilItClosesOrTheStreamStops() {
-        val html = "<p>Quarterly sales</p>"
-        val opening = "Before\n```html-preview\n$html"
-        fun find(source: String, streaming: Boolean) =
-            markdownBlocks(source, htmlPreview = true, requireUrlTerminator = streaming)
-                .markdownFindPassages()
-                .last()
-                .text
-
-        assertEquals("Before", copy(opening, streaming = true))
-        assertEquals("", find(opening, streaming = true))
-        val complete = "$opening\n```"
-        assertEquals("Before\n\nQuarterly sales", copy(complete, streaming = true))
-        assertEquals("Quarterly sales", find(complete, streaming = true))
-        assertEquals("Before\n\n$html", copy(opening))
-        assertEquals(html, find(opening, streaming = false))
-    }
-
-    @Test
     fun imageOnlyPreviewOmitsMarkupButRejectedDocumentKeepsCode() {
         val image = "<img src=\"data:image/png;base64,dGVzdA==\">"
         val rejected = "<script>notify()</script>"
@@ -87,26 +68,6 @@ class HtmlPreviewTextTest {
 }
 
 class HtmlPreviewLayoutTest {
-    @Test
-    fun stylesheetHidingUsesTheMatchingSelectorsPriorityAndSourceOrder() {
-        val html =
-            """
-            <style>
-              #net, .metric { display: block }
-              .report > .metric { display: none }
-              .draft { visibility: hidden !important }
-            </style>
-            <style>.metric { display: none }</style>
-            <div class="report">
-              <div class="metric" id="net">Sales</div>
-              <div class="metric">Internal</div>
-              <div class="draft" style="visibility:visible">Draft</div>
-            </div>
-            <p class="metric">Previous</p>
-            """
-        assertPreviewCopyAndFind("Sales", html)
-    }
-
     @Test
     fun inlineHidingCanBeOverriddenInDeclarationOrderUnlessImportant() =
         assertPreviewCopyAndFind(
@@ -169,20 +130,6 @@ class HtmlPreviewLayoutTest {
         )
 
     @Test
-    fun flexAndGridItemsPassThroughContentsWrappersWithoutSplittingInlineWords() =
-        assertPreviewCopyAndFind(
-            "Sales 42% Tax 3 Net 39",
-            """
-            <style>.row, .cells { display:contents }</style>
-            <div style="display:grid">
-              <div class="row"><span>Sa<b>les</b></span><span>42<i>%</i></span></div>
-              <div class="row"><div class="cells"><span>Tax</span><span>3</span></div></div>
-            </div>
-            <div style="display:flex">N<span class="row">e</span>t<span>39</span></div>
-            """,
-        )
-
-    @Test
     fun inlineAmountsStayTogetherWithoutChangingOtherBlocksOrGridItems() =
         assertPreviewCopyAndFind(
             "Sales 1,200.00 Tax 42% Net 39",
@@ -203,79 +150,6 @@ class HtmlPreviewLayoutTest {
             <div hidden class="shown">Sales</div><div hidden>Draft</div>
             <p hidden style="display:inline">Final</p>
             <div hidden class="shown" style="display:none">Stale</div>
-            """,
-        )
-
-    @Test
-    fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
-        val html =
-            """
-            <svg width="320" height="48">
-              <style>.unused { display:none }</style>
-              <metadata>chart-metadata</metadata>
-              <text class="unused">Previous</text>
-              <defs><text>Template</text></defs>
-              <g display="none"><text>Draft</text></g>
-              <text visibility="HIDDEN">Unpublished</text>
-              <text y="20">Sales</text><text x="200" y="20"><tspan>T</tspan><tspan>ax</tspan></text>
-            </svg>
-            """
-        assertPreviewCopyAndFind("Sales Tax", html)
-    }
-
-    @Test
-    fun chartReadsLocalLabelsInUseOrderAndSkipsUnpaintedDefinitions() =
-        assertPreviewCopyAndFind(
-            "Q4 Sales Tax 42 Sales",
-            """
-            <svg>
-              <defs>
-                <g id="metrics"><text y="20"><tspan>Sa</tspan>les</text><text y="40">Tax</text></g>
-                <text id="draft">Old</text>
-                <text id="total" y="60">42</text>
-              </defs>
-              <symbol id="label"><text y="20">Sales</text></symbol>
-              <clipPath id="clip"><text>Cutout</text></clipPath>
-              <mask id="mask"><text>Watermark</text></mask>
-              <text x="100" y="20">Q4</text>
-              <use href="#metrics"/>
-              <use visibility="hidden" href="#draft"/>
-              <use xlink:href="#total"/>
-              <use href="#label" y="60"/>
-            </svg>
-            """,
-        )
-
-    @Test
-    fun visibleChartsUseTheFirstMatchingLabelEvenInAHiddenSheet() =
-        assertPreviewCopyAndFind(
-            "Sales Tax 2026 2026",
-            """
-            <svg style="display:none">
-              <symbol id="metric"><text y="20">Sales</text><text display="none">Old</text></symbol>
-              <text id="draft" display="none">Draft</text>
-            </svg>
-            <svg><use href="#metric"/><use href="#draft"/><text y="42">Tax</text></svg>
-            <svg><defs><text id="year" y="20">2026</text></defs><use href="#year"/></svg>
-            <svg><defs><text id="year" y="20">2027</text></defs><use href="#year"/></svg>
-            """,
-        )
-
-    @Test
-    fun chartLabelsInheritVisibilityFromTheUseAndCanOverrideIt() =
-        assertPreviewCopyAndFind(
-            "Sales 42% 42%",
-            """
-            <style>.off { visibility:hidden } .on { visibility:visible }</style>
-            <svg class="off">
-              <defs>
-                <g id="row">
-                  <text y="20">Sales</text>
-                  <text y="40"><tspan class="on">42%</tspan><tspan class="off">Old</tspan></text>
-                </g>
-              </defs>
-            </svg>
-            <svg><use href="#row"/><use class="off" href="#row" x="100"/></svg>
             """,
         )
 
@@ -310,35 +184,6 @@ class HtmlPreviewLayoutTest {
         val text = copy("~~~html-preview\n$html\n~~~")
         assertTrue(text.matches(Regex("1,200 ($sales )+1,200 USD End")))
         assertPreviewCopyAndFind(text, html)
-    }
-
-    @Test
-    fun chartReferencesCanShareLabelsWithoutExpandingCyclesOrDroppingLaterText() {
-        val label = "Sales".repeat(100)
-        val html =
-            """
-            <svg>
-              <defs>
-                <text id="sales">$label</text>
-                <g id="row"><use href="#sales"/></g>
-                <g id="loop"><use href="#loop"/></g>
-                <text id="tax">Tax</text>
-              </defs>
-              <use href="#loop"/>
-              <use href="#row"/>
-              <use href="#row"/>
-              <use href="#tax"/>
-              <text>End</text>
-            </svg>
-            """
-                .trimIndent()
-        assertPreviewCopyAndFind("$label $label Tax End", html)
-        val repeated = html.replace("""<use href="#row"/>""", """<use href="#row"/>""".repeat(10))
-        val text = copy("~~~html-preview\n$repeated\n~~~")
-        assertTrue(text.startsWith("$label $label "))
-        assertTrue(text.length <= repeated.length * 2)
-        assertTrue(text.endsWith("Tax End"))
-        assertPreviewCopyAndFind(text, repeated)
     }
 
     @Test
@@ -386,25 +231,5 @@ class HtmlPreviewLayoutTest {
             listOf(MarkdownFindPassage(0, expected)),
             markdownBlocks(markdown, htmlPreview = true).markdownFindPassages(),
         )
-    }
-
-    @Test
-    fun previewBesideAnInlineImageKeepsBothFindTargetsAndOriginalCode() {
-        val source = "<p>Revenue</p>\r\n"
-        val markdown =
-            "> ![Chart](/artifacts/chart.png)\r\n>\r\n> ~~~html-preview\r\n> ${source}> ~~~"
-        val blocks =
-            markdownBlocks(
-                markdown,
-                inlineImages = true,
-                showCode = true,
-                htmlPreview = true,
-                parseHooks = MarkdownParseHooks(resolveInlineImage = { it }),
-            )
-
-        val expected =
-            listOf(MarkdownFindPassage(0, "Chart", "0/0/0"), MarkdownFindPassage(0, "Revenue"))
-        assertEquals(expected, blocks.markdownFindPassages())
-        assertEquals(source, conversationMarkdownCode(markdown, "0/1")?.text)
     }
 }

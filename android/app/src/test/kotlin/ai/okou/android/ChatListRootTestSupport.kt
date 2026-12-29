@@ -62,12 +62,7 @@ internal fun conversationFeedback(text: String) = hasText(text) and inTag("conve
 internal fun searchResult(text: String, substring: Boolean = false) =
     hasText(text, substring = substring) and inTag("chat_search_results")
 
-internal fun inDialog() = hasAnyAncestor(isDialog())
-
 internal fun awaitLatch(latch: CountDownLatch) = check(latch.await(10, TimeUnit.SECONDS))
-
-internal fun assertMinTouchTarget(bounds: DpRect) =
-    assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
 
 internal fun SemanticsNodeInteraction.requestFocusAndAssert(): SemanticsNodeInteraction =
     performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -84,19 +79,10 @@ internal fun SemanticsNodeInteraction.replaceAndSelect(
 internal fun SemanticsNodeInteraction.longClickAction(): SemanticsNodeInteraction =
     performSemanticsAction(SemanticsActions.OnLongClick)
 
-// A full swipe, as on iOS: from beside the end edge past half the row.
-internal fun SemanticsNodeInteraction.swipeArchive(): SemanticsNodeInteraction = performTouchInput {
-    swipe(center.copy(x = width - 8.dp.toPx()), center.copy(x = width * 0.2f))
-}
-
 internal fun SemanticsNodeInteraction.focusAndPress(key: Key): SemanticsNodeInteraction {
     performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
     return press(key)
 }
-
-internal fun SemanticsNodeInteraction.topPx() = fetchSemanticsNode().boundsInRoot.top
-
-internal fun RecordedRequest.commandEventId() = jsonBody().str("eventId")
 
 internal fun RecordedRequest.lastSegment() = requestUrl?.pathSegments?.lastOrNull()
 
@@ -116,33 +102,6 @@ internal fun ChatListRootTestFixture.waitText(
 
 internal fun ChatListRootTestFixture.thread(id: String = CHAT_PERSONAL) =
     currentList()?.threads?.singleOrNull { it.id == id }
-
-internal fun ChatApi.gateHistoryReads(
-    gate: LatchGate,
-    includeCatchUp: Boolean = false,
-): () -> Unit {
-    val snapshotResponse = historySnapshot
-    val rowsResponse = historyRows
-    val catchUpResponse = historyCatchUp
-    historySnapshot = {
-        gate.hold()
-        snapshotResponse()
-    }
-    historyRows = { request ->
-        gate.hold()
-        rowsResponse(request)
-    }
-    if (includeCatchUp)
-        historyCatchUp = { request ->
-            gate.hold()
-            catchUpResponse(request)
-        }
-    return {
-        historyRows = rowsResponse
-        historySnapshot = snapshotResponse
-        if (includeCatchUp) historyCatchUp = catchUpResponse
-    }
-}
 
 internal fun ChatApi.holdProjectDeleteGate(
     code: Int,
@@ -175,13 +134,6 @@ internal fun renamedChatEvent(
     title: String,
     id: String = "000000${seq.toString().padStart(2, '0')}-0000-4000-8000-000000000000",
 ) = seq to renamedChatWire(id, seq, title)
-
-internal fun pinnedChatEvent(
-    seq: Long,
-    pinOrder: String,
-    thread: String = CHAT_PERSONAL,
-    id: String = "00000000-0000-4000-8000-${seq.toString().padStart(12, '0')}",
-) = chatEventWire(id, seq, thread, kind = "pinned", extra = ",\"pinOrder\":\"$pinOrder\"")
 
 internal fun projectChatEvent(
     seq: Long = 23,

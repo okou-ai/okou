@@ -14,7 +14,6 @@ import {
   Pencil,
   Plus,
   Puzzle,
-  RefreshCw,
   SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -128,57 +127,6 @@ function MacIcon() {
   return <OkouLogomark className="size-6 text-primary" />;
 }
 
-interface MacSubscriptionProps {
-  readonly settings: MacSettings;
-  readonly busy: boolean;
-}
-
-function MacSubscription({ settings, busy }: MacSubscriptionProps) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  return (
-    <section className="flex flex-col gap-3">
-      <SettingsSectionHeading
-        title={t(($) => {
-          return $.thisMac.subscriptions;
-        })}
-      />
-      <PreferenceCardRow
-        icon={RefreshCw}
-        title={t(($) => {
-          return $.thisMac.antigravity;
-        })}
-        description={
-          settings.syncMessage ??
-          t(($) => {
-            return $.thisMac.syncHint;
-          })
-        }
-        status={
-          settings.syncError && (
-            <p role="alert" className="text-sm text-destructive">
-              {settings.syncError}
-            </p>
-          )
-        }
-      >
-        <Button
-          size="sm"
-          variant="neutral"
-          disabled={settings.syncing || busy}
-          onClick={() => {
-            open("confirmSync");
-          }}
-        >
-          {t(($) => {
-            return settings.syncing ? $.thisMac.syncing : $.thisMac.sync;
-          })}
-        </Button>
-      </PreferenceCardRow>
-    </section>
-  );
-}
-
 export function MacGeneral() {
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
@@ -235,9 +183,6 @@ export function MacGeneral() {
           </Button>
         </PreferenceCardRow>
       </div>
-      {settings.antigravity && (
-        <MacSubscription settings={settings} busy={mac.busy} />
-      )}
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
           title={t(($) => {

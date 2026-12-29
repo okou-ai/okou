@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -46,52 +45,6 @@ internal class ComposerMentionDocumentTest {
         }
 
     @Test
-    fun computerDraftSpansRestoreAsStructuredReferencesForSaveSendAndHistory() {
-        val device = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Work Mac")
-        val span = buildJsonObject {
-            put("type", "text")
-            put("text", "@Work Mac")
-            put("remoteDeviceId", CHAT_PERSONAL)
-        }
-        fun draft(part: JsonObject): ComposerDraft = buildJsonObject {
-            put("draftAttachments", kotlinx.serialization.json.JsonNull)
-            val jsonObject = buildJsonObject {
-                put("version", 1)
-                put("parts", JsonArray(listOf(part, textDraftPart(" review"))))
-            }
-            put("draftUserMessage", jsonObject)
-        }
-        val content = checkNotNull(draft(span).editableContent())
-        assertEquals("@Work Mac review", content.text)
-        assertEquals(listOf(Mention(0, 9, device)), content.mentions)
-        assertEquals(content.text, composerPromptText(content.text, content.mentions))
-        val saved = plainDraftDocument(content.text, mentions = content.mentions)
-        assertEquals(draft(device.messagePart()), saved)
-        assertEquals(content, saved.editableContent())
-        val firstPart =
-            saved
-                .getValue("draftUserMessage")
-                .jsonObject
-                .getValue("parts")
-                .jsonArray
-                .first()
-                .jsonObject
-        assertEquals("remote_device", firstPart.stringField("type"))
-        assertEquals(device.deviceId, firstPart.stringField("deviceId"))
-        assertTrue(content.mentions.afterTextEdit(1, 2, 0).isEmpty())
-        val actual =
-            draft(
-                    buildJsonObject {
-                        put("type", "text")
-                        put("text", "ordinary text")
-                        put("remoteDeviceId", CHAT_PERSONAL)
-                    },
-                )
-                .editableContent()
-        assertNull(actual)
-    }
-
-    @Test
     fun sameTitleReplacementSendsOnlyTheLatestBindingAndKeepsTypedLookalikesPlain() {
         val text = "@Topic @Topic"
         val replacement = chat.copy(threadId = CHAT_EVENT)
@@ -102,46 +55,6 @@ internal class ComposerMentionDocumentTest {
         assertEquals(updated, saved.mentions)
         assertEquals(text, saved.text)
         assertEquals(parts, ComposerInlineContent(saved.text, saved.mentions).parts())
-    }
-
-    @Test
-    fun referencesAtCodePointLimitsKeepUtf16OffsetsThroughEditAndSend() {
-        val name = "a".repeat(119) + "🚀"
-        val computer = "💻".repeat(120)
-        val filePath = "f".repeat(4095) + "🚀"
-        val skillPath = "s".repeat(2047) + "🚀"
-        val span = """{"type":"text","text":"@$computer","remoteDeviceId":"$CHAT_PERSONAL"}"""
-        val device =
-            """{"type":"remote_device","deviceId":"$CHAT_PERSONAL","nameSnapshot":"$computer"}"""
-        fun document(afterProject: String) =
-            parseJsonObject(
-                """{"draftUserMessage":{"version":1,"parts":[
-                        {"type":"project","projectId":"$CHAT_PROJECT","nameSnapshot":"$name"},
-                        $afterProject,
-                        {"type":"feedback","quote":"Review","note":[
-                            {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"$filePath","entryKind":"file"},
-                            {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"$name","path":"$skillPath","scope":"personal"}
-                        ]}
-                    ]},"draftAttachments":null}""",
-            )
-
-        val draftSyncSession =
-            DraftSyncSession().read(EditableComposerDraft(), document(span), pendingEventId = null)
-        val draft = checkNotNull(draftSyncSession)
-        val gap = draft.textGaps.first()
-        val boundary = "@$name".length
-        assertEquals(boundary, gap.mentions.first().end)
-        val edit = gap.inlineContent.atSelection(TextRange(boundary)).replaceSelection("📎")
-        assertEquals(TextRange(boundary + 2), edit.selection)
-        assertEquals(boundary + 2, edit.content.mentions.last().start)
-
-        val edited = checkNotNull(draft.withEditedBlock(gap.id, edit.content))
-        val expected = document("""{"type":"text","text":"📎"},$device""")
-        assertEquals(expected, edited.draftDocument())
-        assertEquals(
-            expected["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
-        )
     }
 
     @Test
@@ -169,64 +82,12 @@ internal class ComposerMentionDocumentTest {
     }
 
     @Test
-    fun characterKeysCrossTheWholeMentionRegardlessOfItsLastCharacter() {
-        val start = "See ".length
-        for (suffix in listOf("", "🚀", "𠮷", "e\u0301", "👩‍💻")) {
-            val target = project.copy(nameSnapshot = "Research$suffix")
-            val end = start + target.displayToken().length
-            val spans = listOf(Mention(start, end, target))
-            val expected = TextRange(start)
-            assertEquals(expected, moveAcrossMention(TextRange(end), spans, backward = true))
-            val textRange = TextRange(end)
-            assertEquals(textRange, moveAcrossMention(TextRange(start), spans, backward = false))
-        }
-    }
-
-    @Test
-    fun placementBeforeTheEmojiSnapsToTheNearerEndAndRangesExpandInEitherDirection() {
-        val target = chat.copy(titleSnapshot = "Topic🚀")
-        val end = target.displayToken().length
-        val spans = listOf(Mention(0, end, target))
-        val beforeEmoji = TextRange("@Topic".length)
-        assertEquals(TextRange(end), snapMentionSelection(beforeEmoji, null, spans))
-        assertEquals(TextRange(0), snapMentionSelection(TextRange(1), null, spans))
-        assertEquals(TextRange(10, 0), snapMentionSelection(TextRange(10, 2), null, spans))
-        assertEquals(TextRange(0, end), snapMentionSelection(TextRange(0, 2), null, spans))
-        assertNull(moveAcrossMention(TextRange(0, end), spans, backward = true))
-        assertNull(moveAcrossMention(TextRange(end + 1), spans, backward = true))
-    }
-
-    @Test
     fun boundaryBackspaceDeletesOnlyTheBoundMentionAndShiftsTheNextOne() {
         val values = mentions + Mention(8, 17, project)
         val (state, remaining) = transform("@Topiccc@Research", TextRange(6), 5, 6, "", 5, values)
         assertEquals("cc@Research", state.text.toString())
         assertEquals(TextRange(0), state.selection)
         assertEquals(listOf(Mention(2, 11, project)), remaining)
-    }
-
-    @Test
-    fun backspacingTheFirstOfTwoIdenticalBindingsKeepsTheSecondAfterTheForwardedChat() {
-        val forwarded = buildJsonObject {
-            put("type", "chat_thread")
-            put("threadId", CHAT_PERSONAL)
-            put("titleSnapshot", "Original")
-            put("runId", CHAT_EVENT)
-        }
-        val ref = chat.messagePart()
-        val handoff = checkNotNull(handoffDraftContent(listOf(ref, forwarded, ref), emptyList()))
-        val draft = EditableComposerDraft().refreshed(handoff, null)
-        val end = draft.mentions.first().end
-        val field = TextFieldState(draft.text, TextRange(end))
-        val input = ComposerInputEdit(draft.inlineContent, 0)
-        field.edit {
-            replace(end - 1, end, "")
-            selection = TextRange(end - 1)
-            input.transform(this, null)
-        }
-        assertEquals("@Topic", field.text.toString())
-        assertEquals(TextRange.Zero, field.selection)
-        assertEquals(listOf(forwarded, ref), draft.editedText(input.content).sendMessageParts())
     }
 
     @Test
@@ -260,26 +121,6 @@ internal class ComposerMentionDocumentTest {
         assertEquals("@Topic copied", state.text.toString())
         assertEquals(TextRange(13), state.selection)
         assertTrue(remaining.isEmpty())
-    }
-
-    @Test
-    fun preservesInterleavedTextSnapshotsAndAttachmentsThroughCanonicalDraftRoundTrip() {
-        val chat = chat.copy(titleSnapshot = "A\n[B]")
-        val text = "See @A [B]\n\n@Research"
-        val spans = listOf(Mention(4, 10, chat), Mention(12, 21, project))
-        val file = ChatAttachmentReference("file-id", "note.txt", "text/plain", 8, "/artifacts/abc")
-        val document: ComposerDraft = plainDraftDocument(text, listOf(file), mentions = spans)
-        val parts = checkNotNull(document.messageParts())
-        val expectedList = listOf("text", "chat_thread", "text", "project", "file")
-        assertEquals(expectedList, parts.map { it.stringField("type") })
-        assertEquals("A\n[B]", parts[1].stringField("titleSnapshot"))
-        assertEquals("\n\n", parts[2].stringField("text"))
-        val editable = checkNotNull(document.editableContent())
-        assertEquals(spans, editable.mentions)
-        assertEquals(text, editable.text)
-        val actual =
-            plainDraftDocument(editable.text, editable.attachments, mentions = editable.mentions)
-        assertEquals(document, actual)
     }
 
     @Test

@@ -1,9 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.*
-import ai.okou.android.auth.*
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
@@ -17,7 +16,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFixture() {
+internal class DeveloperOptionsSettingsModelTest : SettingsModelTestFixture() {
     @Test
     fun packagedCommitShaBuildsGithubUrlAndRejectsMalformedValues() {
         val sha = "0123456789abcdef0123456789abcdef01234567"
@@ -496,14 +495,14 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     private fun withDeveloperSettings(
         enabledSwitches: List<String> = listOf("_debug"),
-        block: suspend TestScope.(ChatApi, SettingsApiFixture) -> Unit,
+        block: suspend TestScope.(SettingsTestApi, SettingsApiFixture) -> Unit,
     ) = withSettingsApi(configure = { enabledFeatureSwitches = enabledSwitches }, block = block)
 
     private fun TestScope.developerSettings(
-        api: ChatApi,
+        api: SettingsTestApi,
         identity: WorkspaceIdentity = api.identity,
         cache: WorkspaceSettingsCache? = null,
-        service: WorkspaceSession = api.service,
+        service: WorkspaceSettingsService = api.service,
     ): WorkspaceSettingsModel =
         settings(
             api,
@@ -514,9 +513,9 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         )
 
     private suspend fun withBlockedFeatureSwitches(
-        api: ChatApi,
+        api: SettingsTestApi,
         result: suspend () -> EnabledFeatureSwitches = { api.service.featureSwitches() },
-        block: suspend (WorkspaceSession, SuspendGate) -> Unit,
+        block: suspend (WorkspaceSettingsService, SuspendGate) -> Unit,
     ) {
         val read = SuspendGate()
         val service = api.withFeatureSwitches {
@@ -528,7 +527,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     private class FeatureSwitchEnv(
         private val scope: TestScope,
-        val api: ChatApi,
+        val api: SettingsTestApi,
         val fixture: SettingsApiFixture,
         val model: FeatureSwitchSettings,
         val requestGate: SuspendGate,
@@ -546,16 +545,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         onFailure: (Throwable) -> Unit = {},
         clock: TestTimeSource = TestTimeSource(),
         loadInitial: Boolean = true,
-        onLab: (suspend ChatApi.(SuspendGate) -> LabFeatureSwitchCatalog)? = null,
+        onLab: (suspend SettingsTestApi.(SuspendGate) -> LabFeatureSwitchCatalog)? = null,
         onUpdate:
-            (suspend ChatApi.(Map<String, Boolean>, SuspendGate) -> EffectiveFeatureSwitches)? =
+            (suspend SettingsTestApi.(
+                Map<String, Boolean>,
+                SuspendGate,
+            ) -> EffectiveFeatureSwitches)? =
             null,
-        onReset: (suspend ChatApi.() -> Unit)? = null,
+        onReset: (suspend SettingsTestApi.() -> Unit)? = null,
         block: suspend FeatureSwitchEnv.() -> Unit,
-    ): Unit = runTest {
+    ) = withSettingsApi { api, fixture ->
         val requestGate = SuspendGate()
-        withSettingsOwner(arrayOf(requestGate.release)) { api, owner ->
-            val fixture = api.installSettings()
+        completeOnExit(requestGate.release) {
             if (enabled != null) fixture.enabledFeatureSwitches = enabled
             val notices = mutableListOf<Notice>()
             val effective = mutableListOf<Map<String, Boolean>>()
@@ -563,7 +564,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 if (onLab == null && onUpdate == null && onReset == null) {
                     api.service
                 } else {
-                    object : WorkspaceSession by api.service {
+                    object : FeatureSwitchService by api.service {
                         override suspend fun labFeatureSwitches() =
                             onLab?.invoke(api, requestGate) ?: api.service.labFeatureSwitches()
 
@@ -577,7 +578,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 }
             val model =
                 FeatureSwitchSettings(
-                    owner,
+                    backgroundScope,
                     service,
                     authorized,
                     onFailure,
@@ -603,10 +604,10 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         it.conversationOptions.value?.debug == expected
     }
 
-    private fun ChatApi.withFeatureSwitches(
+    private fun SettingsTestApi.withFeatureSwitches(
         read: suspend () -> EnabledFeatureSwitches,
-    ): WorkspaceSession =
-        object : WorkspaceSession by service {
+    ): WorkspaceSettingsService =
+        object : WorkspaceSettingsService by service {
             override suspend fun featureSwitches(): EnabledFeatureSwitches = read()
         }
 }

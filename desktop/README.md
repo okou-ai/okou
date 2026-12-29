@@ -29,7 +29,7 @@ chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
 - **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, available subscription sync, version and updates.
+  keep-awake switch, command logs, version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
   registration. Choose access duration in the native menu.
 - **Chrome extension** appears when enabled. Install the extension, manage
@@ -42,11 +42,10 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Going online or offline, syncing a subscription and stopping Chrome tasks
-require native confirmation. Account actions require a trusted activation of
-the matching menu item. Only a trusted click can change the keep-awake
-preference. Chat receives display state over the private pipe. It never
-receives native session credentials.
+Going online or offline and stopping Chrome tasks require native confirmation.
+Account actions require a trusted activation of the matching menu item. Only
+a trusted click can change the keep-awake preference. Chat receives display
+state over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web

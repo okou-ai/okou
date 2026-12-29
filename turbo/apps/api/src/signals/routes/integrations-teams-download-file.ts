@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import { integrationsTeamsDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
+import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatTeamsContext } from "@okouai/db/schema/chat-teams-context";
 import { and, eq } from "drizzle-orm";
@@ -20,6 +21,8 @@ import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { fetchTeamsFile } from "../external/teams-bot-client";
+import { teamsGraphFileAccess$ } from "../services/teams-file-access.service";
+import { teamsAccountOwnerCondition } from "../services/teams-workspace-identity.service";
 import {
   teamsFileTokenPayloadSchema,
   type TeamsFileTokenPayload,
@@ -86,9 +89,19 @@ const teamsFilePayloadForRun$ = computed(async (get) => {
       tenantId: chatTeamsContext.tenantId,
       conversationId: chatTeamsContext.conversationId,
       messageFiles: chatTeamsContext.messageFiles,
+      aadObjectId: teamsOrgConnections.teamsAadObjectId,
     })
     .from(chatEvents)
     .innerJoin(chatTeamsContext, eq(chatTeamsContext.id, chatEvents.contextId))
+    .leftJoin(
+      teamsOrgConnections,
+      and(
+        eq(teamsOrgConnections.id, chatTeamsContext.connectionId),
+        eq(teamsOrgConnections.teamsTenantId, chatTeamsContext.tenantId),
+        eq(teamsOrgConnections.teamsUserId, chatTeamsContext.senderUserId),
+        teamsAccountOwnerCondition(get(organizationAuthContext$)),
+      ),
+    )
     .where(
       and(eq(chatEvents.id, input.runId), eq(chatEvents.contextType, "teams")),
     )
@@ -102,6 +115,8 @@ const teamsFilePayloadForRun$ = computed(async (get) => {
   return file
     ? {
         file: teamsFileTokenPayloadSchema.parse(file.payload),
+        runId: input.runId,
+        aadObjectId: context.aadObjectId,
         delivery: {
           tenantId: context.tenantId,
           conversationId: context.conversationId,
@@ -168,10 +183,7 @@ function downloadHeaders(
 }
 
 const authorizeTeamsDownload$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<TeamsFileTokenPayload | Response> => {
+  async ({ get, set }, signal: AbortSignal) => {
     const scoped = await get(teamsFilePayloadForRun$);
     signal.throwIfAborted();
     if (!scoped?.delivery) {
@@ -212,7 +224,7 @@ const authorizeTeamsDownload$ = command(
         access.body.error.code,
       );
     }
-    return scoped.file;
+    return scoped;
   },
 );
 
@@ -222,19 +234,20 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     return jsonErrorResponse(400, "file_id is required", "BAD_REQUEST");
   }
 
-  const payload = await set(authorizeTeamsDownload$, signal);
-  if (payload instanceof Response) {
-    return payload;
+  const authorized = await set(authorizeTeamsDownload$, signal);
+  if (authorized instanceof Response) {
+    return authorized;
   }
+  const { file: payload } = authorized;
   const download = {
-    tenantId: payload.tenantId,
     url: payload.url,
     downloadInfo: payload.downloadInfo,
     downloadMode:
       payload.downloadMode ??
       (payload.contentType === "reference" ? ("graph" as const) : undefined),
   };
-  if (!teamsFileDownloadKind(download)) {
+  const kind = teamsFileDownloadKind(download);
+  if (!kind) {
     return jsonErrorResponse(
       400,
       "Only Microsoft Teams file attachment URLs can be downloaded",
@@ -242,8 +255,23 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
+  const graphAccess =
+    kind === "graph"
+      ? await set(
+          teamsGraphFileAccess$,
+          {
+            kind: "run",
+            runId: authorized.runId,
+            orgId: get(organizationAuthContext$).orgId,
+            userId: get(organizationAuthContext$).userId,
+          },
+          authorized.aadObjectId,
+          signal,
+        )
+      : null;
   const downloadResult = await fetchTeamsFile(
     { ...download, returnDownloadUrl: true },
+    graphAccess,
     signal,
   );
   signal.throwIfAborted();

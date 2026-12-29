@@ -10,6 +10,8 @@ export function desktop(
   connector?: NonNullable<Window["okouDesktop"]>["connector"],
 ) {
   const checks = new Set<() => Promise<boolean>>();
+  const visibility = new Set<(shown: boolean) => void>();
+  let visible = true;
   const bridge = {
     ...(computer ? { computer } : {}),
     ...(contextMenu ? { contextMenu } : {}),
@@ -19,6 +21,13 @@ export function desktop(
     }),
     failed: vi.fn<() => void>(),
     manageAccount: vi.fn<NonNullable<Window["okouDesktop"]>["manageAccount"]>(),
+    onWindowVisibilityChange: (listener) => {
+      visibility.add(listener);
+      listener(visible);
+      return () => {
+        visibility.delete(listener);
+      };
+    },
     onRefreshCheck: (check: () => Promise<boolean>) => {
       checks.add(check);
       return () => {
@@ -29,6 +38,12 @@ export function desktop(
   vi.stubGlobal("okouDesktop", bridge);
   return {
     ...bridge,
+    setWindowVisible(shown: boolean) {
+      visible = shown;
+      for (const listener of visibility) {
+        listener(shown);
+      }
+    },
     canRefresh() {
       const [check] = checks;
       if (checks.size !== 1 || !check) {

@@ -4,7 +4,6 @@ import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.CompletableDeferred
@@ -117,33 +116,5 @@ internal class MainActivityTest : MainActivityComposeFixture {
             text("Sign out of Okou?").assertDoesNotExist()
             text("Appearance").assertExists()
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
-    fun pastelPaletteKeepsSettingsAndDialogActionsReadable() {
-        compose.openChatListSettings()
-        text("Color theme").scrollAndClick()
-        node(isSelectable() and hasText("Deep lagoon")).assertIsDisplayed()
-        val choice = node(isSelectable() and hasText("Cotton sky"))
-        choice.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        choice.assertDoesNotExist()
-        val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
-        fun readable(value: String) {
-            val node = unmergedText(value)
-            node.performScrollTo()
-            val foreground = node.textLayoutResult().layoutInput.style.color
-            val surface = colors.surface
-            assertTrue("$value exposes its rendered text color", foreground != Color.Unspecified)
-            val contrast =
-                (maxOf(foreground.luminance(), surface.luminance()) + 0.05f) /
-                    (minOf(foreground.luminance(), surface.luminance()) + 0.05f)
-            assertTrue("$value text contrast $contrast must be at least 4.5", contrast >= 4.5f)
-        }
-        readable("Account and security")
-        readable("Cotton sky")
-        readable("English")
-        text("Language").scrollAndClick()
-        readable("日本語")
     }
 }

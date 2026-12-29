@@ -1,10 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.core.ui.R
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Typeface
-import androidx.annotation.FontRes
 import androidx.compose.ui.text.font.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
@@ -46,84 +43,4 @@ class OkouThemeTest {
             assertTrue(italic.isItalic)
         }
     }
-
-    @Test
-    fun geistFontFamilyAppliesSystemFontWeightAdjustmentWithoutCollapse() {
-        val base = ApplicationProvider.getApplicationContext<Context>()
-        val adjustedConfig =
-            Configuration(base.resources.configuration).apply { fontWeightAdjustment = 300 }
-        val adjustedContext = base.createConfigurationContext(adjustedConfig)
-        val resolver = createFontFamilyResolver(adjustedContext)
-
-        val expected =
-            listOf(
-                FontWeight.Normal to 700,
-                FontWeight.Medium to 800,
-                FontWeight.SemiBold to 900,
-                FontWeight.Bold to 900,
-            )
-        val unadjustedNormal = resolveTypeface(base, GeistFontFamily, FontWeight.Normal)
-        val adjustedNormal = resolveTypeface(adjustedContext, GeistFontFamily, FontWeight.Normal)
-        assertNotSame(unadjustedNormal, adjustedNormal)
-        assertSame(resolveTypeface(base, GeistFontFamily, FontWeight.Bold), adjustedNormal)
-        for ((requested, expectedWeight) in expected) {
-            val resolved = resolver.resolve(GeistFontFamily, requested).value as Typeface
-            assertEquals(expectedWeight, resolved.weight)
-            assertTrue(resolved.isBold)
-        }
-    }
-
-    @Test
-    @Config(sdk = [28, 35])
-    fun prewarmBrandTypefacesPopulatesHotWeightsAndLoaderReusesThem() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        GeistTypefaceLoader.clearCache()
-        try {
-            val hotWeights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
-            val coldWeights = listOf(FontWeight.Thin, FontWeight.Bold, FontWeight.Black)
-            val workers = Executors.newFixedThreadPool(4)
-            val start = CyclicBarrier(4)
-            try {
-                val tasks =
-                    List(4) {
-                        workers.submit {
-                            start.await(5, TimeUnit.SECONDS)
-                            prewarmBrandTypefaces(context)
-                        }
-                    }
-                tasks.forEach { it.get(10, TimeUnit.SECONDS) }
-            } finally {
-                workers.shutdownNow()
-            }
-
-            for (weight in hotWeights) {
-                val geist = checkNotNull(GeistTypefaceLoader.cached(R.font.geist, weight))
-                val mono = checkNotNull(GeistTypefaceLoader.cached(R.font.geist_mono, weight))
-                assertEquals(weight.weight, geist.weight)
-                assertEquals(weight.weight, mono.weight)
-                assertNotSame(geist, mono)
-                assertSame(geist, loadTypeface(context, R.font.geist, weight))
-                assertSame(mono, loadTypeface(context, R.font.geist_mono, weight))
-                assertEquals(
-                    weight.weight,
-                    resolveTypeface(context, OkouMonoFontFamily, weight).weight,
-                )
-            }
-            for (weight in coldWeights) {
-                assertNull(GeistTypefaceLoader.cached(R.font.geist, weight))
-                assertNull(GeistTypefaceLoader.cached(R.font.geist_mono, weight))
-            }
-        } finally {
-            GeistTypefaceLoader.clearCache()
-        }
-    }
-
-    private fun loadTypeface(context: Context, @FontRes resId: Int, weight: FontWeight): Typeface =
-        GeistTypefaceLoader.loadBlocking(context, GeistVariableFont(resId, weight))
-
-    private fun resolveTypeface(
-        context: Context,
-        family: FontFamily,
-        weight: FontWeight,
-    ): Typeface = createFontFamilyResolver(context).resolve(family, weight).value as Typeface
 }

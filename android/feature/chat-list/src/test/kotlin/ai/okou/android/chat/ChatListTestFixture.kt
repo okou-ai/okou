@@ -51,9 +51,6 @@ internal fun ChatListUiState.assertRowIdle(
     if (checkReadIntents) assertTrue(readIntents.isEmpty())
 }
 
-internal fun ChatListUiState.assertProjectRenameRejected(eventId: String) =
-    assertEquals(ProjectRenameRejection(CHAT_PROJECT, eventId), projectRenameRejection)
-
 /** Pure list-only test fixture without Room, workspace history, warming, or realtime owners. */
 internal abstract class ChatListTestFixture : ChatListTestSteps {
     protected lateinit var listCache: InMemoryChatListCache
@@ -296,20 +293,6 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
                     commands.add(if (muted) "mute" else "unmute")
                     events.add(mutedEvent(17L + events.size, muted, eventId, threadId))
                 }
-        }
-    }
-
-    protected suspend fun TestScope.withCachedProjectRename(
-        service: HeldProjectRenameService,
-        exercise: suspend (ChatListModel, InMemoryChatListCache) -> Unit,
-    ) {
-        val cache = InMemoryChatListCache()
-        cache.saveProjectCheckpoint(ConfirmedProject(CHAT_PROJECT, "Before", CHAT_DATE, CHAT_DATE))
-        withRefreshedModel(service, cache = cache, settle = true) { model ->
-            assertEquals(1, service.projectReads)
-            assertEquals(ChatListSource.Cache, model.uiState.value.projectsSource)
-            assertTrue(model.uiState.value.canRenameProject(CHAT_PROJECT))
-            exercise(model, cache)
         }
     }
 

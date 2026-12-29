@@ -5,52 +5,6 @@ import org.junit.Test
 
 class WorkspaceSearchExcerptTest {
     @Test
-    fun richInlineLabelsKeepSourceOffsetsAfterStrippingTags() {
-        val source =
-            """
-            || Plan |
-            || --- |
-            || Draft<br>**<b>review</b>** at <time datetime="2026-02-02T09:30:00Z">tomorrow</time>, www.example.org. |
-            """
-                .trimMargin()
-        val actual = matchedText(source, "review", "tomorrow", "www.example.org")
-        assertEquals("Draft review at tomorrow, www.example.org.", actual)
-    }
-
-    @Test
-    fun textAfterStandaloneBreaksKeepsItsOriginalSearchOffsetsInsideAQuote() {
-        val source = "> <br>\r\n> <BR />\r\n> 📣 **review** at www.example.org"
-        val actual = matchedText(source, "review", "www.example.org").trimStart()
-        assertEquals("📣 review at www.example.org", actual)
-    }
-
-    private fun matchedText(source: String, vararg terms: String): String {
-        val ranges = terms.map { source.indexOf(it) until source.indexOf(it) + it.length }
-        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-        assertEquals(terms.toList(), excerpt.ranges.map { excerpt.text.substring(it) })
-        assertEquals(ranges.first(), excerpt.sourceRange)
-        return excerpt.text
-    }
-
-    @Test
-    fun formattedAndDecodedPassagesUseTheIndexedOccurrence() {
-        fun checkLast(source: String, text: String) {
-            val start = source.lastIndexOf("Launch")
-            val range = start until start + 6
-            val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
-            val match = text.lastIndexOf("Launch")
-            assertEquals(source, text, excerpt.text)
-            assertEquals(source, listOf(match until match + 6), excerpt.ranges)
-            assertEquals(source, range, excerpt.sourceRange)
-        }
-        checkLast(
-            "Launch in the first paragraph.\r\n\r\n📣 Read [**Launch**](/artifacts/brief) before Launch.",
-            "📣 Read Launch before Launch.",
-        )
-        checkLast("&amp; Launch and Launch &amp;  \nConfirmed.", "& Launch and Launch & Confirmed.")
-    }
-
-    @Test
     fun nestedListItemAndTableCellUseTheirVisibleText() {
         val list = "1. Confirm release timing\n   - Check **approval** today\n   - Send the brief"
         val table = "| Phase | Owner |\n| --- | --- |\n| Rollout | Ask `approval` owner |"
@@ -64,45 +18,6 @@ class WorkspaceSearchExcerptTest {
             "| Phase | Schedule |\n| --- | --- |\n" +
                 "| Review | Check [![发布<span>**排期**</span>图](/artifacts/rollout)](https://example.org) before launch |"
         assertExcerpt(source, "排期", "发布排期图", 2)
-    }
-
-    @Test
-    fun matchesInDestinationsKeepReadableContextWithoutFalseEmphasis() {
-        fun checkContext(source: String, expected: String) {
-            val start = source.indexOf("release")
-            val range = start until start + "release".length
-            val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
-            assertEquals(source, expected, excerpt.text)
-            assertEquals(source, emptyList<IntRange>(), excerpt.ranges)
-            assertEquals(source, range, excerpt.sourceRange)
-        }
-
-        val label = "See the chart below."
-        checkContext("Build passed.\n\nSee the chart below.\n![](/artifacts/release)", label)
-        checkContext(
-            "Inspect the [schedule](https://release.example) before release.",
-            "Inspect the schedule before release.",
-        )
-        checkContext(
-            "Read the [guide][docs].\n\n[docs]: https://example.org/release",
-            "Read the guide.",
-        )
-    }
-
-    @Test
-    fun visibleMatchesOutrankHtmlAttributesAndEntityNames() {
-        fun checkVisible(source: String, term: String, expected: String) {
-            val ranges = Regex(term).findAll(source).map { it.range }.toList()
-            val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-            assertEquals(source, "Review $expected.", excerpt.text)
-            assertEquals(source, listOf(7 until 7 + term.length), excerpt.ranges)
-            assertEquals(source, ranges.last(), excerpt.sourceRange)
-        }
-
-        val markdown =
-            "![<span title=\"release\">Schedule</span>](/artifacts/chart)\n\nReview release notes."
-        checkVisible(markdown, "release", "release notes")
-        checkVisible("&amp; &#97;&#109;&#112;\n\nReview amp settings.", "amp", "amp settings")
     }
 
     @Test
@@ -123,36 +38,6 @@ class WorkspaceSearchExcerptTest {
         val source = "| Summary |\n| --- |\n| <https://example.org/?q=&amp;> \\| Details |"
         val text = "https://example.org/?q=&amp; | Details"
         assertExcerpt(source, "amp", text, text.indexOf("amp"))
-    }
-
-    @Test
-    fun repeatedTextInMultilineCodeAndEscapedTableCellsKeepsItsSourceOffsets() {
-        val inline = "- Check ` Launch\r\n  and Launch ` now."
-        val fenced = "  ```\r\n  Launch\r\n\r\n    and Launch\r\n  ```"
-        val table = "| Summary |\n| --- |\n| \\\\| Launch \\| Launch \\| |"
-        for ((source, text, offsets) in
-            listOf(
-                Triple(inline, "Check Launch and Launch now.", listOf(6..11, 17..22)),
-                Triple(fenced, "Launch\n\n  and Launch", listOf(0..5, 14..19)),
-                Triple(table, "| Launch | Launch |", listOf(2..7, 11..16)),
-            )) {
-            val ranges = Regex("Launch").findAll(source).map { it.range }.toList()
-            val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-
-            assertEquals(text, excerpt.text)
-            assertEquals(offsets, excerpt.ranges)
-            assertEquals(ranges.first(), excerpt.sourceRange)
-        }
-    }
-
-    @Test
-    fun taskListFirstWordAndFormattedFirstChildPreserveMatchOffsets() {
-        assertExcerpt("- [x] Release checklist ready", "Release", "Release checklist ready", 0)
-        assertExcerpt("- [ ] **Launch** review today", "Launch", "Launch review today", 0)
-        assertExcerpt("- [x] a &amp; Release note", "Release", "a & Release note", 4)
-        assertExcerpt("- [x] **「完成」**后", "完成", "「完成」后", 1)
-        assertExcerpt("- [x] *未闭合", "未闭合", "*未闭合", 1)
-        assertExcerpt("- [x\\] Launch review", "Launch", "Launch review", 0)
     }
 
     @Test

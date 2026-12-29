@@ -1,84 +1,23 @@
 import { command, computed, state } from "ccstate";
-import { array, object, string } from "zod";
-import { currentWorkspaceIdentity$ } from "../auth.ts";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { localStorageSignals } from "../external/local-storage.ts";
 import {
   bindWorkspaceResize,
   createResizeMask,
 } from "../okou-page/unified-chat-workspace.ts";
 import { CHAT_THREAD_VIRTUAL_ROW_HEIGHT } from "../okou-page/sidebar-state.ts";
-import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
+import { chatThreadIndicators$ } from "./chat-thread-indicators.ts";
 import { chatListBindings$ } from "./chat-list-bindings.ts";
-import { jsonParseOr, onRef, resetSignal } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 
 const DEFAULT_ROWS = 3;
 const MAX_ROWS = 6;
-const visitsSchema = array(object({ id: string() }));
-
-function visits(value: string | null) {
-  const parsed = visitsSchema.safeParse(
-    jsonParseOr<unknown>(value ?? "[]", null),
-  );
-  return parsed.success ? parsed.data : [];
-}
-
-const visitStorage$ = computed(async (get) => {
-  const owner = await get(currentWorkspaceIdentity$);
-  return owner
-    ? localStorageSignals(`thread-recents:${owner.orgId}:${owner.userId}`)
-    : null;
-});
-
-// A filter can navigate the main pane to its first match. Keep the same
-// recent rows, including which explicit visit is omitted, during that jump.
-const filterTarget$ = state<string | null>(null);
-const lastOpened$ = state<string | null>(null);
-export const preserveRecentsForFilter$ = command(({ get, set }, id: string) => {
-  if (get(threadRecentsEnabled$)) {
-    if (!get(currentChatThreadId$)) {
-      set(lastOpened$, null);
-    }
-    set(filterTarget$, id);
-  }
-});
-
-// Record successful primary visits only. Background activity and the side pane
-// must never change this order. Keep one extra slot for the open chat.
-export const recordThreadVisit$ = command(
-  async ({ get, set }, id: string, signal: AbortSignal) => {
-    const automatic = get(filterTarget$) === id;
-    set(filterTarget$, null);
-    if (automatic) {
-      return;
-    }
-    const storage = await get(visitStorage$);
-    signal.throwIfAborted();
-    if (!storage) {
-      return;
-    }
-    const previous = visits(set(storage.readFresh$)).filter((visit) => {
-      return visit.id !== id;
-    });
-    set(lastOpened$, id);
-    set(storage.set$, JSON.stringify([{ id }, ...previous.slice(0, MAX_ROWS)]));
-  },
-);
 
 export const recentThreads$ = computed(async (get) => {
-  const storage = await get(visitStorage$);
-  const history = storage ? visits(get(storage.get$)) : [];
-  const excluded = get(currentChatThreadId$) ? get(lastOpened$) : null;
+  const { recentThreadIds } = await get(chatThreadIndicators$);
   const threads = get(chatThreadMetaMap$);
-  const ids = history
-    .map((visit) => {
-      return visit.id;
-    })
-    .filter((id) => {
-      return id !== excluded && threads.has(id);
-    })
-    .slice(0, MAX_ROWS);
+  const ids = (recentThreadIds ?? []).filter((id) => {
+    return threads.has(id);
+  });
   // Reconcile separately so a fold or filter in the main list cannot evict
   // a mounted recent row's menu and inline editing signals.
   return get(chatListBindings$).recentItems.reconcile(ids);

@@ -28,7 +28,10 @@ import type { SlackFile } from "../../lib/slack-webhook-context";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { settle, safeUrlParse, settleIncludingAbort } from "../utils";
 import { teamsFileDownloadKind } from "../../lib/teams-file-url";
-import { fetchTeamsFile } from "../external/teams-bot-client";
+import {
+  fetchTeamsFile,
+  type TeamsGraphFileAccess,
+} from "../external/teams-bot-client";
 import { buildFileDownloadUrl, getFile } from "../external/telegram-client";
 import type { TeamsFileTokenPayload } from "./teams-file-token";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
@@ -53,7 +56,11 @@ type IntegrationInputResource =
       readonly fileId: string;
       readonly maxBytes: number;
     }
-  | { readonly provider: "teams"; readonly payload: TeamsFileTokenPayload }
+  | {
+      readonly provider: "teams";
+      readonly payload: TeamsFileTokenPayload;
+      readonly graphAccess: TeamsGraphFileAccess | null;
+    }
   | {
       readonly provider: "wechat";
       readonly item: NonNullable<WechatMessage["item_list"]>[number];
@@ -169,7 +176,11 @@ async function downloadIntegrationInputResource(
           "Invalid Teams attachment URL",
         );
       }
-      const result = await fetchTeamsFile(resource.payload, signal);
+      const result = await fetchTeamsFile(
+        resource.payload,
+        resource.graphAccess,
+        signal,
+      );
       signal.throwIfAborted();
       if (result.kind === "teams-error") {
         throw new InputFileImportError(

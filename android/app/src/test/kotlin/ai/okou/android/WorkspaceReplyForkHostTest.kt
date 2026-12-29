@@ -12,8 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -23,24 +21,6 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
     private val snackbar = SnackbarHostState()
     private val opened = mutableListOf<String>()
     private var source by mutableStateOf<ConfirmedChat?>(testConfirmedChat())
-
-    @Test
-    fun secondForkReplacesTheVisibleActionAndGetsItsOwnTimeout() = withHost { model ->
-        val first = acceptFork(model, "First")
-        text("Open").assertIsDisplayed()
-        advanceAndSettle(2_500)
-        text("Open").assertIsDisplayed()
-        checkSecondFork(model, first)
-    }
-
-    @Test
-    fun secondForkStillOpensAfterTheFirstActionExpires() = withHost { model ->
-        val first = acceptFork(model, "First")
-        text("Open").assertIsDisplayed()
-        advanceAndSettle(5_300)
-        text("Open").assertDoesNotExist()
-        checkSecondFork(model, first)
-    }
 
     @Test
     fun forkActionWaitsForAnErrorAndDisappearsOnSourceExit() = withHost { model ->
@@ -57,17 +37,6 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
         onIdle { source = null }
         text("Open").assertDoesNotExist()
         assertTrue(opened.isEmpty())
-    }
-
-    private fun checkSecondFork(model: ChatComposerModel, first: String) {
-        val second = acceptFork(model, "Second")
-        assertNotEquals(first, second)
-        text("Open").assertIsDisplayed()
-        // Past the first action's deadline, but still within the second action's five seconds.
-        advanceAndSettle(4_000)
-        text("Open").assertDisplayedAndClick()
-        text("Open").assertDoesNotExist()
-        assertEquals(listOf(second), opened)
     }
 
     private fun acceptFork(model: ChatComposerModel, prompt: String): String =

@@ -3,6 +3,7 @@ import { boolean, int, object } from "zod";
 import {
   and,
   asc,
+  between,
   count,
   eq,
   exists,
@@ -441,33 +442,35 @@ const projectThread$ = command(
   },
 );
 
-/**
- * Removes a bounded set of derived rows whose canonical thread is gone.
- * A projector racing this cleanup can recreate an orphan after the selection;
- * the next cron tick will select it again.
- */
+function orphanCleanupRange(startedAt: Date): readonly [string, string] {
+  // Each tick covers two of the 16 possible first hex digits. Epoch minutes
+  // keep the eight ranges rotating across hour boundaries.
+  const minute = Math.floor(startedAt.getTime() / 60_000);
+  const first = (minute % 8) * 2;
+  return [
+    `${first.toString(16)}0000000-0000-0000-0000-000000000000`,
+    `${(first + 1).toString(16)}fffffff-ffff-ffff-ffff-ffffffffffff`,
+  ];
+}
+
 const cleanupOrphanedSearchProjection$ = command(
-  async ({ set }): Promise<number> => {
+  async ({ set }, range: readonly [string, string], batchSize: number) => {
     const db = set(writeDb$);
+    const threadId = chatEventSearchMessageWatermarks.chatThreadId;
+    // Bound both index scans even when there are no orphans to satisfy LIMIT.
+    const liveThread = db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(
+        and(eq(chatThreads.id, threadId), between(chatThreads.id, ...range)),
+      );
     const orphanedWatermarks = db.$with("orphaned_watermarks").as(
       db
-        .select({ chatThreadId: chatEventSearchMessageWatermarks.chatThreadId })
+        .select({ chatThreadId: threadId })
         .from(chatEventSearchMessageWatermarks)
-        .where(
-          notExists(
-            db
-              .select({ id: chatThreads.id })
-              .from(chatThreads)
-              .where(
-                eq(
-                  chatThreads.id,
-                  chatEventSearchMessageWatermarks.chatThreadId,
-                ),
-              ),
-          ),
-        )
-        .orderBy(asc(chatEventSearchMessageWatermarks.chatThreadId))
-        .limit(chatEventSearchThreadBatchSize()),
+        .where(and(between(threadId, ...range), notExists(liveThread)))
+        .orderBy(asc(threadId))
+        .limit(batchSize),
     );
     const selectedThreadIds = db
       .select({ chatThreadId: orphanedWatermarks.chatThreadId })
@@ -533,8 +536,23 @@ export const projectChatEventSearch$ = command(
   ): Promise<ChatEventSearchProjectionStats> => {
     const db = set(writeDb$);
     const startedAt = nowDate();
-    const orphanedThreads = await set(cleanupOrphanedSearchProjection$);
+    const batchSize = chatEventSearchThreadBatchSize();
+    const range = orphanCleanupRange(startedAt);
+    let orphanedThreads = await set(
+      cleanupOrphanedSearchProjection$,
+      range,
+      batchSize,
+    );
     signal.throwIfAborted();
+    // Give a busy range one extra batch without starving new messages.
+    if (orphanedThreads === batchSize) {
+      orphanedThreads += await set(
+        cleanupOrphanedSearchProjection$,
+        range,
+        batchSize,
+      );
+      signal.throwIfAborted();
+    }
     // Overlap minute ticks. At the top of each hour also recover threads
     // that stopped receiving events during an outage or a partial batch.
     const recentThreads = db
@@ -568,7 +586,7 @@ export const projectChatEventSearch$ = command(
         ),
       )
       .orderBy(asc(chatEventSequences.chatThreadId))
-      .limit(chatEventSearchThreadBatchSize())
+      .limit(batchSize)
       .as("pending");
     const candidateThreads = await db
       .select({

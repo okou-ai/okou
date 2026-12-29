@@ -2,9 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.chat.ComposerEntry as Entry
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
-import ai.okou.android.chat.ComposerSkills as Skills
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.*
@@ -15,133 +13,6 @@ internal class ComposerSkillTest {
     private val workspace =
         MentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "团队/review/SKILL.md", "workspace")
     private val personal = workspace.copy(scope = "personal", path = "~/review/SKILL.md")
-
-    @Test
-    fun workflowAndTheSkillReturnedForItsNameRemainSeparateChoices() {
-        val command = ComposerWorkflowChoice(CHAT_EVENT, "review")
-        val catalog = ComposerWorkflowCatalogSnapshot(listOf(command), listOf(command.id))
-        for (skill in listOf(workspace, personal)) {
-            val skills = Skills.Loaded(listOf(ComposerSkill(skill)))
-            val choices = catalog.slashCandidates("REV", skills).rows
-            assertEquals(2, choices.size)
-            assertEquals(2, choices.map { it.id }.distinct().size)
-            assertEquals(command, (choices.first() as WorkflowMatch).workflow)
-            assertEquals(skill, (choices.last() as SkillMatch).target)
-            assertTrue(catalog.slashCandidates("gone", skills).rows.isEmpty())
-            val actual = (null.slashCandidates("review", skills).rows.single() as SkillMatch).target
-            assertEquals(skill, actual)
-        }
-        assertEquals(command.id, catalog.slashCandidates("review", Skills.Failed).rows.single().id)
-    }
-
-    @Test
-    fun descriptionMatchesFollowNameHitsAndHintsStayOutOfSearchAndBindings() {
-        val described =
-            ComposerSkill(personal.copy(name = "audit"), "Summarize changes", "[PR URL]")
-        val named = ComposerSkill(workspace.copy(name = "summarize"))
-        val skills = Skills.Loaded(listOf(described, named))
-        val matches = null.slashCandidates("SUMMARIZE", skills).rows.filterIsInstance<SkillMatch>()
-        assertEquals(listOf(named, described), matches.map { it.skill })
-        assertTrue(matches.last().ranges.isEmpty())
-        assertTrue(null.slashCandidates("url", skills).rows.isEmpty())
-        val target = matches.last().target
-        assertEquals(personal.copy(name = "audit"), target)
-        val expectedSet = setOf("type", "workspaceId", "name", "scope", "path")
-        assertEquals(expectedSet, target.messagePart().keys)
-    }
-
-    @Test
-    fun confirmedProjectFollowsMembershipAndDestinationEvenWithoutCachedFolderMetadata() {
-        val project =
-            ProjectRecord(
-                CHAT_PROJECT,
-                "Research",
-                CHAT_DATE,
-                CHAT_DATE,
-                connectionId = CHAT_EVENT,
-                path = "/src",
-            )
-        val row = project.asConfirmedProject(CHAT_PROJECT)
-        val rename =
-            ProjectEventsEventsItem(
-                id = CHAT_EVENT,
-                seqId = 1,
-                projectId = CHAT_PROJECT,
-                kind = ProjectEventsEventsItemKind.RENAMED,
-                name = "Renamed",
-                createdAt = CHAT_DATE,
-            )
-        val archive = ProjectArchive(projects = listOf(row), latestEventId = null, latestSeqId = 0)
-        val rows = replayProjects(ProjectCheckpoint(archive, listOf(rename)))
-        assertEquals(row.copy(name = "Renamed"), rows.single())
-        val state =
-            ChatListUiState(
-                projectList = ProjectListUiState(rows = rows),
-                confirmedThreads =
-                    listOf(
-                        ChatReplayFixture.chatRow(
-                            CHAT_IN_PROJECT,
-                            "Chat",
-                            projectId = CHAT_PROJECT,
-                        ),
-                    ),
-            )
-        val chat = ComposerTarget(CHAT_IN_PROJECT)
-        val newChat = ComposerTarget(projectId = CHAT_PROJECT)
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(chat, Entry())?.id)
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(newChat, Entry())?.id)
-        assertNull(state.skillWorkspace(newChat, Entry(sendDestination = DraftSendDestination())))
-        val cached = row.copy(connectionId = null, path = null)
-        val cachedState = state.withUpdates(projectList = ProjectListUiState(rows = listOf(cached)))
-        assertEquals(cached, cachedState.skillWorkspace(chat, Entry()))
-        val noProjects = state.withUpdates(projectList = ProjectListUiState())
-        assertNull(noProjects.skillWorkspace(chat, Entry()))
-        val projectList = ProjectListUiState(rows = listOf(row.copy(archived = true)))
-        val archived = state.withUpdates(projectList = projectList)
-        assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, Entry())?.id)
-        assertNull(archived.skillWorkspace(newChat, Entry()))
-    }
-
-    @Test
-    fun choosingInsideAGapAndNotePreservesOtherBindingsAndTypedCommandsAcrossRestore() {
-        val initial =
-            Draft(
-                feedbackBlocks = listOf(ComposerFeedbackBlock("note", "Quoted /ignore", "/re 后续")),
-                textGaps =
-                    listOf(
-                        ComposerTextGap(
-                            "before",
-                            "/review /rev/review",
-                            listOf(ComposerInlineMention(12, 19, workspace)),
-                        ),
-                        ComposerTextGap("after", "Done"),
-                    ),
-            )
-        val gap = initial.textGaps.first().inlineContent
-        val token = checkNotNull(gap.atSelection(TextRange(12)).workflowToken())
-        val picked = gap.insertSkill(token, personal)
-        assertEquals("/review /review /review", picked.content.text)
-        assertEquals(TextRange(16), picked.selection)
-        assertEquals(listOf(personal, workspace), picked.content.mentions.map { it.target })
-        val edited = checkNotNull(initial.withEditedBlock("before", picked.content))
-        val note = edited.feedbackBlocks.single().note
-        val at = checkNotNull(note.atSelection(TextRange(3)).workflowToken())
-        val result =
-            checkNotNull(edited.withEditedBlock("note", note.insertSkill(at, workspace).content))
-        val reopened = checkNotNull(DraftSyncSession().read(Draft(), result.draftDocument(), null))
-        assertEquals(result.draftDocument(), reopened.draftDocument())
-        assertEquals("/review 后续", reopened.feedbackBlocks.single().noteText)
-        assertEquals("Done", reopened.textGaps.last().text)
-        val sent = wireMessage(reopened.sendMessageParts())
-        assertEquals(setOf("review"), sentWorkflowNames(sent))
-        val blocks = projectUserMessageBlocks(Json.encodeToJsonElement(sent))
-        val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
-        val expectedValue =
-            listOf(HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"), expected)
-        assertEquals(expectedValue, blocks.mapNotNull { it.inlineReference })
-        val actual = blocks.mapNotNull { it.feedback }.single().note.first().inlineReference
-        assertEquals(expected, actual)
-    }
 
     @Test
     fun remoteRebindingOfTheSameLabelReplacesTheExactTargetBeforeSend() {

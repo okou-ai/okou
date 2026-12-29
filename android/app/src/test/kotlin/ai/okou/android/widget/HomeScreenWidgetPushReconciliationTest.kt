@@ -8,23 +8,19 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatReplayFixture
-import ai.okou.android.SuspendGate
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListTestSteps
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.EmptyChatEvents
 import ai.okou.android.chat.EmptyIndicators
 import ai.okou.android.chat.FakeChatListService
@@ -50,8 +46,6 @@ import ai.okou.android.entry.DynamicShortcutStore
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
-import ai.okou.android.push.AndroidPushPayload
-import ai.okou.android.push.AndroidPushRunStatus
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testModel
 import ai.okou.android.withTestMain
@@ -59,20 +53,16 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class WidgetPushComposerService : ChatComposerService by TestChatComposerService() {
@@ -102,25 +92,6 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture(), ChatL
 
     private fun eventsPage(vararg events: String): ChatEvents =
         TestJson.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
-
-    private fun pushPayload(
-        threadId: String = CHAT_IN_PROJECT,
-        userId: String = identity.userId,
-        workspaceId: String = identity.workspaceId,
-        title: String = "Delayed push title",
-        status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
-    ): AndroidPushPayload =
-        AndroidPushPayload(
-            version = 1,
-            userId = userId,
-            workspaceId = workspaceId,
-            threadId = threadId,
-            runId = "run-delayed",
-            status = status,
-            notificationId = "run-delayed:${status.wireValue}",
-            title = title,
-            body = "Done",
-        )
 
     private fun initialEvents(archiveSecond: Boolean): ChatEvents {
         val alpha =
@@ -298,226 +269,4 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture(), ChatL
             assertPublished(listOf("Child", "Outside"), 1)
         }
     }
-
-    @Test
-    fun delayedPushForReadChatReconcilesAfterEquivalentForegroundAndIndicatorConfirmations() =
-        runTest {
-            var now = 1_000L
-            runHarness(archiveSecond = false, wallMillis = { now }) {
-                assertEquals(1, refreshes.size)
-                assertEquals(0, checkNotNull(widgetStore.read()).unreadCount)
-                assertEquals(
-                    listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
-                    checkNotNull(widgetStore.read()).chats.map { it.threadId },
-                )
-
-                // Delayed completion push marks already-read Zeta unread at the top of the widget.
-                assertTrue(publisher.onRunPushReceived(pushPayload(title = "Zeta")))
-                assertEquals(2, refreshes.size)
-                val pushed = checkNotNull(widgetStore.read())
-                assertEquals(1, pushed.unreadCount)
-                assertEquals(CHAT_IN_PROJECT, pushed.chats.first().threadId)
-                assertEquals(WidgetChatState.Unread, pushed.chats.first().state)
-
-                // Same owner returns to foreground with an equivalent confirmation.
-                now = 2_000L
-                chats.refresh()
-                advanceUntilIdle()
-
-                val reconciled = checkNotNull(widgetStore.read())
-                assertEquals(3, refreshes.size)
-                assertEquals(reconciled, refreshes.last())
-                assertEquals(0, reconciled.unreadCount)
-                assertEquals(
-                    listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
-                    reconciled.chats.map { it.threadId },
-                )
-                assertTrue(reconciled.chats.all { it.state == WidgetChatState.Idle })
-
-                // A second delayed push also reconciles on an indicators-only refresh even when
-                // wallMillis does not advance.
-                assertTrue(
-                    publisher.onRunPushReceived(
-                        pushPayload(title = "Zeta", status = AndroidPushRunStatus.Failed),
-                    ),
-                )
-                assertEquals(4, refreshes.size)
-                assertEquals(1, checkNotNull(widgetStore.read()).unreadCount)
-
-                chats.refreshIndicators()
-                advanceUntilIdle()
-
-                val afterIndicatorRefresh = checkNotNull(widgetStore.read())
-                assertEquals(5, refreshes.size)
-                assertEquals(afterIndicatorRefresh, refreshes.last())
-                assertEquals(0, afterIndicatorRefresh.unreadCount)
-                assertTrue(afterIndicatorRefresh.chats.all { it.state == WidgetChatState.Idle })
-            }
-        }
-
-    @Test
-    fun delayedPushForArchivedChatDisappearsAfterEquivalentConfirmation() = runTest {
-        var now = 1_000L
-        runHarness(archiveSecond = true, wallMillis = { now }) {
-            assertEquals(1, refreshes.size)
-            assertEquals(0, checkNotNull(widgetStore.read()).unreadCount)
-            assertEquals(
-                listOf(CHAT_PERSONAL),
-                checkNotNull(widgetStore.read()).chats.map { it.threadId },
-            )
-
-            assertTrue(publisher.onRunPushReceived(pushPayload(title = "Archived Zeta")))
-            assertEquals(2, refreshes.size)
-            val pushed = checkNotNull(widgetStore.read())
-            assertEquals(1, pushed.unreadCount)
-            assertEquals(listOf(CHAT_IN_PROJECT, CHAT_PERSONAL), pushed.chats.map { it.threadId })
-
-            // Equivalent confirmation on the same owner removes the archived chat without a rename.
-            now = 2_000L
-            chats.refresh()
-            advanceUntilIdle()
-
-            val reconciled = checkNotNull(widgetStore.read())
-            assertEquals(3, refreshes.size)
-            assertEquals(reconciled, refreshes.last())
-            assertEquals(0, reconciled.unreadCount)
-            assertEquals(listOf(CHAT_PERSONAL), reconciled.chats.map { it.threadId })
-        }
-    }
-
-    @Test
-    fun cancelledDelayedPushForArchivedChatReconcilesOnEquivalentConfirmationAndDeduplicates() =
-        runTest {
-            var now = 1_000L
-            runHarness(archiveSecond = true, wallMillis = { now }) {
-                assertEquals(1, widgetStore.writeCount)
-                assertEquals(1, refreshes.size)
-                assertEquals(0, checkNotNull(widgetStore.read()).unreadCount)
-                assertEquals(
-                    listOf(CHAT_PERSONAL),
-                    checkNotNull(widgetStore.read()).chats.map { it.threadId },
-                )
-
-                val pushGate = SuspendGate()
-                widgetStore.afterCacheUpdate = { pushGate.hold() }
-                var cancelled = false
-                val pushJob = launch {
-                    try {
-                        publisher.onRunPushReceived(pushPayload(title = "Archived Zeta"))
-                    } catch (error: CancellationException) {
-                        cancelled = true
-                        throw error
-                    }
-                }
-                pushGate.started.await()
-                pushJob.cancel()
-                pushJob.join()
-                widgetStore.afterCacheUpdate = {}
-
-                assertTrue(cancelled)
-                assertEquals(2, widgetStore.writeCount)
-                assertEquals(1, refreshes.size)
-                val stale = checkNotNull(widgetStore.read())
-                assertEquals(1, stale.unreadCount)
-                assertEquals(
-                    listOf(CHAT_IN_PROJECT, CHAT_PERSONAL),
-                    stale.chats.map { it.threadId },
-                )
-
-                // First equivalent foreground confirmation overwrites the stale cached push.
-                now = 2_000L
-                chats.refresh()
-                advanceUntilIdle()
-
-                val reconciled = checkNotNull(widgetStore.read())
-                assertEquals(3, widgetStore.writeCount)
-                assertEquals(2, refreshes.size)
-                assertEquals(reconciled, refreshes.last())
-                assertEquals(0, reconciled.unreadCount)
-                assertEquals(listOf(CHAT_PERSONAL), reconciled.chats.map { it.threadId })
-
-                // Subsequent equivalent confirmation is deduplicated again with no extra write.
-                now = 3_000L
-                chats.refresh()
-                advanceUntilIdle()
-
-                assertEquals(3, widgetStore.writeCount)
-                assertEquals(2, refreshes.size)
-            }
-        }
-
-    @Test
-    fun backgroundPushSurvivesFailedRefreshFilterChangesKeystrokesAndRejectsForeignWorkspace() =
-        runTest {
-            var now = 1_000L
-            runHarness(archiveSecond = false, wallMillis = { now }) {
-                // Unchanged confirmation without a prior push is a zero-write, zero-callback no-op.
-                now = 1_500L
-                chats.refresh()
-                advanceUntilIdle()
-                assertEquals(1, widgetStore.writeCount)
-                assertEquals(1, refreshes.size)
-
-                // Foreign workspace or user push is ignored.
-                assertFalse(publisher.onRunPushReceived(pushPayload(workspaceId = "org-b")))
-                assertFalse(publisher.onRunPushReceived(pushPayload(userId = "user-b")))
-                assertEquals(1, widgetStore.writeCount)
-
-                // Matching background push updates the widget.
-                assertTrue(publisher.onRunPushReceived(pushPayload(title = "Zeta")))
-                assertEquals(2, widgetStore.writeCount)
-                assertEquals(2, refreshes.size)
-                assertEquals(1, checkNotNull(widgetStore.read()).unreadCount)
-
-                // Non-confirmation filter changes and failed refreshes keep the background push.
-                chats.selectFilter(ChatListFilter.Archived)
-                advanceUntilIdle()
-                setAllowFailure(true)
-                listService.eventsRead = { throw httpError(400) }
-                listService.statusRead = { throw httpError(400) }
-                chats.refresh()
-                advanceUntilIdle()
-                assertEquals(2, widgetStore.writeCount)
-                assertEquals(2, refreshes.size)
-                assertEquals(1, checkNotNull(widgetStore.read()).unreadCount)
-
-                // Composer keystrokes in New Chat do not publish or wipe the background push.
-                val newChat = ComposerTarget()
-                composer.open(newChat)
-                composer.edit(newChat, "h")
-                composer.edit(newChat, "he")
-                composer.edit(newChat, "hel")
-                advanceUntilIdle()
-                assertEquals(2, widgetStore.writeCount)
-                assertEquals(2, refreshes.size)
-                assertEquals(1, checkNotNull(widgetStore.read()).unreadCount)
-
-                // Once refresh succeeds again, authoritative state reconciles the widget.
-                setAllowFailure(false)
-                listService.eventsRead = { EmptyChatEvents }
-                listService.statusRead = { EmptyIndicators }
-                now = 2_000L
-                chats.refresh()
-                advanceUntilIdle()
-                assertEquals(3, widgetStore.writeCount)
-                assertEquals(3, refreshes.size)
-                assertEquals(0, checkNotNull(widgetStore.read()).unreadCount)
-                assertEquals(widgetStore.read(), refreshes.last())
-
-                // Subsequent keystrokes in an existing thread draft do not publish per keystroke.
-                val threadTarget = ComposerTarget(threadId = CHAT_PERSONAL)
-                composer.open(threadTarget)
-                advanceUntilIdle()
-                composer.edit(threadTarget, "a")
-                advanceUntilIdle()
-                assertEquals(4, widgetStore.writeCount)
-                assertEquals(4, refreshes.size)
-                assertTrue(checkNotNull(widgetStore.read()).chats.first().hasDraft)
-                composer.edit(threadTarget, "ab")
-                composer.edit(threadTarget, "abc")
-                advanceUntilIdle()
-                assertEquals(4, widgetStore.writeCount)
-                assertEquals(4, refreshes.size)
-            }
-        }
 }

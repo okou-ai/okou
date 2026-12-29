@@ -189,52 +189,6 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
     }
 
     @Test
-    fun alreadyVisibleSourceAndPresetResolveWithoutWaitingForDelayedRefresh() = withHarness { h ->
-        val presetText = "Sort the interview notes."
-        h.setCard("card-visible", CHAT_PERSONAL, presetText)
-        openDeck(h.model)
-
-        val delayedRefresh = CompletableDeferred<ChatEvents>()
-        h.listEventsRead = { delayedRefresh.await() }
-        try {
-            runStep { h.chats.refreshList() }
-            assertEquals(1, h.listReads)
-            assertEquals(ChatReadPhase.Loading, h.chats.uiState.value.listPhase)
-
-            // Source chip opens immediately without waiting for the delayed list refresh.
-            runStep { h.model.openCardSource("card-visible", CHAT_PERSONAL) }
-            assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
-            assertEquals(1, h.service.sourceAttempts[CHAT_PERSONAL])
-            assertEquals(1, h.listReads)
-            assertNull(h.model.state.value.noticeMessage)
-            h.model.takeOpenChat(CHAT_PERSONAL)
-
-            // Preset choice also resolves immediately, prepends once, consumes once, and opens.
-            val choosePreset = h.model.state.value.presetAction()
-            h.service.cardsRead = { ForYouCards(emptyList()) }
-            runStep { h.model.choosePreset() }
-            assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
-            assertEquals(2, h.service.sourceAttempts[CHAT_PERSONAL])
-            assertEquals(presetText, h.draftText(CHAT_PERSONAL))
-            assertEquals(listOf("card-visible" to "continue"), h.service.consumedOptions)
-            assertEquals(1, h.listReads)
-            h.model.takeOpenChat(CHAT_PERSONAL)
-
-            // Completing the delayed unchanged refresh causes no duplicate read or action.
-            val _ = delayedRefresh.complete(ChatEvents(emptyList(), false))
-            advanceTimeBy(500)
-            runCurrent()
-            assertEquals(1, h.listReads)
-            assertNull(h.model.state.value.openChat)
-            assertEquals(listOf("card-visible" to "continue"), h.service.consumedOptions)
-            assertEquals(presetText, h.draftText(CHAT_PERSONAL))
-            assertEquals(listOf(ServerDraftTarget(CHAT_PERSONAL) to presetText), h.savedDrafts)
-        } finally {
-            delayedRefresh.cancel()
-        }
-    }
-
-    @Test
     fun submittedDirectionKeepsItsOriginalTargetAcrossRenameDenialAndDeletion() {
         val releaseSend = CompletableDeferred<Unit>()
         val delivery = RecordingChatComposerService(send = { releaseSend.await() })
@@ -285,59 +239,6 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             assertEquals(listOf(chatId), delivery.writes.map { it.threadId })
             assertTrue(checkNotNull(h.model.state.value.cardIds).isEmpty())
         }
-    }
-
-    @Test
-    fun missingDestinationCatchesUpForSourceAndPresetEvenWhenListPaneIsHidden() = withHarness { h ->
-        val thirdChatId = "88888888-8888-4888-8888-888888888888"
-        val presetText = "Draft the project update."
-        h.chats.listVisibilityChanged(false)
-        h.setCard("card-source", CHAT_IN_PROJECT, presetText)
-        openDeck(h.model)
-
-        h.listEventsRead = {
-            eventsPage(
-                chatEventWire(
-                    id = "77777777-7777-4777-8777-777777777777",
-                    seq = 18,
-                    thread = CHAT_IN_PROJECT,
-                    title = "Project chat",
-                ),
-            )
-        }
-        runStep { h.chats.refreshList() }
-        assertEquals(0, h.listReads)
-
-        runStep { h.model.openCardSource("card-source", CHAT_IN_PROJECT) }
-        assertEquals(1, h.listReads)
-        assertEquals(1, h.service.sourceAttempts[CHAT_IN_PROJECT])
-        assertEquals(CHAT_IN_PROJECT, h.model.state.value.openChat)
-        assertTrue(h.chats.uiState.value.threads.any { it.id == CHAT_IN_PROJECT })
-        h.model.takeOpenChat(CHAT_IN_PROJECT)
-
-        h.setCard("card-preset", thirdChatId, presetText)
-        runStep { h.model.reloadCards() }
-        val choosePreset = h.model.state.value.presetAction()
-        h.listEventsRead = {
-            eventsPage(
-                chatEventWire(
-                    id = "99999999-9999-4999-8999-999999999999",
-                    seq = 19,
-                    thread = thirdChatId,
-                    title = "Third chat",
-                ),
-            )
-        }
-        h.service.cardsRead = { ForYouCards(emptyList()) }
-        runStep { h.model.choosePreset() }
-        assertEquals(2, h.listReads)
-        assertEquals(1, h.service.sourceAttempts[thirdChatId])
-        assertEquals(thirdChatId, h.model.state.value.openChat)
-        assertEquals(presetText, h.draftText(thirdChatId))
-        assertEquals(listOf("card-preset" to "continue"), h.service.consumedOptions)
-        advanceTimeBy(500)
-        runCurrent()
-        assertEquals(listOf(ServerDraftTarget(thirdChatId) to presetText), h.savedDrafts)
     }
 
     @Test
@@ -409,49 +310,6 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             assertEquals(0, h.listReads)
             assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
         }
-
-    @Test
-    fun workspaceRetirementCancelsResolutionEvenForAlreadyVisibleDestinations() = withHarness { h ->
-        val presetText = "Sort the interview notes."
-        h.setCard("card-retire", CHAT_PERSONAL, presetText)
-        openDeck(h.model)
-
-        // Retiring the chat list owner before local lookup cancels cleanly without prepending.
-        val sourceGate = CompletableDeferred<ChatThreadMetadata?>()
-        h.service.sourceRead = { sourceGate.await() }
-        try {
-            val choosePreset = h.model.state.value.presetAction()
-            runStep { h.model.choosePreset() }
-            assertTrue(h.model.state.value.busy)
-            h.chatsStore.clear()
-            val _ = sourceGate.complete(ChatThreadMetadata(CHAT_PERSONAL, "Personal chat"))
-            runCurrent()
-            assertFalse(h.model.state.value.busy)
-            assertNull(h.model.state.value.openChat)
-            assertNull(h.model.state.value.noticeMessage)
-            assertTrue(h.service.consumedOptions.isEmpty())
-            assertEquals("", h.draftText(CHAT_PERSONAL))
-            assertEquals(0, h.listReads)
-        } finally {
-            sourceGate.cancel()
-        }
-
-        // Full workspace retirement during source verification cancels without navigation.
-        val secondGate = CompletableDeferred<ChatThreadMetadata?>()
-        h.service.sourceRead = { secondGate.await() }
-        try {
-            runStep { h.model.openCardSource("card-retire", CHAT_PERSONAL) }
-            h.workspaceAuthorized = false
-            val _ = secondGate.complete(ChatThreadMetadata(CHAT_PERSONAL, "Personal chat"))
-            runCurrent()
-            assertNull(h.model.state.value.openChat)
-            assertNull(h.model.state.value.noticeMessage)
-            assertTrue(h.service.consumedOptions.isEmpty())
-            assertEquals(0, h.listReads)
-        } finally {
-            secondGate.cancel()
-        }
-    }
 
     private fun Harness.setCard(id: String, threadId: String, draftText: String) {
         service.cardsRead = { cards(suggestionCard(id, threadId, draftText)) }

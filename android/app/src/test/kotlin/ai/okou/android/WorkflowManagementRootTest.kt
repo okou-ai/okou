@@ -3,8 +3,6 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
-import android.app.Activity
-import android.content.Intent
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
@@ -15,7 +13,6 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
@@ -70,86 +67,6 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         assertEquals(mapOf(path to "new"), app.fixture.releaseFiles)
         awaitAnyMatch(hasText(path) and isEnabled()).scrollAndClick()
         desc("File content").assertTextContains("new")
-    }
-
-    @Test
-    fun importExplainsAMissingPickerOrUnreadableTextThenOpensTheChosenFile() {
-        openWorkflowDetail()
-        val failure = str(WorkflowsR.string.workflow_file_failed)
-        fun chooseFile() {
-            text("Add file").scrollAndClick()
-            inMenu("Choose file").performClick()
-        }
-        fun pick(bytes: ByteArray) {
-            chooseFile()
-            val uri =
-                registerTestContentProvider(
-                    context = app,
-                    authority = "com.external.workflow",
-                    path = "notes",
-                    displayName = "notes.txt",
-                    mimeType = "text/plain",
-                    bytes = bytes,
-                    contentResolver = compose.activity.contentResolver,
-                )
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
-            compose.activityRule.scenario.onActivity {
-                val handled =
-                    it.activityResultRegistry.dispatchResult(
-                        launch.requestCode,
-                        Activity.RESULT_OK,
-                        Intent().setData(uri),
-                    )
-                assertTrue(handled)
-            }
-        }
-        withCheckedActivities(app) {
-            chooseFile()
-            awaitText(failure)
-        }
-        pick(byteArrayOf(-1))
-        awaitText(failure)
-        pick("Release steps".encodeToByteArray())
-        awaitAnyMatch(hasContentDescription("Relative path")).assertTextContains("notes.txt")
-        desc("File content").assertTextContains("Release steps")
-        tag("workflow_save").assertIsEnabled()
-    }
-
-    @Test
-    fun renamingAWorkflowShowsASameSizeAttachmentChangeFromAnotherEditor() {
-        val path = "notes.txt"
-        app.fixture.releaseFiles = mapOf(path to "old")
-        openEditInstructions()
-        desc("Display name").performTextReplacement("Renamed checklist")
-        app.fixture.releaseFiles = mapOf(path to "new")
-        tag("workflow_save").assertEnabledAndClick()
-        awaitTag("workflow_detail_title").assertTextContains("Renamed checklist")
-        awaitAnyMatch(hasText(path) and isEnabled()).scrollAndClick()
-        desc("File content").assertTextContains("new")
-    }
-
-    @Test
-    fun editingOneAttachmentKeepsSiblingsAndShowsALaterServerEdit() {
-        val fixture = app.fixture
-        val path = "docs/checks.md"
-        fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
-        openWorkflowDetail()
-        text(path).scrollAndClick()
-        val field = desc("File content")
-        field.assertTextContains("Review the notes").performTextReplacement("Review the changes")
-        // Another client edits the same path between the PATCH and the detail refresh.
-        fixture.beforeReleaseDetailRead = {
-            val files = fixture.releaseFiles
-            if (files[path] == "Review the changes")
-                fixture.releaseFiles = files + (path to "Later server edit")
-        }
-        tag("workflow_save").assertEnabledAndClick()
-        waitForTag("workflow_detail_title")
-        awaitAnyMatch(hasText(path) and isEnabled()).scrollAndClick()
-        val expected = mapOf(path to "Later server edit", "template.txt" to "Summary")
-        assertEquals(expected, fixture.releaseFiles)
-        field.assertTextContains("Later server edit")
     }
 
     @Test

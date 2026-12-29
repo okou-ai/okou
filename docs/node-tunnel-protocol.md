@@ -1344,8 +1344,16 @@ and catalogs exceeding 8 MiB including framing.
 
 Core lifecycle events refresh the catalog. A status change sends only
 `agentStatus` (name, state) for the matching live session. The Core address
-stays on the host. Only an explicit `list` discovers installed agents.
-Opening a menu uses the subscribed catalog. Clients never need to poll.
+stays on the host. Opening a menu uses the subscribed catalog. Clients never
+need to poll. Send `list` to check again after a manual installation.
+
+A final `agents` frame with `canInstall: true` allows a verified Web viewer
+to send `install` with an `agent` (`codex`, `claude` or `antigravity`).
+Older hosts omit this flag. CLI session access does not grant installation.
+The host runs one fixed installer at a time without a PTY or stdin.
+`installResult` contains `success` and the refreshed `agents` list.
+Disconnecting drops the running installer process group. The CLI handles
+authentication inside the session after the user starts it.
 
 Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
