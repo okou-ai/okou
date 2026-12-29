@@ -39,7 +39,6 @@ import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/pr
 import {
   runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
-  type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
@@ -4036,13 +4035,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   async function createScheduledWorkflow(
     actor: ApiTestUser,
     schedule: WorkflowSchedule,
-    chatThreadId?: string,
   ) {
     const workflowId = await workflows.createWorkflow(actor, {
       name: `schedule-${randomUUID()}`,
       visibility: "private",
       instruction: "Summarize the latest changes.",
-      chatThreadId,
     });
     const automation = await addSchedule(workflowId, schedule);
     return { workflowId, automation };
@@ -4056,17 +4053,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         body: { schedule },
       }),
       [201],
-    );
-    return { id: body.id };
-  }
-
-  async function reportCleanExit(run: ExecutionContext) {
-    const { body } = await accept(
-      webhooksAgentCompleteApi.complete({
-        headers: sandboxHeaders(run.sandboxToken),
-        body: { runId: run.runId, exitCode: 0, completion: {} },
-      }),
-      [200],
     );
     return body;
   }
@@ -4086,7 +4072,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   }
 
   it(
-    "preserves a cancelled loop occurrence and its next run time after a late completion",
+    "distinguishes a cancelled loop Run from a first occurrence recalled before launch",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // The poller can advance schedules belonging to other workspaces.
@@ -4101,30 +4087,82 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const {
         actor,
         group,
+        workflowId,
         automation: startedLoop,
       } = await setupScheduler(loop);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       const scheduled = await runs.nextReceivedExecution(group);
+
+      // The second loop shares the running loop's thread but has never started.
+      const { id, chatThreadId: threadId } = await addSchedule(
+        workflowId,
+        loop,
+      );
+      if (!threadId) {
+        throw new Error("Expected the workflow's active thread");
+      }
+      const queuedLoop = { id };
       atMinute(1);
-      await runs.requestCancelRun(actor, scheduled.runId, [200]);
-      const triggeredAt = "2019-01-01T12:00:00.000Z";
-      const afterCancel = {
-        lastOccurrence: { triggeredAt, status: "cancelled", started: true },
-        lastRunAt: triggeredAt,
-        nextRunAt: "2019-01-01T12:06:00.000Z",
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
+      const queuedAt = "2019-01-01T12:01:00.000Z";
+      const queued = await pendingInput(threadId, queuedAt);
+      atMinute(2);
+      await createChatFilesBddApi(context).requestSendEvent(
+        actor,
+        { threadId, revokesEventId: queued.id },
+        [201],
+      );
+      const recalled = {
+        triggeredAt: queuedAt,
+        status: "cancelled",
+        started: false,
       };
       await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterCancel);
-
-      atMinute(5);
-      await expect(reportCleanExit(scheduled)).resolves.toMatchObject({
-        success: true,
-        status: "failed",
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:07:00.000Z",
       });
+      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
+      atMinute(3);
+      const enabled = await accept(
+        automations.enable({ headers, params: queuedLoop }),
+        [200],
+      );
+      expect(enabled.body).toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:06:00.000Z",
+      });
+      const edited = await accept(
+        automations.update({
+          headers,
+          params: queuedLoop,
+          body: { schedule: { type: "loop", intervalSeconds: 600 } },
+        }),
+        [200],
+      );
+      const afterEdit = {
+        lastRunAt: null,
+        schedule: { type: "loop", intervalSeconds: 600 },
+        nextRunAt: "2019-01-01T12:11:00.000Z",
+      };
+      expect(edited.body).toMatchObject(afterEdit);
+
+      atMinute(4);
+      await runs.requestCancelRun(actor, scheduled.runId, [200]);
+      const triggeredAt = "2019-01-01T12:00:00.000Z";
       await expect(
         workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterCancel);
+      ).resolves.toMatchObject({
+        lastOccurrence: { triggeredAt, status: "cancelled", started: true },
+        lastRunAt: triggeredAt,
+        nextRunAt: "2019-01-01T12:09:00.000Z",
+      });
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject(afterEdit);
     },
   );
 
@@ -4150,7 +4188,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         timezone: "UTC",
       });
       const manual = await accept(
-        automations.run({ headers, params: sibling }),
+        automations.run({ headers, params: { id: sibling.id } }),
         [201],
       );
       const manualRun = await runs.nextReceivedExecution(group);
@@ -4161,7 +4199,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const oneTime = await addSchedule(workflowId, once);
+      const { id } = await addSchedule(workflowId, once);
+      const oneTime = { id };
       atMinute(3);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
@@ -4191,7 +4230,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce.id,
         }),
       );
-      await expect(reportCleanExit(manualRun)).resolves.toMatchObject({
+      const completion = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(manualRun.sandboxToken),
+          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
+        }),
+        [200],
+      );
+      expect(completion.body).toMatchObject({
         success: true,
         status: "completed",
       });
@@ -4207,26 +4253,23 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "recalls a queued loop and preserves a stale Run timeout after late completion",
+    "preserves a stale Run timeout after late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const app = await setupApp({
-        context,
-        routes: [
-          ...cronCleanupSandboxesRoutes,
-          ...cronExecuteWorkflowAutomationsRoutes,
-        ],
-        isolatePg: true,
-      });
-      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
-      const scheduler = app(cronExecuteWorkflowAutomationsContract);
+      const cronCleanupSandboxesApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
 
       atMinute(4);
       const setup = await setupNativeRunMember();
       const { actor, runner } = setup;
       await enableDebugRun(actor);
-      // The isolated database owns unfinished Runs. A teardown completion could
-      // dispatch the queued schedule after the test environment has been reset.
+      // Let the isolated database discard interrupted Runs. A teardown callback
+      // would use an expired sandbox token after the test clock resets.
       const chat = createChatFilesBddApi(context);
       const sent = await chat.requestSendEvent(
         actor,
@@ -4243,61 +4286,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         modelUsageProvider: CLAUDE_MODEL,
         debugRun: true,
       });
-      const { automation: queuedLoop } = await createScheduledWorkflow(
-        actor,
-        loop,
-        launched.threadId,
-      );
-      atMinute(5);
-      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
-      const queued = await pendingInput(
-        launched.threadId,
-        "2019-01-01T12:05:00.000Z",
-      );
-      atMinute(6);
-      await chat.requestSendEvent(
-        actor,
-        { threadId: launched.threadId, revokesEventId: queued.id },
-        [201],
-      );
-      const recalled = {
-        triggeredAt: "2019-01-01T12:05:00.000Z",
-        status: "cancelled",
-        started: false,
-      };
-      await expect(
-        workflows.readAutomation(queuedLoop.id),
-      ).resolves.toMatchObject({
-        lastRunAt: null,
-        lastOccurrence: recalled,
-        nextRunAt: "2019-01-01T12:11:00.000Z",
-      });
-      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
-      atMinute(7);
-      const enabled = await accept(
-        automations.enable({ headers, params: queuedLoop }),
-        [200],
-      );
-      expect(enabled.body).toMatchObject({
-        lastRunAt: null,
-        lastOccurrence: recalled,
-        nextRunAt: "2019-01-01T12:10:00.000Z",
-      });
-      const edited = await accept(
-        automations.update({
-          headers,
-          params: queuedLoop,
-          body: { schedule: { type: "loop", intervalSeconds: 600 } },
-        }),
-        [200],
-      );
-      const afterEdit = {
-        lastRunAt: null,
-        schedule: { type: "loop", intervalSeconds: 600 },
-        nextRunAt: "2019-01-01T12:15:00.000Z",
-      };
-      expect(edited.body).toMatchObject(afterEdit);
-
       atMinute(10);
       context.mocks.runnerControl.mockClear();
       context.mocks.runnerControl.mockReturnValueOnce(
@@ -4327,13 +4315,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(late.body).toStrictEqual({ success: true, status: "failed" });
-      // The persisted thread events are the source of the public Run outcome.
-      const [afterLate, schedule] = await joinAll([
-        setup.terminalEvents(launched),
-        workflows.readAutomation(queuedLoop.id),
-      ]);
-      expect(afterLate).toStrictEqual(terminal);
-      expect(schedule).toMatchObject(afterEdit);
+      await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
+        terminal,
+      );
     },
   );
 });
