@@ -794,6 +794,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                         state.ready?.let { ready ->
                             add(ready.preferences)
                             add(ready.chats)
+                            add(ready.history)
                             add(ready.projectExpansion)
                             add(ready.composer)
                             add(ready.controls)
@@ -806,6 +807,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
                             is OpeningWorkspace.Cached -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.draftComposer)
                                 addEntries(opening.entries)
@@ -813,6 +815,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             }
                             is OpeningWorkspace.Authorized -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.composer)
                                 add(opening.controls)

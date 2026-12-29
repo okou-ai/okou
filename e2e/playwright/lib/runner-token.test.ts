@@ -93,6 +93,53 @@ test("the CLI prepares all three roles together without Playwright and waits for
   }
 });
 
+test("gateway 404s during onboarding, credit lookup and webhook delivery do not restart checkout", async (context) => {
+  const { code, stdout, stderr } = await prepare(context, "gateway-404");
+  assert.equal(code, 0, stderr);
+  assert.equal(stdout.match(/POST \/api\/onboarding\/complete/g)?.length, 4);
+  assert.equal(
+    stdout.match(/GET \/api\/billing\/usage-pack-credits/g)?.length,
+    10,
+  );
+  assert.equal(
+    stdout.match(/POST \/api\/billing\/usage-pack-checkout/g)?.length,
+    3,
+  );
+  assert.equal(stdout.match(/POST \/v1\/subscriptions\n/g)?.length, 3);
+  assert.equal(stdout.match(/POST \/api\/webhooks\/stripe/g)?.length, 7);
+  assert.equal(stdout.match(/POST \/api\/cli\/auth\/token/g)?.length, 3);
+});
+
+for (const [scenario, path, attempts, detail] of [
+  ["api-404", "/api/onboarding/complete", 1, "preview_gateway=true, json=true"],
+  [
+    "unmarked-404",
+    "/api/onboarding/complete",
+    1,
+    "preview_gateway=false, json=false",
+  ],
+  [
+    "purchase-404",
+    "/api/billing/usage-pack-checkout",
+    1,
+    "preview_gateway=true, json=false",
+  ],
+  [
+    "persistent-404",
+    "/api/onboarding/complete",
+    4,
+    "preview_gateway=true, json=false",
+  ],
+] as const) {
+  test(`${scenario} stops after ${attempts} request(s) per account`, async (context) => {
+    const { code, stdout, stderr } = await prepare(context, scenario);
+    assert.equal(code, 1);
+    assert.ok(stderr.includes(`failed with HTTP 404 (${detail})`));
+    assert.equal(stdout.split(`POST ${path}\n`).length - 1, 3 * attempts);
+    assert.doesNotMatch(stdout, /subscriptions|webhooks|auth\/token/);
+  });
+}
+
 test("a settled staging retry does not buy a second subscription", async (context) => {
   const result = await prepare(context, "already-paid", {
     JOB_REF: "staging",

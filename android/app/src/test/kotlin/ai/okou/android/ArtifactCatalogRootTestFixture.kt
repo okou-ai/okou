@@ -56,8 +56,13 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
     fun close() {
         val application = RuntimeEnvironment.getApplication() as ChatListApplication
         application.responseGate.countDown()
-        Closeable { application.cacheSnapshot.restore() }
-            .use { application.fixture.use { compose.activityRule.scenario.close() } }
+        // Accepted catalog removals can still update files after their Room transaction ends.
+        runAllCleanups(
+            { closeAndDrainReadyJobs() },
+            { if (application is PendingChatAttachmentApplication) application.closeJournal() },
+            { application.fixture.close() },
+            { application.cacheSnapshot.restore() },
+        )
     }
 
     protected fun resumeArtifactRoute() {
@@ -424,14 +429,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
     .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
     val pendingApp = app as A
-    runWithCleanups(
-        { pendingApp.accept.countDown() },
-        { extraLatches.forEach(CountDownLatch::countDown) },
-        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-        { pendingApp.closeJournal() },
-    ) {
-        block(pendingApp)
-    }
+    releaseLatches(pendingApp.accept, *extraLatches) { block(pendingApp) }
 }
 
 @Implements(ClipboardManager::class)
