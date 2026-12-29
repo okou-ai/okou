@@ -115,6 +115,7 @@ final class SearchExcerptTests: XCTestCase {
     let source = """
       ~~~html-preview
       <svg>
+        <mask id="mask"><text>Sales</text></mask>
         <g display="none"><text>Sales</text></g>
         <text visibility="hidden">Sales</text>
         <path id="Sales" style="display:none" d="M0,0 L1,1"/><text>Sales</text>
@@ -124,6 +125,50 @@ final class SearchExcerptTests: XCTestCase {
     let result = try await search("Sales", in: source)
     XCTAssertEqual(String(result.snippet.characters), "… Sales …")
     XCTAssertEqual(highlights(result), ["Sales"])
+  }
+
+  func testChartLabelsFollowLocalReferencesAndKeepTheirOriginalMatches() async throws {
+    let source = """
+      ~~~html-preview
+      <svg>
+        <text>Q4</text><use href="#amount"/><use href="#amount" display="none"/>
+        <defs><text id="amount">Sales</text><text id="unused">Draft</text></defs>
+        <text>Q1</text><use xlink:href="#amount"/>
+      </svg>
+      <svg><defs><text id="amount">Draft</text></defs></svg>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… Q4 Sales Q1 Sales …")
+    XCTAssertEqual(highlights(result), ["Sales", "Sales"])
+    XCTAssertEqual(result.matchedRanges.count, 1)
+  }
+
+  func testChartReferenceCycleDoesNotLoseFollowingText() async throws {
+    let source = """
+      ~~~html-preview
+      <svg>
+        <defs><g id="row"><use href="#row"/><text>Revenue</text></g></defs>
+        <use href="#row"/><text>Q4</text>
+      </svg>
+      ~~~
+      """
+    let result = try await search("Revenue", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… Revenue Q4 …")
+    XCTAssertEqual(highlights(result), ["Revenue"])
+  }
+
+  func testChartCharacterDataIsLiteralAndOnlyItsTextCanMatch() async throws {
+    let source = """
+      ~~~html-preview
+      <p hidden>Sales</p><svg><text><![CDATA[Sales > 100 &amp;]]></text></svg>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… Sales > 100 &amp; …")
+    XCTAssertEqual(highlights(result), ["Sales"])
+    let marker = try await search("CDATA", in: source)
+    XCTAssertEqual(highlights(marker), [])
   }
 
   func testVisibleProseTakesPriorityOverEarlierHiddenMatches() async throws {
@@ -139,8 +184,23 @@ final class SearchExcerptTests: XCTestCase {
 
     let source = prefix + "\n\n" + String(repeating: "Context ", count: 24) + "Read the graph."
     let later = try await search("graph", in: source)
-    XCTAssertTrue(String(later.snippet.characters).contains("Read the graph."))
+    XCTAssertTrue(String(later.snippet.characters.prefix(32)).contains("Read the graph."))
     XCTAssertEqual(highlights(later), ["graph"])
+  }
+
+  func testMixedBlocksKeepTheVisibleHitNearTheStartOfTheRow() async throws {
+    let source = """
+      ~~~okou-options
+      {"title":"Plan","options":[{"id":"a","label":"A","preview":"收入"}],"actions":[{"type":"confirm","label":"OK"}]}
+      ~~~
+      ~~~html-preview
+      <p hidden>收入</p><p>\(String(repeating: "季度数据", count: 33))📈 收入</p>
+      ~~~
+      """
+    let result = try await search("收入", in: source)
+    XCTAssertTrue(String(result.snippet.characters.prefix(24)).contains("📈 收入"))
+    XCTAssertEqual(highlights(result), ["收入"])
+    XCTAssertEqual(result.matchedRanges.count, 3)
   }
 
   func testImageOnlyPreviewKeepsContextWithoutHighlightingImageData() async throws {

@@ -34,12 +34,8 @@ struct ChatSearchExcerpt {
       case .preview(let html, let origin):
         let preview = SearchPreviewText(html)
         let start = text.utf16.count
-        // Both the API hits and the preview's literal spans are in source order.
-        var next = 0
         for literal in preview.literals {
-          if next == hits.count { break }
-          next = copyHits(
-            hits, in: literal.source, origin: origin, to: start + literal.offset, from: next)
+          copyHits(hits, in: literal.source, origin: origin, to: start + literal.offset)
         }
         text.append(preview.text)
       }
@@ -80,22 +76,25 @@ struct ChatSearchExcerpt {
         .replacingOccurrences(of: "\n", with: " ", options: .literal))
   }
 
-  @discardableResult
   private mutating func copyHits(
-    _ hits: [Hit], in part: Substring, origin: Int = 0, to offset: Int, from index: Int = 0
-  ) -> Int {
-    var span = NSRange(part.startIndex..<part.endIndex, in: part.base)
-    span.location += origin
-    let shift = offset - span.location
-    var next = index
-    while next < hits.count, hits[next].start < NSMaxRange(span) {
-      let hit = hits[next]
-      if hit.start >= span.location && hit.end <= NSMaxRange(span) {
-        ranges.append(Hit(start: hit.start + shift, end: hit.end + shift))
-      }
-      next += 1
+    _ hits: [Hit], in part: Substring, origin: Int = 0, to offset: Int
+  ) {
+    guard !hits.isEmpty else { return }
+    let start = part.startIndex.utf16Offset(in: part.base) + origin
+    let end = start + part.utf16.count
+    let shift = offset - start
+    // API ranges are sorted and disjoint, but SVG can draw the same label repeatedly
+    // or out of source order. Find the first candidate for each displayed span.
+    var low = hits.startIndex
+    var high = hits.endIndex
+    while low < high {
+      let mid = (low + high) / 2
+      if hits[mid].start < start { low = mid + 1 } else { high = mid }
     }
-    return next
+    for hit in hits[low...] {
+      guard hit.end <= end else { break }
+      ranges.append(Hit(start: hit.start + shift, end: hit.end + shift))
+    }
   }
 }
 

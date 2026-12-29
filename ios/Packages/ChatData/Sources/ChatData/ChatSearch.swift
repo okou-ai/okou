@@ -38,7 +38,7 @@ public struct ChatSearchResult: Decodable, Identifiable, Sendable {
 }
 
 extension ChatSearchExcerpt {
-  /// PWA's 140 UTF-16-unit context around the first hit, without splitting a surrogate pair.
+  /// Use a 140-unit UTF-16 window without splitting a surrogate pair.
   var snippet: AttributedString {
     let content = text as NSString
     let first = ranges.first
@@ -46,6 +46,9 @@ extension ChatSearchExcerpt {
     var start = max(0, (first?.start ?? blockStart ?? 0) - context / 2)
     var end = min(content.length, start + 140)
     start = max(0, end - 140)
+    // A two-line search row can truncate even a centered match. Keep a short lead-in
+    // when a card or preview matched, especially for CJK text and hits near the end.
+    if blockStart != nil, let first { start = max(start, first.start - 16) }
     if start > 0, start < content.length, (0xDC00...0xDFFF).contains(content.character(at: start)) {
       start -= 1
     }
