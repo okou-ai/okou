@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1391.1](https://github.com/okou-ai/okou/compare/app-v0.1391.0...app-v0.1391.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** hide check again when all coding agents are installed ([#61198](https://github.com/okou-ai/okou/issues/61198)) ([d2c0167](https://github.com/okou-ai/okou/commit/d2c0167b63f4d1826d149090df808671d26cf7db))
+
 ## [0.1391.0](https://github.com/okou-ai/okou/compare/app-v0.1390.0...app-v0.1391.0) (2026-12-29)
 
 

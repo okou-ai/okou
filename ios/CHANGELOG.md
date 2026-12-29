@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.144.1](https://github.com/okou-ai/okou/compare/ios-v0.144.0...ios-v0.144.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** keep image preview actions visible while originals load ([#61194](https://github.com/okou-ai/okou/issues/61194)) ([f9ffe0c](https://github.com/okou-ai/okou/commit/f9ffe0c51d91883479f5b06912e173883cded7ef))
+* **ios:** keep the chat composer in sync with keyboard motion ([#61195](https://github.com/okou-ai/okou/issues/61195)) ([5522245](https://github.com/okou-ai/okou/commit/55222453384f880a4da0c52986bc526ba763e02b))
+
 ## [0.144.0](https://github.com/okou-ai/okou/compare/ios-v0.143.2...ios-v0.144.0) (2026-12-29)
 
 
