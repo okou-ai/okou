@@ -166,7 +166,10 @@ function previewAPI(origin, url, usePreviewGateway = false) {
 
 function canRefresh({ hiddenSince, now, visible, safe }) {
   return (
-    safe && !visible && hiddenSince !== null && now - hiddenSince >= 600_000
+    safe === true &&
+    !visible &&
+    hiddenSince !== null &&
+    now - hiddenSince >= 600_000
   );
 }
 
@@ -251,9 +254,25 @@ function settingsMenuItem(click) {
   return { label: "Settings…", accelerator: "Command+,", click };
 }
 
+function refreshMenuItem(contents, origin, BrowserWindow) {
+  return {
+    label: "Refresh Okou",
+    accelerator: "Command+R",
+    click: () => {
+      if (
+        BrowserWindow.getAllWindows().length === 1 &&
+        internal(contents.getURL(), origin)
+      ) {
+        contents.reload();
+      }
+    },
+  };
+}
+
 module.exports = {
   accountRequest,
   settingsMenuItem,
+  refreshMenuItem,
   configureNavigation,
   computerRequest,
   canOpenExternal,

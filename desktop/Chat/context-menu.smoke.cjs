@@ -14,6 +14,7 @@ const {
   accountRequest,
   configureNavigation,
   canNavigate,
+  refreshMenuItem,
   settingsMenuItem,
 } = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
@@ -157,6 +158,7 @@ async function checkAccountMenu(wc) {
       account("signOut");
       window.okouDesktop.computer.open("logs");
     };
+    true;
   `);
   for (let i = 0; i < 2; i++) {
     const marker = once(electron.ipcMain, "chat:open");
@@ -177,6 +179,37 @@ async function checkAccountMenu(wc) {
   ]);
   console.log(
     "Each real menu click sends only the selected Mac account action",
+  );
+}
+
+async function checkRefresh(wc) {
+  const menu = Menu.buildFromTemplate([
+    refreshMenuItem(wc, origin, BrowserWindow),
+  ]);
+  const item = menu.items[0];
+  assert.equal(item.accelerator, "Command+R");
+  await wc.executeJavaScript(`
+    document.body.insertAdjacentHTML("beforeend", '<div role="dialog" hidden></div>');
+    window.okouDesktop.onRefreshCheck(async () => false);
+    true;
+  `);
+  const idle = once(electron.ipcMain, "chat:idle");
+  wc.send("chat:check", 1);
+  const [, , safe] = await idle;
+  assert.equal(safe, false);
+
+  const loaded = once(wc, "did-finish-load");
+  item.click();
+  await loaded;
+  assert.equal(wc.getURL(), origin + "/");
+  assert.equal(
+    await wc.executeJavaScript(
+      "performance.getEntriesByType('navigation')[0].type",
+    ),
+    "reload",
+  );
+  console.log(
+    "Command-R reloaded the current page while idle refresh was blocked",
   );
 }
 
@@ -275,6 +308,7 @@ async function run() {
   await checkNavigation(win);
   await checkSettings(wc);
   await checkAccountMenu(wc);
+  await checkRefresh(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(
@@ -348,7 +382,7 @@ async function run() {
 app.enableSandbox();
 setTimeout(() => {
   console.error(
-    "Chat navigation, settings, fullscreen or context menu check timed out",
+    "Chat navigation, settings, refresh, fullscreen or context menu check timed out",
   );
   app.exit(1);
 }, 20000);
