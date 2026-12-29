@@ -1016,22 +1016,25 @@ describe.each([
 
       scene.at(11);
       await scene.tick();
+      // Keep the thread busy for 30 more seconds to distinguish trigger from start.
+      scene.at(11.5);
       await expect(active.finish()).resolves.toMatchObject({
         body: { success: true, status: "completed" },
       });
       const finish = await scene.nextRun();
-      // Both rules are polled at 12:11, one minute after the cron slot.
-      const successorAt = "2019-01-01T12:11:00.000Z";
+      const queuedAt = "2019-01-01T12:11:00.000Z";
+      const startedAt = "2019-01-01T12:11:30.000Z";
       await expect(scene.read()).resolves.toMatchObject({
-        lastRunAt: successorAt,
-        lastOccurrence: { triggeredAt: successorAt, status: "running" },
+        lastRunAt: startedAt,
+        lastOccurrence: { triggeredAt: queuedAt, status: "running" },
         nextRunAt: null,
       });
       scene.at(12);
       await finish();
       await expect(scene.read()).resolves.toMatchObject({
         enabled: true,
-        lastOccurrence: { triggeredAt: successorAt, status: "completed" },
+        lastRunAt: startedAt,
+        lastOccurrence: { triggeredAt: queuedAt, status: "completed" },
         nextRunAt:
           schedule.type === "loop"
             ? "2019-01-01T12:17:00.000Z"
