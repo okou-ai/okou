@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
 import kotlin.time.TimeMark
@@ -51,6 +52,7 @@ class FeatureSwitchSettings(
         CoalescedRead(
             scope = scope,
             canRead = { authorized() && visible && foreground && writeJob?.isActive != true },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 mutable.update { current ->
                     current.copy(
@@ -96,7 +98,10 @@ class FeatureSwitchSettings(
         if (foreground == active) return
         foreground = active
         if (!visible) return
-        if (active) refresh() else cancelOrdinaryRead()
+        when {
+            !active -> cancelOrdinaryRead()
+            !catalogRead.running -> refresh()
+        }
     }
 
     fun hide() {
@@ -113,7 +118,7 @@ class FeatureSwitchSettings(
     }
 
     private fun cancelOrdinaryRead() {
-        catalogRead.cancel()
+        catalogRead.cancel(keepScheduledRetry = visible)
         refreshAfterWrite = false
         mutable.update {
             if (it.catalog.refreshFailure != null) {

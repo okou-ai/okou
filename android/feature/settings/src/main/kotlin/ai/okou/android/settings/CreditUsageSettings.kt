@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -82,6 +83,7 @@ class CreditUsageSettings(
         CoalescedRead(
             scope = scope,
             canRead = { canReadMine() && mutable.value.timezone != null },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 pageRead.cancel()
                 val current = mutable.value
@@ -173,6 +175,7 @@ class CreditUsageSettings(
                     mutable.value.selectedTab == CreditUsageTab.Team &&
                     mutable.value.timezone != null
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 val current = mutable.value
                 val timezone = current.timezone
@@ -413,7 +416,7 @@ class CreditUsageSettings(
     }
 
     private fun stopForegroundReads() {
-        cancelReads()
+        cancelReads(keepScheduledRetry = visible)
         mutable.update {
             it.copy(
                 myData = it.myData.copy(refreshFailure = null),
@@ -495,13 +498,13 @@ class CreditUsageSettings(
             loadMoreFailed = false,
         )
 
-    private fun cancelReads() {
-        cancelMyRead()
-        teamRead.cancel()
+    private fun cancelReads(keepScheduledRetry: Boolean = false) {
+        cancelMyRead(keepScheduledRetry)
+        teamRead.cancel(keepScheduledRetry)
     }
 
-    private fun cancelMyRead() {
-        myRead.cancel()
+    private fun cancelMyRead(keepScheduledRetry: Boolean = false) {
+        myRead.cancel(keepScheduledRetry)
         pageRead.cancel()
     }
 
