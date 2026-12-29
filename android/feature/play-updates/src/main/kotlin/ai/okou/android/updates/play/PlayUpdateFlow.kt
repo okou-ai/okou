@@ -280,6 +280,11 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         pendingInstall = null
     }
 
+    private fun applyLookup(latest: PlayUpdateStatus, outcome: InstallState?) {
+        status = latest
+        if (outcome != null && latest.delivery?.failed == false) finish(outcome)
+    }
+
     // InstallState has no version. Verify a transfer started in another window before
     // showing it here. A delayed notification alone cannot revive a withdrawn offer.
     private fun recoverTransfer() {
@@ -288,8 +293,12 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         manager.appUpdateInfo.addOnCompleteListener { task ->
             if (lookup !== query) return@addOnCompleteListener
             lookup = null
-            if (task.isSuccessful && query.outcome == null) {
-                status.confirmedTransfer(task.result)?.let { status = query.advance(it) }
+            if (!task.isSuccessful) return@addOnCompleteListener
+            val transfer = status.confirmedTransfer(task.result) ?: return@addOnCompleteListener
+            val outcome = query.outcome
+            // Only a failure still needs recovery after the transfer has ended.
+            if (outcome == null || outcome.installStatus() == InstallStatus.FAILED) {
+                applyLookup(query.advance(transfer), outcome)
             }
         }
     }
@@ -367,8 +376,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         // A finished transfer supersedes an earlier tap, including a cancellation in a
         // different window. Apply its outcome only when Play confirmed an active transfer.
         if (outcome != null || latest != next) {
-            status = latest
-            if (outcome != null && latest.delivery?.failed == false) finish(outcome)
+            applyLookup(latest, outcome)
             return
         }
         // A stale download tap must never authorize installation, or vice versa.

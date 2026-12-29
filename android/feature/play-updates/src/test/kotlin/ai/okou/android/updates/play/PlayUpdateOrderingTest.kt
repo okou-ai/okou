@@ -333,43 +333,116 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
         assertEquals(1, submissions)
         assertEquals(PlayDelivery.Installing, flow.status.step)
     }
+}
 
-    private suspend fun startOtherDownload() {
+internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
+    private val other = PlayUpdateFlow(play)
+    private val reply = TaskCompletionSource<AppUpdateInfo>()
+    private lateinit var snapshot: AppUpdateInfo
+
+    @Before
+    fun startOtherDownload() = runTest {
         play.userCancelsDownload()
         deliver()
         play.setUpdateNotAvailable()
         flow.refresh(false, PlayTestLauncher)
         assertEquals(PlayCheck.Current, flow.status.step)
-        val other = PlayUpdateFlow(play)
+        other.observe()
         play.setUpdateAvailable(43)
         other.refresh(false, PlayTestLauncher)
         other.refresh(false, PlayTestLauncher, PlayRequest.Download)
         assertTrue(play.isConfirmationDialogVisible)
         play.userAcceptsUpdate()
         play.downloadStarts()
-    }
-
-    @Test
-    fun aConfirmedDownloadInAnotherWindowAppearsAfterWithdrawal() = runTest {
-        startOtherDownload()
-        play.downloadCompletes()
-        deliver()
-        assertEquals(43, flow.status.versionCode)
-        assertEquals(PlayDelivery.Downloaded, flow.status.step)
-    }
-
-    @Test
-    fun cancellationInAnotherWindowSupersedesPendingVerification() = runTest {
-        startOtherDownload()
-        val snapshot = play.appUpdateInfo.result
-        val reply = TaskCompletionSource<AppUpdateInfo>()
+        snapshot = play.appUpdateInfo.result
         lookup = reply
         deliver()
+        assertEquals(PlayDelivery.Downloading, other.status.step)
         assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    @After fun closeOtherWindow() = other.stopObserving()
+
+    private fun completeVerification(info: AppUpdateInfo = snapshot) {
+        lookup = null
+        reply.setResult(info)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aConfirmedDownloadInAnotherWindowAppearsAfterWithdrawal() {
+        play.downloadCompletes()
+        deliver()
+        completeVerification()
+        assertEquals(43, flow.status.versionCode)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+        assertTrue(flow.status.accepts(PlayRequest.Install))
+        assertEquals(0, submissions)
+    }
+
+    @Test
+    fun cancellationInAnotherWindowSupersedesPendingVerification() {
         play.userCancelsDownload()
         deliver()
-        reply.setResult(snapshot)
-        shadowOf(Looper.getMainLooper()).idle()
+        completeVerification()
         assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    @Test
+    fun failureWithoutAConfirmedTransferCannotReviveAnOffer() {
+        play.downloadFails()
+        deliver()
+        completeVerification(play.appUpdateInfo.result)
+        assertEquals(PlayCheck.Current, flow.status.step)
+    }
+
+    private suspend fun assertRecovery(failure: PlayDelivery, retry: PlayRequest) {
+        for (window in listOf(other, flow)) {
+            assertEquals(failure, window.status.step)
+            assertEquals(43, window.status.versionCode)
+            assertTrue(window.status.accepts(retry))
+            window.refresh(false, PlayTestLauncher)
+            assertEquals(failure, window.status.step)
+        }
+        assertFalse(play.isConfirmationDialogVisible)
+        assertEquals(0, submissions)
+    }
+
+    @Test
+    fun downloadFailsDuringVerification() = runTest {
+        play.downloadFails()
+        deliver()
+        completeVerification()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun downloadFailsAfterVerification() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    private suspend fun failInstall() {
+        play.downloadCompletes()
+        deliver()
+        other.refresh(false, PlayTestLauncher, PlayRequest.Install)
+        play.installFails()
+        deliver()
+    }
+
+    @Test
+    fun installationFailsDuringVerification() = runTest {
+        failInstall()
+        completeVerification()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
+    }
+
+    @Test
+    fun installationFailsAfterVerification() = runTest {
+        completeVerification()
+        failInstall()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
     }
 }
