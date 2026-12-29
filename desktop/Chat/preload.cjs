@@ -76,14 +76,15 @@ if (
     true,
   );
 
-  ipcRenderer.on("chat:check", async (_, id, manual) => {
+  ipcRenderer.on("chat:check", async (_, id) => {
     const [check] = checks;
     let safe = false;
     try {
-      const idle = check ? await check() : manual;
       safe =
-        idle === true &&
-        (!check || (checks.size === 1 && checks.has(check))) &&
+        !!check &&
+        (await check()) === true &&
+        checks.size === 1 &&
+        checks.has(check) &&
         navigator.onLine &&
         !composing &&
         !document.querySelector(
