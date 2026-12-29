@@ -53,7 +53,7 @@ async fn claim_after_draining_sent_skips_unclaimed_job() {
     )
     .await;
 
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     let completions = env.handle.completions.lock().unwrap();
     assert!(
@@ -158,7 +158,7 @@ async fn claim_failure_rolls_back_budget() {
 
     // Returning to discovery proves the failed claim was processed.
     wait_discover_entered(&env, Duration::from_secs(5)).await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id_1, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id_1, Duration::from_secs(5)).await;
     assert_eq!(budget.allocated().2, 0);
     // Second job: claim succeeds — budget should have been freed.
     let run_id_2 = RunId::new_v4();
@@ -199,7 +199,7 @@ async fn claim_run_id_mismatch_rolls_back_local_state() {
     );
 
     wait_discover_entered(&env, Duration::from_secs(5)).await;
-    wait_cancel_token_removed(&env.cancel_tokens, candidate_run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, candidate_run_id, Duration::from_secs(5)).await;
     assert_eq!(budget.allocated().2, 0);
     {
         let completions = env.handle.completions.lock().unwrap();
@@ -261,7 +261,7 @@ async fn idle_reservation_is_restored_after_claim_conflict() {
         .unwrap();
 
     wait_discover_entered(&env, Duration::from_secs(5)).await;
-    wait_cancel_token_removed(&env.cancel_tokens, conflict_run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, conflict_run_id, Duration::from_secs(5)).await;
     assert_eq!(
         idle_pool.lock().await.held_reuse_keys(),
         vec![session_id.to_string()],
@@ -511,7 +511,7 @@ async fn reserved_reuse_running_status_timeout_recovers_claim_and_sandbox() {
         )
     );
     assert_eq!(completion.sandbox_id, None);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.destroy_call_count(), 1);
@@ -568,10 +568,10 @@ async fn hard_shutdown_during_reserved_reuse_running_status_stall_converges() {
     assert_eq!(overrides.unpark_call_count(), 1);
 
     let cancel = env.cancel.clone();
-    let cancel_tokens = env.cancel_tokens.clone();
+    let run_registry = env.run_registry.clone();
     let lifecycle = env.lifecycle.clone();
     let stopping = tokio::spawn(async move {
-        handle_stopping_signal("TEST", &cancel, &cancel_tokens, &lifecycle).await;
+        handle_stopping_signal("TEST", &cancel, &run_registry, &lifecycle).await;
     });
     // Stopping can be visible from the mode-change write before teardown's
     // second publication completes. Join both real writes before advancing
@@ -600,7 +600,7 @@ async fn hard_shutdown_during_reserved_reuse_running_status_stall_converges() {
             |error| error.contains("is unconfirmed (configured publication budget: 5s)")
         )
     );
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.destroy_call_count(), 1);
@@ -673,7 +673,7 @@ async fn reserved_reuse_running_status_write_error_recovers_claim_and_sandbox() 
             .is_some_and(|error| error.contains("write runner status"))
     );
     assert_eq!(completion.sandbox_id, None);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.unpark_call_count(), 1);
@@ -719,7 +719,7 @@ async fn fresh_activation_status_failure_retains_lease_until_completion() {
     assert_eq!(env.handle.completion_in_flight(), 1);
     assert_eq!(budget.allocated(), (2, 4096, 1));
     assert!(env.active_runs.contains(run_id));
-    assert!(env.cancel_tokens.handle(run_id).await.is_some());
+    assert!(env.run_registry.handle(run_id).await.is_some());
     assert!(overrides.start_agent_process_calls().is_empty());
     assert_eq!(overrides.destroy_call_count(), 0);
 
@@ -729,7 +729,7 @@ async fn fresh_activation_status_failure_retains_lease_until_completion() {
     assert_eq!(active_runs, vec![run_id.to_string()]);
 
     env.handle.unblock_completions();
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     assert!(!env.active_runs.contains(run_id));
     wait_status_idle_reuse_keys_and_active_runs(&status_path, &[], &[], Duration::from_secs(5))
@@ -794,7 +794,7 @@ async fn uncertain_activation_destroy_keeps_active_status_for_orphan_reconciliat
             .as_deref()
             .is_some_and(|error| error.contains("write runner status"))
     );
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.destroy_call_count(), 1);
@@ -866,7 +866,7 @@ async fn reserved_reuse_activation_outlives_reactor_abort_and_recovers_claim_and
     assert!(env.handle.completions.lock().unwrap().is_empty());
     assert_eq!(budget.allocated(), (2, 4096, 1));
     assert!(env.active_runs.contains(run_id));
-    assert!(env.cancel_tokens.handle(run_id).await.is_some());
+    assert!(env.run_registry.handle(run_id).await.is_some());
     // Reactor observation is gone, but the accepted activation stays alive.
     // Its eventual guarded result must recover when nobody can consume it.
     write_release.add_permits(1);
@@ -882,7 +882,7 @@ async fn reserved_reuse_activation_outlives_reactor_abort_and_recovers_claim_and
             .is_some_and(|error| error.contains("task dropped"))
     );
     assert_eq!(completion.sandbox_id, None);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.destroy_call_count(), 1);
@@ -933,7 +933,7 @@ async fn reserved_reuse_activation_panic_recovers_claim_and_sandbox() {
         Some("job activation setup panicked")
     );
     assert_eq!(completion.sandbox_id, None);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
     wait_idle_pool_len(&env.idle_pool, 0, Duration::from_secs(5)).await;
     assert_eq!(overrides.unpark_call_count(), 1);
@@ -1024,7 +1024,7 @@ async fn rejected_pressure_claim_releases_capacity_while_status_state_is_blocked
     assert_eq!(budget.allocated(), (6, 12288, 2));
 
     env.handle.unblock_claim(run_id);
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(2)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(2)).await;
     wait_budget_count(&budget, 1, Duration::from_secs(2)).await;
     assert_eq!(budget.allocated(), (4, 8192, 1));
     assert_eq!(env.handle.claim_candidates().len(), 1);
@@ -1268,7 +1268,7 @@ async fn duplicate_discovery_deduplicated() {
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
 
     // Wait for the original job to be accepted and blocked at the sandbox gate.
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_discover_entered(&env, Duration::from_secs(5)).await;
 
     // Push the same run_id again with a matching-reuse preference. The duplicate first

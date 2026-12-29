@@ -25,7 +25,7 @@ use tracing::{info, warn};
 use super::{CompletionAuth, CompletionReportTiming, ExecutionJob, JobCandidate, JobProvider};
 use crate::ProviderResult;
 use crate::local_queue::{LocalClaimResult, LocalDiscoveredJob, LocalQueue};
-use crate::run_cancellation::RunCancellationRegistry;
+use crate::run_control::RunControlRegistry;
 use cancel::{LocalCancelScanner, LocalCancelWatcher};
 use runner_types::types::{CompleteRequest, ExecutionContext, HeartbeatState};
 use watch::{QueueFileKind, RECONCILE_INTERVAL, ensure_watcher, next_change_or_pending};
@@ -105,16 +105,16 @@ impl LocalProvider {
         group_dir: PathBuf,
         supported_profiles: Vec<String>,
         cancel: CancellationToken,
-        cancel_tokens: RunCancellationRegistry,
+        run_registry: RunControlRegistry,
     ) -> Arc<Self> {
-        Self::new_inner(group_dir, supported_profiles, cancel, cancel_tokens, true)
+        Self::new_inner(group_dir, supported_profiles, cancel, run_registry, true)
     }
 
     fn new_inner(
         group_dir: PathBuf,
         mut supported_profiles: Vec<String>,
         cancel: CancellationToken,
-        cancel_tokens: RunCancellationRegistry,
+        run_registry: RunControlRegistry,
         start_cancel_watcher: bool,
     ) -> Arc<Self> {
         supported_profiles.sort();
@@ -126,7 +126,7 @@ impl LocalProvider {
             "local provider watching"
         );
         let owned_claims = Arc::new(tokio::sync::Mutex::new(HashSet::new()));
-        let cancel_scanner = LocalCancelScanner::new(queue.clone(), cancel_tokens, owned_claims);
+        let cancel_scanner = LocalCancelScanner::new(queue.clone(), run_registry, owned_claims);
         let cancel_watcher = if start_cancel_watcher {
             LocalCancelWatcher::start(cancel_scanner.clone())
         } else {

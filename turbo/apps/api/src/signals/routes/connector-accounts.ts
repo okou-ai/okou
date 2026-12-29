@@ -26,7 +26,7 @@ import {
   renameConnectorAccount$,
   setDefaultConnectorAccount$,
 } from "../services/connector-account-lifecycle.service";
-import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "../services/connector-runtime-wakeup.service";
 import {
   builtinConnectorScopeDiff,
   deleteBuiltinConnectorAccountAndPublish$,
@@ -335,7 +335,7 @@ const setDefaultInner$ = command(
     const updatedAt = await set(setDefaultConnectorAccount$, request, signal);
     if (updatedAt instanceof Date) {
       await set(
-        publishConnectorRuntimeSyncWakeups$,
+        wakeConnectorRuntimes$,
         {
           scope: { orgId: auth.orgId, userId: auth.userId },
           targets: [body.data.target],

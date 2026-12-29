@@ -20,7 +20,9 @@ private data class FixtureLabSwitch(
 
 @Serializable private data class FixtureLabSwitches(val items: List<FixtureLabSwitch>)
 
-internal class SettingsApiFixture(api: ChatListApiFixture) {
+class SettingsApiFixture(val commands: MockApiCommands, private val usageThreadId: String) {
+    constructor() : this(MockApiCommands(), usageThreadId = "settings-thread")
+
     @Volatile var labReadStatus = 200
     @Volatile var featureWriteStatus = 200
     @Volatile var applyFeatureSwitchBeforeError = false
@@ -94,8 +96,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private val now = Clock.System.now()
 
     init {
-        api.interceptCommand(email::respond)
-        api.interceptCommand { request ->
+        commands.interceptCommand(email::respond)
+        commands.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
                 path == "/api/me/3rd-party-subscriptions" -> {
@@ -232,22 +234,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 path == "/api/billing/status" -> {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
-                    else {
-                        val previous = parseJsonObject(RecoveryApiFixture.billing)
-                        val jsonText =
-                            """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]"""
-                        val breakdown = Json.parseToJsonElement(jsonText)
-                        JsonObject(
-                                previous +
-                                    mapOf(
-                                        "tier" to JsonPrimitive("team"),
-                                        "credits" to JsonPrimitive(2400),
-                                        "creditBreakdown" to breakdown,
-                                    ),
-                            )
-                            .toString()
-                            .toJsonResponse()
-                    }
+                    else teamBilling.toJsonResponse()
                 }
                 else -> null
             }
@@ -308,9 +295,10 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     ""","modelWindows":[$items]"""
                 }
                 .orEmpty()
-        return parseJsonObject(
-            """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week$modelWindowsField}$credits}""",
-        )
+        return Json.parseToJsonElement(
+                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$accountDate","updatedAt":"$accountDate","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week$modelWindowsField}$credits}""",
+            )
+            .jsonObject
     }
 
     private fun modelWindowJson(item: ModelWindowFixture): String {
@@ -323,7 +311,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         return """{"key":$key,"label":$label,"usedPercent":$used,"remainingPercent":$rem,"resetAt":$reset,"windowSeconds":$seconds}"""
     }
 
-    internal data class ModelWindowFixture(
+    data class ModelWindowFixture(
         val key: String,
         val label: String,
         val remainingPercent: Int? = null,
@@ -342,7 +330,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         """{"members":[{"userId":"user-1","email":"alex@okou.ai","firstName":"Alex","lastName":"Chen","imageUrl":"","role":"admin","joinedAt":"2026-01-01T00:00:00Z"},{"userId":"user-2","email":"sam@okou.ai","firstName":"Sam","lastName":"Patel","imageUrl":"","role":"member","joinedAt":"2026-02-01T00:00:00Z"}]}"""
 
     private fun defaultCreditUsageRecordJson(page: Int, pageSize: Int): String =
-        """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"rows":[{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":100.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":100.5,"usageKinds":[{"kind":"model","credits":100.5}]}]},{"kind":"other","credits":20.0,"providers":[{"provider":"exa","credits":20.0,"usageKinds":[{"kind":"web-search","credits":20.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T10:00:00.000Z"},{"threadId":null,"title":null,"credits":30.0,"tokens":8000,"breakdown":[{"kind":"image","credits":30.0,"providers":[{"provider":"gpt-image-2","credits":30.0,"usageKinds":[{"kind":"image","credits":30.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T09:00:00.000Z"}],"totalCredits":150.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
+        """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"rows":[{"threadId":"$usageThreadId","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":100.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":100.5,"usageKinds":[{"kind":"model","credits":100.5}]}]},{"kind":"other","credits":20.0,"providers":[{"provider":"exa","credits":20.0,"usageKinds":[{"kind":"web-search","credits":20.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T10:00:00.000Z"},{"threadId":null,"title":null,"credits":30.0,"tokens":8000,"breakdown":[{"kind":"image","credits":30.0,"providers":[{"provider":"gpt-image-2","credits":30.0,"usageKinds":[{"kind":"image","credits":30.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T09:00:00.000Z"}],"totalCredits":150.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
 
     private fun defaultCreditUsageMembersJson(): String =
         """{"period":{"start":"2026-12-01T00:00:00.000Z","end":"2026-12-31T23:59:59.000Z"},"members":[{"userId":"user-1","email":"alex@okou.ai","inputTokens":30000,"outputTokens":15000,"cacheReadInputTokens":10000,"cacheCreationInputTokens":2000,"creditsCharged":240.0,"breakdown":[{"kind":"model","credits":240.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":240.0,"usageKinds":[{"kind":"model","credits":240.0}]}]}]},{"userId":"user-2","email":"sam@okou.ai","inputTokens":10000,"outputTokens":5000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"creditsCharged":80.0,"breakdown":[{"kind":"connector","credits":80.0,"providers":[{"provider":"slack","credits":80.0,"usageKinds":[{"kind":"connector","credits":80.0}]}]}]}]}"""
@@ -362,6 +350,9 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         errorResponse("UNAVAILABLE", "Unavailable", status)
 
     companion object {
+        private const val accountDate = "2026-11-13T00:00:00.000Z"
+        private const val teamBilling =
+            """{"orgId":"org-fixture","planKey":null,"tier":"team","status":"active","canBuyConcurrency":false,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":false,"showUsagePack":false,"autoRechargeAllowed":false,"restrictedBuiltInModels":true,"workflowWebhookAutomationAllowed":false,"credits":2400,"onboardingPaymentPending":false,"subscriptionStatus":null,"currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":false,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}],"creditGrants":[],"proPlanConcurrencyLimit":3,"concurrencyLimit":1,"concurrencySubscriptions":[]}"""
         const val primaryAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         const val alternateAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         const val claudeAccount = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"

@@ -90,14 +90,14 @@ export const nodeAccessVersion$ = command(
 );
 
 export const nodeMemberVersions$ = command(
-  async ({ get }, hostId: string, signal: AbortSignal) => {
+  async ({ get }, connectionId: string, signal: AbortSignal) => {
     const rows = await get(db$)
       .select(fields)
       .from(versions)
       .innerJoin(shares, eq(shares.connectionId, versions.connectionId))
       .where(
         and(
-          eq(versions.connectionId, hostId),
+          eq(versions.connectionId, connectionId),
           or(
             eq(shares.organization, true),
             sql`${versions.userId} = ANY(${shares.members})`,

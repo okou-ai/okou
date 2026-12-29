@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
@@ -431,9 +431,7 @@ export const processEmailChannelMessage$ = command(
           signal,
         ),
       );
-      requestIO().join(
-        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
-      );
+      requestIO().join(set(wakeThreadInput$, route.chatThreadId, signal));
     }
   },
 );

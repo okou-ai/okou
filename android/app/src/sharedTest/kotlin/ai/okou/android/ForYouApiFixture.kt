@@ -7,6 +7,8 @@ import okhttp3.mockwebserver.MockResponse
 
 internal const val FIRST_SUGGESTION = "a1111111-1111-4111-8111-111111111111"
 internal const val NEXT_SUGGESTION = "a2222222-2222-4222-8222-222222222222"
+internal val FULL_SUGGESTION_PAGE =
+    listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) + List(3) { "a6666666-6666-4666-8666-66666666666$it" }
 internal const val EXPIRING_CREDITS = "a4444444-4444-4444-8444-444444444444"
 internal const val PAUSED_AUTOMATION = "a3333333-3333-4333-8333-333333333333"
 internal const val FIRST_SUGGESTION_TITLE = "Turn interview feedback into next steps"
@@ -18,7 +20,7 @@ internal class ForYouApiFixture : Closeable {
     val service = checkNotNull(composer.workspace.forYou)
     private val acknowledged = ConcurrentHashMap.newKeySet<String>()
     private val handled = ConcurrentHashMap.newKeySet<String>()
-    private val ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)
+    @Volatile var ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)
     val reads = CopyOnWriteArrayList<String>()
     val dismissals = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
@@ -85,9 +87,10 @@ internal class ForYouApiFixture : Closeable {
                                             presetSource,
                                             revisedDirectionQuote,
                                         )
-                                    NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
+                                    in FULL_SUGGESTION_PAGE ->
+                                        suggestion(id, nextSuggestionTitle, null)
                                     EXPIRING_CREDITS -> creditReminder(checkNotNull(days))
-                                    else -> automation()
+                                    else -> automation(id)
                                 }
                             }
                         """{"items":[${cards.joinToString(",")}]}""".toJsonResponse()
@@ -215,10 +218,10 @@ private fun creditReminder(days: Int): String =
     """
         .trimIndent()
 
-private fun automation(): String =
+private fun automation(id: String): String =
     """
     {
-      "id":"$PAUSED_AUTOMATION","type":"event","sourceType":"platform-event","priority":0,
+      "id":"$id","type":"event","sourceType":"platform-event","priority":0,
       "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":null,"state":{"status":"active"},
       "content":{"eventType":"automation-disabled","automationId":"$PAUSED_AUTOMATION",
       "workflowId":"$CHAT_PROJECT","workspaceId":"org-a","automationName":"Interview summary",

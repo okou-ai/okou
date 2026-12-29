@@ -12,8 +12,7 @@ use runner_lifecycle::lifecycle::RunnerMode;
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
 use runner_provider::{
-    ExecutionJob, JobCandidate, JobProvider, LocalJobSource, RunCancellationRegistration,
-    RunCancellationRegistry,
+    ExecutionJob, JobCandidate, JobProvider, LocalJobSource, RunControlRegistry, RunRegistration,
 };
 use runner_types::ids::RunId;
 use runner_types::types::ExecutionContext;
@@ -29,7 +28,7 @@ pub struct AcceptanceResources<'a> {
     pub idle_pool: &'a SharedIdlePool,
     pub status: &'a Arc<StatusTracker>,
     pub mode_rx: &'a watch::Receiver<RunnerMode>,
-    pub cancel_tokens: &'a RunCancellationRegistry,
+    pub run_registry: &'a RunControlRegistry,
     pub provider: &'a dyn JobProvider,
     pub budget: &'a Arc<ResourceBudget>,
     pub idle_destroy_tracker: &'a IdleDestroyTracker,
@@ -53,7 +52,7 @@ pub enum SandboxAcceptedResource {
 pub struct AcceptedJob {
     pub job: ExecutionJob,
     pub resource: AcceptedResource,
-    pub cancellation: RunCancellationRegistration,
+    pub cancellation: RunRegistration,
     pub accepted_at: Instant,
     pub blank_pool_selection: Option<BlankPoolSelection>,
 }
@@ -101,7 +100,7 @@ pub(crate) async fn accept_supplied(
     }
     let run_id = context.run_id;
     // Live Run ownership outlasts the short HTTP deduplication window.
-    if ctx.cancel_tokens.handle(run_id).await.is_some() {
+    if ctx.run_registry.handle(run_id).await.is_some() {
         return SuppliedAcceptance::Unknown;
     }
     let handoff = supplied_handoff_source(&context, request.profile_name, ctx.active_runs).map(
@@ -131,7 +130,7 @@ pub(crate) async fn accept_supplied(
         };
         resource
     };
-    let cancellation = match ctx.cancel_tokens.register(run_id).await {
+    let cancellation = match ctx.run_registry.register(run_id).await {
         Ok(registration) => registration,
         Err(_) => {
             rollback_untracked_resource(resource, ctx).await;
@@ -185,7 +184,7 @@ pub async fn accept_and_claim(
     else {
         return LocalAcceptanceOutcome::Deferred;
     };
-    let cancellation = match ctx.cancel_tokens.register(run_id).await {
+    let cancellation = match ctx.run_registry.register(run_id).await {
         Ok(registration) => registration,
         Err(_) => {
             rollback_untracked_resource(resource, ctx).await;

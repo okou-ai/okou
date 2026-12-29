@@ -133,7 +133,7 @@ final class DesktopModel: ObservableObject {
     return "localHost.\(identity.userId).\(org)"
   }
   var localConnectionId: String? {
-    runtime.hostId ?? localConnectionKey.flatMap { preferences.string($0) }
+    runtime.connectionId ?? localConnectionKey.flatMap { preferences.string($0) }
   }
   var chatComputer: DesktopChat.Computer {
     DesktopChat.Computer(
@@ -253,7 +253,9 @@ final class DesktopModel: ObservableObject {
         let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
-        if let id = state.hostId, let key = self.localConnectionKey, self.preferences.string(key) != id {
+        if let id = state.connectionId, let key = self.localConnectionKey,
+          self.preferences.string(key) != id
+        {
           try? self.preferences.set(key, .string(id))
         }
         self.runtime = state
@@ -484,7 +486,7 @@ final class DesktopModel: ObservableObject {
       },
       currentHost: { [weak self] in
         guard let self, self.ready, self.runtime.status == "online" else { return nil }
-        return self.runtime.hostId
+        return self.runtime.connectionId
       },
       open: { NSWorkspace.shared.open($0) })
   }
@@ -602,12 +604,32 @@ final class DesktopModel: ObservableObject {
   func chooseWorkspace(_ id: String) {
     perform { try await self.activateWorkspace(id) }
   }
-  private func activateWorkspace(_ id: String) async throws {
+  func switchChatWorkspace(to id: String, owner: DesktopSessionIdentity) {
+    perform {
+      // The embedded session can see a newly joined workspace before the native SDK does.
+      if !self.isMember(of: id) { try await self.clerkSession.refresh() }
+      guard self.chatIdentity == owner, self.clerkSession.snapshot.identity == owner,
+        self.isMember(of: id)
+      else { throw DesktopFailure("workspace_unavailable", "This workspace is no longer available.") }
+      self.chat.stop()
+      self.computers.reset()
+      try await self.activateWorkspace(id, from: owner)
+    }
+  }
+  private func isMember(of id: String) -> Bool {
+    (Clerk.shared.user?.organizationMemberships ?? []).contains { $0.organization.id == id }
+  }
+  private func activateWorkspace(_ id: String, from owner: DesktopSessionIdentity? = nil) async throws {
     guard let session = Clerk.shared.session?.id else {
       throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
     }
-    sessionCoordinator.setOnlineIntent(true)
+    // A direct switch must not bring a manually disconnected Mac back online.
+    if owner == nil { sessionCoordinator.setOnlineIntent(true) }
     try await sessionCoordinator.transition {
+      if let owner {
+        guard self.clerkSession.snapshot.identity == owner, self.isMember(of: id)
+        else { throw CancellationError() }
+      }
       try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
     }
     showWorkspaces = false

@@ -348,7 +348,7 @@ async fn home_cache_change_while_draining_is_preserved_after_resume() {
 
     let run_id = RunId::new_v4();
     push_job(&env, run_id, "vm0/default", Some(minimal_context(run_id)));
-    let _token = wait_cancel_token(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let _token = wait_cancel_token(&env.run_registry, run_id, Duration::from_secs(5)).await;
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
         .await

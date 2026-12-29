@@ -238,7 +238,7 @@ async fn cooperative_cancellation_parks_and_successor_reuses_sandbox() {
         mock_run_config_with_overrides(test_profiles(), 5, 8192, 4, Arc::clone(&overrides));
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let run_handle = tokio::spawn(run(config));
     let reuse_key = "sess-cooperative-cancel";
 
@@ -254,7 +254,7 @@ async fn cooperative_cancellation_parks_and_successor_reuses_sandbox() {
         .await
         .expect("source run should enter process wait");
     let cancel_handle =
-        wait_cancel_handle(&cancel_tokens, cancelled_run_id, Duration::from_secs(5)).await;
+        wait_cancel_handle(&run_registry, cancelled_run_id, Duration::from_secs(5)).await;
     cancel_handle.request_cooperative_user_cancellation().await;
     assert!(
         overrides
@@ -316,7 +316,7 @@ async fn hard_cancelled_job_not_parked() {
         mock_run_config_with_overrides(test_profiles(), 4, 8192, 4, Arc::clone(&overrides));
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let run_handle = tokio::spawn(run(config));
 
     let run_id = RunId::new_v4();
@@ -331,7 +331,7 @@ async fn hard_cancelled_job_not_parked() {
         .wait_entered(1, Duration::from_secs(5))
         .await
         .expect("wait_process should enter before cancellation");
-    let cancel_handle = wait_cancel_handle(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancel_handle = wait_cancel_handle(&run_registry, run_id, Duration::from_secs(5)).await;
     cancel_handle.request_hard_cancellation().await;
 
     let c = env
@@ -369,7 +369,7 @@ async fn create_failure_completes_and_cleans_run_state() {
     let (config, env) = mock_run_config_with_overrides(test_profiles(), 8, 16384, 4, overrides);
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let status_path = env._temp_dir.path().join("status.json");
     let run_handle = tokio::spawn(run(config));
 
@@ -386,7 +386,7 @@ async fn create_failure_completes_and_cleans_run_state() {
     assert!(error.contains("create failed"), "got: {error}");
 
     wait_budget_count(&budget, 0, Duration::from_secs(2)).await;
-    wait_cancel_token_removed(&cancel_tokens, run_id, Duration::from_secs(2)).await;
+    wait_cancel_token_removed(&run_registry, run_id, Duration::from_secs(2)).await;
     assert_eq!(idle_pool.lock().await.len(), 0);
     let (_idle_reuse_keys, active_runs) =
         status_idle_reuse_keys_and_active_runs(&status_path).await;

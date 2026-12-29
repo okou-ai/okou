@@ -685,6 +685,7 @@ data class RecoverySubscriptionsSubscriptionsItem(
     val `id`: String,
     val `modelProviderId`: String? = null,
     val `isActive`: Boolean? = null,
+    val `hideAccountIdentity`: Boolean? = null,
     val `type`: RecoverySubscriptionsSubscriptionsItemType,
     val `framework`: RecoverySubscriptionsSubscriptionsItemFramework,
     val `createdAt`: String,

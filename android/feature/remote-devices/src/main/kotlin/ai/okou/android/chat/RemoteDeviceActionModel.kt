@@ -5,6 +5,7 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import java.util.concurrent.atomic.AtomicLong
@@ -199,10 +200,13 @@ class RemoteDeviceActionModel(
             canRead = ::hasVisibleRequest,
             onStart = { mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) } },
             read = {
+                // Re-entry also needs a fresh directory, even if this request is cancelled.
+                invalidatedThrough = directoryEpoch.get()
                 activeDirectoryReadEpoch = directoryEpoch.incrementAndGet()
                 remoteDevices.remoteDeviceDirectory()
             },
-            onSuccess = { publishDirectory(it) },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+            onSuccess = { publishDirectory(checkNotNull(activeDirectoryReadEpoch), it) },
             // A superseded 403 cannot discard changes queued after a newer grant.
             isAccessDenied = { error ->
                 error.isAuthorizationLostFailure() &&
@@ -210,7 +214,7 @@ class RemoteDeviceActionModel(
             },
             onFailure = { error, denied ->
                 if (error !is ApiFailure) throw error
-                publishDirectory(null, clearCached = denied)
+                failDirectoryRead(denied)
                 reportSessionFailure(error)
             },
             onFinish = ::finishDirectoryRead,
@@ -342,38 +346,46 @@ class RemoteDeviceActionModel(
         }
     }
 
-    private fun publishDirectory(
-        directory: RemoteDeviceDirectorySnapshot?,
-        clearCached: Boolean = false,
-    ) {
-        val epoch = checkNotNull(activeDirectoryReadEpoch)
+    private fun publishDirectory(epoch: Long, directory: RemoteDeviceDirectorySnapshot): Snapshot {
         val now = clock.now()
-        mutable.update { snapshot ->
-            if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
+        return mutable.updateAndGet { snapshot ->
+            if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
             snapshot.copy(
-                devices =
-                    when {
-                        clearCached -> emptyMap()
-                        directory != null -> directory.devices.associateBy { it.id }
-                        else -> snapshot.devices
-                    },
-                // Keep grants disabled across an in-flight invalidation and its follow-up.
+                devices = directory.devices.associateBy { it.id },
+                // An older read can reconcile a grant without clearing a later change or failure.
                 directoryStatus =
-                    if (directory == null) DirectoryStatus.Failed else DirectoryStatus.Loading,
+                    when {
+                        directoryRead.running -> DirectoryStatus.Loading
+                        epoch <= invalidatedThrough -> snapshot.directoryStatus
+                        else -> DirectoryStatus.Ready
+                    },
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
                 lastPublishedEpoch = epoch,
             )
         }
     }
 
+    private fun failDirectoryRead(denied: Boolean) {
+        val epoch = checkNotNull(activeDirectoryReadEpoch)
+        val now = clock.now()
+        mutable.update { snapshot ->
+            if (snapshot.lastPublishedEpoch > invalidatedThrough) return@update snapshot
+            snapshot.copy(
+                devices = if (denied) emptyMap() else snapshot.devices,
+                directoryStatus = DirectoryStatus.Failed,
+                evaluatedAt = maxOf(snapshot.evaluatedAt, now),
+                lastPublishedEpoch = maxOf(snapshot.lastPublishedEpoch, epoch),
+            )
+        }
+    }
+
     private fun finishDirectoryRead() {
-        val epoch = activeDirectoryReadEpoch
         activeDirectoryReadEpoch = null
         val visible = scope.isActive && hasVisibleRequest()
         mutable.update { snapshot ->
             if (snapshot.directoryStatus != DirectoryStatus.Loading) return@update snapshot
             // Cancellation also finishes the burst. Only a published result can enable grants.
-            val ready = visible && epoch != null && snapshot.lastPublishedEpoch >= epoch
+            val ready = visible && snapshot.lastPublishedEpoch > invalidatedThrough
             snapshot.copy(
                 directoryStatus = if (ready) DirectoryStatus.Ready else DirectoryStatus.Initial,
             )
@@ -387,12 +399,10 @@ class RemoteDeviceActionModel(
         val fetched =
             try {
                 readWithBoundedRetry({ scope.isActive }) {
-                        // A retry starts after any background refresh issued during backoff.
-                        epoch = directoryEpoch.incrementAndGet()
-                        remoteDevices.remoteDeviceDirectory()
-                    }
-                    .devices
-                    .associateBy { it.id }
+                    // A retry starts after any background refresh issued during backoff.
+                    epoch = directoryEpoch.incrementAndGet()
+                    remoteDevices.remoteDeviceDirectory()
+                }
             } catch (failure: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 val clearCached = failure.isAuthorizationLostFailure()
@@ -431,25 +441,11 @@ class RemoteDeviceActionModel(
                 return if (supersededReady) updated.devices else null
             }
         currentCoroutineContext().ensureActive()
-        val now = clock.now()
-        val updated = mutable.updateAndGet { snapshot ->
-            if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
-            val loading =
-                directoryRead.running && snapshot.directoryStatus == DirectoryStatus.Loading
-            snapshot.copy(
-                devices = fetched,
-                // An older read can reconcile this write but cannot authorize another one.
-                directoryStatus =
-                    when {
-                        loading -> DirectoryStatus.Loading
-                        epoch <= invalidatedThrough -> DirectoryStatus.Initial
-                        else -> DirectoryStatus.Ready
-                    },
-                evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                lastPublishedEpoch = epoch,
-            )
+        val updated = publishDirectory(epoch, fetched)
+        if (updated.lastPublishedEpoch == epoch) {
+            syncHostPresence(refresh = true)
+            return updated.devices
         }
-        if (updated.lastPublishedEpoch == epoch) syncHostPresence(refresh = true)
         return updated.devices.takeIf { updated.directoryStatus != DirectoryStatus.Failed }
     }
 
@@ -506,6 +502,8 @@ class RemoteDeviceActionModel(
                         request.takeIf { it.batch != null },
                         ::requireCurrent,
                     )
+                    // A directory read started before this write cannot confirm its result.
+                    invalidatedThrough = directoryEpoch.get()
                     onDirectoryChanged()
                     val freshDevices = refreshDirectoryNow()
                     if (freshDevices != null && hasActiveGrant(request, freshDevices)) {

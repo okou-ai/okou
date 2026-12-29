@@ -6,19 +6,26 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
+import androidx.core.view.allViews
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
+    private val pauseEvent = "a5555555-5555-4555-8555-555555555555"
+
     @Test
     fun aSecondPresetTapCannotMoveProgressFromSendToDraft() {
         val request = LatchGate()
@@ -45,11 +52,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
 
     @Test
     fun aLateEnableTapCannotTakeOverDismissProgressOrItsFailure() {
-        openFeed()
-        handleLater()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        handleLater()
-        awaitText(str(ForYouR.string.for_you_automation_paused))
+        val scheduleRequests = openPausedAutomation()
         val request = LatchGate()
         feed.failDismiss = true
         feed.beforeDismiss = { request.hold() }
@@ -64,7 +67,137 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(str(ForYouR.string.for_you_action_failed))
         dismiss.assertIsEnabled().assert(politeLiveRegion.not())
         enable.assertIsEnabled()
-        assertEquals(listOf(PAUSED_AUTOMATION), feed.dismissals)
+        assertEquals(listOf(pauseEvent), feed.dismissals)
+        assertTrue(scheduleRequests.isEmpty())
+    }
+
+    @Test
+    fun failedEnableKeepsThePauseActionableWithoutDismissingIt() {
+        val scheduleRequests = openPausedAutomation(failEnable = true)
+        val enable = text(str(ForYouR.string.for_you_enable))
+        enable.scrollAndClick()
+        awaitText(str(ForYouR.string.for_you_action_failed))
+        tag("for_you_card_title").assertTextContains(str(ForYouR.string.for_you_automation_paused))
+        assertHaptic(HapticFeedbackConstants.REJECT)
+        assertTrue(feed.dismissals.isEmpty())
+        enable.assertIsEnabled()
+        text(str(ForYouR.string.for_you_dismiss)).assertIsEnabled().scrollAndClick()
+        awaitText(str(ForYouR.string.for_you_empty))
+        assertEquals(listOf("read", "enable"), scheduleRequests)
+        assertEquals(listOf(pauseEvent), feed.dismissals)
+    }
+
+    @Test
+    fun enableConfirmationSurvivesRemovalBeforeTheNextFrame() {
+        val scheduleRequests = openPausedAutomation()
+        val request = LatchGate()
+        feed.beforeDismiss = { request.hold() }
+        feed.failDismiss = true
+        val enable = text(str(ForYouR.string.for_you_enable)).performScrollTo().clickAction()
+        val model = onIdle { forYouModel() }
+        compose.runWithManualClock {
+            releaseLatches(request.release) {
+                onIdle { assertTrue(enable()) }
+                waitUntilMainIdle { request.started.count == 0L }
+                // The feed can report removal before the dismissal response reaches the app.
+                feed.empty = true
+                reloadFeed()
+            }
+            waitUntilMainIdle { model.state.value.cardIds?.isEmpty() == true }
+        }
+        awaitText(str(ForYouR.string.for_you_empty))
+        awaitText(str(ForYouR.string.for_you_automation_enabled))
+        assertHaptic(HapticFeedbackConstants.CONFIRM)
+        assertEquals(listOf("read", "enable"), scheduleRequests)
+        assertEquals(listOf(pauseEvent), feed.dismissals)
+    }
+
+    @Test
+    fun confirmedEnableSurvivesRefreshAndOnlyDismissalIsRetried() {
+        val scheduleRequests = openPausedAutomation()
+        feed.failDismiss = true
+        val enable = text(str(ForYouR.string.for_you_enable))
+        val dismiss = text(str(ForYouR.string.for_you_dismiss))
+        val oldEnable = enable.performScrollTo().clickAction()
+        val model = onIdle { forYouModel() }
+        compose.runWithManualClock {
+            onIdle { assertTrue(oldEnable()) }
+            waitUntilMainIdle { feed.dismissals.isNotEmpty() && !model.state.value.busy }
+            // Deliver the retained action before the next frame removes Enable.
+            onIdle {
+                assertTrue(oldEnable())
+                assertFalse(model.state.value.busy)
+            }
+        }
+        val confirmation = str(ForYouR.string.for_you_automation_enabled)
+        awaitCardTitle(confirmation)
+        awaitText(str(ForYouR.string.for_you_automation_dismiss_failed))
+        assertHaptic(HapticFeedbackConstants.CONFIRM)
+        assertNoSnackbar()
+        enable.assertDoesNotExist()
+        dismiss.assertIsEnabled()
+        assertEquals(listOf("read", "enable"), scheduleRequests)
+        assertEquals(listOf(pauseEvent), feed.dismissals)
+
+        // Five higher-priority suggestions can temporarily push the reminder off the page.
+        feed.ids = FULL_SUGGESTION_PAGE
+        reloadFeed()
+        awaitCardTitle(FIRST_SUGGESTION_TITLE)
+
+        // The original reminder returns alongside a new pause of the same schedule.
+        feed.ids = listOf(pauseEvent, PAUSED_AUTOMATION)
+        reloadFeed()
+        awaitCardTitle(confirmation)
+        tag("for_you_card_title").assertTextContains(confirmation)
+        text("Interview summary").assertIsDisplayed()
+        enable.assertDoesNotExist()
+        assertNoSnackbar()
+
+        dismiss.assertIsEnabled().scrollAndClick()
+        awaitText(str(ForYouR.string.for_you_action_failed))
+        assertHaptic(HapticFeedbackConstants.REJECT)
+        tag("for_you_card_title").assertTextContains(confirmation)
+        enable.assertDoesNotExist()
+        feed.failDismiss = false
+        dismiss.assertIsEnabled().scrollAndClick()
+        awaitCardTitle(str(ForYouR.string.for_you_automation_paused))
+        enable.assertIsEnabled()
+        assertEquals(listOf("read", "enable"), scheduleRequests)
+        assertEquals(List(3) { pauseEvent }, feed.dismissals)
+    }
+
+    private fun assertHaptic(expected: Int) = onIdle {
+        // Compose sends feedback through the host view selected for this window.
+        val outcomes =
+            compose.activity.window.decorView.allViews
+                .map { shadowOf(it).lastHapticFeedbackPerformed() }
+                .filter {
+                    it == HapticFeedbackConstants.CONFIRM || it == HapticFeedbackConstants.REJECT
+                }
+                .toList()
+        assertEquals(listOf(expected), outcomes)
+    }
+
+    private fun openPausedAutomation(failEnable: Boolean = false): List<String> {
+        feed.ids = listOf(pauseEvent)
+        val chats = feed.composer.chats
+        val workflow = WorkflowApiFixture(chats)
+        val requests = CopyOnWriteArrayList<String>()
+        val path = "/api/workflow-automations/$PAUSED_AUTOMATION"
+        chats.interceptCommandPath(path, "GET") {
+            requests += "read"
+            workflow.schedule(PAUSED_AUTOMATION).toJsonResponse()
+        }
+        chats.interceptCommandPath("$path/enable", "POST") {
+            requests += "enable"
+            if (failEnable) MockResponse().setResponseCode(503)
+            else {
+                workflow.active.set(true)
+                workflow.schedule(PAUSED_AUTOMATION).toJsonResponse()
+            }
+        }
+        openFeed(str(ForYouR.string.for_you_automation_paused))
+        return requests
     }
 
     @Test

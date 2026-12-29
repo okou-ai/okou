@@ -80,6 +80,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WorkspacePanelToggle]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show the right panel button and guide on Home, project and chat pages. Keep only Share in side chat headers.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
     description: "Show recently opened chats below the chat list.",

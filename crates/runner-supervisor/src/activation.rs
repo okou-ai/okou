@@ -15,7 +15,7 @@ use runner_lifecycle::active_runs::ActiveRunGuard;
 use runner_lifecycle::idle_pool::{DestroyOutcome, IdlePoolSnapshot, ReusableIdleSandbox};
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::{StatusPersistenceError, StatusTracker};
-use runner_provider::{ExecutionJob, JobProvider, RunCancellationRegistration};
+use runner_provider::{ExecutionJob, JobProvider, RunRegistration};
 use runner_types::ids::RunId;
 use runner_types::types::{ExecutionContext, SandboxReuseResult};
 use sandbox::{DeviceRateLimits, SandboxId};
@@ -44,7 +44,7 @@ pub struct JobActivationSetup {
     pub required_home_source_run_id: Option<RunId>,
     pub job: ExecutionJob,
     pub rootfs_hash: String,
-    pub cancellation: RunCancellationRegistration,
+    pub cancellation: RunRegistration,
     pub profile_name: String,
     pub vcpu: u32,
     pub memory_mb: u32,
@@ -241,7 +241,7 @@ impl Drop for JobActivationGuard {
 
 /// Completion result retains cancellation registration for the caller's existing lifecycle.
 pub struct JobActivationRecovery {
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     telemetry: Option<JobTelemetry>,
 }
 
@@ -253,7 +253,7 @@ impl JobActivationRecovery {
         }
     }
 
-    pub async fn into_cancellation(self) -> RunCancellationRegistration {
+    pub async fn into_cancellation(self) -> RunRegistration {
         if let Some(telemetry) = self.telemetry {
             telemetry.flush().await;
         }

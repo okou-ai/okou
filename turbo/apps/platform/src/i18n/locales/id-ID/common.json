@@ -70,6 +70,12 @@
     "total": "Total token"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Semua artefak",
+      "gitChanges": "Perubahan Git",
+      "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
+      "title": "Buka di panel kanan"
+    },
     "pwaNavigation": {
       "back": "Kembali",
       "backToChats": "Kembali ke obrolan",
@@ -1605,7 +1611,7 @@
       },
       "back": "Semua kemampuan",
       "build": {
-        "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
+        "description": "Tulis kode bersama Okou dalam folder di komputer Anda. Edit file lokal, jalankan perintah terminal, dan kirim perubahan tanpa meninggalkan ruang kerja Anda.",
         "title": "Kembangkan"
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",
@@ -2629,6 +2635,7 @@
     },
     "taskChips": {
       "colorPlay": "Permainan Warna",
+      "imageModel": "Model gambar",
       "inMotion": "Dalam Gerak",
       "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
@@ -2640,7 +2647,9 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "shortPresentation": "Slide",
       "signatureStyles": "Gaya Pilihan",
+      "switchTask": "Ganti tugas",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",
@@ -2649,6 +2658,7 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "taskSettings": "Pengaturan {{task}}",
       "visualization": {
         "allCharts": "Semua grafik",
         "back": "Kembali ke opsi grafik",
@@ -4412,6 +4422,7 @@
       "backToWorkflows": "Kembali ke alur kerja",
       "disabledAt": "Dijeda pada {{time}}",
       "enable": "Aktifkan",
+      "enabledTitle": "Otomatisasi diaktifkan",
       "loadFailed": "Tidak dapat memuat otomatisasi ini",
       "loadingAutomation": "Memuat otomatisasi",
       "otherWorkspace": "Otomatisasi ini berada di {{workspace}}. Ganti ruang kerja untuk melihatnya.",
@@ -4429,12 +4440,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Mengerti",
-      "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
       "expiresAt": "Waktu kedaluwarsa",
       "expiringCredits": "Kredit yang akan kedaluwarsa",
       "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",
       "week": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari"
     },
+    "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
     "retry": "Coba lagi"
   },
   "friendReferrals": {
@@ -4985,8 +4996,8 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
-        "developerCopy": "Hubungkan langganan Anda untuk menjalankan tugas dengan paket yang ada. Anda juga bisa melakukannya nanti.",
-        "developerTitle": "Agen pemrograman apa yang Anda gunakan?",
+        "credits": "Kredit Okou",
+        "creditsCopy": "Tidak perlu berlangganan.",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",
         "title": "Bagaimana Anda ingin memulai dengan Okou?",
@@ -6271,6 +6282,8 @@
         "disconnectDescription": "Akun ini akan dihapus dari Okou. Langganan Anda dengan penyedia layanan tidak akan dibatalkan.",
         "disconnecting": "Memutuskan…",
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
+        "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
+        "globalReset": "Reset global",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "noAccounts": "Belum ada akun terhubung.",
@@ -6286,6 +6299,7 @@
           "week": "Minggu",
           "weekShort": "M"
         },
+        "usageUpdatesOnUse": "Data penggunaan diperbarui saat Anda menggunakan akun ini.",
         "useAccount": "Gunakan"
       },
       "picker": {
@@ -6851,7 +6865,6 @@
     "accessHint": "Pilih berapa lama Okou dapat menggunakan Mac ini.",
     "accessibility": "Aksesibilitas",
     "accessibilityHint": "Izinkan Okou mengeklik, mengetik, dan menggulir.",
-    "account": "Akun",
     "addProfile": "Tambahkan profil",
     "antigravity": "Antigravity",
     "awakeHint": "Cegah layar tertidur saat Okou berjalan.",

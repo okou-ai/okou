@@ -57,7 +57,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     let busy = client(&socket, identity, run_id, &body).await;
     assert_eq!(busy.0, 429);
     assert_eq!(busy.2["disposition"], "busy");
-    assert!(env.cancel_tokens.handle(run_id).await.is_none());
+    assert!(env.run_registry.handle(run_id).await.is_none());
 
     // Ambiguous local producers cannot bypass the cross-process lock probe,
     // even when one matches the preferred disk generation.
@@ -104,7 +104,7 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
                 .exit_code,
             0
         );
-        wait_cancel_token_removed(&env.cancel_tokens, other_id, WAIT).await;
+        wait_cancel_token_removed(&env.run_registry, other_id, WAIT).await;
         drop(other_publication);
     }
 
@@ -391,7 +391,7 @@ async fn assert_fallback(available: Available) {
     }
     let transfer_guard = if matches!(available, Available::BlankAndHomeLateRetained) {
         Some(
-            env.cancel_tokens
+            env.run_registry
                 .handle(run_id)
                 .await
                 .unwrap()
@@ -509,7 +509,7 @@ async fn assert_fallback(available: Available) {
     drop(producer);
     peer.shutdown().await;
     shutdown(&env, runner).await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, WAIT).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, WAIT).await;
     wait_budget_count(&budget, 0, WAIT).await;
 }
 

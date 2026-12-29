@@ -326,7 +326,7 @@ export const computerUseSessionHostsContract = c.router({
     summary:
       "Enroll a node host using Clerk OAuth and issue a per-host credential",
   },
-  // Installed device clients use the same operations with path-bound host IDs.
+  // Installed device clients pass the connection ID in the :hostId path segment.
   register: {
     ...deviceNodeContract.register,
     path: "/api/computer-use/hosts/register",

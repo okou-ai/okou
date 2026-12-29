@@ -31,6 +31,7 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
     protected fun withCustomModel(
         vararg connectors: FixtureCustomConnector,
         configure: (ConnectorApiFixture) -> Unit = {},
+        loadBrowse: Boolean = true,
         clock: TimeSource = TimeSource.Monotonic,
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
@@ -45,7 +46,7 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
             realtimeInvalidations = realtimeInvalidations,
             onAccountChanged = onAccountChanged,
         ) { fixture, model ->
-            model.setOpen(true)
+            model.setOpen(true, loadBrowse = loadBrowse, loadCustom = true)
             model.await { it.connected.data != null && it.customConnectors.data != null }
             exercise(fixture, model)
         }
@@ -901,6 +902,17 @@ internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
 }
 
 internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture() {
+    // The token hook is shared. Keep discovery and account inspections from taking the save's gate.
+    private fun withIsolatedEditorModel(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) =
+        withCustomModel(
+            oauthHttpConnector(),
+            configure = ConnectorApiFixture::clearAccounts,
+            loadBrowse = false,
+            exercise = exercise,
+        )
+
     private suspend fun ConnectorApiFixture.whileAwaitingCredentials(
         submit: () -> Boolean,
         refresh: suspend () -> Unit,
@@ -1145,7 +1157,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun directoryRouteChangeBeforeRenameDispatchRequiresOAuthReview() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
+        withIsolatedEditorModel { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             session.displayName.setTextAndPlaceCursorAtEnd("Billing")
@@ -1202,15 +1214,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun directoryRemovalRetiresOAuthConfirmationAndCancelsUnsentUpdates() =
-        withCustomModel(
-            oauthHttpConnector(),
-            configure = { fixture ->
-                // Unrelated account inspections can reach the credential gate before the save.
-                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
-            },
-        ) { fixture, model ->
+        withIsolatedEditorModel { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             val edited = "https://shared.example.com/v2"
@@ -1278,8 +1282,8 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun detailRouteChangeBeforeConfirmedOAuthDispatchKeepsDraftForRetry() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
-            model.setOpen(true, loadBrowse = false)
+        withIsolatedEditorModel { fixture, model ->
+            model.setOpen(true, loadBrowse = false, loadCustom = false)
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             val edited = "https://shared.example.com/v2"
@@ -1309,7 +1313,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun losingAccessBeforeDispatchKeepsTheEditorOpenAndBlocksRetry() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
+        withIsolatedEditorModel { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             session.displayName.setTextAndPlaceCursorAtEnd("Billing")
@@ -1420,7 +1424,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
     @Test
     fun unchangedRefreshAllowsDispatchAndMatchingReadbackWaitsForReceipt() =
-        withCustomModel(oauthHttpConnector()) { fixture, model ->
+        withIsolatedEditorModel { fixture, model ->
             val (target, initial) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
             val session = model.openEditSession(CUSTOM_HTTP_ID)
             val edited = "https://shared.example.com/v2"

@@ -20,7 +20,7 @@ export function desktop(
       return Promise.resolve(true);
     }),
     failed: vi.fn<() => void>(),
-    manageAccount: vi.fn<() => void>(),
+    manageAccount: vi.fn<NonNullable<Window["okouDesktop"]>["manageAccount"]>(),
     onWindowVisibilityChange: (listener) => {
       visibility.add(listener);
       listener(visible);

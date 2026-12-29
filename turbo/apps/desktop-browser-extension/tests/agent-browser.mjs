@@ -679,9 +679,11 @@ test(
         await page.bringToFront();
         await page.getByLabel("City").fill("User draft");
         await draft.bringToFront();
+        // Chrome commits the user's edit when their real input loses focus.
+        assert.equal(await page.title(), "User draft");
         await assert.rejects(cli("click", ref("Save")));
         assert.equal(await page.getByLabel("City").inputValue(), "User draft");
-        assert.equal(await page.title(), "Paris");
+        assert.equal(await page.title(), "User draft");
       },
     );
     await t.test(
@@ -710,6 +712,99 @@ test(
       },
     );
 
+    await t.test(
+      "fill an autofocused form, check once, then submit the same values once",
+      async () => {
+        await page.route("https://shop.test/create", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<form>
+              <label>Name<input name="title" autofocus></label>
+              <label>Description<textarea name="description"></textarea></label>
+              <button type="button" role="switch" aria-checked="false">Visible</button>
+              <button>Create</button>
+            </form>
+            <script>
+              const form = document.forms[0], toggle = form.querySelector("[role=switch]");
+              form.elements.title.focus();
+              form.onpointerdown = e => document.title += e.isTrusted ? "press|" : "untrusted|";
+              toggle.onclick = () => toggle.ariaChecked = String(toggle.ariaChecked !== "true");
+              form.onsubmit = e => {
+                e.preventDefault();
+                document.title += [form.elements.title.value, form.elements.description.value, toggle.ariaChecked].join("|");
+              };
+            </script>`,
+          }),
+        );
+        const open = async () => {
+          await page.goto("https://shop.test/create");
+          snapshot = await cli("snapshot", "-i");
+        };
+        await open();
+        await cli("fill", ref("Name"), "Example");
+        await cli("fill", ref("Description"), "Notes");
+        snapshot = await cli("snapshot", "-i");
+        await cli("check", ref("Visible"));
+        await cli("check", ref("Visible"));
+        await cli("click", ref("Create"));
+        assert.equal(await page.title(), "press|press|Example|Notes|true");
+        assert.deepEqual(
+          await draft.evaluate(() => [
+            document.activeElement.value,
+            document.activeElement.selectionStart,
+            document.activeElement.selectionEnd,
+          ]),
+          ["Unsent", 2, 2],
+        );
+
+        await open();
+        await cli("fill", ref("Name"), "Original");
+        await cli("fill", ref("Description"), "Notes");
+        await page
+          .getByLabel("Name")
+          .evaluate((field) => (field.value = "Changed"));
+        await assert.rejects(
+          cli("check", ref("Visible")),
+          /Click blocked before dispatch/,
+        );
+        await assert.rejects(
+          cli("click", ref("Create")),
+          /Click blocked before dispatch/,
+        );
+        assert.equal(await page.title(), "");
+      },
+    );
+
+    await t.test(
+      "refuse an existing draft and do not follow a page's redirected insertion",
+      async () => {
+        await page.route("https://shop.test/redirect", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<label>From<input autofocus></label>
+              <label>To<textarea>Unsent</textarea></label>
+              <button onpointerdown="document.title += 'pressed'">Send</button>
+              <script>
+                const field = document.querySelector("input");
+                field.focus();
+                field.onbeforeinput = () => document.querySelector("textarea").focus();
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/redirect");
+        snapshot = await cli("snapshot", "-i");
+        await assert.rejects(cli("fill", ref("From"), "New"));
+        assert.equal(await page.getByLabel("From").inputValue(), "");
+        assert.equal(await page.getByLabel("To").inputValue(), "Unsent");
+        await assert.rejects(cli("fill", ref("To"), "Overwrite"));
+        await assert.rejects(
+          cli("click", ref("Send")),
+          /Click blocked before dispatch/,
+        );
+        assert.equal(await page.getByLabel("To").inputValue(), "Unsent");
+        assert.equal(await page.title(), "");
+      },
+    );
     await t.test(
       "report a blocked click before touching focus on an existing tab",
       async () => {

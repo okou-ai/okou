@@ -1,3 +1,4 @@
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
@@ -17,7 +18,6 @@ import {
   PanelSubtitle,
   PanelBack,
   PanelBody,
-  PanelClose,
   FullscreenPanel,
   useMediaQuery,
 } from "@okouai/ui";
@@ -394,12 +394,12 @@ function ArtifactSidebarHeader({
           )
         }
         close={
-          <PanelClose
+          <WorkspacePanelClose
+            image={kind === "image"}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;
             })}
-            data-testid="artifact-sidebar-close"
           />
         }
       >

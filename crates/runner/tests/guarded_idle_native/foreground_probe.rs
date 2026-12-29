@@ -9,7 +9,7 @@ use runner_lifecycle::{
 };
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, JobProvider,
-    RunCancellationRegistry,
+    RunControlRegistry,
     http::{HttpClient, HttpClientConfig},
 };
 use runner_supervisor::{
@@ -91,7 +91,7 @@ impl Probe {
                 lock_path: path.join("foreground-firewall.lock"),
             },
             CancellationToken::new(),
-            RunCancellationRegistry::new(),
+            RunControlRegistry::new(),
         );
         let profiles = BTreeMap::from([(
             fixture::PROFILE.into(),

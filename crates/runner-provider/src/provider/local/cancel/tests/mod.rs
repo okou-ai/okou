@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use super::*;
 
-fn empty_cancel_tokens() -> RunCancellationRegistry {
-    RunCancellationRegistry::new()
+fn empty_cancel_tokens() -> RunControlRegistry {
+    RunControlRegistry::new()
 }
 
-fn scanner(dir: &std::path::Path, tokens: RunCancellationRegistry) -> LocalCancelScanner {
+fn scanner(dir: &std::path::Path, tokens: RunControlRegistry) -> LocalCancelScanner {
     LocalCancelScanner::new(
         LocalQueue::new(dir.to_path_buf()),
         tokens,
@@ -14,10 +14,7 @@ fn scanner(dir: &std::path::Path, tokens: RunCancellationRegistry) -> LocalCance
     )
 }
 
-async fn insert_cancel_registration(
-    tokens: &RunCancellationRegistry,
-    run_id: RunId,
-) -> RunCancellationRegistration {
+async fn insert_cancel_registration(tokens: &RunControlRegistry, run_id: RunId) -> RunRegistration {
     tokens.register(run_id).await.unwrap()
 }
 

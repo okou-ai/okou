@@ -13,14 +13,11 @@ fn exposes_generated_webhook_route_constants() {
 fn exposes_generated_runner_route_constants() {
     let cancellation: RouteTemplate = routes::runners::runs::by_run_id::cancellation::GET;
     let heartbeat = routes::runners::heartbeat::HEARTBEAT;
-    let realtime_token = routes::runners::realtime::token::CREATE;
 
     assert_eq!(cancellation.method, Method::Get);
     assert_eq!(cancellation.path, "/api/runners/runs/:runId/cancellation");
     assert_eq!(heartbeat.method, Method::Post);
     assert_eq!(heartbeat.path, "/api/runners/heartbeat");
-    assert_eq!(realtime_token.method, Method::Post);
-    assert_eq!(realtime_token.path, "/api/runners/realtime/token");
 }
 
 #[test]

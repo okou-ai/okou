@@ -157,4 +157,16 @@ test("receive a reply and compose with an IME", async ({ page }) => {
   await test.step("Chat actions keep their geometry and theme colors", async () => {
     await checkChatIcons(page);
   });
+
+  await test.step("The reply avatar stays fully visible in a narrow chat pane", async () => {
+    const pane = page.locator("[data-scroll-container]");
+    const widthOutsidePane = await pane.evaluate((element) => {
+      return window.innerWidth - element.clientWidth;
+    });
+    // A 976px pane leaves only 38px on each side of the centered reply.
+    await page.setViewportSize({ width: widthOutsidePane + 976, height: 900 });
+    await expect(
+      pane.locator('[data-role="assistant"] [data-okou-avatar]').last(),
+    ).toBeInViewport({ ratio: 1 });
+  });
 });
