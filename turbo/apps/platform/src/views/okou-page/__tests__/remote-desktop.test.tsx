@@ -26,6 +26,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { FitAddon } from "ghostty-web";
 import {
@@ -427,6 +428,31 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+test("the remote input toggle shows the current mode and advertises the opposite action", async () => {
+  context.mocks.browser.secureContext();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const user = userEvent.setup();
+  const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveTextContent("In control");
+  await user.hover(input);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent(
+    "Stop control",
+  );
+  await user.unhover(input);
+  click(input);
+  expect(input).toHaveTextContent("View only");
+  await user.hover(input);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent(
+    "Take control",
+  );
+  click(input);
+  expect(input).toHaveTextContent("In control");
+});
+
 async function switchingDesktop(
   shared: boolean,
   renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
@@ -798,10 +824,9 @@ test("a Mac confirms the cover after restarting video and keeps it through a liv
   await expect(receive()).resolves.toStrictEqual(Buffer.of(9, 2));
   await catalog(3, 1, 1, false);
   await draw(3);
-  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  const input = screen.getByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "false");
+  expect(input).toHaveTextContent("View only");
   const resolution = screen.getByLabelText("Capture resolution");
   expect(resolution).toHaveTextContent("1440p");
   click(resolution);
@@ -1649,8 +1674,10 @@ test("switching away from the desktop shortcut releases control without discardi
   const notice = screen.getByText(
     "Anyone with access to this computer can see this desktop.",
   );
-  expect(screen.getByText("In control")).toBeVisible();
-  click(await findFastControl("button", "Desktop options"));
+  const options = await findFastControl("button", "Desktop options");
+  expect(input).toHaveTextContent("In control");
+  expect(options).toHaveTextContent("In control");
+  click(options);
   const remoteInput = await screen.findByText("Remote input");
   expect(remoteInput).toBeChecked();
   const stats = await findFastControl("menuitem", "Connection stats");
@@ -1658,7 +1685,8 @@ test("switching away from the desktop shortcut releases control without discardi
   click(stats);
   await expect(screen.findByText("Round trip")).resolves.toBeVisible();
   click(remoteInput);
-  expect(screen.getByText("View only")).toBeVisible();
+  expect(input).toHaveTextContent("View only");
+  expect(options).toHaveTextContent("View only");
   expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
@@ -1668,6 +1696,8 @@ test("switching away from the desktop shortcut releases control without discardi
   });
   click(await findFastControl("tab", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
+  expect(input).toHaveTextContent("View only");
+  expect(options).toHaveTextContent("View only");
 });
 
 test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
