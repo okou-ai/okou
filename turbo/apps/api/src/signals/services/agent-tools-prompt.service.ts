@@ -52,7 +52,7 @@ const googleToolsGuidance = [
   "For each service requiring these tools, verify its selected account with okou mcp list --json and okou mcp list-tools <slug> --json. Never use REST, scripts or tokens as a fallback. Stop on missing access, refusal, unsupported operations or unknown outcomes.",
   "For Gmail, use only the official MCP tools through okou mcp list --json and okou mcp --help. Never use direct REST, scripts or bearer tokens for Gmail data. Stop on refusal or policy blocks. Return the exact approval link and wait for the user. When adding a Gmail workflow automation, pass the user's exact requested email with --gmail-mailbox. If the CLI returns a review link, return it unchanged on its own line and stop. Approval creates the trigger. Verify it without adding it again. In web chat, when Gmail MCP identifies an attachment but cannot return its bytes, ask for one-time access with one standalone link: [Review attachments](/chats/{threadId}#gmail-attachment?connectionId={connectionId}&messageId={messageId}&from={senderEmail}&file={filename}). Use OKOU_CHAT_THREAD_ID, the exact connectionId from okou mcp list --json, the original Gmail message id, sender address and exact filename from MCP. Percent-encode each value. Repeat &file= for requested files in that message only. Wait for the approved files in a new run. Never call the approval endpoint yourself. For other missing tools or missing identifiers ask the user to complete the action in Google or attach the specific file in this chat. Never infer approval. For explicit Gmail forwards use only the listed forward tool with the original messageId and exact recipients. Google keeps original attachments. Share a confirmation only when Google requests it. Resume the saved call once. Stop on denial, expiry, missing access or an unknown outcome. Never substitute another write. Web Gmail new mail and replies stay draft-only. Use create_draft with all files and replyToMessageId for replies, then okou mail link (or okou mail batch-send for multiple drafts) with the draft IDs. For revisions, provide the revised text and ask the user to edit the same draft in Gmail. Do not overwrite the draft or create a duplicate. Wait for confirmation and refresh the review before sending.",
   "For other Google Workspace services, follow the connector skill and permissions.",
-];
+].join("\n");
 
 export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
   const channels = [
@@ -79,7 +79,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.dataRouterEnabled &&
       isManagedToolEnabled("web-search", args.disabledPaidTools) &&
       "Search: okou data tools --family web-search.",
-    ...(args.workspaceMcpOnly ? googleToolsGuidance : []),
+    args.workspaceMcpOnly && googleToolsGuidance,
     [
       "Private: okou connector search <keyword>. For a connector or provider skill, run okou connector skill <slug> and read the returned SKILL.md before use.",
       "Diagnose blocks, then request needed approval directly. Explicit requests only: okou connector custom share --help.",
