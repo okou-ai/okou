@@ -138,7 +138,7 @@ private fun VoicePlayer(
     }
     DisposableEffect(owner, canPlay) { onDispose { stop() } }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
-    var playing by remember(owner, index, active) { mutableStateOf(false) }
+    var playbackReady = false
     var showLoading = false
     var liveTime: ProgressStateWithTickInterval? = null
     var liveBars: ProgressStateWithTickCount? = null
@@ -146,7 +146,6 @@ private fun VoicePlayer(
     if (active) {
         val clipIndex = index
         key(owner, clipIndex) {
-            showLoading = rememberPreparationSkeleton(preparing = !playing)
             val fileId = ids.getOrNull(clipIndex)
             var content by remember { mutableStateOf<MediaStream?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
@@ -203,12 +202,14 @@ private fun VoicePlayer(
                     },
                 )
             val player = controller.player
+            // A ready player can be silent during a transient loss of audio focus.
+            playbackReady = player != null && !controller.preparing
+            showLoading = rememberPreparationSkeleton(preparing = !playbackReady)
             if (player != null) {
                 savePosition = controller.savePosition
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (!playback.isActive(owner) || index != clipIndex) return
-                        playing = player.isPlaying
                         if (recorded[clipIndex] == null && player.duration > 0) {
                             seconds = ((player.duration + 999) / 1000).toInt()
                         }
@@ -264,13 +265,12 @@ private fun VoicePlayer(
             onRetry != null || failed -> VoiceClipState.Failed
             showLoading -> VoiceClipState.Loading
             active -> VoiceClipState.Playing
-            elapsedMs > 0L -> VoiceClipState.Paused
             else -> VoiceClipState.Ready
         }
     val length = recordedSeconds?.toInt() ?: seconds
     // Keep the duration until playback starts and the elapsed time across buffering dips.
     val displaySeconds =
-        if (state != VoiceClipState.Failed && (playing || elapsedMs > 0L)) {
+        if (state != VoiceClipState.Failed && (playbackReady || elapsedMs > 0L)) {
             (elapsedMs / 1000L).toInt()
         } else length
     val description =

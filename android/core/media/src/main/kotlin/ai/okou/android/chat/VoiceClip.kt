@@ -65,7 +65,6 @@ internal enum class VoiceClipState {
     Ready,
     Loading,
     Playing,
-    Paused,
     Failed,
 }
 
@@ -96,8 +95,7 @@ internal fun VoiceClip(
     val label =
         stringResource(
             when (state) {
-                VoiceClipState.Ready,
-                VoiceClipState.Paused -> R.string.voice_play
+                VoiceClipState.Ready -> R.string.voice_play
                 VoiceClipState.Playing -> R.string.voice_pause
                 VoiceClipState.Loading -> R.string.voice_loading
                 VoiceClipState.Failed -> R.string.voice_retry
@@ -145,8 +143,7 @@ internal fun VoiceClip(
                     Icon(
                         painterResource(
                             when (state) {
-                                VoiceClipState.Ready,
-                                VoiceClipState.Paused -> R.drawable.okou_ic_play_arrow
+                                VoiceClipState.Ready -> R.drawable.okou_ic_play_arrow
                                 VoiceClipState.Playing -> R.drawable.okou_ic_pause
                                 VoiceClipState.Loading -> UiR.drawable.okou_ic_hourglass
                                 VoiceClipState.Failed -> UiR.drawable.okou_ic_circle_alert

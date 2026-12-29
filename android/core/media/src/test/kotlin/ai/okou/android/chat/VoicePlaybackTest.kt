@@ -136,6 +136,33 @@ class VoicePlaybackTest {
     }
 
     @Test
+    fun transientAudioFocusLossKeepsElapsedTimeWithoutShowingLoading() =
+        withMessage(listOf(first)) {
+            playFirstAndAwaitPlayback()
+            val player = checkNotNull(players.current)
+            compose.runOnIdle { player.seekTo(2_300L) }
+            clip("0:02").assertIsDisplayed()
+            compose.runOnIdle {
+                player.emitPlaybackSuppression(
+                    Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+                )
+                assertFalse(player.isPlaying)
+            }
+            compose.mainClock.advanceTimeBy(500L)
+            desc(R.string.voice_loading).assertDoesNotExist()
+            desc(R.string.voice_pause).assertIsEnabled()
+            clip("0:02").assertIsDisplayed()
+
+            compose.runOnIdle {
+                player.emitPlaybackSuppression(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+                assertSame(player, players.current)
+                assertTrue(player.isPlaying)
+                assertEquals(2_300L, player.currentPosition)
+            }
+            assertEquals(listOf(first), resolved)
+        }
+
+    @Test
     fun immediateCompletionAdvancesOnceAndPauseRetainsTheSecondPosition() {
         players.defaultDurationMs = 150_000L
         players.onPrepare = { if (it.currentUriString?.endsWith("/$first") == true) it.emitEnded() }

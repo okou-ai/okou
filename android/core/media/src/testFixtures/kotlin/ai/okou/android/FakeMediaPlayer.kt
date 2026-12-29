@@ -57,6 +57,7 @@ class FakeMediaPlayer(
     private var mediaItems: List<MediaItem> = emptyList()
     private var playbackStateValue: Int = Player.STATE_IDLE
     private var playWhenReadyValue: Boolean = false
+    private var suppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
     private var positionMsValue: Long = 0L
     private var durationMsValue: Long = durationMs
     private var playbackParametersValue: PlaybackParameters = PlaybackParameters.DEFAULT
@@ -132,6 +133,7 @@ class FakeMediaPlayer(
             .setPlaylist(playlist)
             .setPlaybackState(playbackStateValue)
             .setPlayWhenReady(playWhenReadyValue, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackSuppressionReason(suppressionReason)
             .setPlaybackParameters(playbackParametersValue)
             .setVolume(volumeValue)
             .setUnmuteVolume(unmuteVolumeValue)
@@ -234,6 +236,11 @@ class FakeMediaPlayer(
         this.errorValue = null
         this.playbackStateValue = Player.STATE_READY
         if (video) this.firstFrameRendered = true
+        invalidateState()
+    }
+
+    fun emitPlaybackSuppression(@Player.PlaybackSuppressionReason reason: Int) {
+        suppressionReason = reason
         invalidateState()
     }
 
