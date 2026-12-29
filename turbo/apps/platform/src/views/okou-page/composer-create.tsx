@@ -19,7 +19,7 @@ const CREATE_CONTROL_FOCUS =
 const TASK_LABELS = {
   image: "@min-[18rem]/task:block",
   presentation: "@min-[20rem]/task:block",
-  visualization: "@min-[14rem]/task:block",
+  visualization: "@min-[7rem]/task:group-only:block @min-[14rem]/task:block",
   search: "@min-[13rem]/task:block",
   research: "@min-[13rem]/task:block",
   document: "@min-[7rem]/task:block",
@@ -172,10 +172,10 @@ export function ComposerTaskControls({
             showSize={imageOptions}
           />
         )}
+        {task === "visualization" && (
+          <ComposerVisualizationPreferences signals={signals} />
+        )}
       </div>
-      {task === "visualization" && (
-        <ComposerVisualizationPreferences signals={signals} />
-      )}
       {children}
     </div>
   );
