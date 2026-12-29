@@ -736,16 +736,11 @@ const sendWebSubscription$ = command(
         .delete(pushSubscriptions)
         .where(eq(pushSubscriptions.id, subscription.id));
       signal.throwIfAborted();
-      log.debug("Removed stale push subscription", {
-        endpoint: subscription.endpoint,
-      });
+      log.debug("Removed stale push subscription", { statusCode });
       return;
     }
 
-    log.warn("Failed to send push notification", {
-      endpoint: subscription.endpoint,
-      error: result.error,
-    });
+    log.warn("Failed to send push notification", { statusCode });
     signal.throwIfAborted();
   },
 );
