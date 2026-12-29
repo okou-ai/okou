@@ -144,6 +144,7 @@ export function ComposerTaskOptions({
     <Button
       type="button"
       variant="secondary"
+      shape="round"
       size="sm"
       aria-label={title}
       onMouseDown={(event) => {
@@ -156,7 +157,7 @@ export function ComposerTaskOptions({
           event.preventDefault();
         }
       }}
-      className="max-w-full min-w-0 gap-1.5 rounded-full text-[13px] font-medium data-popup-open:bg-secondary-hover @max-[9rem]/task:gap-1 @max-[9rem]/task:px-2 @max-[9rem]/task:text-xs"
+      className="max-w-full min-w-0 gap-1.5 text-[13px] font-medium data-popup-open:bg-secondary-hover @max-[9rem]/task:gap-1 @max-[9rem]/task:px-2 @max-[9rem]/task:text-xs"
     >
       <Icon aria-hidden />
       {task === "presentation" ? (

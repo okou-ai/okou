@@ -2136,7 +2136,15 @@
           "name": "Undang tim kamu",
           "unit": "per anggota"
         },
+        "messaging": {
+          "description": "Pilih salah satu. Hadiah hanya bisa diterima sekali. Kredit iMessage diberikan kepada Anda dan kredit Slack diberikan ke ruang kerja Anda.",
+          "name": "Tambahkan ke iMessage atau Slack"
+        },
         "pendingState": "{{amount}} tertunda",
+        "presentation": {
+          "action": "Buat",
+          "name": "Buat presentasi"
+        },
         "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
@@ -2147,6 +2155,10 @@
         "streak": "Beruntun {{amount}} hari",
         "title": "Dapatkan lebih banyak kredit",
         "toGo": "Kurang {{amount}}",
+        "website": {
+          "action": "Buat",
+          "name": "Buat situs web"
+        },
         "workflow": {
           "action": "Buat",
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
@@ -2180,6 +2192,14 @@
         "whatsOnYourMind": "Apa yang ada di pikiranmu, {{userName}}?",
         "whatsTheMove": "Mau ngapain, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Kirim pesan ke bot untuk mulai mengobrol.",
+      "direct": "Kirim pesan ke {{assistantName}} untuk mulai mengobrol.",
+      "email": "Kirim atau teruskan email ke {{assistantName}}.",
+      "github": "Sebut {{assistantName}} di issue atau pull request.",
+      "phone": "Kamu bisa menerima SMS dari {{assistantName}} dan langsung membalasnya.",
+      "team": "Sebut {{assistantName}} di kanal atau kirim pesan langsung."
     },
     "mail": {
       "attachmentAccessAction": "Izinkan dan lanjutkan",
@@ -2388,7 +2408,9 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
+      "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
       "otherEndpoints": "endpoint lainnya",
+      "toolTitle": "Izinkan alat MCP ini di {{connectorName}}?",
       "unknown": "Izin tidak dikenal",
       "updateFailed": "Tidak dapat memperbarui izin"
     },
@@ -3201,6 +3223,7 @@
       "actions": "Tindakan akun",
       "addAccount": "Tambah akun",
       "connected": "Terhubung",
+      "defaultChanged": "Akun default berubah. Muat ulang halaman dan periksa akun sebelum melanjutkan.",
       "disconnectAccount": "Putuskan akun",
       "disconnectDescription": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. Chat terkait akan menggunakan akun default jika tersedia.",
       "disconnectDescriptionWithCount_other": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. {{count}} chat akan menggunakan akun default jika tersedia.",
@@ -3212,8 +3235,10 @@
       },
       "fallbackUnnamed": "Akun tanpa nama",
       "find": "Cari akun",
+      "googleWarning": "Google mungkin menampilkan peringatan keamanan. Periksa izin yang diminta sebelum melanjutkan.",
       "loading": "Memuat akun…",
       "loadMore": "Muat lebih banyak",
+      "manage": "Kelola akun",
       "managerTitle": "Kelola akun {{connector}}",
       "namePresets": {
         "company": "Perusahaan",

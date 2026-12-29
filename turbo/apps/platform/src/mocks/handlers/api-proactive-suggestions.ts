@@ -27,6 +27,7 @@ export function resetMockProactiveSuggestions(): void {
 }
 export const apiProactiveSuggestionsHandlers = [
   mockApi(feedContract.list, ({ respond }) => respond(200, { items: [] })),
+  mockApi(feedContract.reflection, ({ respond }) => respond(200, null)),
   mockApi(feedContract.summary, ({ respond }) =>
     respond(200, { unreadCount: 0, hasUnread: false, firstItem: null }),
   ),

@@ -452,6 +452,7 @@ function useGoogleDriveMenuAction(
                 },
             options: {
               account: action.account,
+              recoveryConnector: availability.googleDriveConnector,
               connectorIcon: availability.googleDriveConnector.icon,
               connectorLabel: availability.googleDriveConnector.label,
             },

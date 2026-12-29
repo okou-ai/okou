@@ -30,18 +30,18 @@ struct ComposerChatConnectorAccounts: View {
     Section {
       if canConfigurePermissions {
         Button(action: openPermissions) {
-          destinationLabel("Permissions", icon: "sliders-horizontal")
+          destinationLabel(Text("Permissions"), icon: "sliders-horizontal")
         }
       }
       Button(action: openManagement) {
-        destinationLabel("Manage accounts", icon: "users")
+        destinationLabel(Text("Manage accounts", tableName: "Connectors"), icon: "users")
       }
     }
   }
 
-  private func destinationLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+  private func destinationLabel(_ title: Text, icon: String) -> some View {
     HStack {
-      OkouRowLabel(title, okouSymbol: icon)
+      OkouRowLabel(title) { OkouIcon(icon, size: OkouIconSize.standard) }
       Spacer(minLength: OkouSpace.sm)
       OkouIcon("chevron-right", size: OkouIconSize.inline)
         .foregroundStyle(OkouColor.mutedForeground).accessibilityHidden(true)

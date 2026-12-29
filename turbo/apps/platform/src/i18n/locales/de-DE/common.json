@@ -2141,7 +2141,15 @@
           "name": "Team einladen",
           "unit": "pro Mitglied"
         },
+        "messaging": {
+          "description": "Wähle eine Option. Die Belohnung gibt es nur einmal. Bei iMessage erhältst du die Credits, bei Slack dein Workspace.",
+          "name": "Zu iMessage oder Slack hinzufügen"
+        },
         "pendingState": "{{amount}} ausstehend",
+        "presentation": {
+          "action": "Erstellen",
+          "name": "Präsentation erstellen"
+        },
         "rewardsNote": "Nach Abschluss einer prämienberechtigten Aufgabe werden die Credits in der Regel innerhalb von 10 Minuten gutgeschrieben. Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
         "slack": {
           "action": "Hinzufügen",
@@ -2152,6 +2160,10 @@
         "streak": "{{amount}} Tage in Folge",
         "title": "Mehr Guthaben erhalten",
         "toGo": "Noch {{amount}}",
+        "website": {
+          "action": "Erstellen",
+          "name": "Website erstellen"
+        },
         "workflow": {
           "action": "Bauen",
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",
@@ -2185,6 +2197,14 @@
         "whatsOnYourMind": "Was beschäftigt Sie, {{userName}}?",
         "whatsTheMove": "Was ist der nächste Schritt, {{userName}}?"
       }
+    },
+    "integrationConnected": {
+      "bot": "Schreibe dem Bot, um zu chatten.",
+      "direct": "Schreibe {{assistantName}}, um zu chatten.",
+      "email": "Sende oder leite E-Mails an {{assistantName}} weiter.",
+      "github": "Erwähne {{assistantName}} in einem Issue oder Pull Request.",
+      "phone": "Du kannst SMS von {{assistantName}} empfangen und direkt antworten.",
+      "team": "Erwähne {{assistantName}} im Kanal oder schicke eine Direktnachricht."
     },
     "mail": {
       "attachmentAccessAction": "Zugriff erlauben und weiter",
@@ -2404,7 +2424,9 @@
       "expiresInHours_other": "Läuft in {{count}} Stunden ab",
       "loadFailed": "Berechtigungsstatus konnte nicht geladen werden",
       "memberNotFound": "Workspace-Mitglied nicht verfügbar.",
+      "operationTitle": "Diese Aktion in {{connectorName}} erlauben?",
       "otherEndpoints": "andere Endpunkte",
+      "toolTitle": "Dieses MCP-Tool in {{connectorName}} erlauben?",
       "unknown": "Unbekannte Berechtigung",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"
     },
@@ -3222,6 +3244,7 @@
       "actions": "Kontoaktionen",
       "addAccount": "Konto hinzufügen",
       "connected": "Verbunden",
+      "defaultChanged": "Das Standardkonto hat sich geändert. Aktualisiere die Seite und prüfe das Konto, bevor du fortfährst.",
       "disconnectAccount": "Konto trennen",
       "disconnectDescription": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. Betroffene Chats verwenden dann das Standardkonto, sofern vorhanden.",
       "disconnectDescriptionWithCount_one": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. {{count}} Chat verwendet dann das Standardkonto, sofern vorhanden.",
@@ -3234,8 +3257,10 @@
       },
       "fallbackUnnamed": "Unbenanntes Konto",
       "find": "Konten suchen",
+      "googleWarning": "Google zeigt möglicherweise eine Sicherheitswarnung an. Prüfe die angeforderten Berechtigungen, bevor du fortfährst.",
       "loading": "Konten werden geladen…",
       "loadMore": "Mehr laden",
+      "manage": "Konten verwalten",
       "managerTitle": "{{connector}}-Konten verwalten",
       "namePresets": {
         "company": "Unternehmen",

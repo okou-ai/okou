@@ -289,6 +289,14 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
                     (isOAuth || canSubmitValues)
         }
 
+    val direct =
+        isOAuth ||
+            (connector.authMode == CustomConnectorAuthMode.None && connector.fields.isEmpty())
+    val startingDirectly = direct && step == null && canSubmit && state.problem == null
+    LaunchedWhenInteractive(connector.id, state.connectionId, enabled = startingDirectly) {
+        if (isOAuth) authorization.startOAuth() else authorization.submitValues(emptyMap())
+    }
+
     return ConnectorSheetSpec(
         title = title,
         onDismiss = cancel,

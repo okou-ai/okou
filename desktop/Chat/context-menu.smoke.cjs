@@ -10,9 +10,12 @@ const electron = require("electron");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
-const { configureNavigation, canNavigate, settingsMenuItem } = require(
-  path.join(bundle, "policy.cjs"),
-);
+const {
+  configureNavigation,
+  canNavigate,
+  refreshMenuItem,
+  settingsMenuItem,
+} = require(path.join(bundle, "policy.cjs"));
 const origin = "https://chat.example.test";
 const page = `<!doctype html><style>body{margin:0}img{width:180px;transform-origin:0 0}</style>
 <img src="/thumb.png" draggable="false">
@@ -127,6 +130,37 @@ async function checkSettings(wc) {
   );
 }
 
+async function checkRefresh(wc) {
+  const menu = Menu.buildFromTemplate([
+    refreshMenuItem(wc, origin, BrowserWindow),
+  ]);
+  const item = menu.items[0];
+  assert.equal(item.accelerator, "Command+R");
+  await wc.executeJavaScript(`
+    document.body.insertAdjacentHTML("beforeend", '<div role="dialog" hidden></div>');
+    window.okouDesktop.onRefreshCheck(async () => false);
+    true;
+  `);
+  const idle = once(electron.ipcMain, "chat:idle");
+  wc.send("chat:check", 1);
+  const [, , safe] = await idle;
+  assert.equal(safe, false);
+
+  const loaded = once(wc, "did-finish-load");
+  item.click();
+  await loaded;
+  assert.equal(wc.getURL(), origin + "/");
+  assert.equal(
+    await wc.executeJavaScript(
+      "performance.getEntriesByType('navigation')[0].type",
+    ),
+    "reload",
+  );
+  console.log(
+    "Command-R reloaded the current page while idle refresh was blocked",
+  );
+}
+
 async function checkVideoFullscreen(win) {
   const wc = win.webContents;
   const entered = once(win, "enter-full-screen");
@@ -221,6 +255,7 @@ async function run() {
   win.focus();
   await checkNavigation(win);
   await checkSettings(wc);
+  await checkRefresh(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(
@@ -294,7 +329,7 @@ async function run() {
 app.enableSandbox();
 setTimeout(() => {
   console.error(
-    "Chat navigation, settings, fullscreen or context menu check timed out",
+    "Chat navigation, settings, refresh, fullscreen or context menu check timed out",
   );
   app.exit(1);
 }, 20000);

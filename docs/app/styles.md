@@ -732,6 +732,20 @@ imports, class factories and returned style helpers at their consumers. It also
 checks state and viewport variants. Media backgrounds, artwork and translucent
 overlays are separate surfaces and do not authorize a black action button.
 
+### Round buttons
+
+Buttons keep the shared 8px radius. Use `Button shape="round"` in two cases:
+
+- **In the corner of a large-radius surface.** The button's radius plus its gap
+  to the edge should equal the surface's radius. The composer card is 24px, so a
+  32px round button sits 8px from it. Keep the same gap on every side; to align
+  text with a borderless icon, move the text rather than the button, whose hover
+  fill shows any uneven gap.
+- **Floating over content,** such as carousel and image arrows.
+
+New round buttons use `shape`, not `rounded-full` through `className`. Do not use a
+round button in page, dialog, form or list actions.
+
 ### Neutral button and select variants
 
 Use `Button variant="neutral"` for neutral actions and

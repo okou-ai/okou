@@ -10,12 +10,18 @@ public struct ChatConnectorAccount: Decodable, Equatable, Sendable, Identifiable
   public let externalUsername: String?
   public let externalId: String?
   public let connectionStatus: String
+  public let scopeMismatch: Bool?
   public let reconnectReason: String?
   public let missingRequiredFields: [String]?
   public var label: String {
     displayName ?? externalEmail ?? externalUsername ?? externalId ?? "Account"
   }
-  public var ready: Bool { connectionStatus == "connected" }
+  public var ready: Bool { connectionStatus == "connected" && scopeMismatch != true }
+}
+
+public struct ChatConnectorScopeChanges: Decodable, Equatable, Sendable {
+  public let addedScopes: [String]
+  public let removedScopes: [String]
 }
 
 public struct ChatConnectorMethod: Decodable, Equatable, Sendable, Identifiable {
@@ -51,6 +57,7 @@ public struct ChatBuiltinConnector: Decodable, Sendable {
   public let description: String
   public let authMethods: [ChatConnectorMethod]
   public let connectNotice: String?
+  public var icon: ChatConnectorIcon?
 }
 public struct ChatCustomConnector: Decodable, Sendable {
   public let id: String
@@ -224,17 +231,7 @@ public struct ChatConnectorService: Sendable {
     if case .reconnect = action.kind, custom?.managed == true { return nil }
     let account = try await statusAccount(
       for: action, target: target, exactID: exactID, custom: custom)
-    if case .reconnect = action.kind {
-      guard let account else { return nil }
-      if let builtin,
-        !builtin.authMethods.contains(where: {
-          $0.id == account.authMethod && $0.grantKind != "managed"
-        })
-      {
-        return nil
-      }
-    }
-    if let builtin, account?.ready != true,
+    if let builtin, exactID != nil || account?.ready != true,
       !builtin.authMethods.contains(where: {
         $0.grantKind != "managed" && (account == nil || $0.id == account?.authMethod)
       })
@@ -288,6 +285,17 @@ public struct ChatConnectorService: Sendable {
     }
     return account
   }
+  public func scopeChanges(for status: ChatConnectorStatus) async throws
+    -> ChatConnectorScopeChanges?
+  {
+    guard let account = status.account, account.scopeMismatch == true,
+      let slug = status.target.connectorSlug
+    else { return nil }
+    return try await client.request(
+      "/api/connector-accounts/\(account.id)/scope-diff",
+      query: [URLQueryItem(name: "connectorSlug", value: slug)])
+  }
+
   public func hasSubmittedContinuation(_ action: ChatConnectorAction) async throws -> Bool {
     guard case .memberApproval(_, _, let requestID) = action.kind, let threadID = action.threadID
     else { throw APIClientError.invalidResponse }
@@ -298,7 +306,9 @@ public struct ChatConnectorService: Sendable {
     _ action: ChatConnectorAction, status: ChatConnectorStatus,
     duration: ChatPermissionAction.Duration = .hour
   ) async throws {
-    guard case .memberApproval(let target, let id, _) = action.kind, target == status.target else {
+    guard case .memberApproval(let target, let id, _) = action.kind, target == status.target,
+      status.account?.id.lowercased() == id.lowercased(), status.account?.ready == true
+    else {
       throw APIClientError.invalidResponse
     }
     struct Body: Encodable {
@@ -341,6 +351,7 @@ public struct ChatConnectorService: Sendable {
       intent: connectionID == nil ? "add" : "reconnect", connectionId: connectionID)
     if let slug = status.target.connectorSlug, let method {
       guard status.builtin?.authMethods.contains(method) == true,
+        status.account == nil || status.account?.authMethod == method.id,
         method.hasRequiredInputs(values: values, options: options)
       else { throw ChatConnectorInputError.settingsChanged }
       let oauth = ["auth-code", "automatic", "openid-auth"].contains(method.grantKind)

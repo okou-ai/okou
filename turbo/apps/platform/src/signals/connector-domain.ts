@@ -1,3 +1,5 @@
+import type { Computed } from "ccstate";
+import type { ScopeDiffResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 import type {
   ConnectorAccountConnection,
   ConnectorAccountMutationIntent,
@@ -11,16 +13,14 @@ import type { ConnectorPermissions } from "@okouai/api-contracts/contracts/conne
 
 export type PlatformConnectorConnectionStatus =
   "not-connected" | "connected" | "scope-mismatch" | "reconnect-required";
-export type PlatformConnectorConnection = Pick<
-  ConnectorAccountConnection,
-  "id" | "authMethod" | "externalUsername" | "externalEmail" | "reconnectReason"
->;
+export type PlatformConnectorConnection = ConnectorAccountConnection;
 
 /** Active UI state derived from canonical accounts, never catalog wire status. */
 interface BuiltinConnectorAccountView {
   readonly connected: boolean;
   readonly connection: PlatformConnectorConnection | null;
   readonly connectionStatus: PlatformConnectorConnectionStatus | undefined;
+  readonly scopeDiff$?: Computed<Promise<ScopeDiffResponse>>;
   readonly scopeMismatch: boolean | undefined;
   readonly authMethodSupportsRefresh: boolean | undefined;
   readonly tokenExpiresAt: string | null;

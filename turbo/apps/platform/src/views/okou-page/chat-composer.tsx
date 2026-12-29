@@ -2,6 +2,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
+  composerRoundControls$,
   composerVoiceOnly$,
   featureSwitches$,
   presentationColorThemes$,
@@ -59,7 +60,7 @@ import {
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
-import { Button } from "@okouai/ui/components/ui/button";
+import { Button, type ButtonProps } from "@okouai/ui/components/ui/button";
 import { Card, CardContent } from "@okouai/ui/components/ui/card";
 import {
   Dialog,
@@ -2447,7 +2448,13 @@ function micButtonTooltip(starting: boolean): string {
   });
 }
 
-function MicButton({ signals }: { signals: ComposerSignals }) {
+function MicButton({
+  signals,
+  shape,
+}: {
+  signals: ComposerSignals;
+  shape: ButtonProps["shape"];
+}) {
   const available = useGet(audioInputAvailable$);
   // The last resolved status keeps this control stable while a composer
   // target reads its stored draft; run$ awaits that read before acting.
@@ -2478,6 +2485,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           variant="quiet"
           size="icon-sm"
           iconSize="md"
+          shape={shape}
           className={cn("relative shrink-0 @max-[20rem]/composer:w-7", {
             // Background draft checks should not dim the mic on thread
             // switches. A start dims it until the recording tray takes
@@ -3023,7 +3031,13 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
   return { groups, error: drivePicker.error };
 }
 
-function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
+function ComposerAddMenuSlot({
+  signals,
+  shape,
+}: {
+  signals: ComposerSignals;
+  shape: ButtonProps["shape"];
+}) {
   const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
   const viewSignal = useViewSignal();
@@ -3032,6 +3046,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
       <ComposerAddMenu
         signals={signals.addMenu}
         groups={groups}
+        shape={shape}
         onOpen={() => {
           // Load Drive accounts and Google SDKs once the menu can show them,
           // so the item click can still open authorization.
@@ -3269,9 +3284,11 @@ function ComposerInputSlot({
 // Stop while an empty composer is mid-run; otherwise Send.
 function ComposerSendButton({
   action,
+  shape,
   onActivate,
 }: {
   action: ComposerPrimaryAction;
+  shape: ButtonProps["shape"];
   onActivate: () => void;
 }) {
   const { t } = useTranslation();
@@ -3283,6 +3300,7 @@ function ComposerSendButton({
       <Button
         showTooltip
         size="icon-sm"
+        shape={shape}
         variant="interrupt"
         className="shrink-0"
         onClick={onActivate}
@@ -3300,6 +3318,7 @@ function ComposerSendButton({
   const button = (
     <Button
       size="icon-sm"
+      shape={shape}
       className="shrink-0"
       onClick={onActivate}
       disabled={action === "disabled"}
@@ -3327,9 +3346,11 @@ function ComposerSendButton({
 function ComposerSendControl({
   signals,
   actions,
+  shape,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
 }) {
   const action = useComposerPrimaryAction(signals, actions);
   const activatePrimaryAction = actions.submit;
@@ -3339,7 +3360,9 @@ function ComposerSendControl({
       detach(activatePrimaryAction(action, rootSignal), Reason.DomCallback);
     }
   };
-  return <ComposerSendButton action={action} onActivate={activate} />;
+  return (
+    <ComposerSendButton action={action} shape={shape} onActivate={activate} />
+  );
 }
 
 function ModelConfigurationWarning({
@@ -3405,13 +3428,17 @@ function ComposerModelConfigurationWarning({
 
 // One quiet trigger for the model. It carries no fill of its own -- the
 // composer's control row is a row of quiet controls.
-function composerModelPickerTriggerClassName(iconOnly: boolean): string {
+function composerModelPickerTriggerClassName(
+  iconOnly: boolean,
+  shape: ButtonProps["shape"],
+): string {
   return cn(
     "h-8 w-8 @max-[20rem]/composer:w-7 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
     "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
     "[&>[data-slot=select-icon]]:hidden",
     !iconOnly &&
       "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1.5 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
+    !iconOnly && shape === "round" && "composer-wide:px-2.5",
     "hover:bg-state-hover hover:text-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground",
     COMPOSER_CONTROL_FOCUS_CLASS,
   );
@@ -3419,6 +3446,7 @@ function composerModelPickerTriggerClassName(iconOnly: boolean): string {
 
 interface ComposerModelPickerControlsProps {
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   value: ModelProviderSelection;
   iconOnly: boolean;
   onChange: (selection: ModelProviderSelection | null) => void;
@@ -3431,6 +3459,7 @@ interface ComposerModelPickerControlsProps {
  */
 function ComposerModelPickerControls({
   signals,
+  shape,
   value,
   iconOnly,
   onChange,
@@ -3447,7 +3476,8 @@ function ComposerModelPickerControls({
         placeholder={t(($) => {
           return $.chat.composer.selectModel;
         })}
-        triggerClassName={composerModelPickerTriggerClassName(iconOnly)}
+        triggerClassName={composerModelPickerTriggerClassName(iconOnly, shape)}
+        triggerShape={shape}
         iconOnly={iconOnly}
         open={open}
         onOpenChange={setOpen}
@@ -3464,14 +3494,18 @@ function ComposerModelSlotDivider() {
 }
 
 /** The model slot of a member who can only run Auto; see the menu's note. */
-function ComposerSubscriptionLinkingSlot() {
+function ComposerSubscriptionLinkingSlot({
+  shape,
+}: {
+  shape: ButtonProps["shape"];
+}) {
   const available = useSubscriptionLinkingAvailable();
   if (!available) {
     return null;
   }
   return (
     <>
-      <SubscriptionLinkingComposerMenu />
+      <SubscriptionLinkingComposerMenu shape={shape} />
       <ComposerModelSlotDivider />
     </>
   );
@@ -3479,9 +3513,11 @@ function ComposerSubscriptionLinkingSlot() {
 
 function ComposerModelPickerSlot({
   signals,
+  shape,
   iconOnly,
 }: {
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   iconOnly: boolean;
 }) {
   const modelSelection = useLastLoadable(signals.model.modelSelection$);
@@ -3506,7 +3542,7 @@ function ComposerModelPickerSlot({
       return isAutoSelectedModel(runModel.id);
     });
   if (models !== undefined && autoOnly) {
-    return <ComposerSubscriptionLinkingSlot />;
+    return <ComposerSubscriptionLinkingSlot shape={shape} />;
   }
   if (modelPickerLoading || value === null || autoOnly) {
     return null;
@@ -3521,6 +3557,7 @@ function ComposerModelPickerSlot({
       />
       <ComposerModelPickerControls
         signals={signals}
+        shape={shape}
         value={value}
         iconOnly={iconOnly}
         onChange={onModelPickerChange}
@@ -3786,7 +3823,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
     >
       <div className="min-h-0 overflow-hidden">
         {/* 16px on top as well as at the start, matching the card corner. */}
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+        <div className="flex flex-wrap items-center gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem)">
           <div className="relative inline-flex items-center">
             <VoiceMessagePlayer
               key={voiceClipIds.join(",")}
@@ -3823,7 +3860,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
   return (
     <div
       data-composer-quoted-media=""
-      className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden"
+      className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden"
     >
       {quotedMedia.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
@@ -3916,8 +3953,10 @@ function ComposerIdleControls({
   signals,
   actions,
   task,
+  shape,
 }: {
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   actions: ComposerActions;
   task: ComposerTask | HomeExploreKind | null;
 }) {
@@ -3933,13 +3972,14 @@ function ComposerIdleControls({
         task ? "flex @min-[24rem]/composer:gap-1" : "contents",
       )}
     >
-      <ComposerAddMenuSlot signals={signals} />
+      <ComposerAddMenuSlot signals={signals} shape={shape} />
       <ComposerTemplatePreviewSlot signals={signals} />
       <ComposerComputerDialog signals={signals} />
       <ComposerProjectRow
         project={active}
         signals={signals}
         compact={task !== null}
+        shape={shape}
       />
       {task && (
         <ComposerTaskControls
@@ -3956,20 +3996,50 @@ function ComposerIdleControls({
           task && "@max-[24rem]/composer:gap-0",
         )}
       >
-        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-        <MicButton signals={signals} />
-        <ComposerSendControl signals={signals} actions={actions} />
+        <ComposerModelPickerSlot
+          signals={signals}
+          shape={shape}
+          iconOnly={imageMode}
+        />
+        <MicButton signals={signals} shape={shape} />
+        <ComposerSendControl
+          signals={signals}
+          actions={actions}
+          shape={shape}
+        />
       </div>
     </div>
   );
 }
 
+function composerFooterInsetClassName(
+  voiceTray: boolean,
+  task: boolean,
+  shape: ButtonProps["shape"],
+): string {
+  if (voiceTray) {
+    // The tray sits 12px from the card on three sides: the card's 24px
+    // radius minus the tray's 12px keeps both corners concentric.
+    return "p-3";
+  }
+  if (shape === "round") {
+    // The same rule for a round 32px button: its 16px radius plus an 8px gap
+    // is the card's radius.
+    return "px-2 pb-2 pt-1";
+  }
+  return task
+    ? "px-2 pb-4 pt-1 @max-[20rem]/composer:px-1 composer-wide:px-4"
+    : "px-4 pb-4 pt-1";
+}
+
 function ComposerFooter({
   signals,
   actions,
+  shape,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
@@ -4000,13 +4070,11 @@ function ComposerFooter({
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        // The tray sits 12px from the card on three sides: the card's 24px
-        // radius minus the tray's 12px keeps both corners concentric.
-        activeVoiceDraftStatus
-          ? "p-3"
-          : task
-            ? "px-2 pb-4 pt-1 @max-[20rem]/composer:px-1 composer-wide:px-4"
-            : "px-4 pb-4 pt-1",
+        composerFooterInsetClassName(
+          activeVoiceDraftStatus !== null,
+          task !== null,
+          shape,
+        ),
       )}
     >
       <VoiceDraftFooter
@@ -4026,7 +4094,12 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        <ComposerIdleControls signals={signals} actions={actions} task={task} />
+        <ComposerIdleControls
+          signals={signals}
+          actions={actions}
+          task={task}
+          shape={shape}
+        />
       </VoiceDraftFooter>
     </div>
   );
@@ -4091,6 +4164,8 @@ function ComposerCard({
     hasTemplateAttachment,
     layout,
   );
+  // An in-card composer has a 12px radius, too tight for a round button.
+  const round = useGet(composerRoundControls$) && layout !== "card";
 
   return (
     <Card
@@ -4102,6 +4177,9 @@ function ComposerCard({
         // In a card the composer is an in-card surface and takes its radius.
         layout === "card" &&
           "rounded-surface-compact [&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
+        // The Add icon is drawn 10px inside its button, which sits 8px from
+        // the card. The message and its attachments start on the same line.
+        round && "[--composer-content-inset:--spacing(4.5)]",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
       onDrop={(event) => {
@@ -4148,6 +4226,7 @@ function ComposerCard({
             key={signals.voice.key}
             signals={signals}
             actions={actions}
+            shape={round ? "round" : "default"}
           />
         </div>
       </CardContent>

@@ -169,7 +169,7 @@ function WorkflowComposerPlaceholder({
   return (
     <div
       className={cn(
-        "pointer-events-none absolute right-0 left-0 z-10 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
+        "pointer-events-none absolute right-0 left-0 z-10 px-(--composer-content-inset,1rem) text-[0.9375rem] leading-6 text-muted-foreground/80",
         followup && "flex items-baseline gap-2",
         hasTemplateAttachment ? "top-[54px]" : "top-0 pt-4",
       )}

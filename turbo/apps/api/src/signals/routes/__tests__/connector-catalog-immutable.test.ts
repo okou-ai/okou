@@ -132,6 +132,21 @@ test("connector-catalog-immutable-002 (2/5) reports no scope mismatch and keeps 
   const enriched = await listConnections(owner, {
     includeScopeMismatch: "true",
   });
+  const exact = await accept(
+    setupApp({ context, routes: connectorAccountRoutes })(
+      connectorAccountsContract,
+    ).connection({
+      headers: AUTH_HEADERS,
+      params: { connectionId: older.id },
+      query: { kind: "builtin", connectorSlug: "github" },
+    }),
+    [200],
+  );
+  expect(exact.body).toMatchObject({
+    id: older.id,
+    scopeMismatch: false,
+    isDefault: false,
+  });
   const searched = await listConnections(owner, {
     includeScopeMismatch: "true",
     search: older.login,

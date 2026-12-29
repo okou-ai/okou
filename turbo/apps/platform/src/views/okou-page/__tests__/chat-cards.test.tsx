@@ -1110,7 +1110,10 @@ test("granting one request for a day leaves another request for the same account
   expect(sends).toStrictEqual([]);
   await user.click(await findEnabledButton("More options", first));
   expect(grants).toStrictEqual([]);
-  await user.click(await screen.findByText("Allow for 24 hours"));
+  await user.click(await screen.findByText("24 hours"));
+  expect(grants).toStrictEqual([]);
+  expect(sends).toStrictEqual([]);
+  await user.click(await findEnabledButton("Allow for 24 hours", first));
   await within(first).findByText("Follow-up sent");
   context.mocks.ably.trigger("connectorAccountAccessChanged");
   await findEnabledButton("Continue", second);
@@ -1265,6 +1268,7 @@ test.each([
   },
 ])("Member approval does not grant when $scenario", async (scenario) => {
   const account = workAccount();
+  account.connectionStatus = "connected";
   const requestId = crypto.randomUUID();
   const path = approvalPath(
     `/connectors/accounts/${account.id}/member-approval`,
@@ -1321,8 +1325,22 @@ test.each([
   expect(writes).toStrictEqual([]);
 });
 
+function mockMemberGithubCatalog() {
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "github",
+        label: "GitHub",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+}
+
 test("A late receipt resolves a failed member continuation and keeps the reconnect notice", async () => {
+  mockMemberGithubCatalog();
   const account = workAccount();
+  account.connectionStatus = "connected";
   const requestId = crypto.randomUUID();
   const path = approvalPath(
     `/connectors/accounts/${account.id}/member-approval`,
@@ -1361,6 +1379,9 @@ test("A late receipt resolves a failed member continuation and keeps the reconne
   const card = await screen.findByTestId("connector-account-action-card");
   click(await findEnabledButton("Continue", card));
   await within(card).findByText(/Couldn't confirm account access/);
+  account.connectionStatus = "reconnect-required";
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
+  await findEnabledButton("Reconnect", card);
   events.push(revokedInputEvent(requestId, 4));
   publishRunUpdate();
   await within(card).findByText("Follow-up revoked");
@@ -1778,7 +1799,9 @@ test.each([
       sent.resolve,
     );
     const card = await screen.findByTestId("connector-action-card");
-    click(await findEnabledButton("Connect", card));
+    click(
+      await findEnabledButton(reconnecting ? "Reconnect" : "Connect", card),
+    );
     await waitFor(() => {
       return expect(destination.href).toBe(provider);
     });
@@ -1838,4 +1861,134 @@ test("a bare action URL directly after bold punctuation becomes a card while ASC
     screen.getByText("word", { selector: "strong" }).closest("p")?.textContent,
   ).toBe(`word${url}`);
   expect(targets(url)).toStrictEqual([]);
+});
+
+test("An expired member account reconnects in place without approving or continuing", async () => {
+  mockMemberGithubCatalog();
+  const account = { ...workAccount(), scopeMismatch: false };
+  account.reconnectReason = "credential_expired";
+  const requestId = crypto.randomUUID();
+  const path = approvalPath(
+    "/connectors/accounts/" + account.id + "/member-approval",
+    "Continue the account-specific task",
+    { kind: "builtin", connectorSlug: "github", requestId },
+  );
+  const runId = crypto.randomUUID();
+  const events = [
+    assistantEvent({
+      id: "test-request",
+      runId,
+      seqId: 1,
+      text: origin + path,
+    }),
+    completedEvent({ id: "test-done", runId, seqId: 2 }),
+  ];
+  createChatRunFixtures(context).installRunChat({ chatEvents: events });
+  mockMemberApprovalReceipt(requestId);
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: account.id,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  const writes: string[] = [];
+  context.mocks.api(
+    chatConnectorAccessContract.approveAccount,
+    ({ respond }) => {
+      writes.push("grant");
+      return respond(200, {
+        connectionId: account.id,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    writes.push("continue");
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+  const attempt = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  const { popup, destination } = trackedAuthWindow();
+  const opened = context.mocks.browser.open(popup);
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body.account).toStrictEqual({
+        intent: "reconnect",
+        connectionId: account.id,
+      });
+      return respond(200, {
+        authorizationUrl: renewedGithub,
+        oauthAttemptId: attempt,
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("connector-account-action-card");
+  const repair = await findEnabledButton("Reconnect", card);
+  expect(queryButton("Continue", card)).toBeNull();
+  click(repair);
+  expect(opened.calls).toHaveLength(1);
+  await waitFor(() => {
+    expect(destination.href).toBe(renewedGithub);
+  });
+  account.connectionStatus = "connected";
+  account.reconnectReason = null;
+  completions.set(attempt, account.id);
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
+  await findEnabledButton("Allow for 1 hour", card);
+  expect(writes).toStrictEqual([]);
+});
+
+test("A chat card reviews the selected account's added and removed scopes before continuing", async () => {
+  const account = {
+    ...workAccount(),
+    isDefault: true,
+    connectionStatus: "connected" as const,
+    scopeMismatch: true,
+  };
+  mockSavedConnectorAccounts(context, () => {
+    return [account];
+  });
+  context.mocks.api(
+    connectorAccountsContract.scopeDiff,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(account.id);
+      return respond(200, {
+        addedScopes: ["read:org"],
+        removedScopes: ["user:email"],
+        currentScopes: ["read:org"],
+        storedScopes: ["user:email"],
+      });
+    },
+  );
+  installChat(
+    connectorActionUrl({ slug: "github", callbackPrompt: "Continue report" }),
+  );
+  const sent: string[] = [];
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.push(body.prompt ?? "");
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("connector-action-card");
+  click(await findEnabledButton("Review permissions", card));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("read:org");
+  expect(within(dialog).getByText("user:email")).toBeInTheDocument();
+  expect(queryButton("Continue", card)).toBeNull();
+  click(await findEnabledButton("Close", dialog));
+  expect(sent).toStrictEqual([]);
 });

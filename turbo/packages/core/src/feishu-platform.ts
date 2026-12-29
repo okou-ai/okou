@@ -1,5 +1,6 @@
 import type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-platform";
 import { FeatureSwitchKey } from "./feature-switch-key";
+import { INTEGRATION_SETTINGS_PATHS } from "./integration-routes";
 
 export type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-platform";
 
@@ -12,7 +13,7 @@ export const FEISHU_PLATFORMS = {
       "https://open.feishu.cn/page/launcher?from=backend_oneclick",
     accountsOrigin: "https://accounts.feishu.cn",
     appLinkOrigin: "https://applink.feishu.cn",
-    settingsPath: "/settings/feishu",
+    settingsPath: INTEGRATION_SETTINGS_PATHS.feishu,
     callbackPath: "/connectors/feishu/callback",
     featureSwitch: FeatureSwitchKey.FeishuIntegration,
   },
@@ -22,7 +23,7 @@ export const FEISHU_PLATFORMS = {
     developerConsoleUrl: "https://open.larksuite.com/app",
     accountsOrigin: "https://accounts.larksuite.com",
     appLinkOrigin: "https://applink.larksuite.com",
-    settingsPath: "/settings/lark",
+    settingsPath: INTEGRATION_SETTINGS_PATHS.lark,
     callbackPath: "/integrations/lark/callback",
     featureSwitch: FeatureSwitchKey.LarkIntegration,
   },

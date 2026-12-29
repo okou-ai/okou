@@ -5,21 +5,10 @@ import { i18n } from "../../i18n/index.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { relatedCatalogItems$ } from "../../signals/okou-page/settings/connectors.ts";
 import {
-  builtinAccountConnectDialog$,
-  builtinAccountManager$,
-  openBuiltinAccountConnectDialog$,
-} from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import {
-  cancelGoogleCalendarRecovery$,
-  closeGoogleCalendarReconnect$,
   googleCalendarRecoveryTarget$,
   openGoogleCalendarRecovery$,
 } from "../../signals/workflows-page/google-calendar-recovery.ts";
 import type { GoogleCalendarWorkflowAutomationSummary } from "../../signals/workflows-page/workflows-signals.ts";
-import { ConnectorAccountManagerDialog } from "../okou-page/components/settings/connector-account-manager-dialog.tsx";
-import { ConnectModal } from "../okou-page/components/settings/add-connection-dialog.tsx";
-import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
-
 const GOOGLE_CALENDAR_CONNECTOR_SLUG = "google-calendar";
 
 export function GoogleCalendarReconnectAction({
@@ -57,66 +46,5 @@ export function GoogleCalendarReconnectAction({
         return $.workflows.automations.calendar.reconnectGoogleCalendar;
       })}
     </Button>
-  );
-}
-
-export function GoogleCalendarRecoveryDialogs() {
-  const managedConnector = useGet(builtinAccountManager$);
-  const accountConnect = useGet(builtinAccountConnectDialog$);
-  const recovery = useGet(googleCalendarRecoveryTarget$);
-  const cancelRecovery = useSet(cancelGoogleCalendarRecovery$);
-  const closeReconnect = useSet(closeGoogleCalendarReconnect$);
-  const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
-  const googleCalendarManager =
-    managedConnector?.slug === GOOGLE_CALENDAR_CONNECTOR_SLUG
-      ? managedConnector
-      : null;
-  const googleCalendarConnect =
-    accountConnect?.connector.slug === GOOGLE_CALENDAR_CONNECTOR_SLUG &&
-    accountConnect.mode.kind === "reconnect"
-      ? {
-          connector: accountConnect.connector,
-          mode: accountConnect.mode,
-        }
-      : null;
-
-  return (
-    <>
-      {googleCalendarManager && recovery ? (
-        <ConnectorAccountManagerDialog
-          target={{
-            kind: "builtin",
-            connectorSlug: googleCalendarManager.slug,
-          }}
-          connectorLabel={googleCalendarManager.label}
-          icon={<ConnectorIcon icon={googleCalendarManager.icon} size={20} />}
-          onClose={cancelRecovery}
-          onReconnect={(account) => {
-            openAccountConnect(googleCalendarManager, {
-              kind: "reconnect",
-              connectionId: account.id,
-              authMethod: account.authMethod,
-            });
-          }}
-        />
-      ) : null}
-      {googleCalendarConnect && recovery ? (
-        <ConnectModal
-          item={googleCalendarConnect.connector}
-          accountMode={googleCalendarConnect.mode}
-          reconnectAuthMethod={googleCalendarConnect.mode.authMethod}
-          accountOptions={{
-            account: {
-              intent: "reconnect",
-              connectionId: googleCalendarConnect.mode.connectionId,
-            },
-          }}
-          onClose={() => {
-            closeReconnect(recovery);
-          }}
-          origin={{ kind: "google-calendar-recovery" }}
-        />
-      ) : null}
-    </>
   );
 }

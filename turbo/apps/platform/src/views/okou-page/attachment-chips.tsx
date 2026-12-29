@@ -1020,7 +1020,7 @@ export function AttachmentChips({
 }) {
   return (
     // 16px on top as well as at the start, matching the card corner.
-    <div className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden">
+    <div className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden">
       {attachments.map((a) => {
         return (
           <AttachmentChip

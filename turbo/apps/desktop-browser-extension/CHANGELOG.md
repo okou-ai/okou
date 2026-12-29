@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.5...desktop-browser-extension-v0.3.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop-browser-extension:** remove the audio-like meter from the activity pill ([#60994](https://github.com/okou-ai/okou/issues/60994)) ([160db0a](https://github.com/okou-ai/okou/commit/160db0a6695d85181da7950a7c4e8a82d69560e8))
+
 ## [0.3.5](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.4...desktop-browser-extension-v0.3.5) (2026-12-25)
 
 

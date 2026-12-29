@@ -121,7 +121,7 @@ function mockPendingGrant() {
   });
 }
 
-test("picking a longer tool grant answers every copy of that request and no other", async () => {
+test("selecting a duration waits for Allow before answering copies of the same tool request", async () => {
   const requestId = crypto.randomUUID();
   const target = grantTarget();
   const url = memberConfirmationUrl(requestId, RUN_THREAD_ID, target);
@@ -159,11 +159,13 @@ test("picking a longer tool grant answers every copy of that request and no othe
   });
   expect(queryButton("Deny", group)).toBeEnabled();
   click(await findEnabledButton("More options", group));
-  const week = await screen.findByText("Allow for 7 days");
+  const week = await screen.findByText("7 days");
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 
   click(week);
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow for 7 days", group));
   await copy.findByText("Allowed");
   expect(answers).toMatchObject([
     {
@@ -220,7 +222,7 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   );
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await view.findByText("Allow Okou to use Gmail?");
+  await view.findByText("Allow this MCP tool in Gmail?");
   expect(view.getByText("Create email drafts")).toBeInTheDocument();
   expect(view.getByText("All your accounts and chats")).toBeInTheDocument();
   const details = await within(card).findByLabelText("View permission details");
@@ -234,7 +236,9 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   expect(popover).not.toHaveTextContent("create_draft");
   await userEvent.keyboard("{Escape}");
   click(await findEnabledButton("More options", card));
-  click(await screen.findByText("Allow for 24 hours"));
+  click(await screen.findByText("24 hours"));
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow for 24 hours", card));
   await view.findByText("Allowed");
   await view.findByText("Expires in 24 hours");
   expect(answers).toStrictEqual([

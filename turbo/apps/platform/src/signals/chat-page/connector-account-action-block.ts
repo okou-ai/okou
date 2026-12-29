@@ -10,7 +10,8 @@ import type {
   ConnectorAccountConnection,
   ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
+import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
+import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 
@@ -45,14 +46,12 @@ export interface ConnectorAccountActionDescriptor {
 export type ConnectorAccountActionConnector =
   | {
       readonly kind: "builtin";
-      readonly label: string | undefined;
-      readonly icon: PublicConnectorCatalogIcon | undefined;
+      readonly definition: PlatformConnectorCatalogStatusItem | null;
     }
   | {
       readonly kind: "custom";
       readonly id: string;
-      readonly displayName: string | null;
-      readonly iconDataUrl: string | null;
+      readonly definition: CustomConnectorResponse | undefined;
     };
 
 export type ConnectorAccountActionStatus =
@@ -65,6 +64,7 @@ export type ConnectorAccountActionStatus =
 
 export interface ConnectorAccountActionSignals {
   readonly duration$: Computed<UserPermissionGrantExpiresIn>;
+  readonly setDuration$: Command<void, [UserPermissionGrantExpiresIn]>;
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly followup$: Computed<CardReceipt | null>;
@@ -168,8 +168,7 @@ function customActionConnector(
     return {
       kind: "custom",
       id: customConnectorId,
-      displayName: connector?.displayName ?? null,
-      iconDataUrl: connector?.iconDataUrl ?? null,
+      definition: connector,
     };
   });
 }
@@ -187,11 +186,9 @@ export function createConnectorAccountActionSignals(
     target.kind === "custom"
       ? customActionConnector(target.customConnectorId)
       : computed(async (get): Promise<ConnectorAccountActionConnector> => {
-          const definition = definition$ ? await get(definition$) : undefined;
           return {
             kind: "builtin",
-            label: definition?.label,
-            icon: definition?.icon,
+            definition: definition$ ? await get(definition$) : null,
           };
         });
   const receipt = createCardReceipt(threadId, requestId, receipts$);
@@ -224,7 +221,12 @@ export function createConnectorAccountActionSignals(
       }
       const status = await get(status$);
       signal.throwIfAborted();
-      if (status.kind !== "ready" || get(followup$)) {
+      if (
+        status.kind !== "ready" ||
+        status.account.connectionStatus !== "connected" ||
+        status.account.scopeMismatch ||
+        get(followup$)
+      ) {
         return;
       }
       if (!status.allowed) {
@@ -265,6 +267,9 @@ export function createConnectorAccountActionSignals(
     },
   );
   return {
+    setDuration$: command(({ set }, value: UserPermissionGrantExpiresIn) => {
+      set(duration$, value);
+    }),
     duration$: computed((get) => {
       return get(duration$);
     }),
