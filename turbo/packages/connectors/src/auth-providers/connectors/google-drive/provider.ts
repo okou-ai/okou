@@ -7,7 +7,11 @@ import {
 import { oauthRefreshResultToProviderResult } from "../../oauth/types";
 
 type FileConnector =
-  "google-drive" | "google-workspace-drive-mcp" | "google-workspace-slides-mcp";
+  | "google-drive"
+  | "google-workspace-drive-mcp"
+  | "google-workspace-slides-mcp"
+  | "google-workspace-docs-mcp"
+  | "google-workspace-sheets-mcp";
 
 export function googleFileProvider(
   slug: FileConnector,

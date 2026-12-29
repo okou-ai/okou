@@ -43,6 +43,8 @@ export enum FeatureSwitchKey {
   GoogleOAuthRemediation = "_googleOAuthRemediation",
   GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
   GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
+  GoogleDocsOAuthRemediation = "_googleDocsOAuthRemediation",
+  GoogleSheetsOAuthRemediation = "_googleSheetsOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
@@ -81,6 +83,14 @@ export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
     case "google-slides":
     case "google-workspace-slides-mcp": {
       return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
+    }
+    case "google-docs":
+    case "google-workspace-docs-mcp": {
+      return FeatureSwitchKey.GoogleDocsOAuthRemediation;
+    }
+    case "google-sheets":
+    case "google-workspace-sheets-mcp": {
+      return FeatureSwitchKey.GoogleSheetsOAuthRemediation;
     }
     default: {
       return FeatureSwitchKey.GoogleOAuthRemediation;

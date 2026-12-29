@@ -92,12 +92,21 @@ function missingSkill() {
 it.each([
   ["gmail", "google-gmail-mcp"],
   ["google-drive", "google-workspace-drive-mcp"],
+  ["google-docs", "google-workspace-docs-mcp"],
+  ["google-sheets", "google-workspace-sheets-mcp"],
 ])(
   "redirects an ordinary %s skill request to official discovery in an MCP-only Run",
   async (slug, official) => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     if (slug === "gmail") {
       vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    } else if (slug === "google-docs" || slug === "google-sheets") {
+      vi.stubEnv(
+        slug === "google-docs"
+          ? "OKOU_GOOGLE_DOCS_MCP_ONLY"
+          : "OKOU_GOOGLE_SHEETS_MCP_ONLY",
+        "1",
+      );
     } else {
       vi.stubEnv("OKOU_GOOGLE_DRIVE_MCP_ONLY", "1");
       vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
@@ -225,6 +234,26 @@ it.each([
     "update_presentation",
   ],
   ["slides", ["read_presentation"], "slides.objectId", "update_presentation"],
+  [
+    "docs",
+    ["read_doc", "update_doc"],
+    "writeControl.requiredRevisionId",
+    "get_spreadsheet",
+  ],
+  ["docs", ["read_doc"], "tab IDs", "update_doc"],
+  [
+    "sheets",
+    ["get_spreadsheet", "update_formulas"],
+    "two-dimensional formulas",
+    "update_values",
+  ],
+  [
+    "sheets",
+    ["get_values", "update_values"],
+    "two-dimensional values",
+    "update_formulas",
+  ],
+  ["sheets", ["get_spreadsheet"], "includeGridData", "append_values"],
 ] as const)(
   "guides %s tasks using only its listed tools %j",
   async (server, names, included, excluded) => {

@@ -396,6 +396,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the new Google Slides connection and Slides agent policy.",
     enabled: false,
   },
+  [FeatureSwitchKey.GoogleDocsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description: "Enable the new Google Docs connection and Docs agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Sheets connection and Sheets agent policy.",
+    enabled: false,
+  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description: "Use the new Google connection and agent policy for Gmail.",

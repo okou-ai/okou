@@ -25,6 +25,8 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.GoogleDriveOAuthRemediation,
     FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    FeatureSwitchKey.GoogleSheetsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     expect(
@@ -41,6 +43,12 @@ describe("isFeatureEnabled", () => {
     );
     expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
       key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSheetsOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSheetsOAuthRemediation,
     );
   });
 

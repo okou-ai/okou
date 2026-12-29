@@ -24,6 +24,12 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "google-workspace-slides-mcp\0oauth": googleRemediationSwitch(
     "google-workspace-slides-mcp",
   ),
+  "google-workspace-docs-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-docs-mcp",
+  ),
+  "google-workspace-sheets-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-sheets-mcp",
+  ),
   "google-gmail-mcp\0oauth": googleRemediationSwitch("google-gmail-mcp"),
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,
   "ramp\0oauth": FeatureSwitchKey.RampConnector,

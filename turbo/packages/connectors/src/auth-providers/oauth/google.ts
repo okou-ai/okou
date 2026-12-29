@@ -22,6 +22,8 @@ const GOOGLE_OAUTH_CONNECTOR_SLUGS = [
   "google-sheets",
   "google-workspace-drive-mcp",
   "google-workspace-slides-mcp",
+  "google-workspace-docs-mcp",
+  "google-workspace-sheets-mcp",
   "youtube",
 ] as const;
 
