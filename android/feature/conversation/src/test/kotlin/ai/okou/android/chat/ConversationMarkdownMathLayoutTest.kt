@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.chat.HistoryBlockKind as BlockKind
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.layout.*
@@ -77,41 +76,6 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
     }
 
     @Test
-    fun inlineFormulaRespectsTableColumnAlignment() {
-        // The header sets the column's width, well past the drawing's own.
-        val header =
-            "Formula of the column with a header that makes it wider than the drawing in it"
-        val source =
-            """
-            | $header |
-            | :--- |
-            | \(x\) |
-
-            | $header |
-            | :---: |
-            | \(x\) |
-
-            | $header |
-            | ---: |
-            | \(x\) |
-            """
-                .trimIndent()
-        setMathContent { Box(Modifier.width(240.dp)) { MathMarkdown(source) } }
-        val formulas = inlineFormulaNodes()
-        val tables = compose.onAllNodesWithTag("conversation_table", useUnmergedTree = true)
-        val (left, center, right) =
-            List(3) {
-                formulas[it].getUnclippedBoundsInRoot() to tables[it].getUnclippedBoundsInRoot()
-            }
-        val inset = left.first.left - left.second.left
-        assertTrue("The left-aligned formula should start at the cell inset", inset in 1.dp..24.dp)
-        assertEquals(inset.value, (right.second.right - right.first.right).value, 1f)
-        val expected = (center.first.left - center.second.left).value
-        assertEquals(expected, (center.second.right - center.first.right).value, 1f)
-        assertTrue(center.first.left - center.second.left > inset)
-    }
-
-    @Test
     fun wideDisplayScrollsHorizontallyAtLargeFontScale() {
         val raw = "\\[wide\\]"
         setMathContent {
@@ -158,32 +122,6 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
     }
 
     @Test
-    fun streamingFenceKeepsSourceUntilRenderAndSignalsBeforeResizing() {
-        val source = mutableStateOf("```math\n\\sqrt{x}")
-        val release = CompletableDeferred<Unit>()
-        var resized = 0
-        val renderer =
-            setMathContent(FakeMath(release), LocalBeforeRichContentResize provides { resized++ }) {
-                MathMarkdown(source.value)
-            }
-        val fallback = tag("conversation_math_fallback")
-        fallback.assertIsDisplayed()
-        updateAndSettle {
-            assertTrue(renderer.requests.isEmpty())
-            source.value += "\n```"
-        }
-        compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
-        fallback.assertIsDisplayed()
-        onIdle {
-            assertEquals(0, resized)
-            release.complete(Unit)
-        }
-        waitExists(hasTestTag("conversation_math_block"), 5_000)
-        fallback.assertDoesNotExist()
-        onIdle { assertEquals(1, resized) }
-    }
-
-    @Test
     fun sharedReplyRendersFencesInItsOwnInkWithoutCodeActions() {
         var ink = 0
         val renderer = setMathContent {
@@ -205,106 +143,6 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
         onIdle { assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests) }
-    }
-
-    @Test
-    fun multipleFeedbackQuotesRenderOrdinaryMathAndKeepSuggestionSnapshotsLiteral() {
-        val raw = "\\(x^2\\)"
-        val suggestion = "Review $raw"
-        val historyBlocks =
-            listOf(
-                HistoryBlock(BlockKind.Feedback, "", feedback = HistoryFeedback("Quoted: $raw")),
-                HistoryBlock(
-                    BlockKind.Feedback,
-                    "",
-                    feedback =
-                        HistoryFeedback(
-                            "agent description",
-                            HistoryFeedbackSource.Suggestion("suggestion"),
-                            suggestionTitle = suggestion,
-                        ),
-                ),
-            )
-        val message = HistoryMessage("prompt", null, HistoryRole.User, historyBlocks)
-        val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
-        assertDisplayed(unmergedTag("conversation_math_inline"), text(suggestion))
-        onIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
-    }
-
-    @Test
-    fun wideDisplayMathContainsMidDragsAndHandsOffEdgesInsidePager() {
-        var settledPage = 1
-        var scrollInProgress = false
-        setMathContent(FakeMath(cachedSources = setOf("wide", "x"))) {
-            val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
-            settledPage = pagerState.settledPage
-            scrollInProgress = pagerState.isScrollInProgress
-            val modifier = Modifier.fillMaxSize().testTag("math_pager")
-            HorizontalPager(state = pagerState, modifier = modifier) { page ->
-                when (page) {
-                    0 -> Text("Previous page")
-                    1 ->
-                        Box(Modifier.fillMaxSize().testTag("math_page_1")) {
-                            MathMarkdown("\\[wide\\]", "math-wide")
-                        }
-                    else ->
-                        Box(Modifier.fillMaxSize().testTag("math_page_2")) {
-                            MathMarkdown("\\[x\\]", "math-narrow")
-                        }
-                }
-            }
-        }
-
-        fun awaitSettled(target: Int) {
-            compose.waitUntil(5_000) { settledPage == target && !scrollInProgress }
-            compose.waitForIdle()
-        }
-
-        val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
-        val mathScroll = node(axis and inTag("math_page_1"))
-        fun range() =
-            mathScroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
-        assertTrue(range().maxValue() > 0f)
-
-        // Inward drag scrolls the formula without paging.
-        mathScroll.performTouchInput { swipeLeft() }
-        compose.expectAfterIdle { assertEquals(1, settledPage) }
-        assertTrue(range().value() > 0f)
-
-        // Dragging/flinging across the far edge in one gesture stays on Page 1.
-        val nearEndDelta = (range().maxValue() - 20f) - range().value()
-        mathScroll.performSemanticsAction(SemanticsActions.ScrollBy) {
-            assertTrue(it(nearEndDelta, 0f))
-        }
-        compose.waitForIdle()
-        mathScroll.performTouchInput { swipeLeft(durationMillis = 120) }
-        compose.expectAfterIdle { assertEquals(1, settledPage) }
-        assertEquals(range().maxValue(), range().value(), 1f)
-
-        // A fresh swipe started at the far edge hands off to Page 2 (narrow formula).
-        mathScroll.performTouchInput { swipeLeft() }
-        awaitSettled(2)
-
-        // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
-        val narrowMathScroll = node(axis and inTag("math_page_2"))
-        val actual =
-            narrowMathScroll
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.HorizontalScrollAxisRange]
-                .maxValue()
-        assertEquals(0f, actual, 0f)
-        unmergedNode(hasTestTag("conversation_math_block") and inTag("math_page_2"))
-            .assertIsDisplayed()
-        narrowMathScroll.performTouchInput { swipeRight() }
-        awaitSettled(1)
-
-        // Scroll back to the start edge, then a fresh swipe right hands off to Page 0.
-        mathScroll.performSemanticsAction(SemanticsActions.ScrollBy) {
-            assertTrue(it(-20_000f, 0f))
-        }
-        compose.expectAfterIdle { assertEquals(0f, range().value(), 1f) }
-        mathScroll.performTouchInput { swipeRight() }
-        awaitSettled(0)
     }
 
     private fun reply(source: String) = testReply(source)

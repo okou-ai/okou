@@ -16,13 +16,11 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.*
 import java.io.File
-import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -53,15 +51,6 @@ internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     val layout = layouts.single().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)
-}
-
-internal inline fun <T> ComposeTestRule.runWithManualClock(block: () -> T): T {
-    mainClock.autoAdvance = false
-    return try {
-        block()
-    } finally {
-        mainClock.autoAdvance = true
-    }
 }
 
 internal object TestMailAttachmentHost : MailAttachmentHost {
@@ -614,9 +603,3 @@ open class MailDraftServiceFixture(
 
     override fun close() = store.clear()
 }
-
-internal fun mailDiagramPng(): ByteArray =
-    Base64.getDecoder()
-        .decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAAAAAD3vSCjAAAAOUlEQVR4nO3OIQEAAAACIP972hkWWEB6FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF3YIvEYQCZrA6yAAAAAElFTkSuQmCC",
-        )

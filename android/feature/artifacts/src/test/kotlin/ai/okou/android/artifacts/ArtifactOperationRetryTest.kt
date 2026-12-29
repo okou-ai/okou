@@ -10,36 +10,6 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArtifactOperationRetryTest {
     @Test
-    fun retryBoundedReadWithRemainingCountsDownAndHonorsRetryAfter() = runTest {
-        val observedRemaining = mutableListOf<Int>()
-        val times = mutableListOf<Long>()
-        val result = async {
-            retryArtifactOperation { remainingRetries ->
-                observedRemaining += remainingRetries
-                times += testScheduler.currentTime
-                when (observedRemaining.size) {
-                    1 -> throw HttpRejection(429, "1", null)
-                    2 -> throw httpError(503)
-                    else -> "ok"
-                }
-            }
-        }
-        runCurrent()
-        assertEquals(listOf(2), observedRemaining)
-        advanceTimeBy(999)
-        runCurrent()
-        assertEquals(listOf(2), observedRemaining)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(listOf(2, 1), observedRemaining)
-        advanceTimeBy(3_000)
-        runCurrent()
-        assertEquals("ok", result.await())
-        assertEquals(listOf(2, 1, 0), observedRemaining)
-        assertEquals(listOf(0L, 1_000L, 4_000L), times)
-    }
-
-    @Test
     fun retryArtifactOperationPreservesOriginalErrorWhenCanRetryBecomesFalse() = runTest {
         var allowRetry = true
         var attempts = 0

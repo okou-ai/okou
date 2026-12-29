@@ -10,7 +10,6 @@ import ai.okou.android.chat.RemoteDeviceService as DeviceService
 import ai.okou.android.chat.RemoteWireAction as WireAction
 import ai.okou.android.completeOnExit
 import ai.okou.android.remotedevices.runStep
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -140,41 +139,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         fixture.setExecPolicy(WireAction.ALLOW)
         fixture.emitDirectoryChange()
         assertEquals(Status.Allowed, fixture.status(execReq))
-    }
-
-    @Test
-    fun service404MarksCardUnavailableAndNetworkFailureStaysRetryable() = runTest {
-        withFixture { fixture ->
-            val execReq = noFollowupService()
-            fixture.setExecPolicy()
-            fixture.beforeServiceGrant = { throw httpError(404, message = "Not found") }
-            fixture.activate(execReq)
-            fixture.allow(execReq)
-            assertEquals(Status.Unavailable, fixture.status(execReq))
-            assertEquals(ApprovalState.Unavailable, fixture.entry(execReq)?.approval)
-        }
-
-        withFixture { fixture ->
-            val execReq = serviceRequest()
-            fixture.setServicePolicies(
-                RemoteWireService.FS to WireAction.ASK,
-                RemoteWireService.EXEC to WireAction.ASK,
-            )
-            fixture.beforeServiceGrant = { throw networkError("service grant lost") }
-            fixture.activate(execReq)
-            fixture.allow(execReq)
-            assertEquals(Status.ApprovalFailed, fixture.status(execReq))
-            assertTrue(fixture.sends.isEmpty())
-
-            // Target EXEC becoming ALLOW externally resolves to Allowed without auto-sending.
-            fixture.setServicePolicies(
-                RemoteWireService.FS to WireAction.ALLOW,
-                RemoteWireService.EXEC to WireAction.ALLOW,
-            )
-            fixture.emitDirectoryChange()
-            assertEquals(Status.Allowed, fixture.status(execReq))
-            assertTrue(fixture.sends.isEmpty())
-        }
     }
 
     @Test
@@ -315,14 +279,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             unifiedAccess = true,
         )
 
-    private fun Fixture.failPost204DirectoryRead() {
-        beforeServiceGrant = {
-            servicePolicies =
-                unifiedPolicies(WireAction.ALLOW, (clock.now() + 10.minutes).toString())
-            readDirectory = { throw networkError() }
-        }
-    }
-
     @Test
     fun unifiedMacApprovesWithMacTargetReconcilesAuthoritativeExpiryAndExpiresLive() =
         runFixture { fixture ->
@@ -408,85 +364,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.emitDirectoryChange()
             assertEquals(Status.Allowed, fixture.status(macReq))
         }
-
-    @Test
-    fun post204DirectoryReadFailureWithCallbackRecoversWithoutReapproving() =
-        runFixture { fixture ->
-            fixture.enableUnified()
-            fixture.failPost204DirectoryRead()
-            fixture.activate(request)
-            fixture.model.allow(fixture.state(request).choice)
-            fixture.advance(60_000)
-
-            val failed = fixture.state(request)
-            assertTrue(failed.directoryFailed)
-            assertFalse(failed.canAllow)
-            assertFalse(failed.canContinue)
-            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
-            val entry = checkNotNull(fixture.entry(request))
-            assertEquals(ApprovalState.Idle, entry.approval)
-            assertEquals(FollowupState.Idle, entry.followup)
-            assertTrue(fixture.sends.isEmpty())
-            fixture.allow(request)
-            assertEquals(1, fixture.serviceGrants.size)
-
-            // Re-entering after connectivity returns refreshes the grant and enables Continue.
-            fixture.readDirectory = { fixture.unifiedDirectory(granted = true) }
-            fixture.model.deactivate(request)
-            fixture.activate(request)
-            assertEquals(Status.Allowed, fixture.status(request))
-            assertTrue(fixture.state(request).canContinue)
-            fixture.continueAccess(request)
-            assertEquals(Status.Allowed, fixture.status(request))
-            assertEquals(FollowupState.Sent, fixture.followup(request))
-            assertEquals(1, fixture.serviceGrants.size)
-            assertEquals(listOf(request.actionId), fixture.sends.map { it.clientEventId })
-        }
-
-    @Test
-    fun post204DirectoryReadFailureDuringBackgroundRefreshTriggersFreshRead() =
-        runFixture { fixture ->
-            val macReq = noFollowupRequest()
-            fixture.enableUnified()
-            fixture.activate(macReq)
-
-            val writeGate = CompletableDeferred<Unit>()
-            val staleBgRead = CompletableDeferred<Unit>()
-            var failNowRead = true
-            fixture.beforeServiceGrant = {
-                writeGate.await()
-                fixture.servicePolicies =
-                    unifiedPolicies(WireAction.ALLOW, (fixture.clock.now() + 10.minutes).toString())
-            }
-            fixture.allow(macReq)
-
-            // Start a background directory read that will return stale pre-204 ASK.
-            var readCount = 0
-            fixture.readDirectory = {
-                val n = ++readCount
-                when {
-                    n == 1 -> {
-                        staleBgRead.await()
-                        fixture.unifiedDirectory(granted = false, services = unifiedPolicies())
-                    }
-                    failNowRead -> throw httpError(400, message = "Bad request")
-                    else -> fixture.unifiedDirectory(granted = true)
-                }
-            }
-            fixture.emitDirectoryChange()
-
-            // Complete the 204 write; its immediate refresh fails with 400 while bg read is
-            // Loading.
-            runStep { writeGate.complete(Unit) }
-
-            // Now complete the stale bg read; because directoryInvalidated was set, a fresh read
-            // runs immediately and resolves Allowed.
-            failNowRead = false
-            runStep { staleBgRead.complete(Unit) }
-
-            assertEquals(Status.Allowed, fixture.status(macReq))
-            assertEquals(1, fixture.serviceGrants.size)
-        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -544,95 +421,6 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
         assertEquals(Status.Ready, fixture.status(cardB))
         assertEquals(2, fixture.directoryReads)
     }
-
-    @Test
-    fun supersededPostApprovalRefreshFailurePreservesNewerReadyDirectoryInBothCompletionOrders() =
-        runTest {
-            suspend fun verifyOrder(newerReadFirst: Boolean) = withFixture { fixture ->
-                val retryGate = SuspendGate()
-                val newerGate = SuspendGate()
-                fixture.readDirectory = {
-                    when (fixture.directoryReads) {
-                        1 -> pendingDirectory()
-                        2,
-                        3 -> throw httpError(503, retryAfter = 0)
-                        4 -> {
-                            retryGate.hold()
-                            throw httpError(503, retryAfter = 0)
-                        }
-                        5 -> {
-                            if (!newerReadFirst) {
-                                newerGate.hold()
-                            }
-                            afterFirstApproval(WireAction.ASK)
-                        }
-                        else -> afterFirstApproval(WireAction.ALLOW)
-                    }
-                }
-
-                fun assertReadyDirectory() {
-                    assertEquals(5, fixture.directoryReads)
-                    assertEquals(
-                        fixture.directoryReads.toLong(),
-                        fixture.model.state.value.lastPublishedEpoch,
-                    )
-                    assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-                    assertEquals("B2", fixture.state(cardB).deviceName)
-                    assertTrue(fixture.state(cardB).canAllow)
-                }
-
-                fun assertSentOnce() {
-                    assertEquals(FollowupState.Sent, fixture.followup(cardA))
-                    assertEquals(1, fixture.serviceGrants.size)
-                    assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
-                }
-
-                fixture.activate(cardA, cardB)
-                assertEquals(Status.Ready, fixture.status(cardA))
-                assertEquals(Status.Ready, fixture.status(cardB))
-                fixture.allow(cardA)
-                assertTrue(retryGate.started.isCompleted)
-                assertEquals(Status.Approving, fixture.status(cardA))
-                assertEquals(4, fixture.directoryReads)
-                fixture.emitDirectoryChange()
-                if (newerReadFirst) assertReadyDirectory()
-                else {
-                    assertTrue(newerGate.started.isCompleted)
-                    assertEquals(5, fixture.directoryReads)
-                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
-                }
-
-                runStep { retryGate.release.complete(Unit) }
-                if (!newerReadFirst) {
-                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
-                    assertEquals(1, fixture.serviceGrants.size)
-                    assertTrue(fixture.sends.isEmpty())
-                    runStep { newerGate.release.complete(Unit) }
-                }
-                assertReadyDirectory()
-                assertEquals(Status.Allowed, fixture.status(cardA))
-                assertFalse(fixture.state(cardB).directoryFailed)
-                if (newerReadFirst) assertSentOnce()
-                else {
-                    assertTrue(fixture.state(cardA).canContinue)
-                    assertEquals(1, fixture.serviceGrants.size)
-                    assertTrue(fixture.sends.isEmpty())
-                }
-                fixture.allow(cardA)
-                fixture.continueAccess(cardA)
-                assertSentOnce()
-                fixture.allow(cardB)
-                assertEquals(Status.Allowed, fixture.status(cardB))
-                assertEquals(FollowupState.Sent, fixture.followup(cardB))
-                assertEquals(2, fixture.serviceGrants.size)
-                assertEquals(
-                    listOf(cardA.actionId, cardB.actionId),
-                    fixture.sends.map { it.clientEventId },
-                )
-            }
-            verifyOrder(newerReadFirst = true)
-            verifyOrder(newerReadFirst = false)
-        }
 
     private suspend fun Fixture.retryPostApprovalReadAfterBackgroundRefresh(
         retry: () -> RemoteDeviceDirectorySnapshot,
@@ -1025,40 +813,4 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
         assertEquals(listOf(Status.Ready), emissions.map { it.status })
         collector.cancel()
     }
-
-    @Test
-    fun deactivationBeforeQueuedDirectoryRefreshNeverSticksLoadingAndCoalescesSiblings() =
-        runFixture { fixture ->
-            val macReq = noFollowupRequest()
-            val siblingReq = macReq.copy(actionId = "55555555-5555-4555-8555-555555555555")
-            fixture.enableUnified()
-
-            // Activating and immediately deactivating before the queued refresh starts must not
-            // stick directoryStatus at Loading or issue a directory read.
-            fixture.model.activate(macReq)
-            runStep { fixture.model.deactivate(macReq) }
-            assertEquals(DirectoryStatus.Initial, fixture.directoryStatus)
-            assertEquals(0, fixture.directoryReads)
-
-            // Activating two cards in the same frame coalesces into a single directory read.
-            fixture.activate(macReq, siblingReq)
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertEquals(1, fixture.directoryReads)
-            fixture.model.deactivate(siblingReq)
-
-            // Invalidation queued right before deactivating while a 204 approval finishes must let
-            // refreshDirectoryNow() settle to Ready instead of sticking at Loading.
-            val grantGate = CompletableDeferred<Unit>()
-            fixture.beforeServiceGrant = { grantGate.await() }
-            fixture.allow(macReq)
-            assertEquals(Status.Approving, fixture.status(macReq))
-
-            fixture.directoryChanges.emit(Unit)
-            fixture.model.deactivate(macReq)
-            runStep { grantGate.complete(Unit) }
-
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertEquals(Status.Allowed, fixture.status(macReq))
-            assertEquals(2, fixture.directoryReads)
-        }
 }

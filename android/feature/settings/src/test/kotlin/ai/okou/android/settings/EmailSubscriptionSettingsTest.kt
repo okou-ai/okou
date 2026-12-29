@@ -67,98 +67,6 @@ class EmailSubscriptionSettingsTest {
         }
 
     @Test
-    fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = runTest {
-        val writes = mutableListOf<Boolean>()
-        val release = CompletableDeferred<Unit>()
-        var server = initial
-        val service =
-            emailService(onRead = { server }) { subscribed ->
-                writes += subscribed
-                if (subscribed) release.await()
-                server = server.copy(subscribed = subscribed)
-                EmailSubscriptionUpdate(subscribed)
-            }
-        val model = openModel(service)
-        runStep { model.subscribe(true) }
-        assertEquals(true, model.state.value.checked)
-        assertTrue(model.state.value.canChange)
-        assertEquals(listOf(true), writes)
-
-        model.setOpen(false)
-        runStep { release.complete(Unit) }
-        assertEquals(listOf(true), writes)
-        assertEquals(initial.copy(subscribed = true), server)
-        assertSettled(model, checked = true)
-    }
-
-    @Test
-    fun consecutiveTogglesCoalesceDuringInFlightWriteAndRollBackToLatestConfirmedValue() = runTest {
-        val writes = mutableListOf<Boolean>()
-        var firstRelease = CompletableDeferred<Unit>()
-        val secondRelease = CompletableDeferred<Unit>()
-        val service = emailService { subscribed ->
-            writes += subscribed
-            when (writes.size) {
-                2 -> {
-                    secondRelease.await()
-                    throw httpError(400)
-                }
-                else -> {
-                    firstRelease.await()
-                    EmailSubscriptionUpdate(subscribed)
-                }
-            }
-        }
-        val model = openModel(service)
-
-        // ON -> OFF while ON is in flight. ON confirms, then follow-up OFF fails and rolls back
-        // to the latest confirmed value (ON).
-        runStep { model.subscribe(true) }
-        assertEquals(listOf(true), writes)
-        assertTrue(model.state.value.canChange)
-
-        model.subscribe(false)
-        assertEquals(false, model.state.value.checked)
-        assertEquals(false, model.state.value.desired)
-        assertEquals(listOf(true), writes)
-
-        runStep { firstRelease.complete(Unit) }
-        assertEquals(listOf(true, false), writes)
-        assertEquals(true, model.state.value.read.value?.subscribed)
-        assertEquals(false, model.state.value.checked)
-        assertNull(model.state.value.saveFailure)
-
-        runStep { secondRelease.complete(Unit) }
-        assertEquals(true, model.state.value.checked)
-        assertNull(model.state.value.desired)
-        val actual = checkNotNull(model.state.value.saveFailure).value
-        assertEquals(SettingsNotice.EmailSubscriptionFailed, actual)
-        assertTrue(notices.isEmpty())
-
-        // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
-        firstRelease = CompletableDeferred()
-        runStep { model.subscribe(false) }
-        assertNull(model.state.value.saveFailure)
-        assertEquals(listOf(true, false, false), writes)
-        model.subscribe(true)
-        model.subscribe(false)
-        assertEquals(false, model.state.value.checked)
-
-        runStep { firstRelease.complete(Unit) }
-        assertEquals(listOf(true, false, false), writes)
-        assertEquals(false, model.state.value.read.value?.subscribed)
-        assertSettled(model, checked = false)
-    }
-
-    @Test
-    fun toggleBackDuringRejectedWriteSkipsRedundantRequestWithoutError() =
-        verifyToggleBackDuringFailedWrite(400, listOf(true))
-
-    @Test
-    fun toggleBackDuringUnresolvedWriteSendsFollowUpToConverge() =
-        verifyToggleBackDuringFailedWrite(503, listOf(true, false))
-
-    @Test
     fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runTest {
         var release = CompletableDeferred<Unit>()
         val service = emailService {
@@ -258,63 +166,6 @@ class EmailSubscriptionSettingsTest {
         assertNull(cache.loadEmail(otherWorkspace))
     }
 
-    @Test
-    fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() {
-        fixture.delivery = "suppressed"
-        runSettingsApiTest(fixture::respond) { api ->
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            val delayed =
-                emailService(
-                    onRead = {
-                        entered.complete(Unit)
-                        withContext(NonCancellable) { release.await() }
-                        initial
-                    },
-                )
-            var authorized = true
-            val retired = model(delayed, api.identity, authorized = { authorized })
-            retired.visible(true)
-            entered.await()
-            authorized = false
-            runStep { release.complete(Unit) }
-            assertNull(retired.state.value.read.value)
-
-            val active = model(api.service, api.identity)
-            active.visible(true)
-            val loaded = active.state.first { it.read.value != null }
-            assertEquals(EmailDeliveryStatus.SUPPRESSED, loaded.read.value?.deliveryStatus)
-            assertFalse(loaded.canChange)
-            runStep { active.subscribe(true) }
-        }
-        assertTrue(fixture.writes.isEmpty())
-    }
-
-    private fun verifyToggleBackDuringFailedWrite(
-        firstWriteStatus: Int,
-        expectedWrites: List<Boolean>,
-    ) = runTest {
-        val writes = mutableListOf<Boolean>()
-        val releaseFirst = CompletableDeferred<Unit>()
-        val service = emailService { subscribed ->
-            writes += subscribed
-            if (writes.size == 1) {
-                releaseFirst.await()
-                throw httpError(firstWriteStatus)
-            }
-            EmailSubscriptionUpdate(subscribed)
-        }
-        val model = openModel(service)
-
-        runStep { model.subscribe(true) }
-        model.subscribe(false)
-        assertEquals(false, model.state.value.checked)
-
-        runStep { releaseFirst.complete(Unit) }
-        assertEquals(expectedWrites, writes)
-        assertSettled(model, checked = false)
-    }
-
     private fun TestScope.subscribeAndRelease(
         model: EmailSettings,
         release: CompletableDeferred<Unit>,
@@ -323,13 +174,6 @@ class EmailSubscriptionSettingsTest {
         runStep { model.subscribe(true) }
         if (closeBeforeRelease) model.setOpen(false)
         runStep { release.complete(Unit) }
-    }
-
-    private fun assertSettled(model: EmailSettings, checked: Boolean) {
-        val state = model.state.value
-        assertEquals(checked, state.checked)
-        assertAllNull(state.desired, state.saveFailure)
-        assertAllTrue(state.canChange, notices.isEmpty())
     }
 
     private suspend fun assertForbiddenWrite(

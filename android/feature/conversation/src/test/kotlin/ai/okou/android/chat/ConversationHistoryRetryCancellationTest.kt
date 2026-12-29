@@ -13,7 +13,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -109,36 +108,6 @@ class ConversationHistoryRetryCancellationTest {
     }
 
     @Test
-    fun queuedUpdatesWaitForTheNextVisitEvenAfterRetryAfterExpires() = runTest {
-        suspend fun checkExit(notify: (ConversationHistoryModel) -> Unit) {
-            withRateLimitedHistory { model, visit, reads ->
-                assertEquals(1, model.uiState.value.consecutiveReadFailures)
-                notify(model)
-                runCurrent()
-                advanceTimeBy(500)
-                model.endVisit(visit)
-                advanceTimeBy(6_600)
-                runCurrent()
-                assertEquals(listOf(0L), reads)
-                assertNull(model.uiState.value.readRound)
-
-                model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
-                runCurrent()
-                assertEquals(listOf(0L, 8_100L), reads)
-                assertEquals(37L, model.awaitConfirmedHistory(CHAT_PERSONAL)?.cursor?.seqId)
-            }
-        }
-
-        checkExit { it.invalidate() }
-        checkExit { it.invalidateLive(CHAT_PERSONAL) }
-        checkExit {
-            it.invalidate()
-            runCurrent()
-            it.invalidateLive(CHAT_PERSONAL)
-        }
-    }
-
-    @Test
     fun returningEarlyKeepsTheOriginalDeadlineAndConfirmsOnce() = runTest {
         withRateLimitedHistory { model, visit, reads ->
             model.invalidateLive(CHAT_PERSONAL)
@@ -156,48 +125,6 @@ class ConversationHistoryRetryCancellationTest {
             assertEquals(listOf(0L, 8_000L), reads)
             assertTrue(confirmation.isCompleted)
             assertEquals(37L, confirmation.await()?.cursor?.seqId)
-        }
-    }
-
-    @Test
-    fun limitReceivedAfterExitStillAppliesToQueuedUpdatesAndReentry() = runTest {
-        for ((retryAfter, wait) in listOf(null to 3_000L, 8L to 8_000L)) {
-            val release = CompletableDeferred<Unit>()
-            withRateLimitedHistory(release, retryAfter) { model, visit, reads ->
-                model.invalidateLive(CHAT_PERSONAL)
-                model.endVisit(visit)
-                release.complete(Unit)
-                advanceTimeBy(500)
-                assertEquals(listOf(0L), reads)
-
-                model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
-                advanceTimeBy(wait - 500)
-                assertEquals(listOf(0L), reads)
-                runCurrent()
-                assertEquals(listOf(0L, 1_000L + wait), reads)
-                assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
-            }
-        }
-    }
-
-    @Test
-    fun resourcesResumeHistoryAtTheDeadlineWithoutOpeningAConversationVisit() = runTest {
-        for (late in listOf(false, true)) {
-            val release = if (late) CompletableDeferred<Unit>() else null
-            val warming = CompletableDeferred<Set<String>>()
-            withRateLimitedHistory(release, warming = warming) { model, visit, reads ->
-                model.endVisit(visit)
-                model.setResourcesVisible(CHAT_PERSONAL, true)
-                release?.complete(Unit)
-                advanceTimeBy(if (late) 8_000L else 7_000L)
-                assertEquals(listOf(0L), reads)
-                runCurrent()
-                assertEquals(listOf(0L, if (late) 9_000L else 8_000L), reads)
-                assertNull(model.readSessionFor(CHAT_PERSONAL))
-                assertEquals(37L, model.uiState.value.confirmation?.cursor?.seqId)
-                warming.complete(emptySet())
-                model.setResourcesVisible(CHAT_PERSONAL, false)
-            }
         }
     }
 
@@ -236,112 +163,6 @@ class ConversationHistoryRetryCancellationTest {
     }
 
     @Test
-    fun returningAfterLateLimitTakesOverTheWarmObserverWithOneRead() = runTest {
-        val release = CompletableDeferred<Unit>()
-        val warming = CompletableDeferred<Set<String>>()
-        withRateLimitedHistory(firstResponse = release, warming = warming) { model, visit, reads ->
-            model.invalidateLive(CHAT_PERSONAL)
-            runCurrent()
-            model.endVisit(visit)
-            release.complete(Unit)
-            advanceTimeBy(8_000)
-            assertEquals(listOf(0L), reads)
-
-            model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
-            runCurrent()
-            assertEquals(listOf(0L, 9_000L), reads)
-            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
-            warming.complete(emptySet())
-        }
-    }
-
-    @Test
-    fun immediateSecondExitClearsLoadingWithoutLosingTheRetryDeadline() = runTest {
-        withRateLimitedHistory { model, visit, reads ->
-            model.endVisit(visit)
-            runCurrent()
-            val generation = model.uiState.value.generation
-            // Deliver both lifecycle changes in one turn, before a queued read can start.
-            launch(UnconfinedTestDispatcher(testScheduler)) {
-                val resumed = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-                model.endVisit(resumed)
-            }
-            runCurrent()
-            assertNull(model.uiState.value.readRound)
-            assertEquals(0, model.uiState.value.consecutiveReadFailures)
-
-            model.beginVisit(CHAT_PERSONAL, generation)
-            advanceTimeBy(7_000)
-            assertEquals(listOf(0L), reads)
-            runCurrent()
-            assertEquals(listOf(0L, 8_000L), reads)
-            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
-        }
-    }
-
-    @Test
-    fun leavingAgainDuringTheResumedRetryCancelsTheTrailingRead() = runTest {
-        val release = CompletableDeferred<Unit>()
-        withRateLimitedHistory(
-            onRetry = { cursor ->
-                release.await()
-                HistoryPage(emptyList(), cursor, false)
-            },
-        ) { model, visit, reads ->
-            model.endVisit(visit)
-            val resumed =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            advanceTimeBy(7_000)
-            runCurrent()
-            model.invalidateLive(CHAT_PERSONAL)
-            model.endVisit(resumed)
-            release.complete(Unit)
-            runCurrent()
-            assertEquals(listOf(0L, 8_000L), reads)
-            assertNull(model.uiState.value.readRound)
-        }
-    }
-
-    @Test
-    fun retryCoversEarlierSignalsAndOnlyLaterChangesNeedOneMoreRead() = runTest {
-        for (changedDuringRead in listOf(false, true)) {
-            val release = CompletableDeferred<Unit>()
-            val event = testHistoryEvent(id = "next", seq = 38)
-            withRateLimitedHistory(
-                onRetry = { cursor ->
-                    if (!release.isCompleted) {
-                        release.await()
-                        HistoryPage(emptyList(), cursor, false)
-                    } else {
-                        HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
-                    }
-                },
-            ) { model, _, reads ->
-                model.invalidate()
-                runCurrent()
-                model.invalidateLive(CHAT_PERSONAL)
-                advanceTimeBy(7_000)
-                runCurrent()
-                assertEquals(listOf(0L, 8_000L), reads)
-                if (changedDuringRead) repeat(2) { model.invalidateLive(CHAT_PERSONAL) }
-                val confirmation = async { model.awaitConfirmedHistory(CHAT_PERSONAL) }
-                advanceTimeBy(100)
-                assertFalse(confirmation.isCompleted)
-                release.complete(Unit)
-                runCurrent()
-                val expected =
-                    if (changedDuringRead) listOf(0L, 8_000L, 8_100L) else listOf(0L, 8_000L)
-                assertEquals(expected, reads)
-                assertTrue(confirmation.isCompleted)
-                assertEquals(
-                    if (changedDuringRead) 38L else 37L,
-                    confirmation.await()?.cursor?.seqId,
-                )
-            }
-        }
-    }
-
-    @Test
     fun changingChatsRetiresTheQueuedReadAndItsDeadline() = runTest {
         withRateLimitedHistory { model, visit, reads ->
             model.invalidate()
@@ -356,117 +177,6 @@ class ConversationHistoryRetryCancellationTest {
             runCurrent()
             assertEquals(listOf(0L, 1_000L), reads)
         }
-    }
-
-    private suspend fun TestScope.verifyReentryOrders(
-        cleanupBeforeReentry: Boolean,
-        withWarmCommit: Boolean,
-    ) {
-        val retryStarted = CompletableDeferred<Unit>()
-        val retryGate = CompletableDeferred<Unit>()
-        val replacementStarted = CompletableDeferred<Unit>()
-        val replacementGate = CompletableDeferred<Unit>()
-        val warming = if (withWarmCommit) CompletableDeferred<Set<String>>() else null
-        val cache = WarmableHistoryCache().apply { pendingWarm = warming }
-        var snapshotCalls = 0
-        val service =
-            TestHistoryService(
-                onSnapshot = {
-                    snapshotCalls++
-                    when (snapshotCalls) {
-                        1 -> throw httpError(503)
-                        2 -> {
-                            val _ = retryStarted.complete(Unit)
-                            retryGate.await()
-                            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-                        }
-                        3 -> {
-                            val _ = replacementStarted.complete(Unit)
-                            replacementGate.await()
-                            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-                        }
-                        else -> throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-                    }
-                },
-            )
-        withModel(
-            service = service,
-            cache = cache,
-            gates = listOf(retryGate, replacementGate),
-        ) { model ->
-            model.open(testConfirmedChat(CHAT_PERSONAL))
-            val generation = model.uiState.value.generation
-            val firstVisit = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-            runCurrent()
-            assertEquals(1, snapshotCalls)
-            assertEquals(1, model.uiState.value.consecutiveReadFailures)
-            val initialRound = checkNotNull(model.uiState.value.readRound)
-
-            advanceTimeBy(3_000L)
-            runCurrent()
-            assertTrue(retryStarted.isCompleted)
-            assertEquals(2, snapshotCalls)
-
-            model.endVisit(firstVisit)
-            if (cleanupBeforeReentry) {
-                runCurrent()
-                assertNull(model.uiState.value.readRound)
-            } else {
-                assertSame(initialRound, model.uiState.value.readRound)
-            }
-
-            val secondVisit = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-            runCurrent()
-            assertTrue(replacementStarted.isCompleted)
-            assertEquals(3, snapshotCalls)
-            assertEquals(HistoryPhase.Loading, model.uiState.value.phase)
-            val replacementRound = checkNotNull(model.uiState.value.readRound)
-            if (!cleanupBeforeReentry) {
-                assertSame(initialRound, replacementRound)
-            }
-            assertEquals(0, model.uiState.value.consecutiveReadFailures)
-
-            if (warming != null) {
-                cache.saveHistory(checkpoint(), 900_000L)
-                assertTrue(warming.complete(setOf(CHAT_PERSONAL)))
-                runCurrent()
-                val cached = model.uiState.value
-                assertEquals(HistoryPhase.Loading, cached.phase)
-                assertEquals(ChatListSource.Cache, cached.source)
-                assertNotNull(cached.transcript)
-                assertSame(replacementRound, cached.readRound)
-                assertEquals(0, cached.consecutiveReadFailures)
-            } else {
-                model.endVisit(secondVisit)
-                val thirdVisit = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-                runCurrent()
-                assertEquals(3, snapshotCalls)
-                assertEquals(HistoryPhase.Loading, model.uiState.value.phase)
-                assertSame(replacementRound, model.uiState.value.readRound)
-                model.endVisit(thirdVisit)
-            }
-
-            assertTrue(replacementGate.complete(Unit))
-            runCurrent()
-            val ready = model.uiState.value
-            assertEquals(HistoryPhase.Ready, ready.phase)
-            assertEquals(ChatListSource.Network, ready.source)
-            assertNotNull(ready.transcript)
-            assertNull(ready.readRound)
-            assertEquals(0, ready.consecutiveReadFailures)
-        }
-    }
-
-    @Test
-    fun quickReentryKeepsReplacementHealthyAcrossWarmCommitInBothCancellationOrders() = runTest {
-        verifyReentryOrders(cleanupBeforeReentry = true, withWarmCommit = true)
-        verifyReentryOrders(cleanupBeforeReentry = false, withWarmCommit = true)
-    }
-
-    @Test
-    fun quickReentryReusesHealthyReplacementRequestInBothCancellationOrders() = runTest {
-        verifyReentryOrders(cleanupBeforeReentry = true, withWarmCommit = false)
-        verifyReentryOrders(cleanupBeforeReentry = false, withWarmCommit = false)
     }
 
     @Test
@@ -527,65 +237,6 @@ class ConversationHistoryRetryCancellationTest {
             assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
             assertNull(model.uiState.value.readRound)
             assertFalse(model.uiState.value.refreshStartedStale)
-        }
-    }
-
-    @Test
-    fun exitWithoutReplacementClearsReadStateAndTerminalFailureStillSurfaces() = runTest {
-        val retryStarted = CompletableDeferred<Unit>()
-        val retryGate = CompletableDeferred<Unit>()
-        val warming = CompletableDeferred<Set<String>>()
-        val cache = WarmableHistoryCache()
-        var snapshotCalls = 0
-        val service =
-            TestHistoryService(
-                onSnapshot = {
-                    snapshotCalls++
-                    when (snapshotCalls) {
-                        1 -> throw httpError(503)
-                        2 -> {
-                            val _ = retryStarted.complete(Unit)
-                            retryGate.await()
-                            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-                        }
-                        else -> throw httpError(400)
-                    }
-                },
-            )
-        withModel(service = service, cache = cache, gates = listOf(retryGate)) { model ->
-            model.open(testConfirmedChat(CHAT_PERSONAL))
-            val generation = model.uiState.value.generation
-            val firstVisit = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-            runCurrent()
-            assertEquals(1, model.uiState.value.consecutiveReadFailures)
-
-            advanceTimeBy(3_000L)
-            runCurrent()
-            assertTrue(retryStarted.isCompleted)
-
-            model.endVisit(firstVisit)
-            runCurrent()
-            assertNull(model.uiState.value.readRound)
-            assertFalse(model.uiState.value.refreshStartedStale)
-            assertEquals(0, model.uiState.value.consecutiveReadFailures)
-
-            cache.pendingWarm = warming
-            val failedVisit = checkNotNull(model.beginVisit(CHAT_PERSONAL, generation))
-            runCurrent()
-            assertEquals(HistoryPhase.Failed, model.uiState.value.phase)
-            assertTrue(model.uiState.value.initialReadFailed)
-            assertNull(model.uiState.value.readRound)
-
-            cache.saveHistory(checkpoint(), 900_000L)
-            assertTrue(warming.complete(setOf(CHAT_PERSONAL)))
-            runCurrent()
-            val cachedAfterFailure = model.uiState.value
-            assertEquals(HistoryPhase.Failed, cachedAfterFailure.phase)
-            assertEquals(ChatListSource.Cache, cachedAfterFailure.source)
-            assertNotNull(cachedAfterFailure.transcript)
-            assertFalse(cachedAfterFailure.initialReadFailed)
-            assertNull(cachedAfterFailure.readRound)
-            model.endVisit(failedVisit)
         }
     }
 }

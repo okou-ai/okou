@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
@@ -351,27 +350,11 @@ internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = 
     onNode(button).performClick()
 }
 
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .reenterForeground() {
-    val scenario = activityRule.scenario
-    scenario.moveToState(Lifecycle.State.STARTED)
-    scenario.moveToState(Lifecycle.State.RESUMED)
-}
-
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()
     }
-
-internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
-    mainClock.autoAdvance = false
-    try {
-        block()
-    } finally {
-        mainClock.autoAdvance = true
-    }
-}
 
 internal fun testImageContext(): Context = ApplicationProvider.getApplicationContext()
