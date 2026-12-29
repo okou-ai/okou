@@ -31,7 +31,7 @@ No entry waits for a Release device build.
 Eligible ordinary PRs on main can use the
 [Mac worker](../ops/ios-simulator-runner/README.md). The default offloads
 simulator tests for a single PR. Full native mode runs SwiftLint and both
-test suites and accepts up to two verified queue predecessors. Linux checks
+test suites and accepts up to five verified queue predecessors. Linux checks
 the worker identity, toolchain and input fingerprints. The parent grants one
 matching child on runner 21 up to 20 seconds to accept. Missing pickup or
 verified infrastructure failure permits one hosted attempt. Compiler, lint
