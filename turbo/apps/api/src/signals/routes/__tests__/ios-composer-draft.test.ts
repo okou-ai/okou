@@ -63,7 +63,7 @@ function cookies(response: { headers: Headers }) {
 test("the submitted iOS build saves a workspace draft that a realtime client can continue editing", async () => {
   const member = await signInNewRealtimeMember();
   const publications = captureAblyPublications(context);
-  const old = { ...ios("0.105.0"), "X-Client-Distribution": "testflight" };
+  const old = { ...ios("0.105.0"), "X-Client-Distribution": "app-store" };
   const read = await accept(
     workspace.get({ headers, extraHeaders: old }),
     [200],
