@@ -4033,11 +4033,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     const actor = workflows.user();
     initRuntimeMocks();
     signIn(actor);
-    const [group] = await joinAll([
+    const [group, workflowId] = await joinAll([
       runs.configureRunnerGroup(),
+      createWorkflow(actor),
       provisionOrg(actor),
     ]);
-    const workflowId = await createWorkflow(actor);
     return { actor, group, workflowId };
   }
 
@@ -4066,14 +4066,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     return { id: body.id };
   }
 
-  function completeSuccessfully(run: ExecutionContext) {
-    return accept(
+  async function reportCleanExit(run: ExecutionContext) {
+    const { body } = await accept(
       webhooksAgentCompleteApi.complete({
         headers: sandboxHeaders(run.sandboxToken),
         body: { runId: run.runId, exitCode: 0, completion: {} },
       }),
       [200],
     );
+    return body;
   }
 
   async function pendingInput(threadId: string, createdAt: string) {
@@ -4130,7 +4131,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       await accept(automations.run({ headers, params: startedLoop }), [201]);
       const manualRun = await runs.nextReceivedExecution(group);
       atMinute(4);
-      await completeSuccessfully(manualRun);
+      await expect(reportCleanExit(manualRun)).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
       const afterManual = {
         lastOccurrence: cancelled,
         lastRunAt: "2019-01-01T12:02:00.000Z",
@@ -4141,7 +4145,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       ).resolves.toMatchObject(afterManual);
 
       // A late report from the cancelled attempt cannot overwrite the new time.
-      await completeSuccessfully(scheduled);
+      atMinute(5);
+      await expect(reportCleanExit(scheduled)).resolves.toMatchObject({
+        success: true,
+        status: "failed",
+      });
       await expect(
         workflows.readAutomation(startedLoop.id),
       ).resolves.toMatchObject(afterManual);
@@ -4208,7 +4216,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce.id,
         }),
       );
-      await completeSuccessfully(manualRun);
+      await expect(reportCleanExit(manualRun)).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],
