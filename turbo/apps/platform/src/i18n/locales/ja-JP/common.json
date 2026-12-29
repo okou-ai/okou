@@ -4412,6 +4412,7 @@
       "backToWorkflows": "ワークフローに戻る",
       "disabledAt": "{{time}} に一時停止",
       "enable": "有効にする",
+      "enabledTitle": "自動化を有効にしました",
       "loadFailed": "この自動化を読み込めませんでした",
       "loadingAutomation": "自動化を読み込み中",
       "otherWorkspace": "この自動化は {{workspace}} にあります。ワークスペースを切り替えて確認してください。",
@@ -4429,12 +4430,12 @@
     },
     "creditExpiry": {
       "acknowledge": "わかりました",
-      "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
       "expiresAt": "有効期限",
       "expiringCredits": "失効するクレジット",
       "lastDay": "購入したクレジットの有効期限は24時間以内です",
       "week": "購入したクレジットの有効期限は7日以内です"
     },
+    "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
     "retry": "再試行"
   },
   "friendReferrals": {

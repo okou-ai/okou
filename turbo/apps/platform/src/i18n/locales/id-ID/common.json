@@ -4412,6 +4412,7 @@
       "backToWorkflows": "Kembali ke alur kerja",
       "disabledAt": "Dijeda pada {{time}}",
       "enable": "Aktifkan",
+      "enabledTitle": "Otomatisasi diaktifkan",
       "loadFailed": "Tidak dapat memuat otomatisasi ini",
       "loadingAutomation": "Memuat otomatisasi",
       "otherWorkspace": "Otomatisasi ini berada di {{workspace}}. Ganti ruang kerja untuk melihatnya.",
@@ -4429,12 +4430,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Mengerti",
-      "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
       "expiresAt": "Waktu kedaluwarsa",
       "expiringCredits": "Kredit yang akan kedaluwarsa",
       "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",
       "week": "Kredit yang dibeli akan kedaluwarsa dalam 7 hari"
     },
+    "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
     "retry": "Coba lagi"
   },
   "friendReferrals": {

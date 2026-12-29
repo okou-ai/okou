@@ -4434,6 +4434,7 @@
       "backToWorkflows": "Back to workflows",
       "disabledAt": "Paused on {{time}}",
       "enable": "Enable",
+      "enabledTitle": "Automation enabled",
       "loadFailed": "Couldn’t load this automation",
       "loadingAutomation": "Loading automation",
       "otherWorkspace": "This automation is in {{workspace}}. Switch workspace to view it.",
@@ -4451,12 +4452,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Got it",
-      "dismissFailed": "Couldn’t dismiss this reminder. Try again.",
       "expiresAt": "Expires at",
       "expiringCredits": "Expiring credits",
       "lastDay": "Purchased credits expire within 24 hours",
       "week": "Purchased credits expire within 7 days"
     },
+    "dismissFailed": "Couldn’t dismiss this reminder. Try again.",
     "retry": "Try again"
   },
   "friendReferrals": {

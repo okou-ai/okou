@@ -4480,6 +4480,7 @@
       "backToWorkflows": "Torna ai workflow",
       "disabledAt": "In pausa dal {{time}}",
       "enable": "Attiva",
+      "enabledTitle": "Automazione attivata",
       "loadFailed": "Impossibile caricare questa automazione",
       "loadingAutomation": "Caricamento dell’automazione",
       "otherWorkspace": "Questa automazione si trova in {{workspace}}. Cambia area di lavoro per visualizzarla.",
@@ -4498,12 +4499,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Capito",
-      "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
       "expiresAt": "Scadenza",
       "expiringCredits": "Crediti in scadenza",
       "lastDay": "I crediti acquistati scadono entro 24 ore",
       "week": "I crediti acquistati scadono entro 7 giorni"
     },
+    "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
     "retry": "Riprova"
   },
   "friendReferrals": {

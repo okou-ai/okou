@@ -4412,6 +4412,7 @@
       "backToWorkflows": "返回工作流程",
       "disabledAt": "{{time}} 暫停",
       "enable": "啟用",
+      "enabledTitle": "自動化已啟用",
       "loadFailed": "無法載入此自動化",
       "loadingAutomation": "正在載入自動化",
       "otherWorkspace": "此自動化位於 {{workspace}}。請切換工作區以查看。",
@@ -4429,12 +4430,12 @@
     },
     "creditExpiry": {
       "acknowledge": "知道了",
-      "dismissFailed": "無法關閉提醒，請再試一次。",
       "expiresAt": "到期時間",
       "expiringCredits": "即將到期的點數",
       "lastDay": "已購點數將在 24 小時內到期",
       "week": "已購點數將在 7 天內到期"
     },
+    "dismissFailed": "無法關閉提醒，請再試一次。",
     "retry": "重試"
   },
   "friendReferrals": {

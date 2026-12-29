@@ -4480,6 +4480,7 @@
       "backToWorkflows": "Volver a los flujos de trabajo",
       "disabledAt": "En pausa desde el {{time}}",
       "enable": "Activar",
+      "enabledTitle": "Automatización activada",
       "loadFailed": "No se pudo cargar esta automatización",
       "loadingAutomation": "Cargando automatización",
       "otherWorkspace": "Esta automatización está en {{workspace}}. Cambia de espacio de trabajo para verla.",
@@ -4498,12 +4499,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Entendido",
-      "dismissFailed": "No se pudo descartar el recordatorio. Inténtalo de nuevo.",
       "expiresAt": "Fecha de vencimiento",
       "expiringCredits": "Créditos que caducan",
       "lastDay": "Tus créditos comprados caducan en las próximas 24 horas",
       "week": "Tus créditos comprados caducan en los próximos 7 días"
     },
+    "dismissFailed": "No se pudo descartar el recordatorio. Inténtalo de nuevo.",
     "retry": "Reintentar"
   },
   "friendReferrals": {

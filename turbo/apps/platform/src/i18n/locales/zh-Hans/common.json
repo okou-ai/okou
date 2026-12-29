@@ -4412,6 +4412,7 @@
       "backToWorkflows": "返回工作流",
       "disabledAt": "{{time}} 暂停",
       "enable": "启用",
+      "enabledTitle": "自动化已启用",
       "loadFailed": "无法加载此自动化",
       "loadingAutomation": "正在加载自动化",
       "otherWorkspace": "此自动化位于 {{workspace}}。请切换工作区以查看。",
@@ -4429,12 +4430,12 @@
     },
     "creditExpiry": {
       "acknowledge": "知道了",
-      "dismissFailed": "未能关闭提醒，请重试。",
       "expiresAt": "到期时间",
       "expiringCredits": "即将到期的积分",
       "lastDay": "已购积分将在 24 小时内到期",
       "week": "已购积分将在 7 天内到期"
     },
+    "dismissFailed": "未能关闭提醒，请重试。",
     "retry": "重试"
   },
   "friendReferrals": {
