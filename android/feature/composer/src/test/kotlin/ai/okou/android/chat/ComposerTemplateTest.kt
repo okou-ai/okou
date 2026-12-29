@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.BuiltinTemplatesPresentationsItemSupportedFormatsItem as PresentationFormat
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -13,6 +14,27 @@ import org.junit.Test
 internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     private val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
     private val custom = Json.decodeFromString<UserTemplates>(ComposerTemplateFixture.Workspace)
+
+    @Test
+    fun presentationReferencesRespectTheCatalogFormats() {
+        val deck = builtins.presentations.single()
+        val htmlOnly = deck.copy(supportedFormats = listOf(PresentationFormat.HTML))
+        val dual =
+            deck.copy(supportedFormats = listOf(PresentationFormat.HTML, PresentationFormat.PPTX))
+
+        fun outputFormat(item: BuiltinTemplatesPresentationsItem, pptx: Boolean): String {
+            val choices = builtins.copy(presentations = listOf(item)).choices()
+            val reference = choices.single { it.configurable }.reference(pptx)
+            val selection = reference.template.getValue("selection").jsonObject
+            return selection.getValue("outputFormat").jsonPrimitive.content
+        }
+
+        assertEquals("html", outputFormat(htmlOnly, pptx = true))
+        for (item in listOf(dual, deck)) {
+            assertEquals("html", outputFormat(item, pptx = false))
+            assertEquals("pptx", outputFormat(item, pptx = true))
+        }
+    }
 
     @Test
     fun pendingImageCategoriesOnlyDelayRestrictedChoicesAndFinalResults() = runTest {

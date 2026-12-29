@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.BuiltinTemplates
+import ai.okou.android.api.generated.BuiltinTemplatesPresentationsItemSupportedFormatsItem as PresentationFormat
 import ai.okou.android.chat.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -50,6 +51,56 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         awaitConversation { fixture.inputs.isNotEmpty() }
         val expectedValue = Json.parseToJsonElement("""{"version":1,"parts":[$expected]}""")
         assertEquals(expectedValue, fixture.inputs.values.single().getValue("userMessage"))
+    }
+
+    private fun ComposerApiFixture.offerFormats(vararg formats: PresentationFormat) {
+        val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
+        val deck = builtins.presentations.single().copy(supportedFormats = formats.toList())
+        val catalog = Json.encodeToString(builtins.copy(presentations = listOf(deck)))
+        chats.interceptCommandPath("/api/builtin-templates", "GET") { catalog.toJsonResponse() }
+    }
+
+    private fun selectPptx() {
+        waitExists(hasTestTag("message_input") and isEnabled())
+        openTemplates()
+        awaitMatch(hasText("Weekly Review") and isEnabled()).performClick()
+        awaitMatch(hasText("HTML") and isEnabled()).assertIsSelected()
+        text("PPTX").assertEnabledAndClick()
+        text("PPTX").assertIsSelected()
+    }
+
+    private fun insertAndSendDeck(fixture: ComposerApiFixture, format: String, theme: String) {
+        text("Insert template").clickAndExpect { waitGone(sheet) }
+        send(
+            fixture,
+            """{"type":"template","titleSnapshot":"Weekly Review","template":{
+            "type":"presentation","selection":{"templateId":"deck:review",
+            "previewUrl":"https://example.org/deck","outputFormat":"$format",
+            "colorSystemId":"color-system:$theme"}}}""",
+        )
+    }
+
+    @Test
+    fun omittedFormatsStillAllowPptx() {
+        val fixture = start()
+        selectPptx()
+        insertAndSendDeck(fixture, "pptx", "ink")
+    }
+
+    @Test
+    fun restoredPptxRequestUsesHtmlWhenTheSameTemplateNowOnlySupportsHtml() {
+        val fixture = start()
+        fixture.offerFormats(PresentationFormat.HTML, PresentationFormat.PPTX)
+        selectPptx()
+        text("Warm Sand").scrollAndClick()
+
+        fixture.offerFormats(PresentationFormat.HTML)
+        recreate()
+
+        awaitMatch(hasText("HTML") and isNotEnabled()).assertIsSelected()
+        text("PPTX").assertIsNotEnabled().assertIsNotSelected()
+        text("Warm Sand").assertIsSelected()
+        insertAndSendDeck(fixture, "html", "warm-sand")
     }
 
     @Test

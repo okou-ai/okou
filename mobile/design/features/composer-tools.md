@@ -38,9 +38,14 @@ possible matches before showing `No templates available` or `No matching templat
 Preserve the query, visible row and offset across configuration, rotation,
 Back and newly arriving results unless the user searches or scrolls again.
 Keep settings and the original text selection. For a built-in presentation,
-offer `HTML` (default) or `PPTX` under `Output format` and, when available,
-`Color theme` starting with the template theme. Apply with `Insert template`.
-Other templates insert on tap.
+offer `HTML` (default) and `PPTX` under `Output format` unless the catalog
+limits the template to `HTML`. In that case, lock the selection to `HTML`
+even after restoring settings or refreshing the catalog. Keep the user's
+previous choice for when both formats are available again.
+
+When available, show `Color theme` starting with the template theme.
+`Insert template` applies the displayed format and theme. Other templates
+insert on tap.
 
 - Replace the selected text or insert at the caret in the original field, then
   close. If the position no longer matches, keep the query and settings open
@@ -198,6 +203,9 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
   the other field and check that only its selection changes.
 - Pick between same-name templates in a quote and check cancellation and a
   changed insertion position.
+- Select `PPTX`, then restore the picker after the template becomes HTML-only.
+  Check that it shows and inserts `HTML`. Verify that a template with both
+  formats or no listed restrictions still allows `PPTX`.
 - Check chart-only choices, clearing and retry with large text.
 - Compare the speed after changing effort and after switching models. Check
   dismissal and failed saves against the saved settings.

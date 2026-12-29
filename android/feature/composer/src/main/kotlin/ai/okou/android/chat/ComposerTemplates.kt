@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.BuiltinTemplates
+import ai.okou.android.api.generated.BuiltinTemplatesPresentationsItemSupportedFormatsItem as PresentationFormat
 import ai.okou.android.api.generated.UserTemplates
 import ai.okou.android.api.generated.UserTemplatesItemKind
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +36,7 @@ internal data class ComposerTemplate(
     val owner: String? = null,
     val previewUrl: String? = null,
     val themes: List<String> = emptyList(),
+    val supportsPptx: Boolean = false,
     val requiresImageCategories: Boolean = false,
 ) {
     val configurable
@@ -42,6 +44,8 @@ internal data class ComposerTemplate(
 
     val key
         get() = if (custom) "custom:$id" else "${kind.wireType}:$id"
+
+    fun usePptx(requested: Boolean) = requested && supportsPptx
 
     fun reference(
         pptx: Boolean = false,
@@ -53,7 +57,7 @@ internal data class ComposerTemplate(
                 put(if (custom) "userTemplateId" else kind.identityField, id)
                 if (configurable) {
                     put("previewUrl", checkNotNull(previewUrl))
-                    put("outputFormat", if (pptx) "pptx" else "html")
+                    put("outputFormat", if (usePptx(pptx)) "pptx" else "html")
                     if (theme != null) put("colorSystemId", "color-system:$theme")
                 }
             }
@@ -77,6 +81,7 @@ internal fun BuiltinTemplates.choices(): List<ComposerTemplate> = buildList {
                 previewUrl = item.embedUrl,
                 themes =
                     if (themes.isEmpty()) emptyList() else listOf(default) + (themes - default),
+                supportsPptx = item.supportedFormats?.contains(PresentationFormat.PPTX) != false,
             ),
         )
     }
