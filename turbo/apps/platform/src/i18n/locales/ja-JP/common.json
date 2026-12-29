@@ -1803,6 +1803,11 @@
       "unavailableDescription": "このアカウントは存在しないか、このコネクターでは利用できません。",
       "unavailableTitle": "アカウントを利用できません"
     },
+    "connectorConfirmation": {
+      "description": "続行する前にアカウントと権限を確認してください。",
+      "open": "ブラウザで開く",
+      "title": "アカウントを接続"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "管理者に有効化を依頼してください",

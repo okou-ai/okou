@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.ExternalReview
@@ -12,6 +13,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.identity.OkouLogoTile
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
@@ -24,8 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -176,6 +182,8 @@ internal fun ExternalConversationCard(
     when (action) {
         is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)
+        is ExternalConversationActionBlock.ConnectorConfirmation ->
+            ConnectorConfirmationCard(action.link, cardFocusKey, links, modifier)
         is ExternalConversationActionBlock.Connector ->
             ConnectorConversationCard(action, messageBlock, modifier)
         is ExternalConversationActionBlock.WorkspaceAction ->
@@ -226,6 +234,34 @@ internal fun ExternalConversationCard(
         }
         else -> inlineText()
     }
+}
+
+@Composable
+private fun ConnectorConfirmationCard(
+    link: ConversationLink.Web,
+    focusKey: String,
+    links: ConversationLinkActions?,
+    modifier: Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val enabled = links?.canOpen(link) == true
+    LaunchedWhenInteractive(links?.restoreKey, enabled) {
+        if (links?.restoreKey == focusKey) {
+            if (enabled && keyboard) focus.requestFocus()
+            links.restored()
+        }
+    }
+    ConversationApprovalCard(
+        title = stringResource(ConnectorsR.string.connector_connect),
+        icon = UiR.drawable.okou_ic_link,
+        status = stringResource(UiR.string.okou_action_open_in_browser),
+        testTag = "connector-conversation-card",
+        modifier = modifier,
+        focusRequester = focus,
+        enabled = enabled,
+        onOpen = { links?.open(link, focusKey) },
+    )
 }
 
 internal fun connectorConversationId(

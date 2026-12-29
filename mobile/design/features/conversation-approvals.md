@@ -76,6 +76,13 @@ decision. A failed check blocks continuation. On access loss remove account
 details and form fields immediately, keeping only controls to finish or cancel
 pending verification. Restored access requires a fresh action.
 
+For a connection that already has a browser confirmation link, show
+`Connect account` (`link`) with `Open in browser`. Keep any written link label
+above the card so instructions about which account to choose remain visible.
+Open the original confirmation page for review. That page checks the workspace,
+account and request for both new connections and reconnections. An existing
+default account cannot fulfill this request.
+
 ### Member access and firewall permissions
 
 For member access identify service, account and workspace scope. Offer
@@ -269,6 +276,9 @@ continuation after wallet consent.
 - Review a remote-device batch with offline or unavailable devices and expiring
   permissions; check that retry preserves granted access and narrowed duration
   choices require fresh confirmation.
+- With a default account already connected, open both a labeled and a bare
+  confirmation link. Check the account hint, the original browser destination,
+  and that opening the card alone never confirms a connection.
 - Change accounts during connector reconnect and verify firewall grant duration,
   revocation, and partial-failure preservation.
 - Grant access to one bank account, verify only that account is shared while the

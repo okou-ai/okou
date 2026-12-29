@@ -217,7 +217,15 @@ private struct MessageRenderUnitView: View {
       .id(timeFormat)
       .padding(.leading, message.leadingProseInset)
       .environment(\.assistantProseLeadingInset, message.leadingProseInset)
-    case .connector(let action):
+    case .connector(.confirmation(let url)):
+      Link(destination: url) {
+        ChatCardSummary(
+          title: String(localized: "Connect account"), icon: "link", subtitle: nil,
+          status: String(localized: "Open in browser"))
+      }
+      .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
+      .accessibilityIdentifier("connector-action-card")
+    case .connector(.action(let action)):
       if let store = message.connectorActions {
         ConnectorActionCard(action: action, store: store, loadsState: message.loadsActions)
       }

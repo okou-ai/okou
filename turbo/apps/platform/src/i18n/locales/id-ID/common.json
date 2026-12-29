@@ -1803,6 +1803,11 @@
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
       "unavailableTitle": "Akun tidak tersedia"
     },
+    "connectorConfirmation": {
+      "description": "Periksa akun dan izin sebelum melanjutkan.",
+      "open": "Buka di browser",
+      "title": "Hubungkan akun"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Minta admin untuk mengaktifkan",

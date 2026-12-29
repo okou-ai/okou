@@ -1808,6 +1808,11 @@
       "unavailableDescription": "Dieses Konto ist nicht vorhanden oder für diesen Connector nicht verfügbar.",
       "unavailableTitle": "Konto nicht verfügbar"
     },
+    "connectorConfirmation": {
+      "description": "Prüfe das Konto und die Berechtigungen, bevor du fortfährst.",
+      "open": "Im Browser öffnen",
+      "title": "Konto verbinden"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Lassen Sie diese Integration von einem Admin freischalten",

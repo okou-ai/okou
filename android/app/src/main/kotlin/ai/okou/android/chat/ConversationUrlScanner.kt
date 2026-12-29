@@ -16,6 +16,14 @@ internal sealed interface ExternalConversationActionBlock : ConversationActionBl
         val request: ConnectorConversationRequest,
     ) : ExternalConversationActionBlock
 
+    data class ConnectorConfirmation(
+        override val originalUrl: String,
+        val link: ConversationLink.Web,
+    ) : ExternalConversationActionBlock, MarkdownActionAfterLabel {
+        override val usesLinkFocus: Boolean
+            get() = true
+    }
+
     data class RemoteDevice(
         override val originalUrl: String,
         val request: RemoteDeviceRequest,
@@ -188,6 +196,11 @@ internal fun classifyExternalConversationActionUrl(
                     context.userId,
                 )
         ) {
+            ConnectorConversationLink.Confirmation ->
+                ExternalConversationActionBlock.ConnectorConfirmation(
+                    value,
+                    ConversationLink.Web(url),
+                )
             is ConnectorConversationRequest ->
                 ExternalConversationActionBlock.Connector(value, link)
             ConnectorConversationLink.Unavailable -> ConversationActionBlock.Unavailable(value)

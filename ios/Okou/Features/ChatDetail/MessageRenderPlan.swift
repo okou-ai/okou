@@ -34,7 +34,7 @@ struct MessageRenderPlan: Sendable {
   indirect enum Unit: Sendable {
     case group([Unit], spacing: CGFloat)
     case markdown(AttributedString, stableHeight: Bool)
-    case connector(ChatConnectorAction)
+    case connector(ChatConnectorLink)
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission

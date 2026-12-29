@@ -51,7 +51,7 @@ import { AttachmentPreview } from "./attachment-preview.tsx";
 import { publicAttachmentUrl } from "./attachment-url";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
-import { Button, Skeleton, cn } from "@okouai/ui";
+import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
@@ -61,7 +61,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
+import { AlertCircle, Coins, Image, Link2, Loader2, Play } from "lucide-react";
 import type {
   MouseEvent as ReactMouseEvent,
   ReactElement,
@@ -797,13 +797,46 @@ function CustomConnectorActionCard({
   );
 }
 
+function ConnectorConfirmationCard({ href }: { href: string }) {
+  const { t } = useTranslation();
+  return (
+    <ChatActionCard
+      data-slot="connector-card"
+      data-testid="connector-action-card"
+    >
+      <ChatActionCardBody
+        icon={<Link2 size={22} aria-hidden />}
+        title={t(($) => {
+          return $.chat.connectorConfirmation.title;
+        })}
+        description={t(($) => {
+          return $.chat.connectorConfirmation.description;
+        })}
+      >
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants()}
+        >
+          {t(($) => {
+            return $.chat.connectorConfirmation.open;
+          })}
+        </a>
+      </ChatActionCardBody>
+    </ChatActionCard>
+  );
+}
+
 function ConnectorActionCard({ signals }: { signals: ConnectorSignals }) {
   return (
     <div
       data-testid="connector-action-card-shell"
       className={cn("w-full", CHAT_ACTION_CARD_HEIGHT_CLASS)}
     >
-      {signals.kind === "catalog" ? (
+      {signals.kind === "oauth-confirmation" ? (
+        <ConnectorConfirmationCard href={signals.originalUrl} />
+      ) : signals.kind === "catalog" ? (
         <CatalogConnectorActionCard signals={signals} />
       ) : signals.kind === "catalog-reconnect" ||
         signals.kind === "custom-reconnect" ? (

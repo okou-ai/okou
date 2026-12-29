@@ -16,6 +16,8 @@ fun ConnectorConversationRequest.cardId(
             .toString()
 
 sealed interface ConnectorConversationLink {
+    data object Confirmation : ConnectorConversationLink
+
     data object Unavailable : ConnectorConversationLink
 }
 

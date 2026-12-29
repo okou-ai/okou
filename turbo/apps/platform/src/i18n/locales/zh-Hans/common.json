@@ -1803,6 +1803,11 @@
       "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
       "unavailableTitle": "账户不可用"
     },
+    "connectorConfirmation": {
+      "description": "继续前，请核对账号和权限。",
+      "open": "在浏览器中打开",
+      "title": "连接账号"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "请管理员开启",

@@ -47,6 +47,9 @@ data class MarkdownArtifactMatch(
     val isMedia: Boolean = isImage,
 )
 
+/** Insert the card after the written instructions even when the link occupies a paragraph. */
+interface MarkdownActionAfterLabel
+
 class MarkdownParseHooks(
     val parseArtifact: ((String) -> MarkdownArtifactMatch?)? = null,
     val classifyAction: ((destination: String, inTable: Boolean, link: Node) -> Any?)? = null,
@@ -1425,8 +1428,15 @@ private fun renderMarkdownNode(
                 if (action != null) {
                     val hasCustomLabel = !literalOnlyDestination && length > start
                     if (length == start) append(node.destination)
+                    val cardStart =
+                        if (hasCustomLabel && action is MarkdownActionAfterLabel) length else start
                     actions?.add(
-                        MarkdownInsert.Action(start, length, action, retainsLabel = hasCustomLabel),
+                        MarkdownInsert.Action(
+                            cardStart,
+                            length,
+                            action,
+                            retainsLabel = hasCustomLabel,
+                        ),
                     )
                     return
                 }

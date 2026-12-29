@@ -13,6 +13,46 @@ final class ConnectorReturnTests: XCTestCase {
   private let action = ChatConnectorAction.configuration(target: .builtin("slack"), threadID: nil)
   private let ticket = String(repeating: "t", count: 43)
 
+  func testExistingBrowserConfirmationKeepsTheAccountHintAndExactAttempt() async throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let path = "/connectors/oauth/confirm?attemptId=01aa2222-1111-4111-8111-333333333333"
+    let url = origin.absoluteString + path
+    let markdown = MessageMarkdownCache(baseURL: origin)
+    let content = await markdown.content(
+      for: "[Choose **Drive** account second@example.invalid](\(url))")
+    let blocks = MessageActionBody.blocks(
+      content, webURL: origin, threadID: storeThreadID, permissionMember: nil)
+    XCTAssertEqual(blocks.count, 2)
+    guard case .markdown(let hint) = blocks.first,
+      case .connector(.confirmation(let destination)) = blocks.last
+    else { return XCTFail("Expected an account hint followed by a browser confirmation") }
+    XCTAssertEqual(String(hint.characters), "Choose Drive account second@example.invalid")
+    XCTAssertEqual(destination.absoluteString, url)
+
+    let bare = await markdown.content(for: path)
+    let actions = MessageActionBody.blocks(
+      bare, webURL: origin, threadID: storeThreadID, permissionMember: nil)
+    XCTAssertEqual(actions, [.connector(.confirmation(destination))])
+  }
+
+  func testBrowserConfirmationRejectsAmbiguousAttemptsAndIgnoresOtherSites() throws {
+    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let path = "/connectors/oauth/confirm?attemptId=01aa2222-1111-4111-8111-333333333333"
+    func parse(_ value: String) -> ChatConnectorLink? {
+      ChatConnectorLink.parse(value, webURL: origin, threadID: storeThreadID)
+    }
+    XCTAssertNil(parse("https://other.example.invalid" + path))
+    for value in [
+      path + "&attemptId=" + storeThreadID, path + "&callbackPrompt=Continue",
+      "/connectors/oauth/confirm?attemptId=invalid"
+    ] {
+      guard case .action(let action) = parse(value) else {
+        return XCTFail("Expected an inert card")
+      }
+      XCTAssertEqual(action.kind, .unavailable)
+    }
+  }
+
   func testRepairReviewsScopesForTheNamedAccountBeforeBrowserLaunch() async throws {
     let http = ChatHTTPFixture.api { request in
       let path = request.url?.path

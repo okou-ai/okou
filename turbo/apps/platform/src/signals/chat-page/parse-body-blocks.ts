@@ -706,6 +706,7 @@ function createActionBlockFromUrl(
 
 interface ActionLinkMatch {
   readonly source: string;
+  readonly keepStandaloneLabel?: boolean;
   readonly block: CardDescriptorBlock;
 }
 
@@ -977,6 +978,12 @@ function actionLinkFromToken(
     matches: [
       {
         source: token.raw.slice(0, token.raw.length - suffix.length),
+        // The URL carries only an attempt ID. Keep any account instructions.
+        keepStandaloneLabel:
+          block.type === "connector-action" &&
+          block.descriptor.kind === "oauth-confirmation" &&
+          token.raw.startsWith("[") &&
+          token.text !== url,
         block,
       },
     ],
@@ -1129,6 +1136,7 @@ function retainedActionMarkdown(
   if (
     actionLine.matches.length === 1 &&
     first &&
+    !first.keepStandaloneLabel &&
     stripMarkdownLineDecorations(line) ===
       stripMarkdownLineDecorations(first.source)
   ) {

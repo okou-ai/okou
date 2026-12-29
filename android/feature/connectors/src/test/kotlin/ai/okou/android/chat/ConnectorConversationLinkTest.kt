@@ -8,24 +8,38 @@ import org.junit.Test
 class ConnectorConversationLinkTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
 
+    private val origin = "https://app.okou.ai"
+
+    private fun classify(url: String): Link? =
+        classifyConnectorConversationLink(
+            url,
+            checkNotNull(TrustedPlatformUrls.parseTrustedPlatformUrl(url, webOrigin = origin)),
+            origin,
+            threadId,
+            orgId = "org_1",
+            userId = "user_1",
+        )
+
+    @Test
+    fun browserConfirmationAcceptsOnlyOneAttemptOnTheAppOrigin() {
+        val attempt = "01aa2222-1111-4111-8111-333333333333"
+        val path = "/connectors/oauth/confirm?attemptId=$attempt"
+        assertEquals(Link.Confirmation, classify(path))
+        assertEquals(Link.Confirmation, classify(origin + path))
+        assertNull(classify("https://api.okou.ai$path"))
+        assertEquals(Link.Unavailable, classify("$path&attemptId=$threadId"))
+        assertEquals(Link.Unavailable, classify("$path&callbackPrompt=Continue"))
+        assertEquals(Link.Unavailable, classify("/connectors/oauth/confirm?attemptId=invalid"))
+    }
+
     @Test
     fun permissionBatchValidatesUrlBytesUtf8QueryAndOriginalRows() {
-        val origin = "https://app.okou.ai"
         val base =
             "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId"
         val item = """{"connectorSlug":"github","permission":"read"}"""
         fun batch(items: String) =
             "$base&items=${java.net.URLEncoder.encode(items, "UTF-8")}&callbackPrompt=Go"
         val valid = batch("[$item]")
-        fun classify(url: String): Link? =
-            classifyConnectorConversationLink(
-                url,
-                checkNotNull(TrustedPlatformUrls.parseTrustedPlatformUrl(url, webOrigin = origin)),
-                origin,
-                threadId,
-                orgId = "org_1",
-                userId = "user_1",
-            )
         fun assertBatch(url: String): ConnectorConversationRequest {
             val request = classify(url) as ConnectorConversationRequest
             val expected =

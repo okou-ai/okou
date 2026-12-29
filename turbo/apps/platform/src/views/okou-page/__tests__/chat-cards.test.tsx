@@ -127,6 +127,51 @@ function targets(url: string) {
   });
 }
 
+test("a second account keeps its instructions and opens the original confirmation, independent of the default", async () => {
+  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      connectors: [
+        connectedConnectorResponse({
+          slug: "google-workspace-drive-mcp",
+          authMethod: "oauth",
+        }),
+      ],
+    });
+  });
+  const path = "/connectors/oauth/confirm?attemptId=";
+  const first = origin + path + crypto.randomUUID();
+  const second = path + crypto.randomUUID();
+  const hint = "Connect **Google Drive** using second@example.test";
+  await open(`[${hint}](${first})\n\n${second}`);
+  const [labeled, bare] = await connectorCardPair("connector-action-card");
+  const label = screen.getByText("Google Drive", { selector: "strong" });
+  expect(label.closest("p")).toHaveTextContent(
+    "Connect Google Drive using second@example.test",
+  );
+  follows(label, labeled);
+  for (const [card, destination] of [
+    [labeled, first],
+    [bare, second],
+  ] as const) {
+    expect(card).toHaveTextContent("Connect account");
+    const link = within(card).getByText("Open in browser");
+    expect(link).toHaveAttribute("href", destination);
+    expect(link).toHaveAttribute("target", "_blank");
+  }
+});
+
+test("ambiguous confirmation attempts are unavailable and other origins remain links", async () => {
+  const path = "/connectors/oauth/confirm?attemptId=" + crypto.randomUUID();
+  const external = "https://other.example" + path;
+  await open(
+    `${path}&attemptId=${crypto.randomUUID()}\n\n[Other site](${external})`,
+  );
+  const unavailable = await screen.findByTestId("unavailable-action-card");
+  expect(unavailable).toBeInTheDocument();
+  const other = await findLink("Other site");
+  expect(other).toHaveAttribute("href", external);
+});
+
 test("chat-cards-002 a reference sentence remains readable above its actionable Slack request", async () => {
   await open(
     "Consult the [release manual](" +

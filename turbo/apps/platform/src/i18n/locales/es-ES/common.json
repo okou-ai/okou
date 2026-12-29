@@ -1822,6 +1822,11 @@
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",
       "unavailableTitle": "Cuenta no disponible"
     },
+    "connectorConfirmation": {
+      "description": "Revisa la cuenta y los permisos antes de continuar.",
+      "open": "Abrir en el navegador",
+      "title": "Conectar cuenta"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Pide a un administrador que lo habilite",

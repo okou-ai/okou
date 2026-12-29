@@ -33,6 +33,7 @@ import {
   connectCustomConnectorDirectly$,
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
+import { ROUTES } from "../route-paths.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import {
   defaultBuiltinConnectorAccountOptions,
@@ -83,7 +84,12 @@ export interface CustomConnectorActionDescriptor extends ConnectorActionDescript
   readonly connectorSlug: CustomConnectorSlug;
 }
 
+interface ConnectorConfirmationDescriptor extends ConnectorActionDescriptorBase {
+  readonly kind: "oauth-confirmation";
+}
+
 export type ConnectorActionDescriptor =
+  | ConnectorConfirmationDescriptor
   | CatalogConnectorActionDescriptor
   | ExactReconnectConnectorActionDescriptor
   | CustomReconnectConnectorActionDescriptor
@@ -140,6 +146,7 @@ export type CustomConnectorSignals = CustomConnectorActionDescriptor &
   };
 
 export type ConnectorSignals =
+  | ConnectorConfirmationDescriptor
   | CatalogConnectorSignals
   | ExactReconnectConnectorSignals
   | CustomReconnectConnectorSignals
@@ -245,6 +252,34 @@ export function customReconnectConnectorId(
   return id.success ? id.data.toLowerCase() : null;
 }
 
+// The confirmation page owns this attempt. A default connection cannot fulfill it.
+function parseConnectorConfirmation(
+  url: URL,
+  value: string,
+  context: ChatActionContext | undefined,
+): ChatActionParseResult<ConnectorConfirmationDescriptor> {
+  if (url.username || url.password) {
+    return { status: "unrelated" };
+  }
+  if (
+    !context ||
+    url.hash ||
+    url.searchParams.size !== 1 ||
+    !uuid().safeParse(url.searchParams.get("attemptId")).success
+  ) {
+    return { status: "invalid", originalUrl: value };
+  }
+  return {
+    status: "valid",
+    descriptor: {
+      kind: "oauth-confirmation",
+      originalUrl: value,
+      threadId: null,
+      callbackPrompt: null,
+    },
+  };
+}
+
 export function parseConnectorActionUrl(
   value: string,
   context: ChatActionContext | undefined,
@@ -259,14 +294,18 @@ export function parseConnectorActionUrl(
     return { status: "unrelated" };
   }
 
+  if (url.pathname === ROUTES.connectorOAuthConfirm) {
+    return parseConnectorConfirmation(url, value, context);
+  }
+
   const match = url.pathname.match(
     /^\/connectors\/([^/]+)\/(authorize|connect|reconnect\/([^/]+))$/u,
   );
   if (!match) {
     return { status: "unrelated" };
   }
-  const connectorSlug = match?.[1]?.toLowerCase();
-  const action = match?.[2];
+  const connectorSlug = match[1]?.toLowerCase();
+  const action = match[2];
   const callback = context ? parseConnectorActionCallback(url, context) : null;
   if (!callback) {
     return { status: "invalid", originalUrl: value };
@@ -880,6 +919,9 @@ function createConnectorSignals(
   shared: ThreadConnectorSignals,
 ): ConnectorSignals {
   switch (descriptor.kind) {
+    case "oauth-confirmation": {
+      return descriptor;
+    }
     case "catalog": {
       return createCatalogConnectorSignals(descriptor, shared);
     }

@@ -42,6 +42,18 @@ fun classifyConnectorConversationLink(
             action,
         )
 
+    if (path == "/connectors/oauth/confirm") {
+        if (!TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin)) return null
+        if (
+            url.fragment != null ||
+                url.querySize != 1 ||
+                !isStrictUuid(url.queryParameter("attemptId"))
+        ) {
+            return invalid
+        }
+        return ConnectorConversationLink.Confirmation
+    }
+
     connectorAccountActionPath.matchEntire(path)?.let { match ->
         if (match.groupValues[2] != "member-approval") return invalid
         val connectionId = match.groupValues[1]

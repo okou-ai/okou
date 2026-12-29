@@ -1803,6 +1803,11 @@
       "unavailableDescription": "이 계정은 존재하지 않거나 이 커넥터에서 사용할 수 없습니다.",
       "unavailableTitle": "계정을 사용할 수 없음"
     },
+    "connectorConfirmation": {
+      "description": "계속하기 전에 계정과 권한을 확인하세요.",
+      "open": "브라우저에서 열기",
+      "title": "계정 연결"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "관리자에게 활성화를 요청하세요",

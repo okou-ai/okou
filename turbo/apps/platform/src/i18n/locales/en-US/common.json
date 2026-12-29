@@ -1808,6 +1808,11 @@
       "unavailableDescription": "This account does not exist or is not available for this connector.",
       "unavailableTitle": "Account unavailable"
     },
+    "connectorConfirmation": {
+      "description": "Review the account and permissions before continuing.",
+      "open": "Open in browser",
+      "title": "Connect account"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Ask an admin to enable",

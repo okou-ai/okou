@@ -51,6 +51,12 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
       id: id, kind: .configuration(target: target, connectionID: accountID),
       threadID: threadID, callbackPrompt: nil)
   }
+}
+
+/// A browser confirmation already has an attempt. It must not start a native connection.
+public enum ChatConnectorLink: Equatable, Sendable {
+  case confirmation(URL)
+  case action(ChatConnectorAction)
 
   public static func parse(_ value: String, webURL: URL, threadID: String)
     -> Self?
@@ -68,18 +74,25 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
     let accountPath =
       path.count == 5 && path[1] == "connectors"
       && path[2] == "accounts" && (path[4] == "select" || path[4] == "member-approval")
-    guard connectorPath || accountPath else { return nil }
+    let confirmation = components.percentEncodedPath == "/connectors/oauth/confirm"
+    guard confirmation || connectorPath || accountPath else { return nil }
     // Match URLSearchParams form decoding without changing percent-encoded literal plus signs.
     components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(
       of: "+", with: "%20")
     let query = components.queryItems ?? []
     func param(_ key: String) -> String? { query.first { $0.name == key }?.value }
     func invalid() -> Self {
-      Self(id: value, kind: .unavailable, threadID: threadID, callbackPrompt: nil)
+      .action(.init(id: value, kind: .unavailable, threadID: threadID, callbackPrompt: nil))
     }
     guard Set(query.map(\.name)).count == query.count,
       UUID(uuidString: threadID) != nil
     else { return invalid() }
+    if confirmation {
+      guard components.fragment == nil, query.count == 1,
+        let attempt = param("attemptId"), validAttemptID(attempt)
+      else { return invalid() }
+      return .confirmation(url)
+    }
     let prompt = param("callbackPrompt")
     let callbackThread = param("threadId")
     guard
@@ -88,7 +101,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
         || (prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
           && callbackThread != nil)
     else { return invalid() }
-    let kind: Kind
+    let kind: ChatConnectorAction.Kind
     if connectorPath {
       let slug = String(path[2]).lowercased()
       let builtin = slug.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil
@@ -133,6 +146,16 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
         target: target, connectionID: String(path[3]).lowercased(),
         requestID: requestID.uuidString.lowercased())
     }
-    return Self(id: value, kind: kind, threadID: threadID, callbackPrompt: prompt)
+    return .action(.init(id: value, kind: kind, threadID: threadID, callbackPrompt: prompt))
+  }
+
+  private static func validAttemptID(_ value: String) -> Bool {
+    if value == "00000000-0000-0000-0000-000000000000"
+      || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    {
+      return true
+    }
+    guard let id = UUID(uuidString: value) else { return false }
+    return (1...8).contains(id.uuid.6 >> 4) && (id.uuid.8 >> 6) == 2
   }
 }

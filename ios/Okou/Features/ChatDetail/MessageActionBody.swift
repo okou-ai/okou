@@ -7,7 +7,7 @@ import Textual
 enum MessageActionBody {
   enum Block: Equatable {
     case markdown(AttributedString)
-    case connector(ChatConnectorAction)
+    case connector(ChatConnectorLink)
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission(String)
@@ -54,25 +54,18 @@ enum MessageActionBody {
     var blocks: [Block] = []
     var cursor = content.startIndex
     for run in content.runs {
-      guard run.imageURL == nil, run.inlinePresentationIntent?.contains(.code) != true,
-        run.presentationIntent?.components.contains(where: { component in
-          switch component.kind {
-          case .codeBlock, .table, .tableRow, .tableCell, .tableHeaderRow: true
-          default: false
-          }
-        }) != true
-      else { continue }
+      guard supportsActions(run) else { continue }
       let candidates: [(Range<AttributedString.Index>, String)]
       if let link = run.link {
         candidates = [(run.range, link.absoluteString)]
       } else {
         let text = String(content[run.range].characters)
-        // Bare form links can end immediately before prose, including CJK punctuation.
+        // Bare form and confirmation links can end immediately before CJK punctuation.
         // Keep explicit Markdown destinations and other actions' queries intact.
         let matches = text.ranges(
           of:
             #/
-            (?:https?://[^\s/?\#<>"`]+)?/elicitation/[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
+            (?:https?://[^\s/?\#<>"`]+)?/(?:elicitation/|connectors/oauth/confirm\?)[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
             | (?:https?://|/connectors/|/mail/drafts/batch\?|/chats/[\da-fA-F\-]+\#gmail-attachment\?)[^\s<>"`]+
             /#
         )
@@ -127,19 +120,48 @@ enum MessageActionBody {
         } else {
           continue
         }
-        if cursor < range.lowerBound {
-          blocks.append(.markdown(AttributedString(content[cursor..<range.lowerBound])))
-        }
-        if blocks.last == block {
-          // Formatting can split one linked label into multiple attributed runs.
-        } else {
-          blocks.append(block)
-        }
-        cursor = range.upperBound
+        guard
+          let (prose, next) = precedingProse(
+            for: block, in: content, from: cursor, range: range, isStreaming: isStreaming)
+        else { continue }
+        if !prose.characters.isEmpty { blocks.append(.markdown(prose)) }
+        cursor = next
+        // Formatting can split one linked label into multiple attributed runs.
+        if blocks.last != block { blocks.append(block) }
       }
     }
     if cursor < content.endIndex { blocks.append(.markdown(AttributedString(content[cursor...]))) }
     return blocks
+  }
+
+  private static func supportsActions(_ run: AttributedString.Runs.Run) -> Bool {
+    guard run.imageURL == nil, run.inlinePresentationIntent?.contains(.code) != true
+    else { return false }
+    return run.presentationIntent?.components.contains(where: { component in
+      switch component.kind {
+      case .codeBlock, .table, .tableRow, .tableCell, .tableHeaderRow: true
+      default: false
+      }
+    }) != true
+  }
+
+  private static func precedingProse(
+    for block: Block, in content: AttributedString, from cursor: AttributedString.Index,
+    range: Range<AttributedString.Index>, isStreaming: Bool
+  ) -> (AttributedString, AttributedString.Index)? {
+    var prose = AttributedString(content[cursor..<range.lowerBound])
+    guard case .connector(.confirmation) = block else { return (prose, range.upperBound) }
+    guard let (link, labelRange) = content[range.lowerBound...].runs[\.link].first, let link else {
+      guard standaloneActionURL(content, before: range.lowerBound),
+        !isStreaming || range.upperBound < content.endIndex
+      else { return nil }
+      return (prose, range.upperBound)
+    }
+    // Only the written label identifies which account to choose. Preserve all styled runs.
+    var label = AttributedString(content[labelRange])
+    label.link = nil
+    if String(label.characters) != link.absoluteString { prose += label }
+    return (prose, labelRange.upperBound)
   }
 
   private static func otherAction(_ value: String, webURL: URL, threadID: String)
@@ -174,7 +196,7 @@ enum MessageActionBody {
     {
       return .computerAuthorization(computer)
     }
-    return ChatConnectorAction.parse(value, webURL: webURL, threadID: threadID)
+    return ChatConnectorLink.parse(value, webURL: webURL, threadID: threadID)
       .map(Block.connector)
   }
 

@@ -1803,6 +1803,11 @@
       "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
       "unavailableTitle": "帳戶不可用"
     },
+    "connectorConfirmation": {
+      "description": "繼續前，請確認帳號和權限。",
+      "open": "在瀏覽器中開啟",
+      "title": "連結帳號"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "請管理員開啟",

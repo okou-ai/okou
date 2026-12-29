@@ -438,6 +438,28 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun connectorConfirmationKeepsTheAccountHintAndOpensTheExactAttempt() {
+        val path = "/connectors/oauth/confirm?attemptId="
+        val first = "https://app.okou.ai$path$threadId"
+        val second = "$path$otherThreadId"
+        val label = "Choose Drive account second@example.invalid"
+        setMarkdown(
+            "confirm-connector",
+            { "[$label]($first)\n\n$second\n\n$first&attemptId=$otherThreadId" },
+            links = recordLinks(),
+        )
+        text(label).assertIsDisplayed()
+        assertUnavailableCards(1)
+        val cards = compose.onAllNodes(clickableText("Connect account")).assertCountEquals(2)
+        cards[0].assert(hasText("Open in browser", substring = true)).performClick()
+        cards[1].performClick()
+        assertEquals(
+            listOf(first, TrustedPlatformUrls.defaultWebOrigin + second),
+            openedLinks.webUrls(),
+        )
+    }
+
+    @Test
     fun inlineMarkdownActionLinkRetainsCustomLabelWhileStandaloneActionOmitsIt() {
         val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val precedingImage = "https://a.okou.io/j0cekeay38.png"

@@ -1808,6 +1808,11 @@
       "unavailableDescription": "यह खाता मौजूद नहीं है या इस कनेक्टर के लिए उपलब्ध नहीं है।",
       "unavailableTitle": "खाता उपलब्ध नहीं है"
     },
+    "connectorConfirmation": {
+      "description": "आगे बढ़ने से पहले खाते और अनुमतियों की जाँच करें।",
+      "open": "ब्राउज़र में खोलें",
+      "title": "खाता कनेक्ट करें"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "इसे चालू करने के लिए एडमिन से कहें",

@@ -1822,6 +1822,11 @@
       "unavailableDescription": "Questo account non esiste o non è disponibile per questo connettore.",
       "unavailableTitle": "Account non disponibile"
     },
+    "connectorConfirmation": {
+      "description": "Controlla l’account e le autorizzazioni prima di continuare.",
+      "open": "Apri nel browser",
+      "title": "Collega account"
+    },
     "connectors": {
       "directory": {
         "askAdmin": "Chiedi a un amministratore di abilitarlo",
