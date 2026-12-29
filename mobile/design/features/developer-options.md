@@ -1,33 +1,33 @@
 # Developer options
 
 Show `Developer options` (`code`) in
-[Settings](../../features/settings.md#settings-layout) when the active
+[Settings](settings.md#settings-layout) when the active
 workspace grants debug access, including on release builds. Retain known
 visibility while checking. If access ends on this page or in Feature switches,
 return to Settings and focus `Account`.
 
 ## Diagnostics page
 
-Use five groups in order, without a footer. The first two have no leading icon
-slot.
+Use these groups in order (five on Android), without a footer. The first two
+have no leading icon slot.
 
 1. `Build commit` shows the full 40-character lowercase commit in monospace.
    Wrap it and use `arrow-up-right` to
-   [open the commit on GitHub](../../shared/layout-and-navigation.md#external-links).
+   [open the commit on GitHub](../shared/layout-and-navigation.md#external-links).
 2. `Feature switches` opens the [switch list](#feature-switches) with a
    disclosure chevron.
 3. [Run debug logs](#run-debug-logs) applies to the current member in this
    workspace.
-4. `Push diagnostics` uses a
-   [read-only detail card](../../shared/components.md#read-only-detail-cards)
-   for Google Play services, notification permission and the chat-run channel.
+4. `Push diagnostics` (Android) uses a
+   [read-only detail card](../shared/components.md#read-only-detail-cards)
+   for Google Play services, notification permission, and the chat-run channel.
    Keep labels visible while checking on entry and return. Diagnostics never
    register or send a push.
-5. `Recent push records` separates `Registration result` and `Push handling`
-   with a divider. Pair each title with a localized trailing time and muted
-   outcome below, including foreground skips and failures. Stack when narrow.
-   Show `No record` without a timestamp if absent. Records last only for this
-   app session and clear on account change.
+5. `Recent push records` (Android) separates `Registration result` and `Push
+   handling` with a divider. Pair each title with a localized trailing time and
+   muted outcome below, including foreground skips and failures. Stack when
+   narrow. Show `No record` without a timestamp if absent. Records last only for
+   this app session and clear on account change.
 
 ## Run debug logs
 
@@ -39,23 +39,20 @@ Place the privacy warning first in the `Run debug logs` group.
 
 Show `Each tap resets the cutoff.` and wrapping tonal buttons for `1min`,
 `5min`, `1h`, `24h`, and `7d`. Tapping even the same duration starts a new
-window from that tap. Refresh only the cutoff on entry and foreground return so
-other settings and device-local appearance choices stay undisturbed. Show the
-confirmed `Cutoff time` with date, seconds, and zone in the member’s time zone,
-even after expiry. Use `No cutoff set` when none has been recorded.
+window from that tap. Refresh the cutoff on entry and foreground return without
+disturbing other settings or appearance choices. Show the confirmed `Cutoff
+time` with date, seconds, and zone in the member’s time zone, even after expiry,
+or `No cutoff set` when unrecorded.
 
-Keep the last confirmed value visible and disable the actions while waiting for
-workspace readiness or a preference request. Show progress in the tapped button.
-If the change is unconfirmed, show
-`Couldn’t confirm the run debug log cutoff.` and read back the cutoff without
-repeating the action.
-
-Keep the action pending through confirmation, even across navigation. Refresh
-failures stay on this page and leave other preferences undisturbed.
+Keep the last confirmed value visible and disable the actions while workspace
+state or a change is pending, showing progress in the tapped button. If the
+change is unconfirmed, show `Couldn’t confirm the run debug log cutoff.` and
+recheck the cutoff without repeating the action. Refresh failures stay on this
+page without disturbing other preferences.
 
 ## Feature switches
 
-Use [catalog defaults](../../shared/state-and-feedback.md#catalog-memory-cache)
+Use [catalog defaults](../shared/state-and-feedback.md#catalog-memory-cache)
 on entry. Search keys, descriptions and maintainers after typing commits. Offer
 one maintainer filter. Group nonempty sections in `Released`, `Beta`, `Alpha`
 and `Internal` order. Each row shows the exact key, description and a row-owned
