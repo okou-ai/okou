@@ -24,7 +24,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
 const TRIGGER_CLASS =
-  "h-8 w-auto min-w-6 justify-center gap-1 rounded-none border-transparent border-l-control-border bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent @max-[10rem]/task:px-1 @max-[22rem]/task:[&>[data-slot=select-icon]]:hidden task-wide:rounded-lg task-wide:border-l-transparent task-wide:px-2 [&>[data-slot=select-icon]>svg]:size-3";
+  "h-8 w-auto min-w-6 justify-center gap-1 rounded-none border-transparent border-l-control-border bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent @max-[12.5rem]/task:px-1 @max-[22rem]/task:[&>[data-slot=select-icon]]:hidden task-wide:rounded-lg task-wide:border-l-transparent task-wide:px-2 [&>[data-slot=select-icon]>svg]:size-3";
 
 export function ComposerPresentationOptions({
   signals,

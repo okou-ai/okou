@@ -17,7 +17,7 @@ const CREATE_CONTROL_FOCUS =
 
 // Leave room for the controls that change the result before naming the task.
 const TASK_LABELS = {
-  image: "@min-[17rem]/task:block",
+  image: "@min-[18rem]/task:block",
   presentation: "@min-[20rem]/task:block",
   visualization: "@min-[14rem]/task:block",
   search: "@min-[13rem]/task:block",
