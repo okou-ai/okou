@@ -13,6 +13,7 @@ import ai.okou.android.chat.RemoteDeviceService as DeviceService
 import ai.okou.android.chat.RemoteWireService as WireService
 import ai.okou.android.remotedevices.*
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -457,41 +458,88 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
         }
     }
 
+    private val batchItems =
+        """
+        [{"deviceId":"${request.deviceId}","service":"control","reason":"Build","operations":["exec","fs","resources"]},
+         {"deviceId":"${request.deviceId}","service":"network","reason":"Preview","operations":["forward"]}]
+        """
+            .trimIndent()
+
+    private fun approvalBatch(): RemoteDeviceRequest {
+        val link =
+            "$RemoteBatchPath?threadId=${request.threadId}&actionId=${request.actionId}" +
+                "&callbackPrompt=Resume&items=${URLEncoder.encode(batchItems, "UTF-8")}"
+        val url = checkNotNull(TrustedPlatformUrls.parseTrustedPlatformUrl(link))
+        return classifyRemoteDeviceConversationLink(link, url, request.threadId)
+            as RemoteDeviceRequest
+    }
+
     @Test
-    fun aggregateAccessCannotConfirmControlAfterAServiceWrite() = runFixture { fixture ->
+    fun aggregateAccessCannotConfirmControlAfterAServiceWrite() {
         val deviceId = request.deviceId
+        val confirmation =
+            """
+            {"devices":[{"id":"$deviceId","displayName":"Desktop","connections":[],
+             "accessAllowed":true,"accessExpiresAt":null,"batchAccess":true}]}
+            """
+                .trimIndent()
+        assertUnconfirmedApproval(request, confirmation) {
+            val body = assertAuthorizedJson("PUT", "/api/remote-devices/$deviceId/service-access")
+            assertEquals("control", body.str("service"))
+        }
+    }
+
+    @Test
+    fun batchCannotContinueWhenConfirmationDropsARequestedOperation() {
+        val confirmation =
+            """
+            {"devices":[{"id":"${request.deviceId}","displayName":"Desktop","connections":[],
+             "accessAllowed":true,"accessExpiresAt":null,"batchAccess":true,"unifiedAccess":true,
+             "services":[{"service":"exec","action":"allow","expiresAt":null},
+                         {"service":"fs","action":"allow","expiresAt":null},
+                         {"service":"forward","action":"allow","expiresAt":null}]}]}
+            """
+                .trimIndent()
+        assertUnconfirmedApproval(approvalBatch(), confirmation) {
+            val body = assertAuthorizedJson("POST", "/api/remote-devices/batch-approval")
+            assertEquals(request.actionId, body.str("actionId"))
+            assertEquals(request.threadId, body.str("threadId"))
+            assertEquals("Resume", body.str("callbackPrompt"))
+            assertEquals(batchItems, body.str("items"))
+        }
+    }
+
+    private fun assertUnconfirmedApproval(
+        approval: RemoteDeviceRequest,
+        confirmation: String,
+        verifyWrite: MockWebServer.() -> Unit,
+    ) = runFixture { fixture ->
         val directoryPath = "/api/remote-devices/directory"
         withMockApiTransport(tokens = { "test-token" }) { server, transport ->
             server.enqueueJson(
                 """
-                {"devices":[{"id":"$deviceId","displayName":"Desktop","connections":[],
+                {"devices":[{"id":"${approval.deviceId}","displayName":"Desktop","connections":[],
                  "accessAllowed":true,"accessExpiresAt":null,"batchAccess":true,
+                 "supportsResources":true,"resourcePolicy":{"action":"ask","expiresAt":null},
                  "services":[{"service":"exec","action":"ask","expiresAt":null},
+                             {"service":"fs","action":"ask","expiresAt":null},
                              {"service":"forward","action":"allow","expiresAt":null}]}]}
                 """
                     .trimIndent(),
             )
             server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueueJson(
-                """
-                {"devices":[{"id":"$deviceId","displayName":"Desktop","connections":[],
-                 "accessAllowed":true,"accessExpiresAt":null,"batchAccess":true}]}
-                """
-                    .trimIndent(),
-            )
+            server.enqueueJson(confirmation)
             val model = fixture.newOwner(CanonicalRemoteDeviceActionService(transport) {})
-            model.activate(request)
-            val card = model.observe(request).first { it.directoryStatus == DirectoryStatus.Ready }
+            model.activate(approval)
+            val card = model.observe(approval).first { it.directoryStatus == DirectoryStatus.Ready }
             assertTrue(card.canAllow)
             model.allow(card.choice)
-            val settled = model.observe(request).first { it.status != Status.Approving }
+            val settled = model.observe(approval).first { it.status != Status.Approving }
             assertEquals(Status.Unavailable, settled.status)
             assertAllFalse(settled.canContinue, settled.canAllow)
             assertTrue(fixture.sends.isEmpty())
             server.assertAuthorizedRequest("GET", directoryPath)
-            val body =
-                server.assertAuthorizedJson("PUT", "/api/remote-devices/$deviceId/service-access")
-            assertEquals("control", body.str("service"))
+            server.verifyWrite()
             server.assertAuthorizedRequest("GET", directoryPath)
         }
     }
@@ -500,12 +548,7 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
     fun serviceAndBatchApprovalsUseTheRequestedScopeAndDuration() {
         val deviceId = request.deviceId
         val threadId = request.threadId
-        val batch =
-            batchRequest(
-                serviceRequest(DeviceService.CONTROL)
-                    .copy(reason = "Build", callbackPrompt = "Resume"),
-                actionId = "33333333-3333-4333-8333-333333333333",
-            )
+        val batch = approvalBatch()
         val targets =
             listOf(
                 Target.CONTROL to "control",
@@ -545,10 +588,6 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
                 ) {}
                 val batchBody =
                     server.assertAuthorizedJson("POST", "/api/remote-devices/batch-approval")
-                assertEquals(batch.actionId, batchBody.str("actionId"))
-                assertEquals(threadId, batchBody.str("threadId"))
-                assertEquals(batch.callbackPrompt, batchBody.str("callbackPrompt"))
-                assertEquals(batch.batch?.encoded, batchBody.str("items"))
                 assertEquals(duration.wireValue, batchBody.str("expiresIn"))
             }
         }

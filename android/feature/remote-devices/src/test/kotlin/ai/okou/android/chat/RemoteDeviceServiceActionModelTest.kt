@@ -155,31 +155,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     }
 
     @Test
-    fun batchCannotContinueWhenConfirmationDropsARequestedOperation() = runFixture { fixture ->
-        val control = serviceRequest(DeviceService.CONTROL)
-        val item =
-            RemoteBatchItem(
-                control.deviceId,
-                DeviceService.CONTROL,
-                control.reason,
-                listOf(DeviceService.EXEC, DeviceService.FS),
-            )
-        val batch = control.copy(batch = RemoteBatch("[]", listOf(item)))
-        fixture.setServicePolicies(
-            RemoteWireService.EXEC to WireAction.ASK,
-            RemoteWireService.FS to WireAction.ASK,
-        )
-        fixture.activate(batch)
-        fixture.beforeServiceGrant = { fixture.setExecPolicy(WireAction.ALLOW) }
-        fixture.allow(batch)
-
-        assertEquals(1, fixture.serviceGrants.size)
-        assertEquals(Status.Unavailable, fixture.status(batch))
-        assertFalse(fixture.state(batch).canContinue)
-        assertTrue(fixture.sends.isEmpty())
-    }
-
-    @Test
     fun deniedServiceRecoversOnRealtimePolicyChangeToAskAndAllow() = runFixture { fixture ->
         val execReq = noFollowupService()
         fixture.setExecPolicy(WireAction.DENY)
