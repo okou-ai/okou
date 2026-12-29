@@ -1,7 +1,9 @@
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { holidayAsset } from "./holiday-cards.tsx";
 import { newYearSites, newYearWebsiteOrder } from "./new-year-templates.ts";
 
+const english = ENGLISH_TEMPLATE_SEARCH.holidays;
 const gesturePermissions = "camera 'src'; fullscreen 'src'";
 
 const studioSites = [
@@ -38,6 +40,7 @@ export interface HolidayWebsiteCopy {
 }
 
 export interface HolidayWebsiteEntry {
+  readonly englishTitle: string;
   readonly slug: string;
   readonly title: string;
   readonly description: string;
@@ -84,6 +87,7 @@ export function buildChristmasWebsites(copy: HolidayWebsiteCopy) {
     return {
       ...site,
       ...copy[site.slug],
+      englishTitle: english[site.slug].title,
       ...studioPreview(site.slug),
       item: undefined,
     };
@@ -96,7 +100,13 @@ export function buildNewYearWebsites(copy: HolidayWebsiteCopy) {
       return site.id === id;
     });
     if (newSite) {
-      return [{ ...newSite, ...copy.newYearSites[newSite.id] }];
+      return [
+        {
+          ...newSite,
+          ...copy.newYearSites[newSite.id],
+          englishTitle: english.newYearSites[newSite.id].title,
+        },
+      ];
     }
     const reused = studioSites.find((site) => {
       return site.slug === id;
@@ -109,6 +119,7 @@ export function buildNewYearWebsites(copy: HolidayWebsiteCopy) {
         ...reused,
         slug: `new-year-${reused.slug}`,
         ...copy[id],
+        englishTitle: english[id].title,
         ...studioPreview(reused.slug),
         item: undefined,
       },
@@ -134,6 +145,7 @@ export function buildAllHolidayWebsites(
           {
             slug: newSite.slug,
             ...copy.newYearSites[newSite.id],
+            englishTitle: english.newYearSites[newSite.id].title,
             previewUrl: newSite.previewUrl,
             previewImageUrl: newSite.previewImageUrl,
             previewVideoUrl: newSite.previewVideoUrl,
@@ -154,6 +166,7 @@ export function buildAllHolidayWebsites(
         {
           ...reused,
           ...copy[id],
+          englishTitle: english[id].title,
           ...studioPreview(reused.slug),
           seasons: ["newYear", "christmas"],
         },
@@ -169,6 +182,7 @@ export function buildAllHolidayWebsites(
         {
           ...site,
           ...copy[site.slug],
+          englishTitle: english[site.slug].title,
           ...studioPreview(site.slug),
           seasons: ["christmas"],
         },

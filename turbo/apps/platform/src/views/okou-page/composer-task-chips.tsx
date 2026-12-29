@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE } from "../../i18n/resources.ts";
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -422,12 +422,7 @@ function useBrandGuidePreviews() {
       ...illustrationPreview({
         slug: guide.id,
         title,
-        englishTitle: t(
-          ($) => {
-            return $.chat.templates.brandGuides[guide.slug];
-          },
-          { lng: DEFAULT_LOCALE },
-        ),
+        englishTitle: ENGLISH_TEMPLATE_SEARCH.brandGuides[guide.slug],
         illustrationStyleId: guide.id,
         previewImage: guide.cover,
       }),

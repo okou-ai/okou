@@ -1,3 +1,4 @@
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { Button, cn, Input, RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
@@ -219,7 +220,11 @@ function useWebsiteExampleMatches(
           }
           return matchesTemplateQuery(
             query,
-            [example.title, item.englishTitle],
+            [
+              example.title,
+              ENGLISH_TEMPLATE_SEARCH.websites[item.slug].title,
+              item.englishTitle,
+            ],
             [
               item.slug,
               item.description,
@@ -247,13 +252,17 @@ function useWebsiteExampleMatches(
             return holidayCopy[season];
           });
           if (
-            !matchesTemplateQuery(query, site.title, [
-              site.slug,
-              site.description,
-              site.sample,
-              copy.categories.holiday,
-              ...seasonLabels,
-            ])
+            !matchesTemplateQuery(
+              query,
+              [site.title, site.englishTitle],
+              [
+                site.slug,
+                site.description,
+                site.sample,
+                copy.categories.holiday,
+                ...seasonLabels,
+              ],
+            )
           ) {
             return [];
           }

@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { Button, SegmentControl, SegmentControlItem, cn } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_LOCALE } from "../../i18n/resources.ts";
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -323,10 +323,11 @@ export function HolidayTemplatePage({
             }),
         ]
   ).filter((site) => {
-    return matchesTemplateQuery(query, site.title, [
-      site.description,
-      site.slug,
-    ]);
+    return matchesTemplateQuery(
+      query,
+      [site.title, site.englishTitle],
+      [site.description, site.slug],
+    );
   });
   const designs = (newYear ? newYearCards : christmasCards).flatMap(
     (design) => {
@@ -337,12 +338,7 @@ export function HolidayTemplatePage({
       const title = t(($) => {
         return $.chat.templates.cardTitles[key];
       });
-      const englishTitle = t(
-        ($) => {
-          return $.chat.templates.cardTitles[key];
-        },
-        { lng: DEFAULT_LOCALE },
-      );
+      const englishTitle = ENGLISH_TEMPLATE_SEARCH.cards[key];
       return matchesTemplateQuery(query, [title, englishTitle], [copy[season]])
         ? [{ ...design, title }]
         : [];
