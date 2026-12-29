@@ -921,7 +921,9 @@ ownership.
   without `Accept-Ranges` and a range request returns `416` without
   `Content-Range`. Full and partial reads of a local regular file return
   the same opaque `X-Okou-File-Version` for that revision. A stream without
-  a local version omits the header.
+  a local version omits the header. Native hosts return `501 unsupported`
+  when a file reports zero length but yields data, as some Linux procfs
+  files do.
 - With `fileVersion`, pass one nonempty `expectedVersion` query parameter to
   GET read or PUT write. Use the exact unquoted response token. Check the
   feature before opening a stream, even if the peer supports `writeConditional`.
