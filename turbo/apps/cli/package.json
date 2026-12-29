@@ -60,7 +60,7 @@
     "react-dom": "^19.2.6",
     "saxes": "6.0.0",
     "svgpath": "2.6.0",
-    "tar": "^8.0.5",
+    "tar": "^8.1.6",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "undici": "^8.12.2",
