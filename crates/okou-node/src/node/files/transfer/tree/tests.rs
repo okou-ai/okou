@@ -182,6 +182,88 @@ fn batch_with_link() -> Value {
 }
 
 #[tokio::test]
+async fn known_file_conflicts_reject_the_batch_before_requesting_data() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for linked in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path();
+        let target = path.join("target");
+        fs::write(&target, b"original").unwrap();
+        let mut entries = vec![dir(), file("fresh"), file("target")];
+        let reason = if linked {
+            fs::hard_link(&target, path.join("alias")).unwrap();
+            entries.push(file("alias"));
+            "invalid_replacement"
+        } else {
+            fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+            "permission_denied"
+        };
+        entries.push(json!({"type":"leave"}));
+
+        let dest = Target::pin(path.to_owned()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let first: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
+        assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(reason)));
+        assert_eq!(fs::read(target).unwrap(), b"original");
+        assert!(!path.join("fresh").exists());
+    }
+}
+
+#[tokio::test]
+async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+
+    for same in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        fs::write(&target, b"old").unwrap();
+        fs::File::open(&target)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+        let mut offer = file("target");
+        offer["file"]["stamp"]["mtime"] = json!(0);
+        offer["file"]["stamp"]["mtimeNs"] = json!(0);
+
+        let (mut peer, io) = duplex(1024);
+        let send = async move {
+            let entries = [dir(), file("fresh"), offer, json!({"type":"leave"})];
+            frame::write_json(&mut peer, &entries).await.unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"decisions":["copy","compare"]})
+            );
+            let digest = Sha256::digest(if same { b"old" } else { b"new" });
+            peer.write_all(&digest).await.unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            if same {
+                assert_eq!(reply, json!({"decisions":["copy","skip"]}));
+                peer.write_all(b"one").await.unwrap();
+                frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    "committed"
+                );
+            } else {
+                assert_eq!(reply["failed"]["code"], "transfer_failed", "{reply}");
+            }
+        };
+        let dest = Target::pin(temp.path().to_owned()).await.unwrap();
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+        assert_eq!(result.is_ok(), same);
+        assert_eq!(temp.path().join("fresh").exists(), same);
+        assert_eq!(fs::read(target).unwrap(), b"old");
+    }
+}
+
+#[tokio::test]
 async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
     for existing_link in [false, true] {
         let temp = tempfile::tempdir().unwrap();

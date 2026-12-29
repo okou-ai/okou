@@ -1090,14 +1090,18 @@ most 32 MiB for names in open directories. Include dotfiles and
 empty directories. Never descend through child links. Create a symbolic link
 only if its name was absent at inspection and is still free at commit. Skip
 an existing link only if its version and literal target still match. Reject
-other conflicts. Hard-linked files are independent copies. A source
+other conflicts. Source hard links are copied as independent files. A source
 enumeration failure can send `{"scanError":"…"}` in place of
 the next batch. EOF before the root is complete indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
 batch. This includes a link offered over a non-link or a different literal
-link target. Recheck the original destinations at commit. Earlier batches
-and directories created during inspection can remain after a rejection.
+link target. Reject a copy that would replace a read-only file or replace
+two names for the same destination inode in one batch. Replacing either
+name can change the other name's version. Check these rules again after
+digest comparison, counting only copies. Skips are allowed. Recheck the
+original destinations at commit. Earlier batches and directories created
+during inspection can remain after a rejection.
 
 For an accepted batch the receiver replies with
 `{"decisions":["copy","skip","compare"]}`, one

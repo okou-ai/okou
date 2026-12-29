@@ -9,7 +9,7 @@ use crate::node::files::transfer::{
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat, symlinkat};
 use serde::Deserialize;
-use std::{collections::HashSet, fs, io, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::PathBuf, sync::Arc};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
@@ -255,16 +255,33 @@ impl Tree {
 }
 
 impl Prepared {
-    async fn send_decisions(&self, io: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
-        let decisions = self.files.iter().map(|file| file.decision).collect();
-        frame::write_json(io, &ResponseFrame::Decisions { decisions }).await
+    fn decisions(&self) -> files::Result<ResponseFrame> {
+        let mut decisions = Vec::with_capacity(self.files.len());
+        let mut linked = HashSet::new();
+        for file in &self.files {
+            // A comparison may still turn into a skip. Check only confirmed copies.
+            if file.decision == Decision::Copy
+                && let Some(old) = &file.dest.existing
+            {
+                if old.permissions().readonly() {
+                    return Err(Error::PermissionDenied);
+                }
+                // Replacing either name changes the inode's ctime, invalidating
+                // the version captured for the other name in this batch.
+                if old.nlink() > 1 && !linked.insert((old.dev(), old.ino())) {
+                    return Err(Error::Conflict(Conflict::InvalidReplacement));
+                }
+            }
+            decisions.push(file.decision);
+        }
+        Ok(ResponseFrame::Decisions { decisions })
     }
 
     async fn transfer(
         mut self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     ) -> Result<Commit, TransferError> {
-        self.send_decisions(io).await?;
+        frame::write_json(io, &self.decisions()?).await?;
         // Read every digest before treating further input as a premature payload.
         let mut comparisons = Vec::new();
         for file in &mut self.files {
@@ -286,7 +303,7 @@ impl Prepared {
                     Decision::Copy
                 };
             }
-            self.send_decisions(io).await?;
+            frame::write_json(io, &self.decisions()?).await?;
         }
 
         let mut staged = Vec::new();
