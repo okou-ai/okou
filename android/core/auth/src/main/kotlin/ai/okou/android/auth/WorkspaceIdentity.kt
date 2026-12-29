@@ -9,10 +9,13 @@ data class WorkspaceIdentity(
     val sessionId: String,
     val workspaceId: String,
     val authorizationScope: String = "",
-)
+) {
+    internal val storageKey by lazy {
+        scopeHash(listOf(apiOrigin.toHttpUrl().toString(), userId, workspaceId))
+    }
+}
 
 /** Stable across sign-ins to the same account and workspace on the same backend. */
-fun WorkspaceIdentity.workspaceStorageKey(): String =
-    scopeHash(listOf(apiOrigin.toHttpUrl().toString(), userId, workspaceId))
+fun WorkspaceIdentity.workspaceStorageKey(): String = storageKey
 
 fun scopeHash(parts: List<String>): String = apiScopeHash(parts)
