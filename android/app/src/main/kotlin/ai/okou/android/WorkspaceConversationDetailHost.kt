@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.isComposerDraftAttachmentPreview
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.artifacts.resourceHistory
+import ai.okou.android.artifacts.visibleRelatedChatTitles
 import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
@@ -757,10 +758,6 @@ internal fun WorkspaceConversationSubpageHost(
                 }
             }
             val threads = inputs.threadsState.value
-            val availableChats =
-                remember(threads) {
-                    threads.filter { it.hidden != true }.associate { it.id to it.title }
-                }
             val resourcesChatId = threads.visibleChat(resourcesId)?.id
             val quoteHandler =
                 rememberChatArtifactQuoteHandler(
@@ -805,7 +802,7 @@ internal fun WorkspaceConversationSubpageHost(
                                 } else null,
                         ),
                     resourceFocusKey = chrome.linkFocusKey.takeIf { interactive },
-                    availableRelatedChats = availableChats,
+                    resolveRelatedChats = threads::visibleRelatedChatTitles,
                     actions =
                         rememberArtifactPreviewActions(
                             threads = threads,
