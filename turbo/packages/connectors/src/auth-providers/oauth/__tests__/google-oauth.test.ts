@@ -15,6 +15,7 @@ const EXPECTED_GOOGLE_OAUTH_SLUGS = [
   "google-maps",
   "google-meet",
   "google-play",
+  "google-postmaster",
   "google-search-console",
   "google-sheets",
   "google-workspace-drive-mcp",

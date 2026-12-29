@@ -18,6 +18,7 @@ const GOOGLE_OAUTH_CONNECTOR_SLUGS = [
   "google-maps",
   "google-meet",
   "google-play",
+  "google-postmaster",
   "google-search-console",
   "google-sheets",
   "google-workspace-drive-mcp",

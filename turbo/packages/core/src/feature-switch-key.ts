@@ -31,6 +31,7 @@ export enum FeatureSwitchKey {
   AppStoreConnect = "appStoreConnect",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
   DocuSignConnector = "docusignConnector",
+  GooglePostmasterConnector = "googlePostmasterConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
   SpotifyConnector = "spotifyConnector",
