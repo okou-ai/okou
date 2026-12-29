@@ -750,8 +750,12 @@ export const readReviewedGmail$ = command(
         return { ...readFailure, reason: "timeout" as const };
       }
       if (call.error instanceof HttpStatusError) {
+        const { response } = call.error;
+        if (response.status === 429 || response.status >= 500) {
+          return { ...readFailure, reason: "transient" as const };
+        }
         const reconnect = await settle(
-          gmailResponseRequiresReconnect(call.error.response, signal),
+          gmailResponseRequiresReconnect(response, signal),
           signal,
         );
         signal.throwIfAborted();

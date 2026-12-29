@@ -440,15 +440,23 @@ test.each(["before", "during"])(
   },
 );
 
-test.each(["missing", "timeout"])(
+test.each(["missing", "timeout", 429, 503])(
   "retains the confirmed sent card when the sent preview fails (%s)",
   async (failure) => {
+    const message = { id: "sent-id", threadId, subject: "Sent subject" };
+    let available = false;
     const box = await reviewMailbox(({ name }) => {
       if (name === "send_message") {
-        return complete({ id: "sent-id", threadId });
+        return complete(message);
       }
       if (name !== "get_message") {
         return complete(draft);
+      }
+      if (available) {
+        return complete({ ...message, plaintextBody: "Sent body" });
+      }
+      if (typeof failure === "number") {
+        return new HttpResponse(null, { status: failure });
       }
       return failure === "timeout"
         ? gmailConnectTimeout()
@@ -459,13 +467,25 @@ test.each(["missing", "timeout"])(
             ],
           };
     });
-    await accept(mail.sendReviewedDraft(box.input()), [200]);
+    const sent = await accept(mail.sendReviewedDraft(box.input()), [200]);
+    const receipt = {
+      status: "sent",
+      sentGmailMessageId: message.id,
+      sentAt: sent.body.mailDraft.sentAt,
+      subject: message.subject,
+    };
     const preview = await accept(box.get(), [200]);
     expect(preview.body.mailDraft).toMatchObject({
-      status: "sent",
-      sentGmailMessageId: "sent-id",
-      subject: draft.subject,
+      ...receipt,
       detailAvailable: false,
+      body: "",
+    });
+    available = true;
+    const recovered = await accept(box.get(), [200]);
+    expect(recovered.body.mailDraft).toMatchObject({
+      ...receipt,
+      detailAvailable: true,
+      body: "Sent body",
     });
   },
 );
@@ -517,6 +537,8 @@ test("a Gmail MCP preview timeout allows an explicit retry of the same draft", a
 
 test("reads fail closed for revoked grants, tool errors and mismatched resources", async () => {
   const replies = [
+    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, { status: 503 }),
     new HttpResponse(null, { status: 403 }),
     new HttpResponse(
       new ReadableStream({
