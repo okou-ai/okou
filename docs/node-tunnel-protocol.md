@@ -48,8 +48,8 @@ discard that socket and stop automatic dialing for the failed exchange.
 Fresh demand starts a new handshake with a new challenge and ticket.
 
 The resident node checks Host and Origin. It signs the newline-separated
-values `okou-loopback-v3`, local host ID, browser challenge and fresh node
-nonce with its registered iroh key. The existing connect request verifies
+values `okou-loopback-v3`, local connection ID, browser challenge and fresh
+node nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
 The node verifies the ticket and nonce and dials only the signed endpoint and
@@ -75,12 +75,14 @@ using `bufferedAmount`. These messages stay on the local machine.
 ### Presence and access
 
 The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
-A device sends its installation and runtime state to `register`. The returned
-`connectionId` identifies the same connection across restarts. The deployed
-wire format spells it `hostId` in the registration response and in subsequent
-`state`, `realtime-token` and `unregister` requests, alongside
-`connectionGeneration`. The same device credential or signed-in
-session must authorize that generation. Thread endpoints require the Run
+A device sends its installation and runtime state to `register`. Its
+`connectionId` stays the same across restarts. For deployed clients, the
+registration response and subsequent `state`, `realtime-token` and
+`unregister` requests carry that UUID as `hostId`. The device ticket's
+`aud` and the device's `welcome.nodeId` carry the same UUID.
+
+Each registration has a `connectionGeneration`. The same device credential
+or signed-in session must authorize that generation. Thread endpoints require the Run
 assignment and endpoint proof described below. A device cannot use a Run
 credential, and a Run cannot use a device credential.
 
@@ -303,7 +305,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "version": 3,
   "endpointId": "<iroh endpoint ID>",
   "transportPath": "direct",
-  "nodeId": "<host id>",
+  "nodeId": "<connection ID>",
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
@@ -406,7 +408,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Device host ID or Sandbox Thread ID                                       |
+| `aud`            | Device connection ID or Sandbox Thread ID                                 |
 | `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
