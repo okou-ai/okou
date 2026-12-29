@@ -8,6 +8,7 @@ export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
+  ThreadRecents = "threadRecents",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",

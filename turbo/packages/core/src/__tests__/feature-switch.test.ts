@@ -57,6 +57,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
+    FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.SmoothMailDraftExpansion,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,

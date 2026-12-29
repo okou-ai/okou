@@ -81,6 +81,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ThreadRecents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Show recently opened chats below the chat list.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SmoothMailDraftExpansion]: {
     maintainer: "bingjie@okou.ai",
     description:
