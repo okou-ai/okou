@@ -2373,7 +2373,11 @@ test("a shared agent detaches while its end confirmation is open", async () => {
 
 function installTerminalStyles() {
   const sheet = document.createElement("style");
-  sheet.textContent = terminalStyles;
+  // happy-dom has no native window controls to supply the CSS environment value.
+  sheet.textContent = terminalStyles.replaceAll(
+    /env\(titlebar-area-x,[^)]+\)/gu,
+    "80px",
+  );
   document.head.append(sheet);
   context.signal.addEventListener(
     "abort",
@@ -2383,6 +2387,35 @@ function installTerminalStyles() {
     { once: true },
   );
 }
+
+test("the fullscreen computer header clears the Mac window controls until restored", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  macComputer();
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=dashboard&pnl_connectionId=${connectionId}`,
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  const expand = await findFastControl("button", "Enter fullscreen", panel);
+  const header = expand.closest("header")!;
+  const offset = () => {
+    return getComputedStyle(header).marginLeft || "0px";
+  };
+  installTerminalStyles();
+  document.documentElement.dataset.macTitlebar = "";
+  try {
+    expect(offset()).toBe("0px");
+    click(expand);
+    const restore = await findFastControl("button", "Exit fullscreen", header);
+    expect(offset()).toBe("80px");
+    click(restore);
+    await findFastControl("button", "Enter fullscreen", header);
+    expect(offset()).toBe("0px");
+  } finally {
+    delete document.documentElement.dataset.macTitlebar;
+  }
+});
 
 test.each(["agent", "terminal"])(
   "the %s panel centers the unscaled canvas on a matching black background",

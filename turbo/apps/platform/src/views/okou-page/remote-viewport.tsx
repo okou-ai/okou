@@ -18,7 +18,7 @@ export function RemoteViewport({
   readonly embedded?: boolean;
 }) {
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
-  const fullscreen = useGet(viewport.active$);
+  const fullscreen = useGet(viewport.active$) && !embedded;
   const mount = useSet(viewport.mount$);
   return (
     <Panel
@@ -28,7 +28,12 @@ export function RemoteViewport({
       className={cn(
         "@container",
         !sidebar && "flex-1",
-        !embedded && fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
+        fullscreen && "fixed inset-0 z-40 h-viewport p-safe",
+        // The expanded panel covers the Mac navigation rail. Below md, p-safe
+        // already places the header under the window controls.
+        fullscreen &&
+          sidebar &&
+          "mac-window:md:[&>[data-slot=panel-header]]:ml-[env(titlebar-area-x,0px)]",
       )}
     >
       {children}
