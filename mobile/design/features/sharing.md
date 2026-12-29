@@ -74,7 +74,7 @@ the audience and `Share`. Restore the draft and reading position on exit.
 - Include delivered prompts, automation inputs and saved visible replies.
   Omit drafts, pending or rejected messages, revoked content, intermediate
   work and completion-only entries. Skip messages containing
-  [one-run attachments](conversation.md#sent-attachments) or files without
+  [one-run attachments](conversation-content.md#sent-attachments) or files without
   a safe display target, including any preceding prompt in a reply share.
 - **Android** starts with no messages selected. Use
   [in-place transitions](../shared/motion.md#in-place-transitions) and a
@@ -104,9 +104,11 @@ In both Android selection and reply preview, keep shared content read-only.
   files or expose private context, run details or source identifiers.
   Wrap trigger subjects fully. Show the workflow brief or name above
   attachment-only triggers. Use the same image filenames as the chat.
-- Show the visible Options choice as text, preserving link labels and
-  image descriptions without revealing hidden destinations. A local preview
-  choice does not narrow the shared message. Include all original choices.
+- In local read-only share selection and preview, render the active visible
+  Options choice text (preserving link labels and image descriptions without
+  revealing hidden destinations); the published conversation snapshot still
+  includes the whole message with all original choices rather than narrowing it
+  to the local preview selection.
 - Show completed assistant [HTML previews](conversation-content.md#code-and-diagrams)
   in place. Use source for examples, ordinary code or unavailable previews.
   Each reader’s own preview setting applies to the original content.

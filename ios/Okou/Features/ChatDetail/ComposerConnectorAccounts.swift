@@ -153,7 +153,8 @@ private struct ComposerConnectorAccountsContent: View {
     .okouGroupedBackground()
     .navigationTitle(
       resources.managesAccounts
-        ? Text("Manage accounts") : Text(verbatim: resources.connector.label)
+        ? Text("Manage accounts", tableName: "Connectors")
+        : Text(verbatim: resources.connector.label)
     )
     .navigationBarTitleDisplayMode(.inline)
     .connectorPermissionDestination(store: store, destination: $permissionDestination)

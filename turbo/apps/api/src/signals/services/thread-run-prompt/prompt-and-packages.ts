@@ -94,7 +94,9 @@ function createIntegrationPrompts(
           message: [
             instruction,
             source.discoveryWindow,
-            source.includeReflection ? buildReflectionInstruction(source) : "",
+            source.task === "learning"
+              ? buildReflectionInstruction(source)
+              : "",
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,
           ]

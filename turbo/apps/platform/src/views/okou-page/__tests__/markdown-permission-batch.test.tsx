@@ -126,9 +126,9 @@ test("markdown-permission-batch-002 the title names all five services and repeat
   ).resolves.toBeInTheDocument();
   const services = "GitHub, Google Drive, Linear, Notion, Slack";
   // One line may cut the names short. Hovering reads out the rest.
-  expect(screen.getByText(`Allow Okou to use ${services}?`)).toHaveAttribute(
+  expect(screen.getByText(`Review permissions · ${services}`)).toHaveAttribute(
     "title",
-    `Allow Okou to use ${services}?`,
+    `Review permissions · ${services}`,
   );
 });
 

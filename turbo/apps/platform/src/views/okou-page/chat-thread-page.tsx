@@ -279,7 +279,6 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -514,7 +513,7 @@ export function AutomationMenuButton({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Clock size={18} />}
+      icon={<Clock />}
       label={
         ariaLabel ??
         t(($) => {
@@ -628,7 +627,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
         <PanelActions className="gap-0.5">
           <ChatHeaderIconButton
             thread={thread}
-            icon={<Share2 size={18} />}
+            icon={<Share2 />}
             label={t(($) => {
               return $.chat.sharing.start;
             })}
@@ -752,7 +751,7 @@ function ChatThreadEmojiMenuButton({
                     {emoji}
                   </span>
                 ) : (
-                  <SmilePlus size={18} aria-hidden="true" />
+                  <SmilePlus aria-hidden="true" />
                 )}
               </Button>
             }
@@ -3823,7 +3822,6 @@ function ChatConnectorActionConnectModal() {
 function ActiveChatConnectorActionConnectModal() {
   const active = useGet(activeChatConnectorAction$);
   const close = useSet(closeChatConnectorActionConnectDialog$);
-  const customConnectors = useLastResolved(customConnectors$);
   const accountLabelOf = useConnectorAccountLabel();
 
   if (!active) {
@@ -3835,15 +3833,19 @@ function ActiveChatConnectorActionConnectModal() {
   }
 
   if (active.kind === "custom") {
-    const connector = customConnectors?.find((candidate) => {
-      return candidate.slug === active.connectorSlug;
-    });
-    const accountOptions = connector
-      ? defaultCustomConnectorAccountOptions(connector)
-      : null;
-    return connector && accountOptions ? (
+    const { connector, account } = active;
+    const accountOptions = defaultCustomConnectorAccountOptions(
+      connector,
+      account,
+    );
+    return accountOptions ? (
       <CustomConnectorConnectDialog
         connector={connector}
+        accountMode={
+          account
+            ? { kind: "reconnect", connectionId: account.id, account }
+            : { kind: "add" }
+        }
         accountOptions={accountOptions}
         origin={{ kind: "chat-action" }}
       />

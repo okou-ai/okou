@@ -11,6 +11,11 @@ export const thisMac$ = computed((get) => {
   return get(native$);
 });
 
+export const availableMacUpdate$ = computed((get) => {
+  const mac = get(native$);
+  return mac?.canCheckForUpdates ? mac.availableUpdateVersion : undefined;
+});
+
 export const setupDesktopComputer$ = command(
   (
     { get, set },

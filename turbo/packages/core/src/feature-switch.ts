@@ -17,7 +17,6 @@
 import { FeatureSwitchKey } from "./feature-switch-key";
 import {
   EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-  STAFF_ORG_ID_FINGERPRINTS,
   STAFF_ORG_ID_HASHES,
   fnv1a,
 } from "./identity-hash";
@@ -59,13 +58,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ming@okou.ai",
     description:
       "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ForYouReflection]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -217,6 +209,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {
     maintainer: "lancy@okou.ai",
@@ -539,16 +532,6 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
-}
-
-/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
-export function staffRolloutFingerprints(key: FeatureSwitchKey) {
-  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
-    return hashes?.includes(hash);
-  }).map(({ sha256 }) => {
-    return sha256;
-  });
 }
 
 /**

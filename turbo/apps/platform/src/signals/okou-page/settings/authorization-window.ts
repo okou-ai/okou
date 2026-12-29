@@ -3,6 +3,7 @@ import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts
 import { openIsolatedWindowAt } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
+import type { PlatformConnectorCatalogStatusItem } from "../../connector-domain.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
@@ -30,6 +31,10 @@ export interface AuthorizationWindowRequest {
   readonly account: AuthorizationWindowAccount | null;
   readonly url: string;
   readonly standalone: boolean;
+  readonly review?: Pick<
+    PlatformConnectorCatalogStatusItem,
+    "scopeDiff$" | "connectNotice"
+  >;
 }
 
 export function authorizationWindowFeatures(standalone: boolean) {

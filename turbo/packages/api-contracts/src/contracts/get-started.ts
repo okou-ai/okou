@@ -18,6 +18,8 @@ const c = initContract();
 
 export const getStartedQuestKeySchema = zEnum([
   "connector",
+  "presentation",
+  "website",
   "slack",
   "imessage",
   "workflow",
@@ -64,6 +66,8 @@ export const getStartedStatusSchema = object({
   quests: array(
     object({
       key: getStartedQuestKeySchema,
+      /** An eligible member can complete the iMessage row through Slack instead. */
+      offersSlackAlternative: boolean().optional(),
       /** A zero amount means this task has no current invoice offer. */
       rewardAmount: number().int().nonnegative(),
       rewardTarget: zEnum(["user", "org"]),

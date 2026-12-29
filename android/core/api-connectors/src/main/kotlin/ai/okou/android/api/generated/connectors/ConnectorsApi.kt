@@ -102,6 +102,13 @@ interface ConnectorsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<ConnectorAccount>
 
+    @GET("/api/connector-accounts/{connectionId}/scope-diff")
+    suspend fun `connectorAccountScopeDiff`(
+        @Header("Authorization") token: String,
+        @Path("connectionId") `pathConnectionId`: String,
+        @Query("connectorSlug") `queryConnectorSlug`: String,
+    ): Response<ConnectorAccountScopeDiff>
+
     @POST("/api/connector-accounts/inspect")
     suspend fun `connectorAccountInspectWire`(
         @Header("Authorization") token: String,

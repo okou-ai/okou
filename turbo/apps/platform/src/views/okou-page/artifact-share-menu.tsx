@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   Button,
+  type ButtonProps,
   MENU_ROW_HEIGHT_CLASS,
   Popover,
   PopoverContent,
@@ -398,7 +399,7 @@ export function ShareMenuContent({
 
 interface ShareButtonProps {
   readonly className?: string;
-  readonly iconSize?: number;
+  readonly iconSize?: ButtonProps["iconSize"];
   readonly ariaLabel?: string;
 }
 
@@ -426,7 +427,7 @@ export function ShareLinkButton({
 
 export function ShareIconButton({
   className,
-  iconSize = 16,
+  iconSize,
   ariaLabel,
   onClick,
 }: ShareButtonProps & { readonly onClick?: () => void }) {
@@ -435,6 +436,7 @@ export function ShareIconButton({
     <Button
       variant="quiet"
       size="icon-sm"
+      iconSize={iconSize}
       className={className}
       disabled={!onClick}
       onClick={onClick}
@@ -445,7 +447,7 @@ export function ShareIconButton({
         })
       }
     >
-      <Share2 size={iconSize} />
+      <Share2 />
     </Button>
   );
 }
@@ -519,7 +521,7 @@ function useArtifactPeopleOperations(session: ArtifactShareSession) {
 function ShareSessionMenu({
   session,
   className,
-  iconSize = 16,
+  iconSize,
   ariaLabel,
   onOpenChange,
 }: ShareButtonProps & {
@@ -577,12 +579,13 @@ function ShareSessionMenu({
           <Button
             variant="quiet"
             size="icon-sm"
+            iconSize={iconSize}
             highlightWhenOpen
             className={className}
           />
         }
       >
-        <Share2 size={iconSize} />
+        <Share2 />
       </PopoverTrigger>
 
       <ShareMenuContent

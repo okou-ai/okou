@@ -129,7 +129,15 @@ test("onboarding-prompt-connectors-004 Google Ads consent preserves the draft an
   });
   catalog(true);
   const [ads] = mockConnectors(context, [
-    { connectorSlug: "google-ads", externalUsername: "harbor-marketing" },
+    {
+      connectorSlug: "google-ads",
+      externalUsername: "harbor-marketing",
+      oauthScopes: [
+        "https://www.googleapis.com/auth/adwords",
+        "https://www.googleapis.com/auth/datamanager",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    },
   ]);
   completed.set(attempt, ads!.id);
   context.mocks.ably.trigger("connector:changed", {

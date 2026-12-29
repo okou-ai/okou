@@ -31,12 +31,23 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   );
 }
 
+/** Compact expand indicator. A Button can also contain a full-size leading icon. */
+function DropdownChevron({ className }: { readonly className?: string }) {
+  return (
+    <ChevronDown aria-hidden className={cn("size-3! shrink-0", className)} />
+  );
+}
+
 interface SelectTriggerProps extends SelectPrimitive.Trigger.Props {
   variant?: "default" | "neutral";
+  compactIcon?: boolean;
 }
 
 const SelectTrigger = React.forwardRef<HTMLButtonElement, SelectTriggerProps>(
-  ({ className, children, variant = "default", ...props }, ref) => {
+  (
+    { className, children, variant = "default", compactIcon, ...props },
+    ref,
+  ) => {
     return (
       <SelectPrimitive.Trigger
         ref={ref}
@@ -51,7 +62,11 @@ const SelectTrigger = React.forwardRef<HTMLButtonElement, SelectTriggerProps>(
       >
         {children}
         <SelectPrimitive.Icon data-slot="select-icon">
-          <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+          {compactIcon ? (
+            <DropdownChevron />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+          )}
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
     );
@@ -218,6 +233,7 @@ const SelectSeparator = React.forwardRef<
 SelectSeparator.displayName = "SelectSeparator";
 
 export {
+  DropdownChevron,
   Select,
   SelectGroup,
   SelectValue,

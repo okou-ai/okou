@@ -36,6 +36,7 @@ export interface DesktopComputer {
   readonly supportsAgentViewer?: boolean;
   readonly supportsTerminalSession?: boolean;
   readonly canCheckForUpdates: boolean;
+  readonly availableUpdateVersion?: string;
   readonly busy: boolean;
   readonly access?: string;
 }

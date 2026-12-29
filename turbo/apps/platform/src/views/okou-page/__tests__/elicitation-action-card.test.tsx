@@ -951,7 +951,13 @@ test("a known member receipt skips the authenticated read", async () => {
     ],
   });
   await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
-  await screen.findByText("Request answered");
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await view.findByText("Request answered");
+  expect(view.getByText("Tool permission")).toBeInTheDocument();
+  expect(view.getByText("Request details unavailable")).toBeInTheDocument();
+  expect(view.queryByText("Review permissions")).toBeNull();
+  expect(view.queryByText("Allowed")).toBeNull();
   expect(reads).toBe(0);
 });
 
@@ -1114,7 +1120,11 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   expect(queryButton("More options", card)).toBeNull();
   gate.resolve();
   click(await findEnabledButton("More options", card));
-  click(await screen.findByText("Allow for 24 hours"));
+  click(await screen.findByText("24 hours"));
+  const approve = await findEnabledButton("Allow for 24 hours", card);
+  expect(verifySession).not.toHaveBeenCalled();
+  expect(answers).toStrictEqual([]);
+  click(approve);
   await waitFor(() => {
     expect(verifySession).toHaveBeenCalledTimes(1);
   });

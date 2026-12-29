@@ -1,5 +1,6 @@
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { sql, type SQL } from "drizzle-orm";
+import { env } from "../../lib/env";
 import type {
   GetStartedTaskLinkEvent,
   GetStartedTaskInvitationEvent,
@@ -24,10 +25,18 @@ function sourceEventInsert(
 
 /** The owning OAuth statement supplies only its actually accepted account IDs. */
 export function getStartedTaskOAuthEventInsert(
-  event: Omit<GetStartedTaskOAuthEvent, "version" | "type" | "connectionId">,
+  event: Omit<
+    GetStartedTaskOAuthEvent,
+    "version" | "type" | "connectionId" | "catalogProductId"
+  >,
   acceptedConnection: SQL,
 ): SQL {
-  const input = { version: 1, type: "connector.oauth-authorized", ...event };
+  const input = {
+    version: 1,
+    type: "connector.oauth-authorized",
+    ...event,
+    catalogProductId: env("OKOU_REWARD_CATALOG_PRODUCT_ID"),
+  };
   return sourceEventInsert(
     event,
     sql`${JSON.stringify(input)}::jsonb || jsonb_build_object('connectionId', source_connection.id::text)`,
@@ -37,11 +46,15 @@ export function getStartedTaskOAuthEventInsert(
 
 /** Record the identity or workspace accepted by the link operation. */
 export function getStartedTaskLinkEventInsert(
-  event: Omit<GetStartedTaskLinkEvent, "version" | "linkId" | "workspaceId">,
+  event: Omit<
+    GetStartedTaskLinkEvent,
+    "version" | "linkId" | "workspaceId" | "catalogProductId"
+  >,
   acceptedSource: SQL,
 ): SQL {
   const input = {
     version: 2,
+    catalogProductId: env("OKOU_REWARD_CATALOG_PRODUCT_ID"),
     id: event.id,
     environment: event.environment,
     type: event.type,
@@ -70,6 +83,10 @@ export function getStartedTaskInvitationEventInsert(
 ): SQL {
   const input = {
     version: 3,
+    catalogProductId:
+      event.type === "invitation.accepted"
+        ? env("OKOU_REWARD_CATALOG_PRODUCT_ID")
+        : undefined,
     id: event.id,
     environment: event.environment,
     type: event.type,

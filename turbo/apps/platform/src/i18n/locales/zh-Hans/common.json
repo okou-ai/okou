@@ -1865,6 +1865,8 @@
         "trashEmail": "将邮件移至回收站"
       },
       "grantAnswered": "请求已处理",
+      "grantDetailsUnavailable": "无法查看原请求详情",
+      "grantHistory": "工具授权",
       "grantScope": "此权限适用于你在当前工作区的所有账号和聊天，涵盖所有同名操作。",
       "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
@@ -2006,12 +2008,12 @@
     },
     "gmailAttachment": {
       "approve": "允许一次并继续",
-      "closed": "该请求已关闭。",
+      "closed": "请求已关闭",
       "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
       "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
-      "review": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。",
-      "submitted": "已提交文件，仅本轮可用。",
-      "title": "允许读取 Gmail 附件吗？",
+      "review": "一次授权仅允许 Okou 从 Gmail 下载以上附件。私有副本仅供当前对话的下一轮任务读取，最长 24 小时。",
+      "submitted": "文件已提交",
+      "title": "Gmail 附件",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
@@ -2151,7 +2153,15 @@
           "name": "邀请你的团队",
           "unit": "每位成员"
         },
+        "messaging": {
+          "description": "任选一个即可，奖励只能领一次。选 iMessage，积分归你个人。选 Slack，积分归工作区。",
+          "name": "添加到 iMessage 或 Slack"
+        },
         "pendingState": "{{amount}} 待发放",
+        "presentation": {
+          "action": "制作",
+          "name": "制作 PPT"
+        },
         "rewardsNote": "完成符合奖励条件的任务后，积分通常会在 10 分钟内到账。任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
         "slack": {
           "action": "添加",
@@ -2162,6 +2172,10 @@
         "streak": "连续 {{amount}} 天",
         "title": "获得更多积分",
         "toGo": "还差 {{amount}}",
+        "website": {
+          "action": "创建",
+          "name": "创建网站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重复的任务变成可复用的技能",
@@ -2403,7 +2417,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
       "otherEndpoints": "其他接口",
+      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？",
       "unknown": "未知权限",
       "updateFailed": "无法更新权限"
     },
@@ -3212,6 +3228,7 @@
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
+      "defaultChanged": "默认账号已更改。请刷新并核对账号后再继续。",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
@@ -3223,8 +3240,10 @@
       },
       "fallbackUnnamed": "未命名账号",
       "find": "查找账号",
+      "googleWarning": "Google 可能会显示安全警告。请核对请求的权限后再继续。",
       "loading": "正在加载账号…",
       "loadMore": "加载更多",
+      "manage": "管理账号",
       "managerTitle": "管理{{connector}}账号",
       "namePresets": {
         "company": "公司",
@@ -6567,6 +6586,8 @@
     "syncing": "同步中…",
     "systemSettings": "系统设置",
     "title": "这台 Mac",
+    "update": "更新",
+    "updateAvailable": "可更新至 Okou {{version}}",
     "updates": "检查更新…",
     "version": "v{{version}}"
   },

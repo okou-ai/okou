@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1387.0](https://github.com/okou-ai/okou/compare/app-v0.1386.0...app-v0.1387.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add a resizable recents panel below the chat list ([#60963](https://github.com/okou-ai/okou/issues/60963)) ([07b9f02](https://github.com/okou-ai/okou/commit/07b9f02d0a6277169a6c22b1a3b11ac04c9d6b03))
+* **desktop:** show available mac updates in the chat sidebar ([#60999](https://github.com/okou-ai/okou/issues/60999)) ([2122c7a](https://github.com/okou-ai/okou/commit/2122c7af7c2440ec9249050fd0d47a99fd7e9c76))
+
+
+### Bug Fixes
+
+* **app:** keep chat review cards clear and stable after decisions ([#60898](https://github.com/okou-ai/okou/issues/60898)) ([8cb6bc0](https://github.com/okou-ai/okou/commit/8cb6bc0df885d629ab0b1e169501ccd143f2ec2c))
+* **app:** standardize web action icons and enforce shared sizing ([#60993](https://github.com/okou-ai/okou/issues/60993)) ([7668ba7](https://github.com/okou-ai/okou/commit/7668ba76ea46f81df00111c587b80b309db09eac))
+* **app:** upgrade template cover previews to 2x single-pass resolution ([#60970](https://github.com/okou-ai/okou/issues/60970)) ([13a38f1](https://github.com/okou-ai/okou/commit/13a38f139feb7a8e5be7e2293d47cee7f53a7609))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1056.0
+    * @okouai/ui bumped to 1.38.28
+
 ## [0.1386.0](https://github.com/okou-ai/okou/compare/app-v0.1385.0...app-v0.1386.0) (2026-12-29)
 
 

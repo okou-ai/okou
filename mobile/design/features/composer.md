@@ -28,7 +28,7 @@ Fold an empty editor without quotes when focus leaves or the keyboard hides.
 Move height, corners, text, toolbar and recording tray together with
 [composer motion](../shared/motion.md#shared-mobile-motion-tokens). Preserve
 focus and keyboard state. Use the
-[user-message paragraph metrics](conversation.md#inline-references) from the
+[user-message paragraph metrics](conversation-content.md#inline-references) from the
 first keystroke, including quote notes.
 
 - **Android** uses a flat borderless `ComposerFill` frame with no edge or amber
@@ -41,9 +41,9 @@ first keystroke, including quote notes.
 - **iOS** uses Liquid Glass. Mirror connector warnings on `+`. Hardware Return
   follows the Send checks and never activates Stop. Give text composition and
   open `@` or `/` menus priority. Shift-Return and onscreen Return insert a
-  newline. Check the account's one-time `Share with AI services` consent in
-  [Settings](settings.md#settings-layout) before sending content, voice or
-  share requests to third-party AI services.
+  newline. Obtain
+  [iOS AI data-sharing consent](../shared/state-and-feedback.md#platform-compliance-and-consent-gates)
+  before sending content, voice, or share requests to third-party AI services.
 
 ### Recommended follow-up
 
@@ -106,7 +106,7 @@ tabular duration such as `0:05`. The bars show [playback progress](../shared/fou
 independently of loudness. Show `–:––` until the duration is known, elapsed
 time while playing or paused and total time again on completion.
 Keep draft removal separate. See
-[sent playback](conversation.md#voice-messages) for playback order and errors.
+[sent playback](conversation-content.md#voice-messages) for playback order and errors.
 
 ### Recording controls
 
@@ -213,9 +213,9 @@ icons and a trailing chevron. Show `No project` without an icon, `Send to
 
 1. Open `Send to` with `Outside projects`, `New project` and active Projects in
    order. Use the [Project form](projects.md#project-form) with its optional
-   computer folder. Reject edits beyond the field limit (`256`) without
-   truncating the existing name or splitting an emoji. Apply the Project name
-   limit after trimming.
+   computer folder (`1–120` trimmed characters; reject edits past the
+   `256`-character input limit without truncating existing text or splitting an
+   emoji).
 2. Explain `The project will be created when you send your first message.` Use
    `Use this name` or `Use this project` with a folder. Save name and folder
    locally with the draft. Cancel preserves the previous target. Renaming a

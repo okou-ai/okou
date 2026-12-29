@@ -1,3 +1,5 @@
+import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
+import type { PendingConnectorAuthorization } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -6,7 +8,7 @@ import {
   ConnectorAuthorizationPage,
   ConnectorRecoveryPage,
 } from "../../views/okou-page/connector-authorization-page.tsx";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { clerk$ } from "../auth.ts";
 import { updatePage$ } from "../react-router.ts";
@@ -19,6 +21,48 @@ export const showConnectorRecovery$ = command(
     await set(hideAppSkeleton$, signal);
   },
 );
+
+async function readConfirmationAccount(
+  createClient: ApiClientFactory,
+  pending: PendingConnectorAuthorization,
+  signal: AbortSignal,
+) {
+  const { account, target, authMethod } = pending;
+  if (account.intent === "add") {
+    return {};
+  }
+  const client = createClient(connectorAccountsContract);
+  const params = { connectionId: account.connectionId };
+  const fetchOptions = { signal };
+  const result = await accept(
+    client.connection({ params, query: target, fetchOptions }),
+    [200, 404],
+    signal,
+  );
+  if (
+    result.status === 404 ||
+    result.body.id !== account.connectionId ||
+    result.body.authMethod !== authMethod ||
+    connectorAccountTargetKey(result.body.target) !==
+      connectorAccountTargetKey(target)
+  ) {
+    return null;
+  }
+  const selected = result.body;
+  if (target.kind !== "builtin" || !selected.scopeMismatch) {
+    return { selected };
+  }
+  const changes = await accept(
+    client.scopeDiff({
+      params,
+      query: { connectorSlug: target.connectorSlug },
+      fetchOptions,
+    }),
+    [200, 404],
+    signal,
+  );
+  return changes.status === 200 ? { selected, changes: changes.body } : null;
+}
 
 export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
   command(async ({ get, set }, signal: AbortSignal) => {
@@ -44,11 +88,22 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
       await set(showConnectorRecovery$, signal);
       return;
     }
+    const account = await readConfirmationAccount(
+      get(apiClient$),
+      pending,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!account) {
+      await set(showConnectorRecovery$, signal);
+      return;
+    }
     set(
       updatePage$,
       createElement(ConnectorAuthorizationPage, {
         attemptId,
         pending,
+        ...account,
         workspace: clerk.organization.name,
         user:
           clerk.user.primaryEmailAddress?.emailAddress ??

@@ -1,7 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import {
   createTestRuntime,
   type TestContext,
@@ -16,6 +19,7 @@ import {
 
 const context = testContext();
 const presenceEnter = 2;
+const attachTimeout = 90_007;
 const {
   attach,
   presence,
@@ -210,6 +214,85 @@ test("A visible workspace enters presence when Ably recovers a timed-out attach"
     expect(presence.mock.calls).toStrictEqual([[presenceEnter, "visible"]]);
   });
   expect(attach).toHaveBeenCalledTimes(2);
+});
+
+async function expireSessionDuringAttach() {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const warnings = vi.spyOn(console, "warn");
+  const expired = context.mocks.deferred<void>();
+  let token: string | null = "initial";
+  context.mocks.http.get("*" + platformRealtimeTokenContract.get.path, () => {
+    if (token !== null) {
+      return HttpResponse.json({ token });
+    }
+    expired.resolve();
+    return HttpResponse.json(
+      { error: { code: "UNAUTHORIZED", message: "Not authenticated" } },
+      { status: 401, headers: { [SESSION_TOKEN_EXPIRED_HEADER]: "1" } },
+    );
+  });
+
+  await showUntilAttach(context);
+  token = null;
+  server({ action: action.auth });
+  await expired.promise;
+  expect(attach).toHaveBeenCalledTimes(1);
+
+  return {
+    async renew(grant: string) {
+      token = grant;
+      server({ action: action.auth });
+      await waitFor(() => {
+        expect(authorized).toHaveBeenCalledWith(grant);
+      });
+    },
+    async expectRecovery(...codes: number[]) {
+      await waitFor(() => {
+        expect(presence.mock.calls).toStrictEqual([[presenceEnter, "visible"]]);
+      });
+      const failures = warnings.mock.calls.filter(([, message]) => {
+        return (
+          message === "realtime channel attach failed" ||
+          message === "foreground presence update failed"
+        );
+      });
+      expect(failures).toMatchObject(
+        codes.map((code) => {
+          return [
+            expect.any(String),
+            "realtime channel attach failed",
+            { error: { code } },
+          ];
+        }),
+      );
+      expect(reports).toStrictEqual([]);
+    },
+  };
+}
+
+test("An authorized channel recovers after session expiry and a foreground attach timeout", async () => {
+  const session = await expireSessionDuringAttach();
+  await session.expectRecovery(attachTimeout);
+
+  await session.renew("restored");
+  expect(presence).toHaveBeenCalledTimes(1);
+});
+
+test("A denied foreground retry after session expiry waits for a new grant", async () => {
+  const session = await expireSessionDuringAttach();
+  attach.mockReturnValueOnce("deny");
+  await screen.findByText("Live updates paused");
+
+  await session.renew("initial");
+  expect(attach).toHaveBeenCalledTimes(2);
+  expect(presence).not.toHaveBeenCalled();
+
+  await session.renew("restored");
+  await session.expectRecovery(attachTimeout, denied.code);
+  await waitFor(() => {
+    expect(screen.queryByText("Live updates paused")).toBeNull();
+  });
 });
 
 test("Hiding a workspace during attach defers entry until the next visible tab", async () => {

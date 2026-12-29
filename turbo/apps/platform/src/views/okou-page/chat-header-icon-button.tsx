@@ -28,10 +28,10 @@ export type ChatHeaderIconButtonUsage =
     }
   | { readonly kind: "popup"; readonly popup: "popover" | "menu" };
 
-// A sidebar toggle is aria-pressed while its sidebar shows, and Base UI marks
-// an open popup trigger with data-popup-open; both read as one selected state.
+// The tooltip also sets data-popup-open on hover. Only an expanded menu
+// or popover and a pressed sidebar toggle should look selected.
 const OPEN_CLASS =
-  "aria-pressed:bg-primary/10 aria-pressed:text-selected-foreground aria-pressed:hover:text-selected-foreground data-popup-open:bg-primary/10 data-popup-open:text-selected-foreground data-popup-open:hover:text-selected-foreground";
+  "aria-pressed:bg-primary/10 aria-pressed:text-selected-foreground aria-pressed:hover:text-selected-foreground aria-expanded:bg-primary/10 aria-expanded:text-selected-foreground aria-expanded:hover:text-selected-foreground";
 
 export function ChatHeaderIconButton({
   thread,
@@ -71,7 +71,7 @@ export function ChatHeaderIconButton({
       aria-pressed={usage.kind === "sidebar" ? usage.pressed : undefined}
       onClick={usage.kind === "popup" ? undefined : usage.onClick}
       className={cn(
-        "shrink-0 duration-150",
+        "shrink-0 duration-150 aria-disabled:opacity-50 pointer-coarse:size-11 pointer-coarse:before:inset-0",
         OPEN_CLASS,
         largeTarget && "size-11",
       )}

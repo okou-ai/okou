@@ -37,7 +37,7 @@ fun ConnectorConversationCard(
                 rememberFocus,
             )
         is Policy ->
-            ConnectorPolicyApprovalCard(id, request, action, stores.policy, modifier, rememberFocus)
+            ConnectorPolicyApprovalCard(id, request, action, stores, modifier, rememberFocus)
     }
 }
 

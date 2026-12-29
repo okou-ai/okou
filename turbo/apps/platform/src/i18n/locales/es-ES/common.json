@@ -1884,6 +1884,8 @@
         "trashEmail": "Mover un correo a la papelera"
       },
       "grantAnswered": "Solicitud respondida",
+      "grantDetailsUnavailable": "Los detalles de la solicitud no están disponibles",
+      "grantHistory": "Permiso de herramienta",
       "grantScope": "Se aplica a todas las acciones con este nombre en todas tus cuentas y chats de este espacio de trabajo.",
       "grantScopeSummary": "Todas tus cuentas y chats",
       "loadFailed": "No se pudo cargar esta solicitud.",
@@ -2031,9 +2033,9 @@
       "closed": "Esta solicitud está cerrada.",
       "connect": "Conecta Gmail para {{email}}. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas.",
       "failed": "No se pudo confirmar el envío. Revisa este chat antes de volver a intentarlo.",
-      "review": "Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.",
+      "review": "El permiso de un solo uso permite a Okou descargar de Gmail únicamente estos archivos adjuntos. Las copias privadas solo están disponibles para la siguiente ejecución de este chat durante un máximo de 24 horas.",
       "submitted": "Archivos enviados para una sola ejecución.",
-      "title": "¿Leer los adjuntos de Gmail?",
+      "title": "Archivos adjuntos de Gmail",
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
     "gmailTrigger": {
@@ -2173,7 +2175,15 @@
           "name": "Invita a tu equipo",
           "unit": "por miembro"
         },
+        "messaging": {
+          "description": "Elige una opción. Solo puedes recibir la recompensa una vez. Con iMessage los créditos son para ti y con Slack, para tu espacio de trabajo.",
+          "name": "Añadir a iMessage o Slack"
+        },
         "pendingState": "{{amount}} pendientes",
+        "presentation": {
+          "action": "Crear",
+          "name": "Crear una presentación"
+        },
         "rewardsNote": "Los créditos suelen abonarse en los 10 minutos siguientes a la finalización de una tarea con recompensa. Las recompensas de tareas caducan 7 días después de recibirlas. El registro diario se reinicia a las 00:00 UTC. Las de Slack van a la organización; las demás, a tu saldo personal.",
         "slack": {
           "action": "Añadir",
@@ -2184,6 +2194,10 @@
         "streak": "Racha de {{amount}} días",
         "title": "Consigue más créditos",
         "toGo": "Faltan {{amount}}",
+        "website": {
+          "action": "Crear",
+          "name": "Crear un sitio web"
+        },
         "workflow": {
           "action": "Crear",
           "description": "Convierte una tarea repetida en una habilidad reutilizable",
@@ -2449,7 +2463,9 @@
       "expiresInHours_other": "Caduca en {{count}} horas",
       "loadFailed": "No se pudo cargar el estado de los permisos",
       "memberNotFound": "El miembro del espacio de trabajo no está disponible.",
+      "operationTitle": "¿Permitir esta acción en {{connectorName}}?",
       "otherEndpoints": "otros endpoints",
+      "toolTitle": "¿Permitir esta herramienta MCP en {{connectorName}}?",
       "unknown": "Permiso desconocido",
       "updateFailed": "No se pudieron actualizar los permisos"
     },
@@ -3274,6 +3290,7 @@
       "actions": "Acciones de la cuenta",
       "addAccount": "Añadir cuenta",
       "connected": "Conectada",
+      "defaultChanged": "La cuenta predeterminada ha cambiado. Actualiza la página y revisa la cuenta antes de continuar.",
       "disconnectAccount": "Desconectar cuenta",
       "disconnectDescription": "Desconectar esta cuenta de Okou no la elimina del servicio. Los chats que la usan pasarán a la cuenta predeterminada si la hay.",
       "disconnectDescriptionWithCount_one": "Desconectar esta cuenta de Okou no la elimina del servicio. {{count}} chat pasará a la cuenta predeterminada si la hay.",
@@ -3287,8 +3304,10 @@
       },
       "fallbackUnnamed": "Cuenta sin nombre",
       "find": "Buscar cuentas",
+      "googleWarning": "Google podría mostrar una advertencia de seguridad. Revisa los permisos solicitados antes de continuar.",
       "loading": "Cargando cuentas…",
       "loadMore": "Cargar más",
+      "manage": "Gestionar cuentas",
       "managerTitle": "Gestionar cuentas de {{connector}}",
       "namePresets": {
         "company": "Empresa",
@@ -6654,6 +6673,8 @@
     "syncing": "Sincronizando…",
     "systemSettings": "Ajustes del Sistema",
     "title": "Este Mac",
+    "update": "Actualizar",
+    "updateAvailable": "Okou {{version}} está disponible",
     "updates": "Buscar actualizaciones…",
     "version": "v{{version}}"
   },

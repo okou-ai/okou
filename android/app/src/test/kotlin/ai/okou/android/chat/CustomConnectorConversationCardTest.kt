@@ -146,11 +146,10 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() =
+    fun noneAuthModeWithNoFieldsConnectsWithOneClick() =
         compose.withConnectorServer(customApi(authMode = "none", fieldsJson = "[]")) {
             renderCard(connectBlock())
             awaitAnyMatch(connectButton).performClick()
-            awaitAnyMatch(connectButton and onSheet).assertEnabledAndClick()
             waitAny(hasText("Connected", substring = true))
         }
 
@@ -161,7 +160,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             renderCard(connectBlock("Continue OAuth", "Continue%20OAuth"), send = recordSends(sent))
             awaitAnyMatch(connectButton).performClick()
 
-            awaitAnyMatch(hasText("Continue to provider") and hasClickAction()).performClick()
             val check = hasText("Check authorization") and hasClickAction()
             waitAny(check)
             text("Open provider page").assertDisplayedAndEnabled()

@@ -120,7 +120,8 @@ internal constructor(
             label,
             identities.firstOrNull { it != label },
             reconnectRequired =
-                account.connectionStatus == ConnectorAccountConnectionStatus.RECONNECT_REQUIRED,
+                account.connectionStatus == ConnectorAccountConnectionStatus.RECONNECT_REQUIRED ||
+                    account.scopeMismatch == true,
             enabled = policy.enabled,
             expiresAt = memberPolicy(policy.allowed, policy.enabled, policy.expiresAt).expiresAt,
         )

@@ -1870,6 +1870,8 @@
         "trashEmail": "E-Mail in den Papierkorb verschieben"
       },
       "grantAnswered": "Anfrage beantwortet",
+      "grantDetailsUnavailable": "Details zur Anfrage sind nicht verfügbar",
+      "grantHistory": "Tool-Berechtigung",
       "grantScope": "Dies gilt für alle gleichnamigen Aktionen in all deinen Konten und Chats in diesem Arbeitsbereich.",
       "grantScopeSummary": "Alle deine Konten und Chats",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
@@ -2014,9 +2016,9 @@
       "closed": "Diese Anfrage ist abgeschlossen.",
       "connect": "Verbinde Gmail für {{email}}. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden.",
       "failed": "Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat.",
-      "review": "Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.",
+      "review": "Mit der einmaligen Freigabe darf Okou nur diese Anhänge aus Gmail herunterladen. Die privaten Kopien sind nur für den nächsten Durchlauf in diesem Chat verfügbar, höchstens 24 Stunden lang.",
       "submitted": "Dateien für einen Durchlauf übermittelt.",
-      "title": "Gmail-Anhänge lesen?",
+      "title": "Gmail-Anhänge",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "gmailTrigger": {
@@ -2156,7 +2158,15 @@
           "name": "Team einladen",
           "unit": "pro Mitglied"
         },
+        "messaging": {
+          "description": "Wähle eine Option. Die Belohnung gibt es nur einmal. Bei iMessage erhältst du die Credits, bei Slack dein Workspace.",
+          "name": "Zu iMessage oder Slack hinzufügen"
+        },
         "pendingState": "{{amount}} ausstehend",
+        "presentation": {
+          "action": "Erstellen",
+          "name": "Präsentation erstellen"
+        },
         "rewardsNote": "Nach Abschluss einer prämienberechtigten Aufgabe werden die Credits in der Regel innerhalb von 10 Minuten gutgeschrieben. Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
         "slack": {
           "action": "Hinzufügen",
@@ -2167,6 +2177,10 @@
         "streak": "{{amount}} Tage in Folge",
         "title": "Mehr Guthaben erhalten",
         "toGo": "Noch {{amount}}",
+        "website": {
+          "action": "Erstellen",
+          "name": "Website erstellen"
+        },
         "workflow": {
           "action": "Bauen",
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",
@@ -2419,7 +2433,9 @@
       "expiresInHours_other": "Läuft in {{count}} Stunden ab",
       "loadFailed": "Berechtigungsstatus konnte nicht geladen werden",
       "memberNotFound": "Workspace-Mitglied nicht verfügbar.",
+      "operationTitle": "Diese Aktion in {{connectorName}} erlauben?",
       "otherEndpoints": "andere Endpunkte",
+      "toolTitle": "Dieses MCP-Tool in {{connectorName}} erlauben?",
       "unknown": "Unbekannte Berechtigung",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"
     },
@@ -3233,6 +3249,7 @@
       "actions": "Kontoaktionen",
       "addAccount": "Konto hinzufügen",
       "connected": "Verbunden",
+      "defaultChanged": "Das Standardkonto hat sich geändert. Aktualisiere die Seite und prüfe das Konto, bevor du fortfährst.",
       "disconnectAccount": "Konto trennen",
       "disconnectDescription": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. Betroffene Chats verwenden dann das Standardkonto, sofern vorhanden.",
       "disconnectDescriptionWithCount_one": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. {{count}} Chat verwendet dann das Standardkonto, sofern vorhanden.",
@@ -3245,8 +3262,10 @@
       },
       "fallbackUnnamed": "Unbenanntes Konto",
       "find": "Konten suchen",
+      "googleWarning": "Google zeigt möglicherweise eine Sicherheitswarnung an. Prüfe die angeforderten Berechtigungen, bevor du fortfährst.",
       "loading": "Konten werden geladen…",
       "loadMore": "Mehr laden",
+      "manage": "Konten verwalten",
       "managerTitle": "{{connector}}-Konten verwalten",
       "namePresets": {
         "company": "Unternehmen",
@@ -6597,6 +6616,8 @@
     "syncing": "Synchronisierung…",
     "systemSettings": "Systemeinstellungen",
     "title": "Dieser Mac",
+    "update": "Update",
+    "updateAvailable": "Okou {{version}} ist verfügbar",
     "updates": "Nach Updates suchen…",
     "version": "v{{version}}"
   },

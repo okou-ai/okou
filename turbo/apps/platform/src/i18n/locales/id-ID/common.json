@@ -1865,6 +1865,8 @@
         "trashEmail": "Pindahkan email ke sampah"
       },
       "grantAnswered": "Permintaan dijawab",
+      "grantDetailsUnavailable": "Detail permintaan tidak tersedia",
+      "grantHistory": "Izin alat",
       "grantScope": "Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.",
       "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
@@ -2009,9 +2011,9 @@
       "closed": "Permintaan ini sudah ditutup.",
       "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
       "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
-      "review": "Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.",
+      "review": "Izin sekali pakai memungkinkan Okou mengunduh hanya lampiran ini dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya dalam obrolan ini, selama maksimal 24 jam.",
       "submitted": "File telah dikirim untuk satu proses.",
-      "title": "Baca lampiran Gmail?",
+      "title": "Lampiran Gmail",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
@@ -2151,7 +2153,15 @@
           "name": "Undang tim kamu",
           "unit": "per anggota"
         },
+        "messaging": {
+          "description": "Pilih salah satu. Hadiah hanya bisa diterima sekali. Kredit iMessage diberikan kepada Anda dan kredit Slack diberikan ke ruang kerja Anda.",
+          "name": "Tambahkan ke iMessage atau Slack"
+        },
         "pendingState": "{{amount}} tertunda",
+        "presentation": {
+          "action": "Buat",
+          "name": "Buat presentasi"
+        },
         "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
@@ -2162,6 +2172,10 @@
         "streak": "Beruntun {{amount}} hari",
         "title": "Dapatkan lebih banyak kredit",
         "toGo": "Kurang {{amount}}",
+        "website": {
+          "action": "Buat",
+          "name": "Buat situs web"
+        },
         "workflow": {
           "action": "Buat",
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
@@ -2403,7 +2417,9 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
+      "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
       "otherEndpoints": "endpoint lainnya",
+      "toolTitle": "Izinkan alat MCP ini di {{connectorName}}?",
       "unknown": "Izin tidak dikenal",
       "updateFailed": "Tidak dapat memperbarui izin"
     },
@@ -3212,6 +3228,7 @@
       "actions": "Tindakan akun",
       "addAccount": "Tambah akun",
       "connected": "Terhubung",
+      "defaultChanged": "Akun default berubah. Muat ulang halaman dan periksa akun sebelum melanjutkan.",
       "disconnectAccount": "Putuskan akun",
       "disconnectDescription": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. Chat terkait akan menggunakan akun default jika tersedia.",
       "disconnectDescriptionWithCount_other": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. {{count}} chat akan menggunakan akun default jika tersedia.",
@@ -3223,8 +3240,10 @@
       },
       "fallbackUnnamed": "Akun tanpa nama",
       "find": "Cari akun",
+      "googleWarning": "Google mungkin menampilkan peringatan keamanan. Periksa izin yang diminta sebelum melanjutkan.",
       "loading": "Memuat akun…",
       "loadMore": "Muat lebih banyak",
+      "manage": "Kelola akun",
       "managerTitle": "Kelola akun {{connector}}",
       "namePresets": {
         "company": "Perusahaan",
@@ -6567,6 +6586,8 @@
     "syncing": "Menyinkronkan…",
     "systemSettings": "Pengaturan Sistem",
     "title": "Mac ini",
+    "update": "Perbarui",
+    "updateAvailable": "Okou {{version}} tersedia",
     "updates": "Periksa pembaruan…",
     "version": "v{{version}}"
   },
