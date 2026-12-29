@@ -167,12 +167,9 @@
     "app": {
       "ic_check_circle": "circle-check",
       "ic_done_all": "check-check",
-      "ic_edit": "pencil",
       "ic_edit_note": "pencil",
-      "ic_home_repair_service": "wrench",
       "ic_life_buoy": "life-buoy",
       "ic_logout": "log-out",
-      "ic_paid": "coins",
       "ic_user_round_x": "user-round-x",
       "ic_verified_user": "shield-check"
     }

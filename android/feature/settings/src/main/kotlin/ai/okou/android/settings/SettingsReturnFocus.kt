@@ -6,7 +6,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-sealed interface SettingsFocusAction {
+internal sealed interface SettingsFocusAction {
     data class Row(val page: SettingsDestination) : SettingsFocusAction
 
     data object Email : SettingsFocusAction
@@ -26,7 +26,7 @@ class SettingsReturnFocus(
     private var featureSwitches by featureSwitchesState
     private var memberBalances by memberBalancesState
 
-    fun opened(page: SettingsDestination) {
+    internal fun opened(page: SettingsDestination) {
         when (page) {
             FeatureSwitches -> featureSwitches = true
             MemberCreditBalances -> memberBalances = true
@@ -37,12 +37,12 @@ class SettingsReturnFocus(
         }
     }
 
-    fun openedAccountFromEmail() {
+    internal fun openedAccountFromEmail() {
         overviewOrigin = null
         email = true
     }
 
-    fun redirected(redirect: SettingsRedirect) {
+    internal fun redirected(redirect: SettingsRedirect) {
         featureSwitches = false
         memberBalances = false
         redirect.overviewOrigin?.let(::opened)
@@ -59,7 +59,7 @@ class SettingsReturnFocus(
     }
 
     /** A pending row produces no action. Keep its request until data arrives or focus moves. */
-    fun actionFor(
+    internal fun actionFor(
         destination: SettingsDestination,
         pages: SettingsPageAvailability,
         focusTaken: () -> Boolean,
@@ -74,7 +74,7 @@ class SettingsReturnFocus(
         return pages.returnToRow(target, focusTaken)
     }
 
-    fun consume(destination: SettingsDestination) {
+    internal fun consume(destination: SettingsDestination) {
         when (destination) {
             DeveloperOptions -> featureSwitches = false
             CreditBalance -> memberBalances = false

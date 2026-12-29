@@ -23,12 +23,12 @@ import ai.okou.android.chat.startChatWebView
 import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.remotedevices.ComputerSessionHost
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.SettingsPlaceholder
+import ai.okou.android.settings.settingsTitle
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.ScrollState
@@ -64,33 +64,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun settingsTitle(destination: SettingsDestination, licenseName: String?): String =
-    when (destination) {
-        SettingsDestination.Overview,
-        SettingsDestination.Instructions -> stringResource(R.string.settings)
-        SettingsDestination.ModelAccounts ->
-            stringResource(SettingsR.string.settings_model_accounts)
-        SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
-        SettingsDestination.CreditBalance ->
-            stringResource(SettingsR.string.settings_credit_balance)
-        SettingsDestination.MemberCreditBalances ->
-            stringResource(SettingsR.string.settings_credit_member_balances)
-        SettingsDestination.CreditUsage -> stringResource(UiR.string.okou_credit_usage)
-        SettingsDestination.ProactiveServices ->
-            stringResource(SettingsR.string.settings_proactive_services)
-        SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
-        SettingsDestination.DeveloperOptions ->
-            stringResource(SettingsR.string.settings_developer_options)
-        SettingsDestination.FeatureSwitches ->
-            stringResource(SettingsR.string.settings_feature_switches)
-        SettingsDestination.OpenSourceLicenses ->
-            stringResource(SettingsR.string.settings_open_source_licenses)
-        SettingsDestination.OpenSourceLicenseDetail ->
-            licenseName ?: stringResource(SettingsR.string.settings_open_source_licenses)
-        SettingsDestination.Account -> stringResource(SettingsR.string.settings_account_security)
-    }
-
-@Composable
 internal fun WorkspaceSettingsTopBar(
     destination: SettingsDestination,
     licenseName: String?,
@@ -99,7 +72,7 @@ internal fun WorkspaceSettingsTopBar(
     settingsActions: @Composable (SettingsDestination) -> Unit,
 ) {
     WorkspaceDetailTopBar(
-        title = settingsTitle(destination, licenseName),
+        title = settingsTitle(destination, R.string.settings, licenseName),
         wrapTitle =
             destination == SettingsDestination.OpenSourceLicenses ||
                 destination == SettingsDestination.OpenSourceLicenseDetail,
