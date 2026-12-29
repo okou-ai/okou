@@ -36,7 +36,12 @@ type Host = {
   reading: Reading | "unpaired" | "verify";
   cached?: { at: number; sessions: readonly AgentSummary[] };
 };
-type HostRow = AgentSummary & { host: string; computer: string; key: string };
+type HostRow = AgentSummary & {
+  host: string;
+  computer: string;
+  key: string;
+  cached?: boolean;
+};
 const store$ = state<{ owner: string; hosts: Host[] } | null>(null);
 const resume$ = state<{ run: () => void } | null>(null);
 const begin$ = resetSignal();
@@ -117,6 +122,9 @@ export function rankSessions(
     }),
   );
   const rank = (row: HostRow) => {
+    if (row.cached) {
+      return priority.length + 1;
+    }
     const n = priority.indexOf(row.state);
     return n === -1 ? priority.length : n;
   };
@@ -127,32 +135,39 @@ export function rankSessions(
   });
 }
 
-export const homeCatalog$ = computed((get) => {
+export const catalogComputers$ = computed((get) => {
   const store = get(store$);
-  if (
-    !store ||
-    store.owner !== get(authenticatedSessionKey$) ||
-    !store.hosts.length
-  ) {
+  if (store && store.owner === get(authenticatedSessionKey$)) {
+    return store.hosts;
+  }
+  return undefined;
+});
+
+export const homeCatalog$ = computed((get) => {
+  const hosts = get(catalogComputers$);
+  if (!hosts) {
     return;
   }
-  const { hosts } = store;
-  const live = hosts.filter((h) => {
-    return typeof h.reading === "object";
-  });
   const rows = hosts.flatMap((h) => {
-    return typeof h.reading === "object"
-      ? h.reading.sessions.map((s) => {
-          return {
-            ...s,
-            host: h.id,
-            computer: h.name,
-            key: h.id + "/" + s.instanceId,
-          };
-        })
-      : [];
+    const live = typeof h.reading === "object" ? h.reading : undefined;
+    const sessions = live?.sessions ?? h.cached?.sessions ?? [];
+    return sessions.map((s) => {
+      return {
+        ...s,
+        host: h.id,
+        computer: h.name,
+        key: h.id + "/" + s.instanceId,
+        cached: !live,
+      };
+    });
   });
-  const pending = rows.filter((row) => {
+  if (!rows.length) {
+    return;
+  }
+  const liveRows = rows.filter((row) => {
+    return !row.cached;
+  });
+  const pending = liveRows.filter((row) => {
     return row.state === "blocked" || row.state === "error";
   }).length;
   const query = get(query$);
@@ -160,7 +175,7 @@ export const homeCatalog$ = computed((get) => {
   const sorted = rankSessions(rows, get(lockedOrder$));
   const expanded = get(expanded$);
   const idle =
-    rows.length > 0 &&
+    liveRows.length === rows.length &&
     rows.every((row) => {
       return row.state === "idle";
     });
@@ -177,13 +192,12 @@ export const homeCatalog$ = computed((get) => {
       })
     : sorted.slice(0, 4);
   return {
-    hosts,
-    live: live.length,
+    showComputer: hosts.length > 1,
     rows: filtered,
     keys: sorted.map((s) => {
       return s.key;
     }),
-    total: rows.length,
+    total: liveRows.length,
     pending,
     idle,
     expanded,
@@ -195,7 +209,7 @@ export const homeCatalog$ = computed((get) => {
 export const openCatalogSession$ = command(
   async ({ get, set }, row: HostRow, signal: AbortSignal) => {
     const identity = get(authenticatedSessionKey$);
-    if (!identity) {
+    if (!identity || row.cached) {
       return;
     }
     const ref = await createAgentRef(identity, row.host, row.instanceId);

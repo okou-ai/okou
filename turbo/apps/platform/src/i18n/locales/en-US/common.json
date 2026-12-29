@@ -4548,7 +4548,6 @@
       "retry": "Retry",
       "revokeHelp": "Run this command on the computer to revoke access. Forgetting the computer only clears this browser’s keys and cache.",
       "search": "Search sessions, computers, folders or tools",
-      "synced": "Synced {{n}}/{{total}}",
       "syncing": "Syncing…",
       "title": "Agent sessions",
       "unknown": "Unknown",

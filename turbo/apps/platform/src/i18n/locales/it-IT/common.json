@@ -4595,7 +4595,6 @@
       "retry": "Riprova",
       "revokeHelp": "Esegui il comando sul computer per revocare l’accesso. Dimenticare il computer elimina solo le chiavi e la cache del browser.",
       "search": "Cerca sessioni, computer, cartelle o strumenti",
-      "synced": "{{n}}/{{total}} sincronizzati",
       "syncing": "Sincronizzazione…",
       "title": "Sessioni agente",
       "unknown": "Sconosciuto",

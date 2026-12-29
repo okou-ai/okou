@@ -4526,7 +4526,6 @@
       "retry": "Coba lagi",
       "revokeHelp": "Jalankan perintah ini di komputer untuk mencabut akses. Melupakan komputer hanya menghapus kunci dan cache di browser ini.",
       "search": "Cari sesi, komputer, folder, atau alat",
-      "synced": "{{n}}/{{total}} disinkronkan",
       "syncing": "Menyinkronkan…",
       "title": "Sesi agen",
       "unknown": "Tidak diketahui",

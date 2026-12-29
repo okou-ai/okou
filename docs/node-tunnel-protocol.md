@@ -1203,22 +1203,23 @@ input history replay or chat metadata in the terminal protocol.
 
 #### Read-only Agent directory
 
-The home page can subscribe to a personal computer that advertises
+Home and Devices can subscribe to each personal computer that advertises
 `node.agent.catalog.v1`, `node.agent.v1` and `node.terminal.v1`.
+Home merges sessions into a single list ordered by status across computers.
 `LocalCodingAgents` controls only rendering above the home composer. It
 does not control capabilities, discovery, subscription, stream admission,
 the Agent tab, standalone windows or MCP.
 
-Pair a trusted browser by running the displayed
+In Devices, open the computer's menu and choose **Pair browser**. Run
 `okou-node agent-pair <connection-id> <browser-public-key>` on the computer
-and copying its public key back to that browser. Check the computer before
+and copy its public key back to that browser. Check the computer before
 doing this. A server ticket alone cannot enroll a new key. The same command
 with `--revoke` withdraws the local approval. Forgetting a computer in the
 browser removes its local key and cached snapshot. This does not revoke any
 other browser or change the user's independent remote-control permission.
 
 A connected host requests a catalog admission through its authenticated
-`v3-access` route with `catalog: true`. A visible home page batches the
+`v3-access` route with `catalog: true`. A visible Home or Devices page batches the
 paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
 One WebSocket per side connects to the account's in-memory relay using a
 short-lived, single-use subprotocol ticket. Admissions expire after five

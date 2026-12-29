@@ -4595,7 +4595,6 @@
       "retry": "Reintentar",
       "revokeHelp": "Ejecuta este comando en el equipo para revocar el acceso. Olvidar el equipo solo borra las claves y la caché de este navegador.",
       "search": "Buscar sesiones, equipos, carpetas o herramientas",
-      "synced": "{{n}}/{{total}} sincronizados",
       "syncing": "Sincronizando…",
       "title": "Sesiones de agentes",
       "unknown": "Desconocido",

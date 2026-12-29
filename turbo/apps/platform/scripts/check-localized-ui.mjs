@@ -115,7 +115,7 @@ function getInternalAllowedLiterals() {
       "Web Crypto authenticated encryption algorithm identifier",
     ],
     [
-      "src/views/okou-page/home-agent-sessions.tsx\u0000okou-node agent-pair {…} {…}{…}",
+      "src/views/okou-page/agent-session-pairing.tsx\u0000okou-node agent-pair {…} {…}{…}",
       "Literal shell command to run on the paired computer",
     ],
     [

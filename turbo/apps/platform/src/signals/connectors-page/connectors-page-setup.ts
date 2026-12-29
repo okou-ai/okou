@@ -62,9 +62,12 @@ export const setupConnectorsPage$ = command(
 );
 
 export const setupComputersPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     set(reloadComputerReleases$);
     set(showConnectors$, signal);
+    if (!get(agentConnection$) && !get(terminalConnection$)) {
+      set(setupAgentCatalog$, signal);
+    }
     set(
       updateDocumentTitle$,
       i18n.t(($) => {

@@ -1,3 +1,4 @@
+import { AgentSessionMenu } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -700,6 +701,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           className="min-w-48 max-w-[var(--available-width)]"
         >
           {history}
+          <AgentSessionMenu device={device} />
           {hasActions && <DropdownMenuSeparator />}
           {!device.services && (
             <DevicePermissions

@@ -4548,7 +4548,6 @@
       "retry": "Erneut versuchen",
       "revokeHelp": "Führe den Befehl zum Widerrufen auf dem Computer aus. Beim Entfernen werden nur Schlüssel und Cache dieses Browsers gelöscht.",
       "search": "Sitzungen, Computer, Ordner oder Tools suchen",
-      "synced": "{{n}}/{{total}} synchronisiert",
       "syncing": "Synchronisierung…",
       "title": "Agent-Sitzungen",
       "unknown": "Unbekannt",

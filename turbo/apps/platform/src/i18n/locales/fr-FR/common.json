@@ -4595,7 +4595,6 @@
       "retry": "Réessayer",
       "revokeHelp": "Exécutez cette commande sur l’ordinateur pour révoquer l’accès. Oublier l’ordinateur efface uniquement les clés et le cache de ce navigateur.",
       "search": "Rechercher une session, un ordinateur, un dossier ou un outil",
-      "synced": "{{n}}/{{total}} synchronisés",
       "syncing": "Synchronisation…",
       "title": "Sessions d’agent",
       "unknown": "Inconnu",
