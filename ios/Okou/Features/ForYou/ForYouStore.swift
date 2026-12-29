@@ -12,11 +12,6 @@ final class ForYouStore {
   struct Notice: Equatable {
     let text: String
   }
-  /// Activation succeeded, but the reminder still needs dismissal. A later pause has a new ID.
-  struct EnabledReminder: Equatable {
-    let title: String
-    let message = String(localized: "Couldn’t dismiss this reminder. Try again.", table: "ForYou")
-  }
   /// One card this visit settled. Only their count is read: a new one plays the success haptic.
   struct Handled: Identifiable, Equatable {
     let id: String
@@ -168,7 +163,7 @@ final class ForYouStore {
   }
 
   func enableAutomation(_ card: ForYouCard) async {
-    guard deck.enabledReminder == nil, case .automation(let event) = card.content else { return }
+    guard !deck.isEnableConfirmed, case .automation(let event) = card.content else { return }
     await resolveEvent(card, enabling: event)
   }
 
@@ -178,24 +173,24 @@ final class ForYouStore {
     await perform(automation == nil ? .dismissEvent : .enableAutomation) {
       eventRevision += 1
       notice = nil
-      var confirmation: Notice?
       if let automation {
         try await feed.enableAutomation(automation)
         guard workspace?.isClosed == false else { return }
-        confirmation = Notice(text: String(localized: "Automation enabled", table: "ForYou"))
       }
       do {
         try await feed.dismissEvent(card.id)
       } catch {
-        guard let confirmation else { throw error }
+        guard automation != nil else { throw error }
         workspace?.reportWorkspaceFailure(error)
         guard workspace?.isClosed == false else { return }
         // Leaving the page during dismissal cannot undo the confirmed activation.
-        updateDeck { $0.enabledReminders[card.id] = EnabledReminder(title: confirmation.text) }
+        updateDeck { $0.confirmedEnableEventIDs.insert(card.id) }
         return
       }
       guard workspace?.isClosed == false else { return }
-      notice = confirmation
+      if automation != nil {
+        notice = Notice(text: String(localized: "Automation enabled", table: "ForYou"))
+      }
       record(card)
       remove(card)
     }
@@ -365,7 +360,7 @@ final class ForYouStore {
     if direction?.cardID == card.id { closeDirection() }
     updateDeck { deck in
       deck.cards.removeAll { $0.id == card.id }
-      deck.enabledReminders[card.id] = nil
+      deck.confirmedEnableEventIDs.remove(card.id)
       deck.position = min(deck.position, max(0, deck.cards.count - 1))
     }
     selections[card.id] = nil
@@ -410,12 +405,12 @@ extension ForYouStore {
     var notice: Notice?
     // The feed only returns the highest-priority cards. Absence from a page cannot confirm
     // dismissal. Keep the result by event ID until dismissal succeeds or the workspace ends.
-    var enabledReminders: [String: EnabledReminder] = [:]
+    var confirmedEnableEventIDs: Set<String> = []
     var handled: [Handled] = []
     var direction: ForYouDirection?
 
     var current: ForYouCard? { cards.indices.contains(position) ? cards[position] : nil }
-    var enabledReminder: EnabledReminder? { current.flatMap { enabledReminders[$0.id] } }
+    var isEnableConfirmed: Bool { current.map { confirmedEnableEventIDs.contains($0.id) } ?? false }
     var busy: Bool { pendingAction != nil }
 
     var navigationState: NavigationState {
@@ -426,8 +421,8 @@ extension ForYouStore {
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.cards == rhs.cards && lhs.position == rhs.position && lhs.loaded == rhs.loaded
         && lhs.pendingAction == rhs.pendingAction && lhs.error == rhs.error
-        && lhs.notice == rhs.notice
-        && lhs.enabledReminders == rhs.enabledReminders && lhs.reflection == rhs.reflection
+        && lhs.notice == rhs.notice && lhs.reflection == rhs.reflection
+        && lhs.confirmedEnableEventIDs == rhs.confirmedEnableEventIDs
         && lhs.handled == rhs.handled && lhs.direction === rhs.direction
     }
   }

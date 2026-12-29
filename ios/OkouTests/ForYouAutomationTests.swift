@@ -36,11 +36,8 @@ final class ForYouAutomationTests: XCTestCase {
     let card = try XCTUnwrap(feed.current)
     await feed.enableAutomation(card)
 
-    let confirmation = try XCTUnwrap(feed.deck.enabledReminder)
-    XCTAssertEqual(confirmation.title, enabledTitle)
-    XCTAssertEqual(
-      confirmation.message,
-      String(localized: "Couldn’t dismiss this reminder. Try again.", table: "ForYou"))
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
+    XCTAssertNil(feed.notice)
     XCTAssertNil(feed.error)
     XCTAssertEqual(feed.current?.id, card.id)
     XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id)])
@@ -53,18 +50,18 @@ final class ForYouAutomationTests: XCTestCase {
     }
     XCTAssertEqual(event.automationName, "Daily report")
     XCTAssertEqual(event.automationDescription, "Updated description")
-    XCTAssertEqual(feed.deck.enabledReminder, confirmation)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
     await feed.enableAutomation(card)
     XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id)])
 
     await feed.dismissEvent(refreshed)
-    XCTAssertEqual(feed.deck.enabledReminder, confirmation)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
     XCTAssertNotNil(feed.error)
     api.dismissStatus = 204
     await feed.dismissEvent(refreshed)
     XCTAssertNil(feed.error)
     XCTAssertNil(feed.current)
-    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
     XCTAssertNil(feed.notice)
     XCTAssertEqual(
       api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id), .dismiss(card.id)])
@@ -81,13 +78,13 @@ final class ForYouAutomationTests: XCTestCase {
     await feed.beginVisit()
     XCTAssertEqual(feed.cards.count, 5)
     XCTAssertFalse(feed.cards.contains { $0.id == card.id })
-    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
 
     api.showExpiringCredits = false
     await feed.beginVisit()
     let returned = try XCTUnwrap(feed.current)
     XCTAssertEqual(returned.id, card.id)
-    XCTAssertEqual(feed.deck.enabledReminder?.title, enabledTitle)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
     await feed.enableAutomation(returned)
     api.dismissStatus = 204
     await feed.dismissEvent(returned)
@@ -106,11 +103,13 @@ final class ForYouAutomationTests: XCTestCase {
     async let enable: Void = feed.enableAutomation(card)
     await fulfillment(of: [first.sent], timeout: 3)
     XCTAssertEqual(feed.deck.pendingAction, .enableAutomation)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
+    XCTAssertNil(feed.notice)
     await feed.dismissEvent(card)
     first.release()
     await enable
     XCTAssertFalse(feed.busy)
-    XCTAssertNotNil(feed.deck.enabledReminder)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
 
     let retry = DraftRequest(expectation(description: "Retry dismissal"))
     api.dismissal = retry
@@ -119,6 +118,7 @@ final class ForYouAutomationTests: XCTestCase {
     async let dismiss: Void = feed.dismissEvent(card)
     await fulfillment(of: [retry.sent], timeout: 3)
     XCTAssertEqual(feed.deck.pendingAction, .dismissEvent)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
     await feed.dismissEvent(card)
     retry.release()
     await dismiss
@@ -159,7 +159,7 @@ final class ForYouAutomationTests: XCTestCase {
 
     XCTAssertTrue(workspace.needsUpgrade)
     XCTAssertTrue(workspace.isClosed)
-    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
     XCTAssertNil(feed.notice)
     await feed.dismissEvent(card)
     XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id)])
@@ -172,7 +172,7 @@ final class ForYouAutomationTests: XCTestCase {
     let feed = await open(api).forYou
     let first = try XCTUnwrap(feed.current)
     await feed.enableAutomation(first)
-    XCTAssertEqual(feed.deck.enabledReminder?.title, enabledTitle)
+    XCTAssertTrue(feed.deck.isEnableConfirmed)
     XCTAssertEqual(api.requests, [.read, .dismiss(first.id)])
 
     api.eventID = storeEventID(2)
@@ -181,7 +181,7 @@ final class ForYouAutomationTests: XCTestCase {
     await feed.load()
     let next = try XCTUnwrap(feed.current)
     XCTAssertEqual(next.id, api.eventID)
-    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
     await feed.enableAutomation(first)
     await feed.enableAutomation(next)
     XCTAssertNil(feed.current)
@@ -197,7 +197,7 @@ final class ForYouAutomationTests: XCTestCase {
     await duringRefresh(feed, api: api) { await feed.enableAutomation(card) }
     XCTAssertEqual(feed.current?.id, card.id)
     XCTAssertEqual(feed.error, "Enable failed")
-    XCTAssertNil(feed.deck.enabledReminder)
+    XCTAssertFalse(feed.deck.isEnableConfirmed)
     XCTAssertNil(feed.notice)
     XCTAssertEqual(api.requests, [.read, .enable])
 

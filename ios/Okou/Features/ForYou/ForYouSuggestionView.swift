@@ -133,7 +133,7 @@ struct ForYouSuggestionView: View {
 /// Keep the named automation visible while its reminder still needs dismissal.
 struct ForYouAutomationView: View {
   let event: ForYouAutomation
-  let confirmation: ForYouStore.EnabledReminder?
+  let enableConfirmed: Bool
   let pendingAction: ForYouStore.Action?
   /// The height the deck gives the card's content, or none to take its own.
   var height: CGFloat?
@@ -153,7 +153,7 @@ struct ForYouAutomationView: View {
       heading
     } actions: {
       HStack(spacing: OkouSpace.sm) {
-        if confirmation == nil {
+        if !enableConfirmed {
           button("Enable", for: .enableAutomation, action: enable)
             .accessibilityIdentifier("for-you-enable")
         }
@@ -193,12 +193,13 @@ struct ForYouAutomationView: View {
         .background(
           OkouColor.stateHover,
           in: RoundedRectangle(cornerRadius: OkouRadius.small, style: .continuous))
-      Text(confirmation?.title ?? String(localized: "Automation paused"))
+      (enableConfirmed
+        ? Text("Automation enabled", tableName: "ForYou") : Text("Automation paused"))
         .font(.okou(.title3).weight(.semibold))
         .accessibilityAddTraits(.isHeader)
       Group {
-        if let confirmation {
-          Text(confirmation.message)
+        if enableConfirmed {
+          Text("Couldn’t dismiss this reminder. Try again.", tableName: "ForYou")
         } else {
           Text(
             """
@@ -222,7 +223,7 @@ struct ForYouAutomationView: View {
       .padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.md)
       .modifier(OkouSurfaceStyle(radius: OkouRadius.control))
       // When it stopped and what happens next, as one quiet note under the automation.
-      if confirmation == nil, event.recoveryScheduled || pausedOn != nil {
+      if !enableConfirmed, event.recoveryScheduled || pausedOn != nil {
         VStack(alignment: .leading, spacing: OkouSpace.two) {
           if event.recoveryScheduled {
             Text("An automatic recovery attempt was scheduled.")
