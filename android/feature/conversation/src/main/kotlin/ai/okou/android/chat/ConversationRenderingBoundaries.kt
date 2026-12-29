@@ -268,14 +268,6 @@ interface ConversationExternalLinkHost {
     ) {}
 }
 
-/** Host-supplied playback for voice message blocks in the transcript. */
-@Stable
-interface ConversationVoicePlayback {
-    @Composable fun MessagePlayer(clipIds: List<String>)
-}
-
-val LocalConversationVoicePlayback = staticCompositionLocalOf<ConversationVoicePlayback?> { null }
-
 /**
  * Connector slug -> display name lookup for workflow recaps without importing connector UI state.
  */

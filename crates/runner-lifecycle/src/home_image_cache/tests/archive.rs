@@ -23,6 +23,10 @@ fn claude_rel_path() -> String {
     format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl")
 }
 
+fn claude_source() -> SessionSource {
+    SessionSource::ClaudeCode(CLAUDE_ID.to_owned())
+}
+
 fn claude_session_body(prompt_body: &str) -> String {
     format!(
         "{}\n{}\n",
@@ -31,11 +35,19 @@ fn claude_session_body(prompt_body: &str) -> String {
     )
 }
 
-fn build_real_home_ext4(img_path: &Path, size_bytes: u64, write_session: impl FnOnce(&Path)) {
+fn build_real_home_ext4(
+    img_path: &Path,
+    size_bytes: u64,
+    source: &SessionSource,
+    write_session: impl FnOnce(&Path),
+) {
     let stage = tempfile::tempdir().unwrap();
-    let claude = stage.path().join(claude_rel_path());
-    fs::create_dir_all(claude.parent().unwrap()).unwrap();
-    write_session(&claude);
+    let relative = guest_contracts::session_files::canonical_session_relative_path(source)
+        .unwrap()
+        .unwrap();
+    let file = stage.path().join(relative);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    write_session(&file);
     fs::create_dir_all(img_path.parent().unwrap()).unwrap();
     File::create(img_path).unwrap().set_len(size_bytes).unwrap();
     let out = Command::new("mkfs.ext4")
@@ -72,7 +84,7 @@ async fn promote_real_ext4_at(
 }
 
 async fn promote_session_file(fixture: &Fixture, reuse: &str, session: &str, second: u8) -> RunId {
-    promote_session_image(fixture, reuse, second, EXT4_SIZE, |path| {
+    promote_session_image(fixture, reuse, second, EXT4_SIZE, claude_source(), |path| {
         fs::write(path, session).unwrap();
     })
     .await
@@ -83,6 +95,7 @@ async fn promote_session_image(
     reuse: &str,
     second: u8,
     image_size_bytes: u64,
+    source: SessionSource,
     write_session: impl FnOnce(&Path),
 ) -> RunId {
     let (run_id, sandbox_id) = (RunId::new_v4(), sandbox::SandboxId::new_v4());
@@ -104,6 +117,7 @@ async fn promote_session_image(
     build_real_home_ext4(
         &fixture.paths.active_home_image(&sandbox_id),
         image_size_bytes,
+        &source,
         write_session,
     );
     let mut ctx = lease
@@ -116,7 +130,7 @@ async fn promote_session_image(
         })
         .unwrap();
     // The collector may run in a different process from the producing Runner.
-    ctx.business.session_source = Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned()));
+    ctx.business.session_source = Some(source);
     assert_eq!(
         ctx.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted
@@ -134,7 +148,7 @@ fn export_target(
         reuse_key: reuse.into(),
         image_size_bytes: EXT4_SIZE,
         expected_source_run_id,
-        selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+        selected_session: claude_source(),
         scratch_dir: scratch_dir.to_path_buf(),
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
@@ -76,7 +75,7 @@ internal fun rememberVoiceControls(
     val voiceOnly = LocalComposerVoiceOnly.current
     val latestVoiceOnly by rememberUpdatedState(voiceOnly)
     if (voiceOnly && controller.target.suggestionId != null) return null
-    val playback = LocalComposerVoicePlayback.current
+    val playback = LocalVoicePlayback.current
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
@@ -264,16 +263,14 @@ private fun VoiceDraft(
 ) {
     val file = if (clip.staged) model.attachmentFile(clip.key) else null
     val failed = clip.failure != null
-    val playback = LocalComposerVoicePlayback.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        playback?.DraftClip(
-            fileIds = listOfNotNull(clip.reference?.id),
+        VoiceDraftPlayer(
+            fileId = clip.reference?.id,
             localFile = file,
             durationSeconds = clip.voiceDurationSeconds,
-            modifier = Modifier.width(CompactVoiceDraftWidth),
             enabled = if (failed) canEdit && clip.canRetryUpload else playable,
             onRetry = if (failed) ({ model.retryAttachment(clip.key) }) else null,
         )
@@ -319,5 +316,3 @@ private fun VoiceButton(icon: Int, label: Int, enabled: Boolean, onClick: () -> 
         Icon(painterResource(icon), stringResource(label), Modifier.size(OkouIconSize.toolbar))
     }
 }
-
-private val CompactVoiceDraftWidth = 136.dp

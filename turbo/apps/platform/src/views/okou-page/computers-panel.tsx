@@ -1,7 +1,14 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import {
+  PanelBody,
+  PanelFooter,
+  Button,
+  Skeleton,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
   ChevronDown,
@@ -258,7 +265,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
     return $.remoteDevices.find;
   });
   return (
-    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+    <PanelBody scrollable={false} ref={mount} className="flex flex-col">
       {showGuide && (
         <ComputerUseDownloadDialog
           open
@@ -272,7 +279,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
       <PageScrollArea className="overscroll-contain px-4 pb-3">
         <DeviceList thread={thread} search={search} />
       </PageScrollArea>
-      <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
+      <PanelFooter className="flex flex-wrap gap-1 border-t border-divider p-2">
         <Button
           variant="quiet"
           size="sm"
@@ -285,7 +292,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
             return $.remoteDevices.addNode;
           })}
         </Button>
-      </footer>
-    </div>
+      </PanelFooter>
+    </PanelBody>
   );
 }

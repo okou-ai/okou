@@ -264,8 +264,10 @@ roughly every `15s`. Move activity below a new instruction while leaving the
 previous turn's summary above it. See [Queue and Stop](drafts-and-delivery.md#queue-and-stop)
 for interruption and recovery.
 
-Use `Waiting in queue…` or `Thinking…` when a summary is missing. Keep the
-thinking mark in both states. Pause phrase rotation for VoiceOver. On Android
+Show `Waiting in queue…` while queued and `Thinking…` while running without
+a summary. Localize these labels and preserve the original summary text.
+Use the same text for screen readers. Keep the thinking mark in both states.
+Pause phrase rotation for VoiceOver. On Android
 use a `16dp` icon slot, `8dp` gaps, a single muted `bodyMedium` line at least
 `24dp` high and `24dp` optical clearance between the final row and composer.
 Cycle amber/coral, coral/pink, blue/light blue and teal/lime with a `1.44s`
@@ -446,8 +448,9 @@ Combine built-in defaults and presets under `Okou`.
 - Compare a saved position, a search hit and a live reply. Check jump labels
   and access loss. After `Mark as unread`, view a newer reply before leaving
   the chat and check the unread dot on each platform.
-- Follow an active turn through another instruction, completion, failure or
-  pause. Check avatar visibility settings and reduced motion.
+- In a non-English chat, compare the visible and spoken status from queueing
+  through the first summary. Follow another instruction through completion,
+  failure or pause. Check avatar visibility settings and reduced motion.
 - Check same-name references, annotated files and voice playback through
   interruption and return. Verify original images stay private.
 - Compare a historical failure with the latest one. Keep the user's draft

@@ -17,16 +17,11 @@ import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ConversationVisualizationFormatter
 import ai.okou.android.chat.LocalComposerVoiceOnly
-import ai.okou.android.chat.LocalComposerVoicePlayback
 import ai.okou.android.chat.LocalConversationFinancialAdvice
 import ai.okou.android.chat.LocalConversationVisualizationSummary
-import ai.okou.android.chat.LocalConversationVoicePlayback
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.UnboundComposerVoicePlayback
-import ai.okou.android.chat.UnboundConversationVoicePlayback
-import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.financialActions
@@ -34,6 +29,7 @@ import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.summary
+import ai.okou.android.chat.workspaceVoicePlayback
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.targetsNewChat
@@ -247,7 +243,7 @@ internal fun OkouApp(
         remember(models.composer, workspaceReady) {
             if (workspaceReady)
                 models.composer?.voiceService?.let {
-                    VoicePlayback(
+                    workspaceVoicePlayback(
                         it,
                         models.composer.workspaceStorageKey,
                         authorized = models.composer::isVoiceAuthorized,
@@ -260,8 +256,6 @@ internal fun OkouApp(
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
         LocalComposerVoiceOnly provides config.composerVoiceOnly,
-        LocalComposerVoicePlayback provides (voicePlayback ?: UnboundComposerVoicePlayback),
-        LocalConversationVoicePlayback provides (voicePlayback ?: UnboundConversationVoicePlayback),
         LocalConversationVisualizationSummary provides AppConversationVisualizationFormatter,
         LocalConversationFinancialAdvice provides (financialActions != null),
         LocalSystemTimeFormatRevision provides timeFormatRevision,

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.11](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.10...runner-storage-v0.18.11) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** skip repeated staging of unchanged invalid session files ([#60879](https://github.com/okou-ai/okou/issues/60879)) ([1f1b229](https://github.com/okou-ai/okou/commit/1f1b22997ee630d124970bc43e62d93592fb2880))
+
 ## [0.18.10](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.9...runner-storage-v0.18.10) (2026-12-28)
 
 

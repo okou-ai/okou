@@ -79,6 +79,7 @@ export {
 } from "./components/ui/command";
 export {
   DropdownMenu,
+  useDropdownMenuAtPointer,
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -155,8 +156,22 @@ export {
 export { Skeleton } from "./components/ui/skeleton";
 export { FullscreenPanel } from "./components/ui/fullscreen-panel";
 export {
-  panelHeaderClassName,
-  panelSurfaceClassName,
+  Panel,
+  PanelHeader,
+  PanelHeading,
+  PanelTitle,
+  PanelSubtitle,
+  PanelActions,
+  PanelAction,
+  PanelSeparator,
+  PanelControls,
+  PanelBack,
+  PanelBackLink,
+  PanelFullscreen,
+  PanelOpenWindow,
+  PanelClose,
+  PanelBody,
+  PanelFooter,
 } from "./components/ui/panel";
 export { ScrollArea, ScrollBar } from "./components/ui/scroll-area";
 export { Slider } from "./components/ui/slider";

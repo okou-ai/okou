@@ -606,7 +606,7 @@ function SettingsDialog({
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const showImageNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
+    features?.[FeatureSwitchKey.ImageModelGuidance] ?? false;
   const mac = useGet(thisMac$);
   const hiddenSections = switchedOffSections(showDebug, mac);
 

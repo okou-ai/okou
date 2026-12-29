@@ -89,7 +89,7 @@ and [`sidebar-threads.tsx`](../../turbo/apps/platform/src/views/okou-page/sideba
 | Sidebar canvas and copy                     | `sidebar`, `sidebar-foreground`                              | Same roles; not the page canvas                                                                             |
 | Selected navigation row                     | `state-selected`, `sidebar-foreground`                       | Translucent state layer over the sidebar; do not substitute an opaque muted fill                            |
 | Input resting edge / fill                   | `gray-400` / `input`                                         | `controlBorder` / `input`; placeholder uses muted text                                                      |
-| Field focus                                 | Shared Input uses `primary` edge and `primary/10` ring       | Primary focus edge; keep native keyboard/focus ownership                                                    |
+| Field focus                                 | Shared Input uses `primary` edge and `primary/10` ring       | `OkouTextFieldStyle` on standalone first-party fields (such as native sign-in); grouped sheets keep native `Form`/`List` fields |
 | Large composer focus                        | `surface-focus` edge                                         | Strengthen existing edge rather than adding a second large ring                                             |
 | Standard boundary / boundary on a fill      | `border` / `border-on-fill`                                  | Match the role; do not fade every border independently                                                      |
 | Stop active work                            | `interrupt`, `interrupt-foreground`                          | Coral stop glyph button; interruption is resumable                                                          |
@@ -102,28 +102,26 @@ Colors are generated in sRGB with independent light/dark values. Raw `white` and
 `black` Web tokens invert with the theme: media overlays instead use the fixed
 `OkouMediaColor` pair. Do not treat palette ramps as semantic roles. Web's optional user-selected color palettes and custom navigation presets are not currently
 synced to iOS preferences; the iOS mapping follows the default product
-palette and the device color scheme.
+palette and the in-app `Appearance` setting (`System`, `Light`, or `Dark`).
 
 ### Typography, layout and motion
 
-All geometry is measured in points. Values follow the shared mobile scale
-(Android mirrors these roles in `dp`/`sp`); they are not copied from CSS and are
-not all mandated by Apple.
+Geometry is measured in points (`pt`). Normative shared mobile scales, platform
+baselines, motion timings, and haptics rules live in
+[Foundations](../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility),
+[Layout and navigation](../../mobile/design/shared/layout-and-navigation.md),
+and [Motion](../../mobile/design/shared/motion.md); the table below maps those
+rules to iOS tokens in `DesignSystem/Foundations/`:
 
-| Foundation   | Rule                                                                                                                                                                                                                                                                                                                              |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Typeface     | Geist for UI, Geist Mono for code; system fallback covers unsupported scripts                                                                                                                                                                                                                                                     |
-| Type scale   | Large title 34, title 28, title2 22, title3 20, body/headline 17, callout 16, subheadline 15, footnote 13, caption 12, caption2 11                                                                                                                                                                                                |
-| Text scaling | Use `Font.okou(.body)` and corresponding named styles. A fixed `size:` is only for already scaled measurements or constrained artwork; ordinary body text uses Dynamic Type                                                                                                                                                       |
-| Spacing      | Prefer 4, 8, 12, 16, 20, 24, 32, 40, 48 via `OkouSpace`; smaller named steps serve tight component internals                                                                                                                                                                                                                      |
-| Radius       | Inline code 4, thumbnail 6, small 8, control 14, chat 16, card 20, sheet 28; circles/capsules remain native shapes                                                                                                                                                                                                                |
-| Type roles   | Choose a text style by the role the text plays, at most three sizes on one surface; see [Type roles](#type-roles)                                                                                                                                                                                                                 |
-| Controls     | Minimum interactive area 44 (`minimumTarget`); large form control 52; sidebar row 48; grouped row 52 (`groupedRow`); inline content action 36 tall × 44 wide; status column 22; filter chip 36; catalog logo tile 44 / 64 with a 32 pt add control; dictation waveform 28 tall (3 pt bars, 2 pt gaps); labels can grow vertically |
-| Layout       | Page inset 24 (`pageInset`) is the one leading edge for a screen's header, section headings, rows and footer; readable single-column width 440; respect safe areas and keyboard avoidance                                                                                                                                         |
-| Icons        | Canonical Lucide 24-unit paths; native 2-unit stroke. Compiled image intrinsic size is 20 pt for system menu hosts. Explicit SwiftUI geometry follows the role table below.                                                                                                                                                       |
-| Motion       | Press feedback 150 ms, ordinary transition 250 ms; honor Reduce Motion; product-specific motion is ported from Web with its timing as `OkouMotion` tokens (greeting words, running cycle, 1 s working spinner turn, fold spring, 50 ms waveform sample, 30 fps Okou avatar; navigation transitions are system-owned)              |
-| Elevation    | No shadows on in-flow content. Only surfaces floating over content (suggestion panels) take `OkouElevation.floating*` (8 % black, radius 16, y 6)                                                                                                                                                                                 |
-| Haptics      | `sensoryFeedback` only for committed moments: send (light impact), stop (medium), success of a copy/approval/send or a handled For you card, error, and sidebar open/close. Never while a finger scrolls or on typing                                                                                                             |
+| Foundation | iOS implementation tokens & SwiftUI/UIKit bindings |
+| --- | --- |
+| Typeface & scaling | `Font.okou(_:)` (`OkouTypography.swift`) and the UIKit font adapter for Geist / Geist Mono with Dynamic Type; fixed `size:` only for already scaled measurements or constrained artwork |
+| Spacing & radius | `OkouSpace` and `OkouRadius` (`OkouMetrics.swift`) implementing the shared mobile spacing and radius scales in `pt`; circles/capsules stay native shapes |
+| Controls & layout | `OkouControl` (`minimumTarget` 44, `largeHeight` 52, `groupedRow` 52, `pageInset` 24, readable single-column width 440; dictation waveform 28 pt tall with 3 pt bars and 2 pt gaps); respect safe areas and keyboard avoidance |
+| Icons | Compiled Lucide vectors (`icons.json`) at 20 pt intrinsic size for system menu hosts; explicit SwiftUI sizing via `OkouIconSize` (see [Iconography](#iconography)) |
+| Motion | `OkouMotion` (`OkouMetrics.swift`) for shared tokens and Web-ported rhythms (greeting words, running cycle, working spinner, fold spring, 50 ms waveform sample, 30 fps Okou avatar); navigation transitions remain system-owned; honor Reduce Motion |
+| Elevation | No shadows on ordinary in-flow content; `OkouElevation.floating*` (suggestion panels), `OkouElevation.segment*` (selected segment lift), and the whole-stack [For You deck](../../mobile/design/shared/foundations.md#platform-differences-spacing-shape-and-accessibility) shadow are the only shadows |
+| Haptics | `sensoryFeedback` for committed moments only (never while scrolling or typing) |
 
 An icon inside a `Label` is decorative: its text names the action. Icon-only
 buttons require an explicit accessible label. Errors appear next to the owning
@@ -133,44 +131,43 @@ with their owning input/controller.
 
 #### Type roles
 
-Text takes the Dynamic Type style for the role it plays, through `Font.okou(_:)`;
-its size follows from the role, never the other way round. Sizes are at the
-default content size and grow with the reader's text size.
+Text takes the Dynamic Type style for the role it plays through `Font.okou(_:)`;
+its size follows from the role, never the other way round. Normative sizes,
+neighbor-set composition, weight/color hierarchy, CJK readability, and
+truncation rules live in
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography):
 
-| Style       | Size        | Role                                                                                   | In Okou                                                  |
-| ----------- | ----------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Large title | 34          | A screen's own title where no navigation bar names it                                  | Not used yet                                             |
-| Title       | 28          | The one heading of a full-screen moment                                                | Sign-in, subscription headers                            |
-| Title 2     | 22          | A page's heading                                                                       | For you header, new-chat greeting                        |
-| Title 3     | 20          | A heading inside a page, over reading text: a card or panel that is the page's subject | For you card, connector detail                           |
-| Headline    | 17 semibold | An emphasised line among dense text: a row's title, a short heading over a group       | Workspace header, catalog sections                       |
-| Body        | 17          | Reading text and input                                                                 | Messages, the composer, sheets' explanations             |
-| Callout     | 16          | Text beside body that reads a step quieter; controls inside the composer               | Composer controls, chat cards                            |
-| Subheadline | 15          | The secondary line under a body or headline line, and the body of a dense surface      | Row details, list descriptions                           |
-| Footnote    | 13          | Supporting text and metadata                                                           | Status lines, `OkouBanner`, timestamps, sources          |
-| Caption     | 12 / 11     | The smallest labels, a word or two; Caption 2 (11) is the floor                        | Badges, counts, tile and chip captions; never a sentence |
-
-For surface neighbor-set composition, size limits, weight/color hierarchy, CJK
-readability, and truncation rules, see
-[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
+| `Font.okou(_:)` style | Shared mobile role | Primary iOS bindings |
+| --- | --- | --- |
+| `.largeTitle` | Large title (`34`) | Reserved (not used yet) |
+| `.title` | Title (`28`) | Sign-in and subscription headers |
+| `.title2` | Title 2 (`22`) | For You header, new-chat greeting (`NewChatGreeting`) |
+| `.title3` | Title 3 (`20`) | Subject cards, connector detail |
+| `.headline` | Headline (`17` semibold) | Workspace header, dense row/card titles |
+| `.body` | Body (`17`) | Messages, composer, sheet explanations |
+| `.callout` | Callout (`16`) | Composer controls, chat card titles |
+| `.subheadline` | Subheadline (`15`) | Row details, list descriptions; `okouSectionHeader()` (`15` medium) for grouped, search, and catalog section headers |
+| `.footnote` | Footnote (`13`) | Status lines, `OkouBanner`, `okouSectionNote()`, timestamps, sources |
+| `.caption` / `.caption2` | Caption (`12` / `11`) | Badges, counts, tile and chip captions; never a sentence |
 
 ### Iconography
 
-Native icon calibration is the sizing reference. Compare custom artwork with
-SF Symbols inside the same actual native control, at the same text size and
-appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
-24 pt display size. The line weight and drawn bounds matter alongside the box.
+Native icon calibration is the sizing reference (normative sizes and cross-app
+symbol ownership live in
+[Foundations — Icons](../../mobile/design/shared/foundations.md#icons)).
+Compare custom artwork with SF Symbols inside the same actual native control,
+at the same text size and appearance. A 24-unit SVG viewBox is a drawing
+coordinate system, not a required 24 pt display size. The line weight and drawn
+bounds matter alongside the box.
 
-| Role                                 | Token                                 | Native use                                                                        |
-| ------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------- |
-| System menu image                    | `menu` 20 pt                          | Intrinsic size of compiled UIKit/SwiftUI menu images; the native menu owns layout |
-| Icon-only toolbar/composer action    | `toolbar` 20 pt                       | `OkouToolbarIcon`, in a separate minimum 44 pt action area                        |
-| Labeled body/list row                | `standard` 20 pt                      | Settings, connectors, ordinary body labels                                        |
-| Supporting inline/status label       | `inline` / `reference` 16 pt          | Caption/footnote status, reference chips, secondary inline information            |
-| Disclosure/accessory                 | `accessory` 16 pt                     | A small hint beside a full labeled action, never a standalone button              |
-| Warning badge                        | `badge` 14 pt                         | Small overlay attached to a correctly sized action                                |
-| Feature illustration / media overlay | `large` 24 / `mediaOverlay` 32 pt     | Card or media artwork, distinct from navigation                                   |
-| Empty state / document preview       | `emptyState` 24 / `filePreview` 48 pt | Content placeholder artwork, never menu icons                                     |
+| Role | Token (`OkouIconSize`) |
+| --- | --- |
+| System menu, toolbar/composer action, labeled row | `menu`, `toolbar`, `standard` (`20 pt`) |
+| Supporting inline, reference, disclosure / accessory | `inline`, `reference`, `accessory` (`16 pt`) |
+| Warning badge / working spinner | `badge`, `runningIndicator` (`14 pt`); `runningBadge` (`10 pt`) |
+| Feature illustration / media overlay | `large` (`24 pt`) / `mediaOverlay` (`32 pt`) |
+| Empty state / document preview | `emptyState` (`24 pt`) / `filePreview` (`48 pt`) |
+| Model and partner marks | `toolbarMark` (`18 pt`), `providerMark` (`20 pt`), `partnerLogo` (`24 pt`), `partnerLogoLarge` (`36 pt`) |
 
 - `OkouToolbarIcon` caps artwork scaling at XXXL to fit native action geometry;
   text and native menu labels retain full Dynamic Type. Glyph size and touch
@@ -378,7 +375,7 @@ Web textures selected by FNV-1a of the workspace ID over UTF-16.
 Default artwork stays the same across themes and clients, except that Web and
 Android also draw the workspace initial from `core/src/workspace-logo.ts`
 (`letter`, `workspaceInitial`) on the texture; iOS currently shows the texture
-alone until it ports it (owner: tongx-blip; iOS release timing). Workspace marks are
+alone without an initial monogram. Workspace marks are
 rounded squares, with a radius of one quarter of their size; people remain a
 separate avatar family. Use the shared logo in workspace chrome, selection,
 and settings. The compact native workspace mark is 32 pt.
@@ -402,7 +399,7 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 | `OkouIcon`, `OkouToolbarIcon`, `Label(okouSymbol:)`, `Button(okouSymbol:)` | Shared product icon assets; preserve native labels, menu behavior, and button roles                                                                                        |
 | `OkouLineIcon`                                                             | A glyph centred on the first line of the text beside it in a `.firstTextBaseline` row (feedback, search results); a bare glyph there rides high because it has no baseline |
 | `OkouGlassControl`                                                         | Clear glass icon (`.circle`) or labeled (`.capsule`) control on an exact 44 pt shape; pairs and bars read at one size; `surface: .scene` veils it over a picture           |
-| `OkouGlassPrompt`                                                          | A one-line prompt on a 44 pt glass capsule that opens an input; its text takes the glass's vibrancy (`.secondary`) so it stays legible on any backdrop                     |
+| `OkouGlassPrompt`                                                          | A one-line prompt on a 44 pt glass capsule using hierarchical `.secondary` vibrancy for pictures or colored scenes (`surface: .scene`); plain-surface prompts (`New Message`, For You dock) use `OkouColor.placeholder` on `OkouGlassControl(shape: .capsule)` |
 | `OkouFloatingPanelStyle`                                                   | Card surface plus the floating shadow for suggestion panels over the transcript                                                                                            |
 | `okouGroupedBackground()`                                                  | The one ground for grouped List/Form sheets                                                                                                                                |
 | `okouSheetBackground()`                                                    | A sheet's opaque ground, set on the view the sheet presents (beside its detents), never inside its navigation stack                                                        |
@@ -579,7 +576,7 @@ result looks in a chat, each state under a caption, with a live website snapshot
 Quick Look covers of a generated deck and document.
 **Patterns ▸ Message cards & sheets** (also linked from **Components ▸ Content**) opens
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
-cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
+cards with their detail sheets against an isolated `.chat-cards.invalid` fixture;
 in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
 Combine `--chat-cards` with `--composer-preview` to try the production composer with a long
 follow-up on a device. This preview keeps the draft in memory and never sends messages.
@@ -628,8 +625,12 @@ in admission CI.
    The script verifies the official archive's SHA-512 integrity
    and preserves the ISC/MIT license. The manifest owns the native 2-unit stroke;
    it deliberately differs from Web’s 1.5-unit optical weight.
-5. Document any necessary platform exception here with its owner and reason.
-   A one-screen visual preference does not justify a new global token.
+5. Update the normative specification chapter in
+   [the mobile design specification](../../mobile/design/README.md) for
+   user-observable product changes (keeping cross-surface rules in `shared/`
+   and feature-scoped exceptions in the owning chapter), and document any
+   iOS-specific SDK constraint here with its reason. A one-screen visual
+   preference does not justify a new global token.
 6. Verify resource loading and relevant behavior, then explicitly inspect native
    rendering, keyboard behavior, large text, light/dark, and the supported OS
    boundary. Follow [native testing rules](ios-testing.md); ordinary visual

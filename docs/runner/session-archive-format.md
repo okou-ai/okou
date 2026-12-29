@@ -212,10 +212,16 @@ capacity shortage never counts as a failed extraction. If checkout moves
 the pinned image or changes its identity during extraction, GC discards
 the private copy without warning or backing off.
 
-Ordinary extraction failure retains the Home with a
-60-second backoff for up to 128 recent producers per process. A failed
-extraction below the reserve or an urgent foreground allocation can allow
-a necessary unprotected eviction. Each such eviction emits an error.
+Ordinary extraction failure retains the Home for checkout. Each collector
+remembers up to 128 recent failures in memory. If the required file is
+missing or empty, or a selected file is not a regular file, GC skips further
+staging attempts for the same producer, image identity and Session source
+after revalidating the pinned image. A changed selection or image, history
+eviction or process restart allows another attempt. Other failures retain
+the 60-second producer backoff.
+
+A failed extraction below the reserve or an urgent foreground allocation
+can allow a necessary unprotected eviction. Each such eviction emits an error.
 
 ### Asynchronous publication
 

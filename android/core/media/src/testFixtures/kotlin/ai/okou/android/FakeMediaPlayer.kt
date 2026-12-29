@@ -6,29 +6,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.*
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.util.concurrent.*
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
-internal inline fun ComposeRuleFixture.withFakeMediaPlayers(
-    players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
-    manualClock: Boolean = false,
-    block: (FakeMediaPlayerRegistry) -> Unit,
-) {
-    val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-    val previous = app.mediaPlayerFactory
-    app.mediaPlayerFactory = players.factory()
-    try {
-        if (manualClock) compose.runWithManualClock { block(players) } else block(players)
-    } finally {
-        app.mediaPlayerFactory = previous
-    }
-}
-
 @OptIn(UnstableApi::class)
-internal class FakeMediaPlayerRegistry(
+class FakeMediaPlayerRegistry(
     var autoReady: Boolean = true,
     var defaultDurationMs: Long = 12_000L,
     var hasAudioTrack: Boolean = true,
@@ -62,7 +46,7 @@ internal class FakeMediaPlayerRegistry(
 }
 
 @OptIn(UnstableApi::class)
-internal class FakeMediaPlayer(
+class FakeMediaPlayer(
     val video: Boolean,
     private val autoReady: Boolean = true,
     durationMs: Long = 12_000L,
@@ -73,6 +57,7 @@ internal class FakeMediaPlayer(
     private var mediaItems: List<MediaItem> = emptyList()
     private var playbackStateValue: Int = Player.STATE_IDLE
     private var playWhenReadyValue: Boolean = false
+    private var suppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
     private var positionMsValue: Long = 0L
     private var durationMsValue: Long = durationMs
     private var playbackParametersValue: PlaybackParameters = PlaybackParameters.DEFAULT
@@ -148,6 +133,7 @@ internal class FakeMediaPlayer(
             .setPlaylist(playlist)
             .setPlaybackState(playbackStateValue)
             .setPlayWhenReady(playWhenReadyValue, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackSuppressionReason(suppressionReason)
             .setPlaybackParameters(playbackParametersValue)
             .setVolume(volumeValue)
             .setUnmuteVolume(unmuteVolumeValue)
@@ -250,6 +236,11 @@ internal class FakeMediaPlayer(
         this.errorValue = null
         this.playbackStateValue = Player.STATE_READY
         if (video) this.firstFrameRendered = true
+        invalidateState()
+    }
+
+    fun emitPlaybackSuppression(@Player.PlaybackSuppressionReason reason: Int) {
+        suppressionReason = reason
         invalidateState()
     }
 

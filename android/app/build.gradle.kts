@@ -774,7 +774,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
-    implementation(libs.media3.ui.compose)
     implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
@@ -815,6 +814,7 @@ dependencies {
     testImplementation(testFixtures(project(":core:chat")))
     testImplementation(libs.junit)
     for (testConfig in listOf("testDebugImplementation", "testReleaseImplementation")) {
+        add(testConfig, testFixtures(project(":core:media")))
         add(testConfig, testFixtures(project(":core:network")))
         add(testConfig, testFixtures(project(":core:ui")))
         add(testConfig, testFixtures(project(":feature:artifacts")))

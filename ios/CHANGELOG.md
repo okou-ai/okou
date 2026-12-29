@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.5](https://github.com/okou-ai/okou/compare/ios-v0.142.4...ios-v0.142.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** confirm before discarding unsent fork notes ([#60874](https://github.com/okou-ai/okou/issues/60874)) ([e145361](https://github.com/okou-ai/okou/commit/e14536140d73a2e5987ba14bf5d9f00e9f57cf1f))
+
 ## [0.142.4](https://github.com/okou-ai/okou/compare/ios-v0.142.3...ios-v0.142.4) (2026-12-29)
 
 

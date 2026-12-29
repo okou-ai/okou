@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.feature.conversation.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** iOS `VoiceClipControl.Style`: a sent message's clip, and the shorter one in the composer. */
-enum class VoiceClipStyle(
+internal enum class VoiceClipStyle(
     val width: Dp,
     val height: Dp,
     val inset: Dp,
@@ -62,11 +61,10 @@ enum class VoiceClipStyle(
     Compact(136.dp, 44.dp, 8.dp, 26.dp, 33.dp, 7, 0.67f),
 }
 
-enum class VoiceClipState {
+internal enum class VoiceClipState {
     Ready,
     Loading,
     Playing,
-    Paused,
     Failed,
 }
 
@@ -80,7 +78,7 @@ private val VoiceBars =
  * to show (elapsed while playing or paused, otherwise the length) and null shows `–:––`.
  */
 @Composable
-fun VoiceClip(
+internal fun VoiceClip(
     style: VoiceClipStyle,
     state: VoiceClipState,
     seconds: Int?,
@@ -97,8 +95,7 @@ fun VoiceClip(
     val label =
         stringResource(
             when (state) {
-                VoiceClipState.Ready,
-                VoiceClipState.Paused -> R.string.voice_play
+                VoiceClipState.Ready -> R.string.voice_play
                 VoiceClipState.Playing -> R.string.voice_pause
                 VoiceClipState.Loading -> R.string.voice_loading
                 VoiceClipState.Failed -> R.string.voice_retry
@@ -146,9 +143,8 @@ fun VoiceClip(
                     Icon(
                         painterResource(
                             when (state) {
-                                VoiceClipState.Ready,
-                                VoiceClipState.Paused -> MediaR.drawable.okou_ic_play_arrow
-                                VoiceClipState.Playing -> MediaR.drawable.okou_ic_pause
+                                VoiceClipState.Ready -> R.drawable.okou_ic_play_arrow
+                                VoiceClipState.Playing -> R.drawable.okou_ic_pause
                                 VoiceClipState.Loading -> UiR.drawable.okou_ic_hourglass
                                 VoiceClipState.Failed -> UiR.drawable.okou_ic_circle_alert
                             },
@@ -194,5 +190,5 @@ fun VoiceClip(
     }
 }
 
-internal fun voiceClipTime(seconds: Int): String =
+private fun voiceClipTime(seconds: Int): String =
     "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

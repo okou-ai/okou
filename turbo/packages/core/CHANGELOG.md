@@ -17,6 +17,15 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1053.1](https://github.com/okou-ai/okou/compare/core-v8.1053.0...core-v8.1053.1) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+
 ## [8.1053.0](https://github.com/okou-ai/okou/compare/core-v8.1052.0...core-v8.1053.0) (2026-12-29)
 
 

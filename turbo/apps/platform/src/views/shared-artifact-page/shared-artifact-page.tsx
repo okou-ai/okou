@@ -2,6 +2,7 @@ import { ArtifactBanner } from "@okouai/ui/components/ui/artifact-banner";
 import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
+  PanelSeparator,
   PreserveScrollAnchor,
   Button,
   IconButton,
@@ -33,10 +34,7 @@ import { ArtifactAccessCard } from "../components/artifact-access-card.tsx";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import { ArtifactPreviewBody } from "../okou-page/attachment-chips.tsx";
-import {
-  ArtifactActionSeparator,
-  ArtifactDownloadMenu,
-} from "../okou-page/artifact-actions.tsx";
+import { ArtifactDownloadMenu } from "../okou-page/artifact-actions.tsx";
 import { ArtifactShareMenu } from "../okou-page/artifact-share-menu.tsx";
 import { ArtifactPageDeleteButton } from "../okou-page/artifact-deletion.tsx";
 import {
@@ -138,7 +136,7 @@ function ArtifactViewerActions({
           <Maximize aria-hidden />
         </Button>
       )}
-      <ArtifactActionSeparator />
+      <PanelSeparator />
       <TooltipProvider delay={200}>
         <Tooltip>
           <TooltipTrigger

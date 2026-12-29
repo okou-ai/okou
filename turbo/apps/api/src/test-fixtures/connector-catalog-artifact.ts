@@ -530,6 +530,10 @@ function connector(args: ConnectorArgs): ConnectorCatalogArtifactConnector {
   };
 }
 
+const notionAuth = Object.freeze({
+  headers: { Authorization: `Bearer ${secretTemplate("NOTION_TOKEN")}` },
+});
+
 const openAiMethod = manualMethod({
   label: "API Key",
   description: "Enter an OpenAI API key.",
@@ -1247,7 +1251,7 @@ const connectors = [
           },
           description: "Gmail",
           permissions: [
-            { name: "get_draft", defaultPolicy: "allow" },
+            { name: "get_draft", defaultPolicy: "allow", category: "Mail" },
             { name: "create_draft", defaultPolicy: "deny" },
             { name: "trash_message", defaultPolicy: "deny" },
             { name: "trash_thread", defaultPolicy: "deny" },
@@ -1895,15 +1899,65 @@ const connectors = [
         tokenEnvironmentNames: ["NOTION_TOKEN"],
       }),
     ],
-    firewall: httpFirewall([
-      bearerApi("https://api.notion.com", "NOTION_TOKEN", [
+    firewall: {
+      billable: false,
+      categories: null,
+      defaultAllowed: ["read_content"],
+      defaultUnknownPolicy: "deny",
+      apis: [
         {
-          name: "read_content",
-          description: "Read fixture content.",
-          rules: ["GET /v1/pages/{page_id}"],
+          base: "https://files.notion.com",
+          auth: notionAuth,
+          permissions: [
+            {
+              name: "read_content",
+              description: "Read fixture content.",
+              rules: ["GET /files/{id}"],
+            },
+          ],
         },
-      ]),
-    ]),
+        {
+          base: "https://api.notion.com",
+          auth: notionAuth,
+          permissions: [
+            { name: "read_page", rules: ["GET /v1/pages/{id}"] },
+            { name: "read_content", rules: ["GET /v1/blocks/{id}"] },
+          ],
+        },
+      ],
+      servers: [
+        ...["tasks", "notes"].map((id) => {
+          return {
+            id,
+            transport: "streamable-http" as const,
+            endpoint: "https://mcp.notion.com/" + id,
+            auth: notionAuth,
+            ...(id === "tasks" ? { permissions: [] } : {}),
+          };
+        }),
+        {
+          id: "comments",
+          transport: "streamable-http",
+          endpoint: "https://mcp.notion.com/comments",
+          auth: {
+            headers: {
+              Authorization: `Token ${secretTemplate("NOTION_TOKEN")}`,
+            },
+          },
+          permissions: [
+            { name: "read_comment", defaultPolicy: "allow" },
+            { name: "read_page", defaultPolicy: "deny" },
+          ],
+        },
+        {
+          id: "pages",
+          transport: "streamable-http",
+          endpoint: "https://mcp.notion.com/mcp",
+          auth: notionAuth,
+          permissions: [{ name: "read_page", defaultPolicy: "deny" }],
+        },
+      ],
+    },
   }),
   connector({
     connectorSlug: "openai",

@@ -181,6 +181,37 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
 }
 
 #[test]
+fn absent_wal_is_optional_but_a_non_regular_wal_fails_before_copying_the_database() {
+    let work = tempfile::tempdir().unwrap();
+    let src = work.path().join("src");
+    let db = format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db");
+    let wal = format!("{db}-wal");
+    let session = SessionSource::Antigravity(AGY_ID.to_owned());
+    write_file(&src, &db, b"db");
+    let image = work.path().join("home.ext4");
+    let extract = |dest: &Path| {
+        build_ext4_image(&src, &image, 16 * 1024 * 1024);
+        extract_ext4_session_files(File::open(&image).unwrap(), &session, dest, 2)
+    };
+    let clean = tempfile::tempdir().unwrap();
+    assert_eq!(extract(clean.path()).unwrap(), 2);
+    assert!(!clean.path().join(&wal).exists());
+
+    fs::create_dir(src.join(&wal)).unwrap();
+    let rejected = tempfile::tempdir().unwrap();
+    let error = extract(rejected.path()).unwrap_err();
+    assert_eq!(error.step, "open_session");
+    assert_eq!(
+        error.open_failure,
+        Some(super::SessionOpenFailure {
+            file_role: "wal",
+            reason: super::SessionOpenReason::NotRegular,
+        })
+    );
+    assert!(!rejected.path().join(&db).exists());
+}
+
+#[test]
 fn staging_budget_covers_both_the_database_and_its_wal() {
     let work = tempfile::tempdir().unwrap();
     let src = work.path().join("src");

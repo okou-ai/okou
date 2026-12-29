@@ -30,7 +30,7 @@ import {
 } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
-import { captureWebPush } from "./helpers/web-push";
+import { createWebPushProvider } from "./helpers/web-push";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -405,7 +405,8 @@ describe("private Projects", () => {
     async (placement) => {
       const owner = await publicChatActor(context, { stripeTransport: "http" });
       const { actor } = owner;
-      const readPushUrls = await captureWebPush(context, actor);
+      const web = await createWebPushProvider(context);
+      const { readPushUrls } = await web.subscribe(actor);
       const publications = captureAblyPublications(context);
       serveBackgroundMember(actor.userId, requireOrgId(actor));
       const launch = await createProject(actor, "Launch");

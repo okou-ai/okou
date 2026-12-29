@@ -54,7 +54,8 @@ interface NodeOptions {
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
     discover: () => string;
-    hello: () => "publication_stale" | "publication_unavailable" | undefined;
+    hello: () =>
+      "publication_stale" | "publication_unavailable" | "shutdown" | undefined;
   };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
@@ -164,7 +165,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   function createNode() {
     let sessionTicket: string | undefined;
     let onSessionClose: (() => void) | undefined;
-    return new TestNode(
+    const node = new TestNode(
       {
         onClose(closed) {
           active.delete(closed);
@@ -178,6 +179,10 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               throw new Error("hello carried a ticket the API did not issue");
             }
             const rejection = options.publication?.hello();
+            if (rejection === "shutdown") {
+              node.close("closed by peer: shutdown (code 403)");
+              return;
+            }
             if (rejection) {
               return {
                 type: "error",
@@ -347,6 +352,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       },
       options.direct,
     );
+    return node;
   }
 
   let pendingDial: ReturnType<typeof createIrohWasmDialer> | undefined;

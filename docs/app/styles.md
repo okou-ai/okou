@@ -1437,11 +1437,25 @@ Independent pages that already own their structure, such as `ExportPage`, keep
 their native root element. A page does not restate the shell it renders inside.
 
 For workspace side panels, `SplitPane` owns the width, resize handle, and
-divider. Use `panelSurfaceClassName` from `@okouai/ui` on the panel root to fill
-the slot and allow the body to shrink. `FullscreenPanel` applies it when docked.
-Use `ThreadPanelHeader` for titles, counts, and actions, or `panelHeaderClassName` for
-a custom toolbar. Keep filters and scrollable content below the header. Live
-browser tabs and chat retain their own controls.
+divider. Compose [Panel](../../turbo/packages/ui/src/components/ui/panel.tsx)
+from `@okouai/ui` inside that slot. Use `FullscreenPanel` when the same content
+can expand in place. It already renders `Panel` and preserves the mounted view.
+
+- Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
+  `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
+  first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.
+  Use `render` to preserve a native landmark, heading level, or router link.
+- Put content actions in `PanelActions`. Use `PanelAction` for an icon command
+  and `PanelSeparator` between content and window actions. `PanelControls`
+  orders the available split, fullscreen, open-window, and close controls.
+  Pass destinations to `PanelOpenWindow` as links and native commands as
+  callbacks. The owner decides what closing a panel does to a live session.
+- Keep filters below the header and fixed actions in `PanelFooter`.
+  `PanelBody` uses the shared `ScrollArea` for lists. Refs, scroll handlers and
+  `className` target the viewport. Use `contentClassName` for inner layout and
+  `focusable="native"` for non-interactive content that can overflow. Set
+  `scrollable={false}` for static content or a child-owned viewport. Browser
+  tabs and chat keep their specialized controls.
 
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve

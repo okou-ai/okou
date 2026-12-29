@@ -13,7 +13,9 @@ use super::super::super::{
     GUEST_LOG_COPY_MAX_BYTES, STDOUT_STREAM_INCOMPLETE_MARKER, STDOUT_STREAM_LIMIT_MARKER,
     STDOUT_STREAM_OVERFLOW_MARKER, guest_runtime_path,
 };
-use super::super::support::{minimal_context, sandbox_copy_file_error, test_executor_config};
+use super::super::support::{
+    minimal_context, sandbox_copy_file_error, test_executor_config, test_telemetry,
+};
 use runner_host::paths::LogPaths;
 
 #[test]
@@ -261,6 +263,7 @@ async fn post_job_cleanup_appends_stream_markers_after_guest_log_copy() {
             stream_overflowed: true,
             stream_incomplete: true,
         },
+        &mut test_telemetry(&config, &ctx),
     )
     .await
     .unwrap();

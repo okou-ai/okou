@@ -21,8 +21,17 @@ import {
   selectPassage,
   feedbackItems,
 } from "./chat-capability-test-helpers.ts";
+import {
+  chatThreadMarkReadContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { chatListThread } from "./chat-list-test-helpers.ts";
-import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import {
+  mockSidebarThreadStory,
+  openThreadMenu,
+  threadLinkByTitle,
+} from "./sidebar-test-helpers.tsx";
+import { membershipPage } from "./project-chat-membership-fixtures.ts";
 import {
   ATTACHMENT_THREAD_ID,
   ATTACHMENT_RUN_ID,
@@ -679,43 +688,90 @@ test("Mac reuse appends a sent message without sending or replacing the current 
   expect(show).toHaveBeenCalledTimes(1);
 });
 
-test("Mac sidebar context actions pin the targeted chat while the current composer stays put", async () => {
-  const show = vi
-    .fn<DesktopMenu>()
-    .mockResolvedValueOnce({ action: "pin" })
-    .mockResolvedValue(undefined);
-  desktop(undefined, show);
+test("Mac right-click and the chat menu button share pin state without disturbing the draft", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
   const other = chatListThread(14, "Another project");
   mockSidebarThreadStory(context, [other]);
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
   await fill(editor, "Keep this outline");
-  fireEvent.contextMenu(await screen.findByText("Another project"));
-  expect(show).toHaveBeenCalledWith(
-    [
-      "side",
-      "-",
-      "pin",
-      "markUnread",
-      "mute",
-      "-",
-      "fork",
-      "rename",
-      "move",
-      "-",
-      "archive",
-      "delete",
-    ],
-    undefined,
-  );
+
+  fireEvent.contextMenu(await screen.findByText("Another project"), {
+    button: 2,
+    clientX: 48,
+    clientY: 122,
+  });
+  const menu = await screen.findByRole("menu");
+  click(await findFastControl("menuitem", "Pin", menu));
   await waitFor(() => {
-    fireEvent.contextMenu(screen.getByText("Another project"));
-    expect(show).toHaveBeenLastCalledWith(
-      expect.arrayContaining(["unpin"]),
-      undefined,
+    expect(threadLinkByTitle("Another project")).toHaveAccessibleName(
+      "Another project Pinned",
     );
   });
+  openThreadMenu("Another project");
+  await expect(findFastControl("menuitem", "Unpin")).resolves.toBeEnabled();
   expect(editor).toHaveTextContent("Keep this outline");
+  expect(location.pathname).toBe("/");
+});
+
+test("Mac Control-click lets a project chat open beside the current chat", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const { path, member } = await membershipPage(context);
+  fireEvent.contextMenu(threadLinkByTitle("Campaign planning"), {
+    ctrlKey: true,
+  });
+  click(await findFastControl("menuitem", "Open in side panel"));
+  await screen.findByText("Campaign planning", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(location.pathname).toBe(path);
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+    member.id,
+  );
+});
+
+test("Mac right-click hands the selected chat to the project picker", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const ws = await membershipPage(context);
+  fireEvent.contextMenu(threadLinkByTitle("Campaign planning"), { button: 2 });
+  click(await findFastControl("menuitem", "Move to Project"));
+  const picker = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Research", picker));
+  await ws.received;
+  ws.save.resolve();
+  expect(ws.requests).toStrictEqual([
+    { chat: ws.member.id, project: ws.research.id },
+  ]);
+  expect(location.pathname).toBe(ws.path);
+});
+
+test("Mac chat menus can mark an unread chat read without opening it", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const other = chatListThread(15, "Release plans");
+  mockSidebarThreadStory(context, [other]);
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    return respond(200, {
+      threads: { [other.id]: "unread" },
+      unreadAt: { [other.id]: other.updatedAt },
+    });
+  });
+  context.mocks.api(chatThreadMarkReadContract.markRead, ({ respond }) => {
+    return respond(200, { lastReadAt: other.updatedAt });
+  });
+  await setupPage({ context, path: "/" });
+  const link = await findFastControl("link", /Release plans.*Unread/);
+  fireEvent.contextMenu(link, { button: 2 });
+  click(await findFastControl("menuitem", "Mark read"));
+  await waitFor(() => {
+    expect(threadLinkByTitle("Release plans")).toHaveAccessibleName(
+      "Release plans",
+    );
+  });
+  openThreadMenu("Release plans");
+  await expect(
+    findFastControl("menuitem", "Mark unread"),
+  ).resolves.toBeEnabled();
+  expect(location.pathname).toBe("/");
 });
 
 async function openMacImagePreview(show: DesktopMenu) {

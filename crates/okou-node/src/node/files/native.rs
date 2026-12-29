@@ -6,7 +6,8 @@ use serde_json::Value;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
-    fs, io,
+    fs,
+    io::{self, Read},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{
@@ -483,29 +484,41 @@ pub(crate) struct LocalFile {
 
 impl LocalFile {
     pub(super) async fn open(path: &Path) -> Result<Self> {
-        let opened = tokio::fs::OpenOptions::new()
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || Self::open_blocking(&path))
+            .await
+            .map_err(io::Error::from)?
+    }
+
+    fn open_blocking(path: &Path) -> Result<Self> {
+        let opened = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
             .open(path)
-            .await
             .map_err(Error::from);
         // A socket can fail to open before we get a descriptor to inspect.
         if matches!(opened, Err(Error::Internal(_)))
-            && tokio::fs::metadata(path)
-                .await
-                .is_ok_and(|meta| !meta.is_file())
+            && fs::metadata(path).is_ok_and(|meta| !meta.is_file())
         {
             return Err(Error::BadRequest("Path is not a file"));
         }
-        let file = opened?;
-        let meta = file.metadata().await?;
+        let mut file = opened?;
+        let meta = file.metadata()?;
         if meta.is_dir() {
             return Err(Error::IsDirectory);
         }
         if !meta.is_file() {
             return Err(Error::BadRequest("Path is not a file"));
         }
-        Ok(LocalFile { file, meta })
+        // Some virtual files report zero length but yield data. Confirm EOF
+        // before serving an empty body or offering an empty transfer.
+        if meta.len() == 0 && file.read(&mut [0])? != 0 {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            file: tokio::fs::File::from_std(file),
+            meta,
+        })
     }
 }
 

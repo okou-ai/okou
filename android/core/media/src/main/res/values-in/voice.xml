@@ -4,4 +4,5 @@
     <string name="voice_play">Putar rekaman suara</string>
     <string name="voice_pause">Jeda rekaman suara</string>
     <string name="voice_retry">Coba lagi rekaman suara</string>
+    <string name="voice_play_failed">Gagal memutar audio</string>
 </resources>

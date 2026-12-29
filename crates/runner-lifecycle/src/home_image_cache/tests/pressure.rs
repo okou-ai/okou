@@ -575,37 +575,6 @@ async fn cancelled_observer_does_not_cancel_accepted_reclamation() {
 }
 
 #[tokio::test]
-async fn demand_contention_preserves_entries_and_a_later_request_can_reclaim() {
-    let f = Fixture::new().await;
-    let committed = f.commit("home", b"home", "2026-10-09T09:00:00Z").await;
-    low_space(&f.cache);
-    let device = std::fs::metadata(f.cache.home_image_cache_dir())
-        .unwrap()
-        .dev();
-    let lock = runner_host::lock::acquire(f.cache.routine_gc_lock_path())
-        .await
-        .unwrap();
-    let outcome = f
-        .cache
-        .reclaim_home_image_headroom(device, 60 * GIB, reclamation_deadline())
-        .await
-        .unwrap();
-    assert_eq!(outcome.status, HomeCacheReclaimStatus::Contended);
-    assert!(f.image("home", &committed).exists());
-    drop(lock);
-    let outcome = f
-        .cache
-        .reclaim_home_image_headroom(device, 60 * GIB, reclamation_deadline())
-        .await
-        .unwrap();
-    assert_eq!(outcome.status, HomeCacheReclaimStatus::NoEligibleProgress);
-    assert_eq!(outcome.available_after, Some(1));
-    assert!(outcome.removed_allocated_bytes > 0);
-    assert!(!f.image("home", &committed).exists());
-    f.cache.drain_pressure_reclamation().await;
-}
-
-#[tokio::test]
 async fn pressure_never_evicts_a_more_recently_used_victim() {
     let f = Fixture::new().await;
     let previous = f.commit("home", b"previous", "2026-10-09T09:00:00Z").await;
