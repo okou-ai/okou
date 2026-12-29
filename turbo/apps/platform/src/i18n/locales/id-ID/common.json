@@ -6552,6 +6552,8 @@
     "syncing": "Menyinkronkan…",
     "systemSettings": "Pengaturan Sistem",
     "title": "Mac ini",
+    "update": "Perbarui",
+    "updateAvailable": "Okou {{version}} tersedia",
     "updates": "Periksa pembaruan…",
     "version": "v{{version}}"
   },

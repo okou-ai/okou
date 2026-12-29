@@ -6552,6 +6552,8 @@
     "syncing": "同期中…",
     "systemSettings": "システム設定",
     "title": "この Mac",
+    "update": "更新",
+    "updateAvailable": "Okou {{version}} に更新できます",
     "updates": "アップデートを確認…",
     "version": "v{{version}}"
   },

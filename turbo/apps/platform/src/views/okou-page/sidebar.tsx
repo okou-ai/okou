@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  Download,
   Monitor,
   LayoutGrid,
   Package,
@@ -13,7 +14,7 @@ import {
   Search,
 } from "lucide-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
+import { Button, ShortcutTooltipGroup, TooltipHint, cn } from "@okouai/ui";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
@@ -22,6 +23,10 @@ import {
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
+import {
+  availableMacUpdate$,
+  openMacPanel$,
+} from "../../signals/desktop-computer.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import {
   ROUTES,
@@ -196,6 +201,87 @@ const NAV_DRAG_BEHAVIOR =
 const RAIL_FRAME =
   "hidden md:flex h-full w-[72px] shrink-0 flex-col items-center py-[18px] mac-window:min-w-[env(titlebar-area-x,0px)] mac-window:pt-[max(18px,env(titlebar-area-height,0px))]";
 
+function RailItemContent({
+  caption,
+  children,
+  isActive = false,
+  fullWidth = false,
+}: {
+  caption: string;
+  children: ReactNode;
+  isActive?: boolean;
+  fullWidth?: boolean;
+}) {
+  return (
+    <>
+      <span
+        className={`relative inline-flex size-9 items-center justify-center rounded-lg transition-colors duration-200 ${
+          isActive
+            ? "bg-state-selected text-sidebar-foreground"
+            : "text-sidebar-foreground hover:bg-state-hover group-hover:bg-state-hover"
+        }`}
+      >
+        {children}
+      </span>
+      <span
+        className={cn(
+          "max-w-full truncate text-[10px] font-medium leading-[14px]",
+          !fullWidth && "px-0.5",
+          isActive
+            ? "text-nav-copy"
+            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]",
+        )}
+      >
+        {caption}
+      </span>
+    </>
+  );
+}
+
+function MacUpdateReminder() {
+  const { t } = useTranslation();
+  const version = useGet(availableMacUpdate$);
+  const openPanel = useSet(openMacPanel$);
+  if (!version) {
+    return null;
+  }
+
+  return (
+    <TooltipHint
+      side="right"
+      delay={200}
+      render={
+        <Button
+          variant="quiet"
+          className="group h-auto w-full shrink-0 flex-col gap-0.5 p-0 hover:bg-transparent active:bg-transparent [&_svg]:size-4.75"
+          onClick={() => {
+            openPanel("updates");
+          }}
+        >
+          <RailItemContent
+            caption={t(($) => {
+              return $.thisMac.update;
+            })}
+          >
+            <Download size={19} className="shrink-0 opacity-70" />
+            <span
+              aria-hidden="true"
+              className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary"
+            />
+          </RailItemContent>
+        </Button>
+      }
+    >
+      {t(
+        ($) => {
+          return $.thisMac.updateAvailable;
+        },
+        { version },
+      )}
+    </TooltipHint>
+  );
+}
+
 function LabeledRailLink({
   id,
   navPath,
@@ -235,30 +321,17 @@ function LabeledRailLink({
       aria-current={isActive ? "page" : undefined}
       className="group flex w-full shrink-0 scroll-my-1 flex-col items-center gap-0.5 rounded-lg no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span
-        className={`relative inline-flex size-9 items-center justify-center rounded-lg transition-colors duration-200 ${
-          isActive
-            ? "bg-state-selected text-sidebar-foreground"
-            : "text-sidebar-foreground hover:bg-state-hover group-hover:bg-state-hover"
-        }`}
+      <RailItemContent
+        caption={caption}
+        isActive={isActive}
+        fullWidth={id === "computers"}
       >
         {iconMark ? (
           <ConnectorIcon icon={iconMark} size={16} />
         ) : (
           <Icon size={19} className="shrink-0 opacity-70" />
         )}
-      </span>
-      <span
-        className={cn(
-          "max-w-full truncate text-[10px] font-medium leading-[14px]",
-          id !== "computers" && "px-0.5",
-          isActive
-            ? "text-nav-copy"
-            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]",
-        )}
-      >
-        {caption}
-      </span>
+      </RailItemContent>
     </Link>
   );
 }
@@ -419,6 +492,7 @@ function LabeledNavRailFrame({
         <LabeledFooterRailLinks />
       </nav>
       <div className="flex w-full shrink-0 flex-col items-center gap-2 px-1.5 pt-1">
+        <MacUpdateReminder />
         {accountMenu}
       </div>
     </aside>
