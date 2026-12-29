@@ -308,10 +308,10 @@ test("separate links leave chat once, while navigation and sign-in stay in the a
   assert.deepEqual(opened, links);
 });
 
-test("window expansion requires no native fullscreen permission", async () => {
+test("only the chat main frame can enter fullscreen", async () => {
   const { chat } = navigation();
   for (const [sender, site, isMainFrame, allowed] of [
-    [chat, origin, true, false],
+    [chat, origin, true, true],
     [chat, origin, false, false],
     [chat, "https://clerk.okou.ai", true, false],
     [{}, origin, true, false],
