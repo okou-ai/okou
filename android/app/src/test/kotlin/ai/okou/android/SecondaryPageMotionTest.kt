@@ -222,6 +222,28 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun settingsCoversTheLastVisiblePanesWhenSearchOpensInTheSameFrame() {
+        openHubSummary()
+        openSource()
+        desc("Back to artifact preview").assertIsDisplayed()
+
+        // Search clears the artifact source before Settings covers the workspace.
+        duringExit(
+            trigger = { clickBeforeNextFrame(tag("workspace_search_entry"), desc("Settings")) },
+        ) {
+            unmergedTag("chat_list").assertExists()
+            desc("Back to artifact preview", useUnmergedTree = true).assertExists()
+            unmergedTag("chat_search").assertDoesNotExist()
+        }
+
+        text("Settings").assertIsDisplayed()
+        clickBack()
+        tag("chat_search_query").assertIsDisplayed()
+        tag("conversation").assertIsDisplayed()
+        desc("Back to artifact preview").assertDoesNotExist()
+    }
+
+    @Test
     fun shareOnEnteringWideChatDoesNotMirrorIntoExitingChat() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
         val peerReply = replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT)
