@@ -1,7 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import java.util.concurrent.*
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -42,36 +42,26 @@ class ArtifactRateLimitTest {
     fun communicationResyncStillRechecksCreatedChats() =
         checkRead(communications, ArtifactCatalogChange(list = true), sibling = children)
 
-    private class HeldResponse {
-        val started = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-
-        fun hold() {
-            started.complete(Unit)
-            check(release.await(8, TimeUnit.SECONDS))
-        }
-    }
-
     @Test
     fun previewChangeBatchedWithResyncStillRevalidatesAccessAfterRateLimiting() {
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
         withArtifactCatalogModel(catalogChanges = changes) { api, model, _ ->
             val preview = model.observePreview(id)
-            val last = HeldResponse()
+            val last = RequestBarrier(8)
             val attempts = AtomicInteger()
             api.onPath(previewPath) {
                 val attempt = attempts.incrementAndGet()
                 if (attempt == 3) last.hold()
                 if (attempt > 3) MockResponse().setResponseCode(403) else rateLimited()
             }
-            releaseLatches(last.release) {
+            last.run {
                 model.setActive(true, showCatalog = false)
                 model.select(id, sourceChatId = TEST_CHAT_PERSONAL)
-                last.started.await()
+                last.await()
                 changes.emit(artifactChange.copy(resync = true))
                 changes.emit(resync)
                 runCurrent()
-                last.release.countDown()
+                last.release()
                 val settled = checkNotNull(preview.first { it?.problem != null })
                 assertEquals(ArtifactProblem.Denied, settled.problem)
                 assertAllNull(settled.content, settled.access, settled.info)
@@ -99,25 +89,21 @@ class ArtifactRateLimitTest {
                 else ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
             val catalog = model.observeCatalog(query)
             val preview = model.observePreview(id)
-            api.onPath(catalogPath) { singleArtifactCatalogJson(id).toJsonResponse() }
+            // Favorite status and the other related-chat source also check authorization.
+            // Keep their responses out of the window used to detect the target's retry.
+            val otherReads = RequestBarrier(8)
+            if (path == catalogPath) {
+                api.onPath(catalogPath) { singleArtifactCatalogJson(id).toJsonResponse() }
+                api.onPath("/api/artifact-favorites/status") {
+                    otherReads.hold()
+                    """{"favorites":{}}""".toJsonResponse()
+                }
+            }
             api.onPath(previewPath) { websiteDetail(id, "Launch", "fixture", TEST_CHAT_PERSONAL) }
             api.onPath("/api/host/sites/fixture/preview") {
                 sitePreviewResponse("https://pv-ok.okou.app/")
             }
             if (path == workflowPath) model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("task"))
-            model.setActive(true, query, showCatalog = path != previewPath)
-            if (path == previewPath) {
-                model.select(id, sourceChatId = TEST_CHAT_PERSONAL)
-                preview.first { it?.content is ArtifactContent.HostedWeb }
-            } else {
-                catalog.first {
-                    it.page != null &&
-                        !it.relatedChats.checking &&
-                        !it.workflows.checking &&
-                        (sibling == null || it.relatedChats.confirmed != null) &&
-                        (path != workflowPath || it.workflows.confirmed != null)
-                }
-            }
             val feedback =
                 when (path) {
                     previewPath ->
@@ -134,13 +120,12 @@ class ArtifactRateLimitTest {
             suspend fun round(duringBackoff: Boolean = false, deny: Boolean = false) {
                 val start = currentTime
                 val times = CopyOnWriteArrayList<Long>()
-                val held = HeldResponse()
-                val releaseSibling = CountDownLatch(1)
+                val held = RequestBarrier(8)
                 val siblingCalls = AtomicInteger()
                 if (sibling != null) {
                     api.onPath(sibling) {
                         siblingCalls.incrementAndGet()
-                        if (duringBackoff) check(releaseSibling.await(8, TimeUnit.SECONDS))
+                        if (duringBackoff) otherReads.hold()
                         """{"items":[]}""".toJsonResponse()
                     }
                 }
@@ -150,22 +135,22 @@ class ArtifactRateLimitTest {
                     if (deny && times.size == 3) MockResponse().setResponseCode(403)
                     else rateLimited()
                 }
-                releaseLatches(held.release, releaseSibling) {
+                held.run {
                     changes.emit(trigger)
-                    held.started.await()
+                    held.await()
                     runCurrent()
                     if (duringBackoff) {
-                        // Hold the sibling so only this response can reach the retry check.
+                        // Only the target can now reach the pre-delay access check.
                         awaitingRetry = true
-                        held.release.countDown()
+                        held.release()
                         retryScheduled.await()
                         awaitingRetry = false
                         advanceTimeBy(1_000L)
                     }
                     changes.emit(resync)
                     runCurrent()
-                    held.release.countDown()
-                    releaseSibling.countDown()
+                    held.release()
+                    if (duringBackoff) otherReads.release()
                     if (path == previewPath) preview.first { it?.problem != null }
                     else
                         catalog.first {
@@ -179,18 +164,34 @@ class ArtifactRateLimitTest {
                 }
             }
 
-            round()
-            assertEquals(listOf(18_000L), failures)
-            when (path) {
-                previewPath -> assertTrue(preview.value?.content is ArtifactContent.HostedWeb)
-                catalogPath -> assertEquals(id, catalog.value.page?.items?.single()?.id)
-                workflowPath -> assertNotNull(catalog.value.workflows.confirmed)
-                else -> assertNotNull(catalog.value.relatedChats.confirmed)
-            }
+            otherReads.run {
+                model.setActive(true, query, showCatalog = path != previewPath)
+                if (path == previewPath) {
+                    model.select(id, sourceChatId = TEST_CHAT_PERSONAL)
+                    preview.first { it?.content is ArtifactContent.HostedWeb }
+                } else {
+                    catalog.first {
+                        it.page != null &&
+                            !it.relatedChats.checking &&
+                            !it.workflows.checking &&
+                            (sibling == null || it.relatedChats.confirmed != null) &&
+                            (path != workflowPath || it.workflows.confirmed != null)
+                    }
+                }
 
-            advanceTimeBy(1_000L)
-            round(duringBackoff = true)
-            assertEquals(listOf(18_000L, 37_000L), failures)
+                round()
+                assertEquals(listOf(18_000L), failures)
+                when (path) {
+                    previewPath -> assertTrue(preview.value?.content is ArtifactContent.HostedWeb)
+                    catalogPath -> assertEquals(id, catalog.value.page?.items?.single()?.id)
+                    workflowPath -> assertNotNull(catalog.value.workflows.confirmed)
+                    else -> assertNotNull(catalog.value.relatedChats.confirmed)
+                }
+
+                advanceTimeBy(1_000L)
+                round(duringBackoff = true)
+                assertEquals(listOf(18_000L, 37_000L), failures)
+            }
 
             round(deny = true)
             assertEquals(listOf(18_000L, 37_000L), failures)
