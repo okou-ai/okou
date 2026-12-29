@@ -65,9 +65,6 @@ export async function createWebPushProvider(context: TestContext) {
 
   const api = createUserConfigBddApi(context);
   async function subscribe(actor: ApiTestUser) {
-    // Creating a new chat actor disables VAPID. All browsers use the same sender.
-    mockOptionalEnv("VAPID_PUBLIC_KEY", vapid.publicKey);
-    mockOptionalEnv("VAPID_PRIVATE_KEY", vapid.privateKey);
     const receiver = createECDH("prime256v1");
     const auth = randomBytes(16);
     const endpoint = `https://push.example.test/send/${randomUUID()}`;
@@ -76,11 +73,14 @@ export async function createWebPushProvider(context: TestContext) {
       auth: auth.toString("base64url"),
     };
     async function register(user: ApiTestUser) {
+      // Creating a new chat actor disables VAPID. Keep the same sender on account switches.
+      mockOptionalEnv("VAPID_PUBLIC_KEY", vapid.publicKey);
+      mockOptionalEnv("VAPID_PRIVATE_KEY", vapid.privateKey);
       await api.requestRegisterPush(user, { endpoint, keys }, [201]);
     }
     await register(actor);
     const deliveries: { headers: Headers; body: Buffer }[] = [];
-    let beforeResponse: (() => Promise<void>) | undefined;
+    let beforeResponse: (() => Promise<number>) | undefined;
     server.use(
       http.post(endpoint, async ({ request }) => {
         deliveries.push({
@@ -89,8 +89,7 @@ export async function createWebPushProvider(context: TestContext) {
         });
         const wait = beforeResponse;
         beforeResponse = undefined;
-        await wait?.();
-        return new HttpResponse(null, { status: 201 });
+        return new HttpResponse(null, { status: wait ? await wait() : 201 });
       }),
     );
     function readPushUrls() {
@@ -100,12 +99,13 @@ export async function createWebPushProvider(context: TestContext) {
         return decryptPush(body, receiver, auth).url;
       });
     }
-    function pauseNextResponse() {
+    function pauseNextResponse(status = 201) {
       const received = createDeferredPromise<void>(context.signal);
       const release = createDeferredPromise<void>(context.signal);
-      beforeResponse = () => {
+      beforeResponse = async () => {
         received.resolve();
-        return release.promise;
+        await release.promise;
+        return status;
       };
       return { received: received.promise, reply: release.resolve };
     }

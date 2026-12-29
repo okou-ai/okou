@@ -848,8 +848,8 @@ async function setupWebPushBrowsers() {
   const second = await web.subscribe(member.actor);
   const host = workerHost();
   const trace = captureCompletionPushes();
-  async function complete(prompt: string) {
-    const run = await member.launchChatRun({ prompt });
+  async function complete(prompt: string, sender = member) {
+    const run = await sender.launchChatRun({ prompt });
     const response = await host.request("/api/webhooks/run/complete", {
       method: "POST",
       headers: {
@@ -909,6 +909,38 @@ test("completion checks current Web membership and browser ownership after an ac
   await deliver();
   expect(retained.readPushUrls()).toStrictEqual([url]);
   expect(transferred.readPushUrls()).toStrictEqual([]);
+});
+
+test("a late Web Push 410 preserves a browser that switched accounts during delivery", async () => {
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const original = await complete("Notify both browsers");
+  const gone = first.pauseNextResponse(410);
+  const delivery = deliver();
+  await gone.received;
+  const next = await createRunCompletionFixture(context).setupNativeRunMember();
+  await first.register(next.actor);
+  gone.reply();
+  await delivery;
+
+  const current = await complete("Notify the new account", next);
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([original, current]);
+  expect(second.readPushUrls()).toStrictEqual([original]);
+});
+
+test("a Web Push 404 retires only the missing browser for later completions", async () => {
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const original = await complete("Notify both browsers");
+  const missing = first.pauseNextResponse(404);
+  const delivery = deliver();
+  await missing.received;
+  missing.reply();
+  await delivery;
+
+  const current = await complete("Notify the remaining browser");
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([original]);
+  expect(second.readPushUrls()).toStrictEqual([original, current]);
 });
 
 test("the tail waits for the other browser when one Web push is aborted", async () => {

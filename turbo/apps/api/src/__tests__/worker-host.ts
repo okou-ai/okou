@@ -11,7 +11,7 @@ import type {
 import type { HttpHandler } from "msw";
 import { ApnsTransport } from "../apns-worker";
 import type { SignedApnsNotification } from "../lib/apns-transport";
-import { env } from "../lib/env";
+import { env, mockEnv } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { server } from "../mocks/server";
 import worker from "../worker";
@@ -82,6 +82,9 @@ export function workerHost(options?: {
   readonly media?: RequestRuntime["storage"]["MEDIA"];
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
 }) {
+  // Local TCP connections outlive the invocation, unlike Hyperdrive sockets.
+  // Retire idle clients before pools from successive fetches and tails pile up.
+  mockEnv("DB_POOL_IDLE_TIMEOUT_MS", 250);
   const executionContext: ExecutionContext = {
     waitUntil() {
       throw new Error("Unexpected Worker lifetime extension");
