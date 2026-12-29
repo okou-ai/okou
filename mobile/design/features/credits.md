@@ -88,10 +88,10 @@ under category names and totals as in
 only for accessible threads. Open the chat outside Settings or explain if
 access ended.
 
-On dismissal, keep the source row in view and return keyboard focus to it if
-it is still available. Refresh the selected breakdown in place and keep
-confirmed figures through temporary failure. Close it and remove its actions
-if scope, access or selection is lost.
+Refresh the selected breakdown in place and keep confirmed figures through
+temporary failure. If a refresh moves the thread or member, reveal it when
+the panel closes. Close the panel and remove its actions if scope, access or
+selection is lost.
 
 ### Empty results
 

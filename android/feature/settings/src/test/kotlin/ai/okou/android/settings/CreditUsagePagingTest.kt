@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class CreditUsagePagingTest : SettingsLayoutFixture() {
@@ -52,7 +53,7 @@ internal class CreditUsagePagingTest : SettingsLayoutFixture() {
                 assertEquals(65, model.state.value.myData.value!!.rows.size)
             }
             list.performScrollToKey("thread:thread-27")
-            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 36f) }
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 36f)) }
             val anchor = text("Thread 27", useUnmergedTree = true)
             val before = anchor.getUnclippedBoundsInRoot().top
             compose.runOnIdle {
