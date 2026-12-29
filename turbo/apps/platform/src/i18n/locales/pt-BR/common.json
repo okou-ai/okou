@@ -4205,6 +4205,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Falha ao carregar",
+      "refreshToContinue": "Verifique sua conexão e atualize a página.",
       "requestFailed": "Falha na solicitação"
     },
     "sessionChanged": {

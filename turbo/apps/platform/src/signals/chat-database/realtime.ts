@@ -63,14 +63,26 @@ function chatThreadMessageSyncThroughSeqId(
     : undefined;
 }
 
+// History warming is detached from startup. Share its lazy read with the
+// recovery notice, including a later success delivered by realtime.
+export const historyIndicators$ = computed((get) => {
+  return get(canonicalProjectChatThreads$).length
+    ? get(chatThreadIndicators$)
+    : null;
+});
+
 const executeCatchUpChatEvent$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const threads = get(canonicalProjectChatThreads$);
-    if (!threads.length) {
+    const read = get(historyIndicators$);
+    if (!read) {
       return;
     }
-    const indicators = await get(chatThreadIndicators$);
+    const indicators = await read.finally(() => {
+      // The shared read can reject while the old document is going away.
+      signal.throwIfAborted();
+    });
     signal.throwIfAborted();
     const threadIds = [...threads]
       .sort((left, right) => {

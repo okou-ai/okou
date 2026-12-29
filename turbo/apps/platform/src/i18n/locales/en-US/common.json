@@ -4158,6 +4158,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Loading failed",
+      "refreshToContinue": "Check your connection, then refresh the page.",
       "requestFailed": "Request failed"
     },
     "sessionChanged": {

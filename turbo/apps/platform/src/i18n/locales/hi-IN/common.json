@@ -4158,6 +4158,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "लोड नहीं हो सका",
+      "refreshToContinue": "अपना इंटरनेट कनेक्शन जाँचें और पेज रीफ़्रेश करें।",
       "requestFailed": "अनुरोध विफल रहा"
     },
     "sessionChanged": {

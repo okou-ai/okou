@@ -4158,6 +4158,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Laden fehlgeschlagen",
+      "refreshToContinue": "Prüfe deine Internetverbindung und aktualisiere die Seite.",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
     },
     "sessionChanged": {

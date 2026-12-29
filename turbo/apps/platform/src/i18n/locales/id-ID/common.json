@@ -4136,6 +4136,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Gagal memuat",
+      "refreshToContinue": "Periksa koneksi internet Anda, lalu muat ulang halaman.",
       "requestFailed": "Permintaan gagal"
     },
     "sessionChanged": {
