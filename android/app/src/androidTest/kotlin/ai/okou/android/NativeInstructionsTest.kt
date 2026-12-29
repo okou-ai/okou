@@ -5,15 +5,17 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.*
 import android.app.Instrumentation
+import android.graphics.Point
 import android.os.Build
 import android.view.*
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.*
 import android.view.inspector.WindowInspector
 import androidx.annotation.RequiresApi
-import androidx.core.view.children
+import androidx.core.view.*
 import androidx.lifecycle.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.UiObject2
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -47,7 +49,32 @@ class NativeInstructionsTest {
                 instrumentation.uiAutomation.windows.any {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
-            fun awaitIme(visible: Boolean) = device.assertEventually { imeVisible() == visible }
+            fun tapEditor(): UiObject2 {
+                val target = editor(enabled = true)
+                val bounds = target.visibleBounds
+                val tap = Point(bounds.centerX(), bounds.centerY())
+                target.click(tap)
+
+                // The sheet owns a separate window. Reacquire the field after the IME appears.
+                val focused = editText(enabled = true).focused(true)
+                var imeWindow = false
+                return checkNotNull(
+                    device.waitFor {
+                        imeWindow = imeVisible()
+                        if (imeWindow) findObject(focused) else null
+                    },
+                ) {
+                    val window =
+                        if (Build.VERSION.SDK_INT >= 29) instrumentation.instructionsWindowState()
+                        else ""
+                    "Expected IME and focused Instructions editor after tap=$tap in $bounds, " +
+                        "last IME window=$imeWindow$window"
+                }
+            }
+            fun dismissIme() {
+                device.pressBackKey()
+                device.assertEventually("IME window remained visible after Back") { !imeVisible() }
+            }
 
             device.openChatListSettings(app)
             text(R.string.settings)
@@ -62,25 +89,19 @@ class NativeInstructionsTest {
             }
             device.assertEventually { !model.uiState.value.busy }
 
-            editor().click()
-            awaitIme(true)
             val initialDraft = "Native **instructions** 👋"
-            editor().text = initialDraft
+            tapEditor().text = initialDraft
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
             assertTrue(editor().text.contains('\n'))
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
-            device.pressBackKey()
-            awaitIme(false)
+            dismissIme()
             reveal(SettingsR.string.instructions_title)
 
             scenario.recreate()
             assertTrue(editor(requireFocus = true).text.contains(initialDraft))
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
 
-            editor().click()
-            val focused = editor(requireFocus = true)
-            awaitIme(true)
-            val currentText = focused.text
+            val currentText = tapEditor().text
             // Use the focused Compose view's platform connection with the system keyboard open.
             val composition =
                 if (Build.VERSION.SDK_INT < 29) null
@@ -116,14 +137,23 @@ class NativeInstructionsTest {
                 editor(requireFocus = true, expectedText = "中文")
             }
             assertTrue(imeVisible())
-            device.pressBackKey()
-            awaitIme(false)
+            dismissIme()
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
             click(UiR.string.instructions_save)
             val expectedSaved = if (composition == null) currentText else "中文"
             device.assertEventually { fixture.saved.content == expectedSaved }
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
         }
+}
+
+@RequiresApi(29)
+private fun Instrumentation.instructionsWindowState(): String = onMain {
+    val root =
+        WindowInspector.getGlobalWindowViews().firstOrNull(View::hasWindowFocus)
+            ?: return@onMain ", no focused app window"
+    val editor = root.findFocus()?.onCheckIsTextEditor()
+    val ime = ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime())
+    ", focused view is editor=$editor, IME insets visible=$ime"
 }
 
 @RequiresApi(29)
