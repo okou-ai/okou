@@ -1,3 +1,4 @@
+import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
   type AgentAction,
@@ -37,12 +38,16 @@ type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 interface Dialog {
   readonly kind: "new" | "end";
 }
-type Action = Exclude<AgentAction, { type: "list" }>;
+type Action = Exclude<AgentAction, { type: "list" | "attachExact" }>;
 
 function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
   const session$ = computed((get) => {
+    const target = get(currentCatalogTarget$);
+    if (target !== undefined) {
+      return target?.name;
+    }
     return get(params$).get(key) ?? undefined;
   });
   const select$ = command(({ get, set }, name: string | undefined) => {
@@ -50,6 +55,7 @@ function createSelection(standalone: boolean) {
       return;
     }
     const params = new URLSearchParams(get(params$));
+    params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
       params.set(key, name);
     } else {
@@ -140,6 +146,11 @@ export function createAgentPanel(
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
     const { sessions } = get(catalog$);
+    const target = get(currentCatalogTarget$);
+    if (target === null) {
+      set(phase$, "unavailable");
+      return;
+    }
     const requested = get(session$);
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
@@ -151,7 +162,17 @@ export function createAgentPanel(
     }
     set(phase$, "pending");
     set(select$, session.name);
-    set(input.send$, { type: "attach", name: session.name });
+    set(
+      input.send$,
+      target
+        ? {
+            type: "attachExact",
+            name: target.name,
+            instanceId: target.instanceId,
+            permit: target.permit,
+          }
+        : { type: "attach", name: session.name },
+    );
   });
 
   const action$ = command(({ get, set }, action: Action) => {
@@ -172,7 +193,9 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      set(select$, undefined);
+      if (get(currentCatalogTarget$) === undefined) {
+        set(select$, undefined);
+      }
       if (get(dialog.dialog$)?.kind === "end") {
         set(dialog.showDialog$, null);
       }
@@ -212,7 +235,10 @@ export function createAgentPanel(
         selectionChanged: boolean,
         signal: AbortSignal,
       ) => {
-        if (!get(connection.opened$)) {
+        if (
+          !get(connection.opened$) ||
+          (selectionChanged && get(currentCatalogTarget$) !== undefined)
+        ) {
           set(connection.open$, connectionId, signal);
           return;
         }

@@ -31,6 +31,7 @@ import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/comput
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
+  NODE_AGENT_CATALOG,
   NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_AGENT_PTY_CAPABILITY,
@@ -237,6 +238,15 @@ function sessionFeatures(
   };
 }
 
+function catalogFeatures(
+  capabilities: readonly string[],
+  agentGuard: SQL | undefined,
+  share: unknown,
+) {
+  return !share && !agentGuard && capabilities.includes(NODE_AGENT_CATALOG)
+    ? { supportsAgentCatalog: true }
+    : {};
+}
 function terminalFeatures(
   capabilities: readonly string[],
   agentGuard: SQL | undefined,
@@ -393,6 +403,7 @@ function directoryDevice(
         ...connection,
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, agentGuard, dialer),
+        ...catalogFeatures(row.capabilities, agentGuard, share),
         ...(dialer
           ? {
               supportsBrowser:

@@ -1,5 +1,7 @@
 //! One kantutani writer per local session. Each authorized stream gets its
 //! own subscription and input id, even when joining an existing writer.
+pub(crate) mod catalog;
+pub(crate) mod pairing;
 use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
     agent_tools,
@@ -56,6 +58,12 @@ enum Request {
         agent: Agent,
         name: String,
         cwd: String,
+    },
+    AttachExact {
+        name: String,
+        #[serde(rename = "instanceId")]
+        instance_id: Uuid,
+        permit: Uuid,
     },
     Attach {
         name: String,
@@ -330,12 +338,14 @@ impl Monitor {
 const SHARED_WRITER: Uuid = Uuid::nil();
 
 struct Writer {
+    instance: Option<Uuid>,
     session: Weak<Session>,
     task: JoinHandle<()>,
 }
 
 #[derive(Default)]
 pub(super) struct Agents {
+    readers: Mutex<BTreeMap<Uuid, Weak<pairing::Browser>>>,
     writers: Mutex<BTreeMap<String, Writer>>,
     monitor: std::sync::Mutex<Weak<Monitor>>,
 }
@@ -353,26 +363,55 @@ impl Agents {
         Ok(monitor)
     }
 
-    async fn attach(&self, tools: &Tools, name: &str) -> io::Result<Arc<Session>> {
+    async fn attach(
+        &self,
+        tools: &Tools,
+        name: &str,
+        expected: Option<Uuid>,
+    ) -> io::Result<Arc<Session>> {
         let mut writers = self.writers.lock().await;
         writers.retain(|_, w| !w.task.is_finished());
         if let Some(writer) = writers.get_mut(name) {
             if let Some(session) = writer.session.upgrade()
                 && !session.stop.is_cancelled()
             {
+                if expected.is_some() && writer.instance != expected {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
                 return Ok(session);
             }
             // A concurrent last detach may still be releasing input.lock.
             (&mut writer.task).await?;
         }
-        let mut cmd = tools.command("attach");
-        cmd.arg("--").arg(name);
+        // Exact attach uses the same exclusive input lease as kantutani.
+        // Resolve the verified instance under the lease and attach to its
+        // concrete Core address. Never re-resolve a mutable name at spawn.
+        let (cmd, lease) = if let Some(instance) = expected {
+            use std::os::unix::fs::OpenOptionsExt;
+            let file = std::fs::File::options()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(tools.store(name)?.join("input.lock"))?;
+            file.try_lock().map_err(io::Error::other)?;
+            let address = tools.address(name, instance).await?;
+            let mut cmd = tools.helper("herdr-core");
+            cmd.args(["attach", &address, "--history", "0"]);
+            (cmd, Some(file))
+        } else {
+            let mut cmd = tools.command("attach");
+            cmd.arg("--").arg(name);
+            (cmd, None)
+        };
         let (session, task) =
-            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, || {})?;
+            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, move || {
+                drop(lease)
+            })?;
         let session = Arc::new(session);
         writers.insert(
             name.to_owned(),
             Writer {
+                instance: expected,
                 session: Arc::downgrade(&session),
                 task,
             },
@@ -434,6 +473,7 @@ async fn change_session(
     directories: &crate::directories::DirectoryBrowser,
     agents: &Agents,
     request: Request,
+    authorized: &mut Option<Arc<pairing::Browser>>,
 ) -> io::Result<Option<(String, Arc<Session>)>> {
     let (name, action) = match request {
         Request::Start { name, agent, cwd } => {
@@ -453,6 +493,25 @@ async fn change_session(
             cmd.args(["--interactive", "--"]);
             (name, Some(cmd))
         }
+        Request::AttachExact {
+            name,
+            instance_id,
+            permit,
+        } => {
+            let peer = agents
+                .readers
+                .lock()
+                .await
+                .get(&permit)
+                .and_then(Weak::upgrade)
+                .ok_or(io::ErrorKind::PermissionDenied)?;
+            if !peer.active(peer.host) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let session = agents.attach(tools, &name, Some(instance_id)).await?;
+            *authorized = Some(peer);
+            return Ok(Some((name, session)));
+        }
         Request::Attach { name } => (name, None),
         Request::Stop { name } => {
             agents.stop(tools, &name).await?;
@@ -464,7 +523,7 @@ async fn change_session(
         cmd.arg(&name);
         run(cmd).await?;
     }
-    let session = agents.attach(tools, &name).await?;
+    let session = agents.attach(tools, &name, None).await?;
     Ok(Some((name, session)))
 }
 
@@ -491,6 +550,9 @@ async fn serve_tools(
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
+    let mut authorized: Option<Arc<pairing::Browser>> = None;
+    let mut review = tokio::time::interval(Duration::from_secs(5));
+    review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let monitor = agents.subscribe(&tools)?;
     let mut changes = monitor
         .changes
@@ -506,6 +568,11 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
+                _ = review.tick(), if authorized.is_some() => {
+                    if authorized.as_ref().is_some_and(|peer|!peer.active(peer.host)){
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                }
                 changed = changes.recv(), if watching => {
                     match changed {
                         Ok(change) => catalog.apply(&change, &tools, &mut out).await?,
@@ -571,9 +638,9 @@ async fn serve_tools(
                 catalog.send(&mut out).await?;
             }
             other => {
-                let attach = matches!(other, Request::Attach { .. });
+                let attach = matches!(other, Request::Attach { .. } | Request::AttachExact { .. });
                 viewer = None;
-                match change_session(&tools, directories, agents, other).await {
+                match change_session(&tools, directories, agents, other, &mut authorized).await {
                     Ok(Some((name, session))) => {
                         viewer = Some(snapshot(&mut out, session, name).await?);
                     }
@@ -626,6 +693,47 @@ mod tests {
                 return text.into_owned();
             }
         }
+    }
+
+    #[tokio::test]
+    async fn exact_attach_does_not_follow_a_reused_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let root = dir.join("sessions");
+        fs::create_dir_all(root.join("fix-login")).unwrap();
+        let tools = Tools {
+            dir: dir.to_owned(),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: Some([("KANTUTANI_HOME".to_owned(), root.display().to_string())].into()),
+            }),
+        };
+        executable(
+            &dir.join("kantutani"),
+            r#"#!/bin/sh
+test "$1" = list || exit 1
+echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","address":"t7"}]'
+"#,
+        );
+        let old = Uuid::new_v4();
+        let current = Uuid::new_v4();
+        let record = root.join("fix-login/session.json");
+        fs::write(
+            &record,
+            json!({"instance":current,"address":"t7"}).to_string(),
+        )
+        .unwrap();
+        let agents = Agents::default();
+        assert!(matches!(agents.attach(&tools,"fix-login",Some(old)).await,
+            Err(error) if error.kind()==io::ErrorKind::NotFound));
+        assert_eq!(tools.address("fix-login", current).await.unwrap(), "t7");
+        // A replacement between the list and the record read must fail closed.
+        fs::write(
+            &record,
+            json!({"instance":current,"address":"t8"}).to_string(),
+        )
+        .unwrap();
+        assert!(tools.address("fix-login", current).await.is_err());
     }
 
     #[tokio::test]

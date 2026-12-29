@@ -345,9 +345,10 @@ export const computerUseSessionHostsContract = c.router({
     path: "/api/computer-use/hosts/:hostId/v3-access",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: sessionHostGenerationSchema.extend({ catalog: boolean().optional() }),
     responses: {
       200: object({
+        catalog: object({ url: string(), key: string() }).optional(),
         control: number().int(),
         network: number().int(),
         generation: number().int().positive(),

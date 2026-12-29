@@ -1,3 +1,5 @@
+import { searchParams$ } from "../route.ts";
+import { setupAgentCatalog$ } from "../agent-catalog.ts";
 import { thisMac$ } from "../desktop-computer.ts";
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
@@ -22,7 +24,23 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
       set(standaloneTerminal.open$, terminal, signal);
     }
   } else if (agent) {
-    set(standaloneAgent.reconnect$, agent, signal);
+    const ref = get(searchParams$).get("agentRef");
+    if (ref) {
+      let started = false;
+      set(setupAgentCatalog$, signal, {
+        host: agent,
+        ref,
+        open() {
+          if (started || signal.aborted) {
+            return;
+          }
+          started = true;
+          set(standaloneAgent.reconnect$, agent, signal);
+        },
+      });
+    } else {
+      set(standaloneAgent.reconnect$, agent, signal);
+    }
   }
 });
 

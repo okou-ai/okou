@@ -3,6 +3,7 @@ import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
+  NODE_AGENT_CATALOG,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   REMOTE_SHARE_CAPABILITY,
@@ -36,7 +37,9 @@ import {
   bodyResultOf,
   pathParamsOf,
 } from "../context/request";
-import { authorization$, setResHeader$ } from "../context/hono";
+import { currentRequestRuntime } from "../../lib/request-runtime";
+import { catalogAdmission } from "../../lib/agent-catalog-relay";
+import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   createComputerUseHostRealtimeToken$,
@@ -560,12 +563,13 @@ const stateHandlers = generationHandlers(
 const v3Access$ = hostBodyHandler(
   pathParamsOf(contract.v3Access),
   bodyResultOf(contract.v3Access),
-  async ({ set }, { auth, params, body }, signal) => {
+  async ({ get, set }, { auth, params, body }, signal) => {
     const host = await set(
       resolveComputerUseHost$,
       { ...auth.identity, ...params, ...body },
       signal,
     );
+    const catalog = currentRequestRuntime()?.storage.AGENT_CATALOG;
     if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
       return invalidConnection;
     }
@@ -573,6 +577,22 @@ const v3Access$ = hostBodyHandler(
     return {
       status: 200 as const,
       body: {
+        ...(body.catalog &&
+        catalog &&
+        host.supportedCapabilities.includes(NODE_AGENT_CATALOG)
+          ? {
+              catalog: await catalogAdmission(
+                catalog,
+                auth.identity,
+                get(request$).url,
+                {
+                  role: "host",
+                  id: host.id,
+                  generation: host.connectionGeneration,
+                },
+              ),
+            }
+          : {}),
         control: host.controlRevocation,
         network: host.networkRevocation,
         generation: host.connectionGeneration,

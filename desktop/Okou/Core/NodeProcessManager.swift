@@ -333,7 +333,7 @@ public actor NodeProcessManager {
   public func supportedCapabilities() -> [String] {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
-    if hasAgentTools { capabilities.append("node.agent.v1") }
+    if hasAgentTools { capabilities.append(contentsOf: ["node.agent.v1", "node.agent.catalog.v1"]) }
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {

@@ -128,9 +128,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
           connections: device.connections.map((connection) => {
             return {
               ...connection,
-              supportsAgent:
-                connection.supportsAgent === true &&
-                isFeatureEnabled(FeatureSwitchKey.LocalCodingAgents, features),
+              supportsAgent: connection.supportsAgent === true,
               supportsBrowser:
                 connection.supportsBrowser === true &&
                 isFeatureEnabled(
@@ -285,7 +283,7 @@ const access$ = command(
     const chrome = scope === "svc:chrome" || scope === "svc:chrome-profiles";
     const localAgent = scope === "svc:agent-sessions";
     const terminal = localAgent || scope === "svc:agent-pty";
-    if (chrome || localAgent) {
+    if (chrome) {
       const features = await set(
         loadUserFeatureSwitchContext$,
         orgId,
@@ -293,14 +291,7 @@ const access$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (
-        !isFeatureEnabled(
-          chrome
-            ? FeatureSwitchKey.OkouChromeExtension
-            : FeatureSwitchKey.LocalCodingAgents,
-          features,
-        )
-      ) {
+      if (!isFeatureEnabled(FeatureSwitchKey.OkouChromeExtension, features)) {
         return { error: denied };
       }
     }

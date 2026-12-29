@@ -1201,9 +1201,54 @@ login shell. Sessions survive transport loss, not process restart, unbinding
 or full local revocation. There is no SSH configuration, transcript store,
 input history replay or chat metadata in the terminal protocol.
 
+#### Read-only Agent directory
+
+The home page can subscribe to a personal computer that advertises
+`node.agent.catalog.v1`, `node.agent.v1` and `node.terminal.v1`.
+`LocalCodingAgents` controls only rendering above the home composer. It
+does not control capabilities, discovery, subscription, stream admission,
+the Agent tab, standalone windows or MCP.
+
+Pair a trusted browser by running the displayed
+`okou-node agent-pair <connection-id> <browser-public-key>` on the computer
+and copying its public key back to that browser. Check the computer before
+doing this. A server ticket alone cannot enroll a new key. The same command
+with `--revoke` withdraws the local approval. Forgetting a computer in the
+browser removes its local key and cached snapshot. This does not revoke any
+other browser or change the user's independent remote-control permission.
+
+A connected host requests a catalog admission through its authenticated
+`v3-access` route with `catalog: true`. A visible home page batches the
+paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
+One WebSocket per side connects to the account's in-memory relay using a
+short-lived, single-use subprotocol ticket. Admissions expire after five
+minutes. Routing checks both the owner and the host generation. Only the
+endpoints keep session state. The service can observe device membership,
+presence, traffic sizes and timing. The channel has no offline delivery.
+
+Browser and host authenticate messages using RFC 9180 Auth mode with
+DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM. Each subscription has
+a fresh challenge. Responses bind that challenge, the host endpoint, a
+temporary viewer permit, epoch, revision and chunk sequence. Start with a
+snapshot, apply consecutive status changes and request a new snapshot on
+a gap. Live rows include the immutable instance, tool, name, last folder
+component and status. The directory omits terminal bytes, prompts, full
+paths, native resume IDs and ended sessions. A browser may display its
+locally sealed previous snapshot during sync, without enabling interaction.
+
+Opening a row still requires a fresh Control connection and a signed
+`agent` grant. The browser pins the endpoint from the authenticated directory.
+The request `attachExact` carries `name`, `instanceId` and `permit`. The host
+checks current browser approval and the instance under the native input
+lock. It refuses stale selections without falling back to a name. The
+standalone browser window obtains its own permit and resolves the opaque
+selection locally. This protects the directory and its handoff. It assumes
+trusted browser code and devices and does not alter other remote services
+or local agents' own model-provider traffic.
+
 #### Local Agent sessions
 
-A browser with `localCodingAgents` enabled can request a signed `agent`
+A browser can request a signed `agent`
 operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
 The same Control session, exec access, and terminal reverification apply.
 The transport still opens `terminal`. The host selects the Agent protocol

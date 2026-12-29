@@ -26,6 +26,7 @@ const named = object({ name: string() });
 export type AgentCatalog = Infer<typeof catalog>;
 export type AgentAction =
   | { type: "list" }
+  | { type: "attachExact"; name: string; instanceId: string; permit: string }
   | {
       type: "start";
       agent: Infer<typeof localAgent>;

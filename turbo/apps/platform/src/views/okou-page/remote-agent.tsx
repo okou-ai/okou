@@ -59,7 +59,7 @@ const providers = Object.freeze({
 });
 type Session = AgentCatalog["sessions"][number];
 
-function AgentIcon({ agent }: { readonly agent: Session["agent"] }) {
+export function AgentIcon({ agent }: { readonly agent: Session["agent"] }) {
   const type =
     agent === "codex"
       ? "codex-oauth-token"
@@ -69,7 +69,11 @@ function AgentIcon({ agent }: { readonly agent: Session["agent"] }) {
   return <ProviderIcon type={type} size={16} />;
 }
 
-function Status({ session }: { readonly session: Session }) {
+export function Status({
+  session,
+}: {
+  readonly session: Pick<Session, "state">;
+}) {
   const { t } = useTranslation();
   const state = session.state;
   const label =

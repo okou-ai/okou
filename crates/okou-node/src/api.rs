@@ -471,9 +471,14 @@ impl ApiClient {
         &self,
         id: &str,
         generation: i64,
+        catalog: bool,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!("{}/api/computer-use/hosts/{id}/v3-access", self.base_url);
-        let body = serde_json::json!({"connectionGeneration":generation});
+        let body = if catalog {
+            serde_json::json!({"connectionGeneration":generation, "catalog":true})
+        } else {
+            serde_json::json!({"connectionGeneration":generation})
+        };
         self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
     }

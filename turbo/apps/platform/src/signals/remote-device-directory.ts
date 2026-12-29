@@ -55,7 +55,6 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
 export function terminalDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
   connectionId: string,
-  agentsEnabled = false,
 ) {
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
@@ -66,7 +65,7 @@ export function terminalDevice(
     return c.id === connectionId;
   });
   const terminal = !!connection?.supportsTerminal;
-  const agent = terminal && !!connection?.supportsAgent && agentsEnabled;
+  const agent = terminal && !!connection?.supportsAgent;
   return { device, connection, terminal, agent };
 }
 

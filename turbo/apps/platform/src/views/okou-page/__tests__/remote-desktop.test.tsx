@@ -1,3 +1,9 @@
+import {
+  CipherSuite,
+  DhkemP256HkdfSha256,
+  HkdfSha256,
+  Aes256Gcm,
+} from "@hpke/core";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
@@ -174,7 +180,9 @@ async function replyToAgent(
   if (request.type === "list") {
     await publish(agentCatalog("idle"));
   } else if (
-    (request.type === "attach" || request.type === "start") &&
+    (request.type === "attach" ||
+      request.type === "attachExact" ||
+      request.type === "start") &&
     "name" in request
   ) {
     await publish({
@@ -1563,6 +1571,7 @@ function mockDevice(connectionId: string, shared = false, agent = false) {
               supportsRemoteDesktop: true,
               supportsTerminal: true,
               supportsAgent: agent,
+              supportsAgentCatalog: agent,
               displayName: "Build Mac",
               lastSeenAt: null,
             },
@@ -1833,26 +1842,199 @@ test.each(["project", "chat", "Mac chat"])(
   },
 );
 
-test.each([true, false])(
-  "Agent deep links stay on the dashboard without both gates (capable: %s)",
-  async (capable) => {
-    const connectionId = crypto.randomUUID();
-    mockDevice(connectionId, false, capable);
-    const requests: unknown[] = [];
-    arrangeDesktop({ ids: [], requests, agent: true });
-    await setupPage({
-      context,
-      path: `/computers?scope=remote-control&pnl_type=agent&pnl_connectionId=${connectionId}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
+function catalogPeer(connectionId: string) {
+  const hpke = new CipherSuite({
+    kem: new DhkemP256HkdfSha256(),
+    kdf: new HkdfSha256(),
+    aead: new Aes256Gcm(),
+  });
+  const key = crypto.randomUUID();
+  const prefix = "okou-agent-catalog/v1/" + connectionId + "/";
+  const wire = new EventTarget();
+  const sent = vi.fn<(message: string) => void>();
+  const ready = vi.fn<() => void>();
+  class Socket extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    send = sent;
+    constructor(_url: string, protocol: string) {
+      super();
+      if (protocol === key) {
+        wire.addEventListener("message", (event) => {
+          this.dispatchEvent(
+            new MessageEvent("message", { data: (event as MessageEvent).data }),
+          );
+        });
+        ready();
+      }
+    }
+    close() {
+      this.dispatchEvent(new CloseEvent("close"));
+    }
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  context.mocks.api(remoteDevicesContract.agentCatalog, ({ respond }) => {
+    return respond(200, {
+      url:
+        "wss://" +
+        location.host +
+        "/api/remote-devices/agent-catalog/live/" +
+        "f".repeat(64),
+      key,
+      connections: [connectionId],
     });
-    await expect(findFastControl("tab", "Dashboard")).resolves.toHaveAttribute(
-      "aria-selected",
-      "true",
+  });
+  const computer = hpke.kem.generateKeyPair();
+  const receive = (message: unknown) => {
+    wire.dispatchEvent(
+      new MessageEvent("message", { data: JSON.stringify(message) }),
     );
-    expect(queryFastControl("tab", "Agent")).toBeNull();
-    expect(requests).toStrictEqual([]);
-  },
-);
+  };
+  return {
+    async publicKey() {
+      return Buffer.from(
+        await hpke.kem.serializePublicKey((await computer).publicKey),
+      ).toString("base64url");
+    },
+    async subscribe() {
+      await waitFor(() => {
+        expect(ready).toHaveBeenCalledWith();
+      });
+      receive({ from: connectionId, online: true });
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledTimes(1);
+      });
+      const subscription = JSON.parse(sent.mock.calls[0]![0]) as {
+        box: string;
+      };
+      const box = Uint8Array.from(Buffer.from(subscription.box, "base64url"));
+      const browser = await hpke.kem.deserializePublicKey(box.slice(0, 65));
+      const raw = await hpke.open(
+        {
+          recipientKey: await computer,
+          senderPublicKey: browser,
+          enc: box.slice(65, 130),
+          info: new TextEncoder().encode(prefix + "subscribe"),
+        },
+        box.slice(130),
+      );
+      const { challenge } = JSON.parse(new TextDecoder().decode(raw)) as {
+        challenge: string;
+      };
+      const epoch = crypto.randomUUID();
+      const permit = crypto.randomUUID();
+      return {
+        permit,
+        async update(revision: number, change: unknown) {
+          const data = Buffer.from(JSON.stringify(change)).toString(
+            "base64url",
+          );
+          const frame = {
+            index: 0,
+            total: 1,
+            epoch,
+            challenge,
+            permit,
+            revision,
+            endpoint: "f".repeat(64),
+            data,
+          };
+          const { enc, ct } = await hpke.seal(
+            {
+              recipientPublicKey: browser,
+              senderKey: await computer,
+              info: new TextEncoder().encode(prefix + "update"),
+            },
+            new TextEncoder().encode(JSON.stringify(frame)),
+          );
+          receive({
+            from: connectionId,
+            box: Buffer.concat([
+              new Uint8Array(enc),
+              new Uint8Array(ct),
+            ]).toString("base64url"),
+          });
+        },
+      };
+    },
+  };
+}
+test("home pairs, updates status and opens only the selected Agent instance", async () => {
+  const connectionId = crypto.randomUUID();
+  const peer = catalogPeer(connectionId);
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("button", "Pair browser"));
+  const dialog = await screen.findByRole("dialog", {
+    name: /Pair browser.*Build Mac/,
+  });
+  expect(dialog).toHaveTextContent("okou-node agent-pair " + connectionId);
+  await fill(
+    within(dialog).getByRole("textbox", { name: "Computer public key" }),
+    await peer.publicKey(),
+  );
+  click(await findFastControl("button", "Pair browser", dialog));
+  const viewer = await peer.subscribe();
+  const instanceId = crypto.randomUUID();
+  const sessions = [
+    {
+      instanceId: crypto.randomUUID(),
+      agent: "codex",
+      folderLabel: "web",
+      name: "one",
+      state: "working",
+    },
+    {
+      instanceId,
+      agent: "claude",
+      folderLabel: "docs",
+      name: "two",
+      state: "blocked",
+    },
+  ];
+  await viewer.update(1, { kind: "snapshot", sessions });
+  await findFastControl("button", /two.*Needs input/);
+  await viewer.update(2, { kind: "status", instanceId, state: "working" });
+  const selected = await findFastControl("button", /two.*Working/);
+  expect(requests).toStrictEqual([]);
+  click(selected);
+  await findFastControl("tab", /Agent.*two/);
+  expect(requests).toContainEqual({
+    type: "attachExact",
+    name: "two",
+    instanceId,
+    permit: viewer.permit,
+  });
+  expect(
+    new URLSearchParams(location.search).has("pnl_agentSession"),
+  ).toBeFalsy();
+});
+
+test("Agent deep links stay on the dashboard without host capability", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, false);
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=agent&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
+  });
+  await expect(findFastControl("tab", "Dashboard")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(queryFastControl("tab", "Agent")).toBeNull();
+  expect(requests).toStrictEqual([]);
+});
 
 test("Mac opens the selected Agent in a native window and detaches the panel", async () => {
   const connectionId = crypto.randomUUID();
@@ -1868,7 +2050,7 @@ test("Mac opens the selected Agent in a native window and detaches the panel", a
   await setupPage({
     context,
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("tab", /Agent.*two/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
@@ -1900,7 +2082,7 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("link", /Build Mac/));
   const tab = await findFastControl("tab", "Agent");
@@ -2002,7 +2184,7 @@ test("a new session browses the current computer and uses the selected folder na
   await setupPage({
     context,
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_projectId=${local.id}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   const active = await findFastControl("tab", /Agent.*one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
@@ -2047,7 +2229,7 @@ test("the standalone session name follows the working folder until the user supp
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&localAgent=${connectionId}`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   click(await findFastControl("button", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
@@ -2082,7 +2264,7 @@ test("an expired Agent link does not attach the keyboard to a different live ses
   await setupPage({
     context,
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=missing`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await screen.findByText(/Couldn.t open this session/);
   expect(requests).toStrictEqual([{ type: "list" }]);
@@ -2129,7 +2311,7 @@ test("an unnamed Agent link disarms the old keyboard until the default session a
   await setupPage({
     context,
     path: path + "&pnl_agentSession=two",
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await findFastControl("tab", /Agent.*two/);
   const keyboard = screen.getByLabelText("Terminal input");
@@ -2165,7 +2347,7 @@ test("a session that becomes live can be opened from the Agent menu at the same 
   await setupPage({
     context,
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=branch`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   await screen.findByText(/Couldn.t open this session/);
   const publish = await stream.promise;
@@ -2272,7 +2454,7 @@ test.each([
     await setupPage({
       context,
       path: path(first),
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await attaching.promise;
     navigatePanel(path(next));
@@ -2314,7 +2496,7 @@ test.each(["catalog", "detach"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     await findFastControl("tab", /Agent.*two/);
     const publish = await stream.promise;
@@ -2345,7 +2527,7 @@ test("a shared agent detaches while its end confirmation is open", async () => {
   await setupPage({
     context,
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
-    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
   });
   const active = await findFastControl("tab", /Agent.*two/);
   const publish = await stream.promise;
@@ -2396,7 +2578,7 @@ test.each(["agent", "terminal"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const keyboard = await screen.findByLabelText("Terminal input");
     const surface = keyboard.parentElement!;
@@ -2435,7 +2617,7 @@ test.each(["agent", "terminal"])(
     await setupPage({
       context,
       path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&${selection}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const title = agent ? /Agent.*two/ : "Logs";
     await findFastControl("tab", title);
@@ -2508,7 +2690,7 @@ test.each(["terminal", "agent"])(
     await setupPage({
       context,
       path: `/connectors?scope=remote-control&${query}=${connectionId}&session=${ids[1]}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
     });
     const region = await screen.findByRole("region", {
       name: agent ? "Agent" : "Terminal",
@@ -2587,22 +2769,19 @@ test.each(["terminal", "agent"])(
   },
 );
 
-test.each([true, false])(
-  "the standalone Agent requires both agent gates (capable: %s)",
-  async (capable) => {
-    const connectionId = crypto.randomUUID();
-    mockDevice(connectionId, false, capable);
-    const requests: unknown[] = [];
-    arrangeDesktop({ ids: [], requests, agent: true });
-    await setupPage({
-      context,
-      path: `/computers?localAgent=${connectionId}`,
-      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
-    });
-    await screen.findByText("Access denied.");
-    expect(requests).toStrictEqual([]);
-  },
-);
+test("the standalone Agent requires host capability", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, false);
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/computers?localAgent=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: false },
+  });
+  await screen.findByText("Access denied.");
+  expect(requests).toStrictEqual([]);
+});
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
   const connectionId = crypto.randomUUID();
