@@ -1,4 +1,3 @@
-import { clipboardReadPermission } from "@okouai/ui";
 import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import {
@@ -64,9 +63,11 @@ function filename(name: string) {
 
 async function localContent(signal: AbortSignal) {
   // Focus must never prompt for permission or select a local file.
-  const permission = await clipboardReadPermission();
+  const permission = await navigator.permissions?.query({
+    name: "clipboard-read" as PermissionName,
+  });
   signal.throwIfAborted();
-  if (permission !== "granted" || !navigator.clipboard?.read) {
+  if (permission?.state !== "granted" || !navigator.clipboard?.read) {
     return;
   }
   const [item] = await navigator.clipboard.read();

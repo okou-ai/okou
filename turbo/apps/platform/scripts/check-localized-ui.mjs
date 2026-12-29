@@ -103,6 +103,10 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
+      "src/lib/desktop/clipboard.ts\u0000clipboard-read",
+      "Permissions API descriptor required by the browser",
+    ],
+    [
       "src/signals/okou-page/account-menu-subscriptions.ts\u0000ChatGPT",
       "subscription provider product name",
     ],
