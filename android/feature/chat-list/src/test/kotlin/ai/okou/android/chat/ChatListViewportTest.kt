@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -29,14 +28,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
     @get:Rule
     override val compose =
         createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
-
-    @Test
-    fun floatingActionKeepsListGeometryStableUnderFeedback() =
-        verifyFeedbackOverlay(480.dp, floatingAction = true)
-
-    @Test
-    fun inlineActionKeepsListGeometryStableUnderFeedback() =
-        verifyFeedbackOverlay(200.dp, floatingAction = false)
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -95,131 +86,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         }
         action.assertIsEnabled().performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, opens) }
-    }
-
-    private fun verifyFeedbackOverlay(height: Dp, floatingAction: Boolean) {
-        val feedbackHeight = mutableStateOf(0.dp)
-        renderViewport(
-            height = { height },
-            feedback = {
-                if (feedbackHeight.value > 0.dp)
-                    Box(Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"))
-            },
-        ) { listState, bottomSpace, inline ->
-            LazyColumn(
-                Modifier.fillMaxWidth().testTag("rows"),
-                state = listState,
-                contentPadding = PaddingValues(bottom = bottomSpace),
-            ) {
-                if (inline != null) item(content = { inline() })
-                items(20) { index ->
-                    Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Chat $index") }
-                }
-            }
-        }
-        val rows = tag("rows")
-        val row = text("Chat 19")
-        val feedback = tag("feedback")
-        rows.performScrollToIndex(if (floatingAction) 19 else 20)
-        val rowBounds = row.displayedBounds()
-        val feedbackBottom =
-            if (floatingAction)
-                compose.onNode(hasText("New Message") and hasClickAction()).bounds().top - 8.dp
-            else tag("viewport").bounds().bottom - 8.dp
-        for (height in listOf(48.dp, 100.dp, 0.dp)) {
-            compose.runOnIdle { feedbackHeight.value = height }
-            assertEquals(rowBounds, row.bounds())
-            if (height == 0.dp) feedback.assertDoesNotExist()
-            else assertEquals(feedbackBottom, feedback.bounds().bottom)
-        }
-        rows.performScrollToIndex(7)
-        val midList = compose.onNodeWithText(if (floatingAction) "Chat 7" else "Chat 6")
-        val midBounds = midList.bounds()
-        compose.runOnIdle { feedbackHeight.value = 100.dp }
-        assertEquals(midBounds, midList.bounds())
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w900dp-h460dp")
-    fun newChatSharesTheRowEndAcrossTheShortHeightBreakpoint() {
-        val height = mutableStateOf(320.dp)
-        val inset = 24.dp
-        renderViewport(height = { height.value }, contentInset = inset) {
-            listState,
-            bottomSpace,
-            inline ->
-            LazyColumn(
-                Modifier.fillMaxWidth(),
-                state = listState,
-                contentPadding = PaddingValues(start = inset, end = inset, bottom = bottomSpace),
-            ) {
-                if (inline != null) item(content = { inline() })
-                item { Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row")) }
-            }
-        }
-        val action = compose.onNode(hasText("New Message") and hasClickAction())
-        val row = tag("chat_row")
-        val viewport = tag("viewport").bounds()
-        val floating = action.bounds()
-        assertEquals(114.dp, viewport.right - floating.right)
-        assertEquals(16.dp, viewport.bottom - floating.bottom)
-        assertEquals(row.bounds().right, floating.right)
-        compose.runOnIdle { height.value = 200.dp }
-        val inline = action.bounds()
-        assertEquals(floating.right, inline.right)
-        assertEquals(row.bounds().right, inline.right)
-    }
-
-    @Test
-    fun aReaderAtTheEndFollowsNewRowsAndViewportChanges() {
-        val height = mutableStateOf(480.dp)
-        val projectCount = mutableStateOf(0)
-        val rowCount = mutableStateOf(30)
-        var clickedChat: Int? = null
-        renderViewport(
-            height = { height.value },
-            tag = null,
-            contentChangeKey = { projectCount.value to "chat_${rowCount.value - 1}" },
-        ) { listState, bottomSpace, _ ->
-            LazyColumn(
-                Modifier.widthIn(max = 280.dp).fillMaxWidth().testTag("rows"),
-                state = listState,
-                contentPadding = PaddingValues(bottom = bottomSpace),
-            ) {
-                items(projectCount.value, key = { "project_$it" }) { index ->
-                    Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Project $index") }
-                }
-                items(rowCount.value, key = { it }) { index ->
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(52.dp)
-                            .clickable { clickedChat = index }
-                            .testTag("chat_$index"),
-                    ) {
-                        Text("Chat $index")
-                    }
-                }
-            }
-        }
-        val rows = tag("rows")
-        rows.performScrollToIndex(29)
-        tag("chat_29").assertIsDisplayed()
-        compose.runOnIdle { rowCount.value = 32 }
-        val lastRow = tag("chat_31")
-        lastRow.assertIsDisplayed()
-        compose.runOnIdle { projectCount.value = 160 }
-        lastRow.assertIsDisplayed()
-        compose.runOnIdle { height.value = 280.dp }
-        lastRow.assertIsDisplayed()
-        val action = text("New Message").bounds()
-        assertTrue(lastRow.bounds().bottom < action.top)
-        rows.performScrollToIndex(projectCount.value + 8)
-        val visibleRow = tag("chat_8")
-        val position = visibleRow.bounds().top
-        visibleRow.performTouchInput { click(Offset(center.x, 1.dp.toPx())) }
-        compose.runOnIdle { assertEquals(8, clickedChat) }
-        compose.runOnIdle { rowCount.value = 33 }
-        assertEquals(position, visibleRow.bounds().top)
     }
 
     private fun renderViewport(

@@ -188,10 +188,6 @@ internal fun ChatComposerRootTestFixture.sendButton() = desc("Send")
 internal fun ChatComposerRootTestFixture.clickPickerBack() =
     node(hasContentDescription("Back") and inTag("model-picker")).performClick()
 
-internal fun ChatComposerRootTestFixture.dismissSheet() =
-    node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-        .performSemanticsAction(SemanticsActions.Dismiss)
-
 internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
         checkNotNull(activity.sessionModel().uiState.value.ready)

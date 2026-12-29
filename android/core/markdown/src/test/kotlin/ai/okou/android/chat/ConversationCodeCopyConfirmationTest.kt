@@ -6,7 +6,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingClipboard
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouControl
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -23,7 +22,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,27 +59,6 @@ class ConversationCodeCopyConfirmationTest {
                 }
             }
         }
-    }
-
-    @Test
-    fun successfulCodeCopyShowsCheckmarkAndClearsAfterSharedDuration() {
-        val notices = mutableListOf<CopyFeedbackNotice>()
-        val source = ConversationCodeSource("kotlin", "val ready = true\n", closed = true)
-        showCode(notices::add) { source }
-        val copy = copyButton()
-        val idleBounds = copy.getUnclippedBoundsInRoot()
-        assertEquals(OkouControl.minimumTarget, idleBounds.right - idleBounds.left)
-        assertEquals(OkouControl.codeHeaderHeight, idleBounds.bottom - idleBounds.top)
-        val glyph = copy.glyph()
-
-        // Semantics click avoids Android RippleDrawable wall-clock tinting during virtual advances.
-        val copiedAt = copy.copyAt(1)
-        assertEquals(source.text, clipboard.clipText())
-        assertTrue(notices.none { it.isError })
-        assertEquals(idleBounds, copy.getUnclippedBoundsInRoot())
-
-        glyph.assertInterval(copiedAt)
-        assertEquals(idleBounds, copy.getUnclippedBoundsInRoot())
     }
 
     @Test

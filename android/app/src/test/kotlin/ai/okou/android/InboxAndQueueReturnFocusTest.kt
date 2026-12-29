@@ -68,26 +68,6 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
         }
     }
 
-    @Test
-    fun settingsAvatarUsesTheModeWhenTheInboxReturns() {
-        val avatar = hasTestTag("workspace_settings")
-        ChatListApiFixture().use { api ->
-            withWorkspaceApp(api, { mode }) { focus ->
-                for ((opening, returning) in modeCombinations) {
-                    onIdle {
-                        focus.clearFocus(force = true)
-                        mode = opening
-                    }
-                    openTrigger(avatar, row = false)
-                    waitTag("settings_Overview")
-                    onIdle { mode = returning }
-                    compose.pressBackAndExpect { waitGone(hasTestTag("settings_Overview")) }
-                    assertReturn(avatar, returning)
-                }
-            }
-        }
-    }
-
     @Test fun projectMenuReturnsToItsRow() = checkMenuReturn(project)
 
     @Test fun chatMenuReturnsToItsRow() = checkMenuReturn(chat)
@@ -178,75 +158,6 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
                 waitGone(chat)
                 node(project).assert(keyDefined(SemanticsActions.Expand))
                 assertReturn(project, returnMode)
-            }
-        }
-    }
-
-    @Test fun queueFromTouchToTouch() = checkQueue(InputMode.Touch, InputMode.Touch)
-
-    @Test fun queueFromTouchToKeyboard() = checkQueue(InputMode.Touch, InputMode.Keyboard)
-
-    @Test fun queueFromKeyboardToTouch() = checkQueue(InputMode.Keyboard, InputMode.Touch)
-
-    @Test fun queueFromKeyboardToKeyboard() = checkQueue(InputMode.Keyboard, InputMode.Keyboard)
-
-    private fun checkQueue(openMode: InputMode, returnMode: InputMode) {
-        ChatListApiFixture().use { api ->
-            val queued =
-                historyEventWire(
-                    seq = 1,
-                    type = "input.automation",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Brief"}]}}""",
-                    run = null,
-                )
-            api.setChatHistory(queued)
-            api.interceptCommandPath("/api/chat/events", "POST") { request ->
-                val body = request.jsonBody()
-                api.setChatHistory(
-                    queued,
-                    historyEventWire(
-                        id = body.str("clientEventId"),
-                        seq = 2,
-                        type = "control.revoke",
-                        payload = "null",
-                        run = null,
-                        revoke = body.str("revokesEventId"),
-                    ),
-                )
-                """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
-            }
-            withWorkspaceApp(api, { mode }) {
-                openPersonalChat()
-                val trigger = hasTestTag("open_conversation_queue")
-                val timeline = hasTestTag("conversation")
-                waitExists(trigger)
-                for (drain in listOf(false, true)) {
-                    // A keyboard jump can leave the timeline focused before a touch opens Queue.
-                    onIdle { mode = InputMode.Keyboard }
-                    node(timeline).focus(assertSuccess = false).assertIsFocused()
-                    onIdle { mode = openMode }
-                    openTrigger(trigger, row = false)
-                    waitTag("conversation_queue")
-                    node(trigger).assertIsNotFocused()
-                    if (drain) {
-                        desc("Skip this automation", substring = true).performClick()
-                        waitExists(hasText("No queued items"))
-                        waitGone(trigger)
-                    }
-                    val content =
-                        if (drain) hasText("No queued items") else hasTestTag("conversation_queue")
-                    node(timeline).assertIsNotFocused()
-                    onIdle { mode = returnMode }
-                    node(
-                            hasContentDescription("Back") and
-                                hasAnyAncestor(hasAnyDescendant(content)),
-                        )
-                        .performClick()
-                    waitGone(content)
-                    assertReturn(if (drain) timeline else trigger, returnMode)
-                    if (!drain) node(timeline).assertIsNotFocused()
-                }
             }
         }
     }

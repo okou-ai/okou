@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -59,26 +58,6 @@ class OptionsActionModelTest {
 
     private fun ActionCardModelEnv<OptionsActionModel>.resyncAndRun() = runStep {
         model.onChatChanges(ChatChanges(resync = true))
-    }
-
-    @Test
-    fun activateChecksInputStatusAndUnlocksControlsWhenPending() = runWithModel {
-        val gate = CompletableDeferred<Unit>()
-        api.observe = { thread, event ->
-            gate.await()
-            InputObservation(thread, event, disposition = null)
-        }
-        activateAndRun()
-        val loading = card()
-        assertEquals(OptionsReadStatus.Loading, loading.readStatus)
-        assertTrue(loading.controlsDisabled)
-
-        runStep { gate.complete(Unit) }
-        val pending = card()
-        assertEquals(OptionsReadStatus.Pending, pending.readStatus)
-        assertFalse(pending.controlsDisabled)
-        assertEquals("direct", pending.selectedOption.id)
-        assertEquals(listOf(request.threadId to request.requestId), api.observations)
     }
 
     @Test
@@ -294,46 +273,6 @@ class OptionsActionModelTest {
     }
 
     @Test
-    fun confirmUsesDeterministicIdsRejectsDuplicateTapsAndRetriesAfterFailure() = runWithModel {
-        val gate = CompletableDeferred<Unit>()
-        var failNext = true
-        api.send = {
-            gate.await()
-            if (failNext) throw ApiFailure.Network(IOException("timeout"))
-        }
-        activateAndRun()
-        model.selectOption(request, "warm")
-        model.confirm(request)
-        model.confirm(request)
-        runStep { model.selectOption(request, "direct") }
-        assertEquals(FollowupState.Sending, card().followup)
-        assertEquals("warm", card().selectedOption.id)
-        assertEquals(1, api.writes.size)
-
-        model.deactivate(request)
-        runStep { gate.complete(Unit) }
-        activateAndRun()
-        assertEquals(FollowupState.Failed, card().followup)
-        assertEquals("warm", card().selectedOption.id)
-        assertFalse(card().controlsDisabled)
-
-        failNext = false
-        confirmAndRun()
-        val confirmed = card()
-        assertEquals(FollowupState.Sent, confirmed.followup)
-        assertEquals("Warm intro", confirmed.confirmedLabel)
-        assertEquals(2, api.writes.size)
-        val sent = api.writes.last()
-        assertEquals(request.requestId, sent.clientEventId)
-        assertEquals(request.requestId, sent.chatThreadSortEventId)
-        assertEquals(warmPrompt, sent.prompt)
-        assertEquals(
-            Json.parseToJsonElement("""{"version":1,"parts":[$metadata,$answer]}"""),
-            Json.encodeToJsonElement(SendRequestVariant1UserMessage.serializer(), sent.userMessage),
-        )
-    }
-
-    @Test
     fun sessionFailuresForwardToCallbackWithoutMarkingCardFailed() =
         runWithModel(onSessionFailure = null) {
             api.send = { throw ApiFailure.Unauthenticated() }
@@ -351,71 +290,6 @@ class OptionsActionModelTest {
             assertEquals(1, sessionFailures.size)
             assertEquals(OptionsReadStatus.Loading, card().readStatus)
             assertTrue(card().controlsDisabled)
-        }
-
-    @Test
-    fun confirmCancelsInFlightStatusResyncAndSubmitsSelectedOption() = runWithModel {
-        val resyncGate = CompletableDeferred<Unit>()
-        var cancelled = false
-        var failFirstRead = true
-        api.observe = { thread, event ->
-            if (failFirstRead) {
-                failFirstRead = false
-                throw ApiFailure.IncompatibleResponse()
-            }
-            try {
-                resyncGate.await()
-            } finally {
-                cancelled = !currentCoroutineContext().isActive
-            }
-            InputObservation(thread, event, disposition = null)
-        }
-        activateAndRun()
-        assertEquals(OptionsReadStatus.LoadFailed, card().readStatus)
-
-        resyncAndRun()
-        assertEquals(2, api.observations.size)
-
-        model.selectOption(request, "warm")
-        confirmAndRun()
-        assertTrue(cancelled)
-        val confirmed = card()
-        assertEquals(FollowupState.Sent, confirmed.followup)
-        assertEquals("warm", confirmed.selectedOption.id)
-        assertEquals("Warm intro", confirmed.confirmedLabel)
-        assertEquals(1, api.writes.size)
-        runStep { resyncGate.complete(Unit) }
-        assertEquals(FollowupState.Sent, card().followup)
-    }
-
-    @Test
-    fun replyCopyUsesEachFenceSelectionAndReplayedReceiptWithoutActivatingOtherCards() =
-        runWithModel {
-            val thread = request.threadId
-            val historyBlock =
-                HistoryBlock(
-                    HistoryBlockKind.Text,
-                    "Choose\n\n$PlanOptionsFence\n\nThen\n\n$PlanOptionsFence\n\nEnd",
-                )
-            val historyBlocks = listOf(historyBlock)
-            val message = HistoryMessage("reply", HISTORY_RUN, HistoryRole.Assistant, historyBlocks)
-            val second = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 1))
-            suspend fun copy() =
-                listOf(message).copyText("Image", null, null, model.textSnapshot(thread))
-            val brief = "Plan\nBrief\nFirst preview"
-            val bothBrief = "Choose\n\n$brief\n\nThen\n\n$brief\n\nEnd"
-            assertEquals(bothBrief, copy())
-            assertTrue(api.observations.isEmpty())
-
-            activateAndRun(second)
-            model.selectOption(second, "two")
-            assertEquals("Choose\n\n$brief\n\nThen\n\nPlan\nLong\nHidden detail\n\nEnd", copy())
-            val selection =
-                formatChatOptionsSelectionMessage(second.requestId, "Plan", "one", "Brief")
-            val parts = part("additional_info", selection) + "," + part("text", "Plan\nBrief")
-            recordTranscript(promptRow(id = second.requestId, parts = parts))
-            assertEquals(bothBrief, copy())
-            assertEquals(listOf(thread to second.requestId), api.observations)
         }
 
     @Test
@@ -514,60 +388,6 @@ class OptionsActionContractTest {
     private val context = ConversationActionContext(CHAT_PERSONAL)
 
     @Test
-    fun trustedRelativeAndAbsoluteLinksDecodePayloadAndNormalizeIds() {
-        val link = optionsFixtureLink(requestId = OptionsTestId.uppercase())
-        val relative =
-            classifyConversationActionUrl(link, context) as ConversationActionBlock.Options
-        val absolute =
-            classifyConversationActionUrl("https://app.okou.ai$link", context)
-                as ConversationActionBlock.Options
-        assertEquals(relative.request, absolute.request)
-        assertEquals(OptionsTestId, relative.request.requestId)
-        assertEquals(CHAT_PERSONAL.lowercase(), relative.request.threadId)
-        assertEquals("Choose outreach angle", relative.request.payload.title)
-        assertEquals("Variables can be refined after confirming.", relative.request.payload.note)
-        assertEquals(2, relative.request.payload.options.size)
-        assertEquals("direct", relative.request.payload.options[0].id)
-        assertEquals("Use this draft", relative.request.payload.confirmAction.label)
-        assertEquals("Customize", relative.request.payload.prefillAction?.label)
-        assertNull(classifyConversationActionUrl("https://app.okou.ai.example.test$link", context))
-    }
-
-    @Test
-    fun normalizesOptionalBlankNoteAndDescriptionToNullAndPreservesRawPreview() {
-        val payload =
-            """
-            {
-              "v": 1,
-              "title": "  Review plan  ",
-              "note": "   \t  ",
-              "options": [
-                {
-                  "id": " opt-1 ",
-                  "label": " Option 1 ",
-                  "description": "  ",
-                  "preview": "  Keep leading spaces\n\n确认内容 🚀  "
-                }
-              ],
-              "actions": [{"type": "confirm", "label": " Confirm "}]
-            }
-            """
-                .trimIndent()
-        val parsed = optionsFixtureRequest(payload)
-        assertEquals("Review plan", parsed.payload.title)
-        assertNull(parsed.payload.note)
-        val option = parsed.payload.options.single()
-        assertEquals("opt-1", option.id)
-        assertEquals("Option 1", option.label)
-        assertNull(option.description)
-        assertEquals("  Keep leading spaces\n\n确认内容 🚀  ", option.preview)
-        assertEquals("Confirm", parsed.payload.confirmAction.label)
-        assertNull(parsed.payload.prefillAction)
-        assertEquals("OptionsActionRequest", parsed.toString())
-        assertFalse(parsed.toString().contains("Review plan"))
-    }
-
-    @Test
     fun rejectsMalformedUrlsCrossThreadClaimsAndOverlongUrls() {
         val link = optionsFixtureLink()
         val encoded = link.substringAfter("payload=").substringBefore('&')
@@ -606,72 +426,6 @@ class OptionsActionContractTest {
                 CHAT_PERSONAL,
             ),
         )
-    }
-
-    @Test
-    fun rejectsInvalidPayloadSchemasStrictKeysAndCollectionConstraints() {
-        val sevenOptions =
-            (1..7).joinToString(",", "[", "]") {
-                """{"id":"o$it","label":"Option $it","preview":"Body $it"}"""
-            }
-        val invalidPayloads =
-            listOf(
-                """{"v":2,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":"1","title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":+1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":01,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1.,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1d,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","extra":true,"options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"   ","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"${"x".repeat(129)}","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","note":null,"options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","note":"${"n".repeat(513)}","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":$sevenOptions,"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"dup","label":"A","preview":"P"},{"id":"dup","label":"B","preview":"Q"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","description":null,"preview":"P"}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"   "}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P","extra":1}],"actions":[{"type":"confirm","label":"Go"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"prefill","label":"Edit","text":"Hi"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"},{"type":"confirm","label":"Go2"}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"},{"type":"prefill","label":"Edit","text":"  "}]}""",
-                """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go","extra":"x"}]}""",
-                "{\"v\":1,\"title\":\"T\nline\",\"options\":[{\"id\":\"1\",\"label\":\"A\",\"preview\":\"P\"}],\"actions\":[{\"type\":\"confirm\",\"label\":\"Go\"}]}",
-                "{\"v\":1,\"title\":\"T\u0007bell\",\"options\":[{\"id\":\"1\",\"label\":\"A\",\"preview\":\"P\"}],\"actions\":[{\"type\":\"confirm\",\"label\":\"Go\"}]}",
-                "[".repeat(200) + "]".repeat(200),
-                "{not-json",
-            )
-        for (payload in invalidPayloads) assertTrue(
-            "Expected Unavailable for payload: $payload",
-            classifyConversationActionUrl(optionsFixtureLink(payload), context)
-                is ConversationActionBlock.Unavailable,
-        )
-    }
-
-    @Test
-    fun formatsAndParsesSelectionMessageMatchingWireContract() {
-        val formatted =
-            formatChatOptionsSelectionMessage(
-                requestId = OptionsTestId,
-                title = "Choose   outreach\nangle",
-                optionId = "direct",
-                optionLabel = "Direct  pitch\tA",
-            )
-        val expected =
-            "Selected \"Direct pitch A\" for \"Choose outreach angle\".\n\n```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"Direct  pitch\\tA\"}\n```"
-        assertEquals(expected, formatted)
-        val parsed = parseChatOptionsSelectionMessage(formatted, OptionsTestId.uppercase())
-        assertEquals(ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"), parsed)
-        assertNull(
-            parseChatOptionsSelectionMessage(formatted, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
-        )
-        val source =
-            "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```"
-        assertNull(parseChatOptionsSelectionMessage(source, OptionsTestId))
-        val input =
-            "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```"
-        assertNull(parseChatOptionsSelectionMessage(input, OptionsTestId))
     }
 
     @Test

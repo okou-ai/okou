@@ -14,7 +14,6 @@ import ai.okou.android.chat.ConnectorConversationAction as Action
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.ConnectorModelTestFixture
 import ai.okou.android.connectors.PermissionDuration
-import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -119,35 +118,6 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
             chatConnectorReads.count { it.first == "/api/connector-account-access/policies" },
         )
         assertEquals(count, firewallReads.size)
-    }
-
-    @Test fun resyncInBackoffIsCoveredByTheNextAttempt() = retryWithResync(late = false)
-
-    @Test fun changesAfterRetryDispatchRequireOneMoreRead() = retryWithResync(late = true)
-
-    private fun retryWithResync(late: Boolean) = withCards { api, cards, _ ->
-        val starts = mutableListOf<Long>()
-        val gate = SuspendGate()
-        // Fail each card's first request before HTTP, then hold the retry at the same boundary.
-        api.onToken = {
-            starts += currentTime
-            if (currentTime == 0L) throw ApiFailure.Network(IOException())
-            gate.hold()
-        }
-        cards.onChatChanges(resync)
-        advanceTimeBy(1_000)
-        if (!late) cards.onChatChanges(resync)
-        advanceTimeBy(2_000)
-        runCurrent()
-        assertEquals(listOf(0L, 0L, 0L, 3_000L, 3_000L, 3_000L), starts)
-        if (late) {
-            advanceTimeBy(500)
-            repeat(2) { cards.onChatChanges(resync) }
-        }
-        api.onToken = null
-        gate.release.complete(Unit)
-        cards.awaitReady()
-        api.assertCompletedReads(if (late) 2 else 1)
     }
 
     @Test

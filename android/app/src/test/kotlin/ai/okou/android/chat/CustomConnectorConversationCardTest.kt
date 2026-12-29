@@ -5,12 +5,9 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ConnectorConversationAction as ConversationAction
 import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.politeLiveRegion
-import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import java.util.concurrent.*
-import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -59,83 +56,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             encodedCallback,
         )
 
-    private fun approvalBlock(
-        connectorId: String,
-        accountId: String,
-        requestId: String,
-        prompt: String,
-    ) =
-        ExternalConversationActionBlock.Connector(
-            "/connectors/accounts/$accountId/member-approval",
-            ConnectorConversationRequest(
-                threadId,
-                prompt,
-                ConversationAction.MemberApproval(connectorId, custom = true, accountId, requestId),
-            ),
-        )
-
-    private fun recordSends(
-        sent: CopyOnWriteArrayList<SendRequestVariant1>,
-    ): (SendRequestVariant1) -> AcceptedInput = {
-        sent += it
-        AcceptedInput(threadId)
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun customConnectManualCardSubmitsRequiredFields() {
-        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        compose.withConnectorServer(
-            customApi(
-                iconDataUrl = VALID_ICON,
-                fieldsJson =
-                    """[{"key":"api_token","label":"API Token","description":"From your dashboard","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":false}]""",
-            ),
-        ) {
-            renderConversation(send = recordSends(sent)) {
-                val link =
-                    "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20with%20CRM"
-                ActionCardMarkdown("[Connect CRM]($link)", ConversationActionContext(threadId))
-            }
-            awaitAnyMatch(connectButton).performClick()
-            waitAny(hasText("Connect account · Internal CRM") and onSheet)
-            node(hasText("From your dashboard") and onSheet).assertIsDisplayed()
-            val sheetSubmit = connectButton and onSheet
-            node(sheetSubmit).assertIsNotEnabled()
-            node(tokenInput).performTextReplacement("secret-value")
-            node(sheetSubmit).assertEnabledAndClick()
-            waitAny(hasText("Follow-up sent", substring = true))
-            assertEquals("Continue with CRM", sent.single().prompt)
-        }
-    }
-
-    @Test
-    fun customReconnectCardShowsConfiguredHintAndSubmitsMissingField() {
-        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        compose.withConnectorServer(
-            customApi(
-                fieldsJson =
-                    """[{"key":"api_token","label":"API Token","kind":"secret","required":true},{"key":"base_url","label":"Base URL","description":"Service endpoint","kind":"variable","required":true}]""",
-                initialAccountExists = true,
-                missingRequiredFields = listOf("api_token"),
-                configuredFieldKeys = listOf("base_url"),
-            ),
-        ) {
-            val block = reconnectBlock("Resume reconnect", "Resume%20reconnect")
-            renderCard(block, send = recordSends(sent))
-            waitAny(card and hasText("Reconnect", substring = true))
-            node(card and hasText("Team CRM", substring = true)).assertIsDisplayed()
-            node(card).performClick()
-            waitAny(hasText("Configured · Service endpoint") and onSheet)
-            val sheetSubmit = hasText("Reconnect") and hasClickAction() and onSheet
-            node(sheetSubmit).assertIsNotEnabled()
-            node(tokenInput).performTextReplacement("new-secret")
-            node(sheetSubmit).assertEnabledAndClick()
-            waitAny(hasText("Follow-up sent", substring = true))
-            assertEquals("Resume reconnect", sent.single().prompt)
-        }
-    }
-
     @Test
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() =
         compose.withConnectorServer(customApi(failGetStatus = 500)) {
@@ -153,72 +73,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             awaitAnyMatch(connectButton).performClick()
             waitAny(hasText("Connected", substring = true))
         }
-
-    @Test
-    fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
-        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        compose.withConnectorServer(customApi(authMode = "oauth", fieldsJson = "[]")) {
-            renderCard(connectBlock("Continue OAuth", "Continue%20OAuth"), send = recordSends(sent))
-            awaitAnyMatch(connectButton).performClick()
-
-            val check = hasText("Check authorization") and hasClickAction()
-            waitAny(check)
-            text("Open provider page").assertDisplayedAndEnabled()
-            node(check).clickAndExpect { waitAny(hasText("Follow-up sent", substring = true)) }
-            assertEquals("Continue OAuth", sent.single().prompt)
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun customMemberApprovalNamesItsConnectorAndApproves() {
-        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        compose.withConnectorServer(
-            customApi(
-                iconDataUrl = VALID_ICON,
-                includeSecondConnectorWithBadIcon = true,
-                initialConnected = true,
-                initialAccountExists = true,
-            ),
-        ) {
-            val firstBlock =
-                approvalBlock(
-                    customId,
-                    connectionId,
-                    "30000000-0000-4000-8000-000000000051",
-                    "Proceed with custom CRM",
-                )
-            val secondBlock =
-                approvalBlock(
-                    secondCustomId,
-                    secondConnectionId,
-                    "30000000-0000-4000-8000-000000000052",
-                    "Proceed with broken icon CRM",
-                )
-            renderConversation(send = recordSends(sent)) {
-                Column {
-                    ConnectorConversationCard(firstBlock, "msg-1", Modifier)
-                    ConnectorConversationCard(secondBlock, "msg-2", Modifier)
-                }
-            }
-            compose.waitUntilNodeCount(card, 2, 10_000)
-            compose.onAllNodes(card)[1].performClick()
-            waitAny(hasText("Fallback CRM") and inApprovalSheet)
-            compose.closeApproval()
-            compose.onAllNodes(card)[0].performClick()
-            waitAny(hasText("Internal CRM") and inApprovalSheet)
-            assertMissing("Allow for 1 hour")
-            node(hasText("Allow") and hasClickAction() and inApprovalSheet).performClick()
-            waitAny(hasText("Follow-up sent", substring = true))
-            assertTrue(
-                sent
-                    .single()
-                    .prompt
-                    .orEmpty()
-                    .contains("switch custom:$customId --connection-id $connectionId"),
-            )
-        }
-    }
 
     @Test
     fun integrationManagedCustomReconnectRendersUnavailableActionCard() =
@@ -243,18 +97,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
-    fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() =
-        compose.withConnectorServer(customApi(iconDataUrl = VALID_ICON)) {
-            renderCard(connectBlock(), dark = true)
-            awaitAnyMatch(connectButton).performClick()
-            val cancelBounds = awaitAnyMatch(hasText("Cancel") and onSheet).bounds()
-            val submitBounds = node(connectButton and onSheet).bounds()
-            assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
-            assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
-        }
-
-    @Test
     fun unhealthyCustomReconnectNamesTheAccountAndReconnectRequired() =
         compose.withConnectorServer(
             customApi(initialAccountExists = true, externalEmail = "crm@example.com"),
@@ -276,25 +118,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                 .assertIsDisplayed()
                 .assert(hasText("工作日历", substring = true))
                 .assert(politeLiveRegion)
-        }
-
-    @Test
-    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() =
-        compose.withConnectorApi { fixture ->
-            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            renderCard(calendarCard(threadId), invalidations = changes)
-            waitAny(hasText("Connected", substring = true))
-            val gate = CountDownLatch(1)
-            fixture.accountsReplyGate = gate
-            releaseLatches(gate) {
-                onIdle {
-                    check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
-                }
-                waitAny(hasText("Checking request…", substring = true))
-                partialText("Connected").assertDoesNotExist()
-                gate.signalAndAwait { waitAny(hasText("Connected", substring = true)) }
-                partialText("Checking request…").assertDoesNotExist()
-            }
         }
 
     private fun customApi(

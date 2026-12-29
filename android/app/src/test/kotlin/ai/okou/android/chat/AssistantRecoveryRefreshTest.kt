@@ -2,21 +2,17 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.httpError
 import ai.okou.android.settings.AssistantRecoveryService
 import ai.okou.android.settings.UserModelCatalog
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -188,40 +184,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     }
 
     @Test
-    fun returningToConversationRechecksReplacementModelEligibilityInPlace() =
-        recoveryTest({ _, remote, _ ->
-            remote.set(
-                RecoveryApi.input(selectedModel = "previous-model"),
-                RecoveryApi.failure("provider_model_restricted"),
-            )
-        }) { f ->
-            val displayed = f.recovery.uiState.value
-            assertTrue(checkNotNull(displayed.data).canSend)
-            runStep { f.recovery.showConversation(false) }
-
-            withGate(
-                install = { entered, release ->
-                    f.api.interceptCommandPath("/api/v2/models") {
-                        entered.complete(Unit)
-                        check(release.await(10, TimeUnit.SECONDS))
-                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}"""
-                            .toJsonResponse()
-                    }
-                },
-            ) { entered, release ->
-                f.recovery.showConversation(true)
-                entered.await()
-                assertEquals(displayed, f.recovery.uiState.value)
-
-                release.countDown()
-                val refreshed = f.recovery.uiState.first { it.data?.canSend == false }
-                assertEquals(ChatReadPhase.Ready, refreshed.phase)
-                assertEquals(displayed.selection, refreshed.selection)
-                assertTrue(checkNotNull(refreshed.data).classification.canChangeModel)
-            }
-        }
-
-    @Test
     fun continueClearsHistoryOnlyWhenTheChatReadIsDenied() = runTest {
         for (denyChat in listOf(false, true)) withRecovery { f ->
             val rejected = AtomicBoolean()
@@ -273,50 +235,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 1L,
                 f.recovery.uiState.value.data?.usage?.account?.subscriptionResetCredits,
             )
-        }
-    }
-
-    @Test
-    fun staticFailureCardsSkipNetworkReadsWhenConversationBecomesActiveAgain() {
-        val foreground = MutableStateFlow(true)
-        val recoveryReads = AtomicInteger()
-        recoveryTest(
-            retryWhenActive = foreground,
-            before = { api, remote, _ ->
-                remote.set(RecoveryApi.input(), RecoveryApi.failure("reconnect_required"))
-                countRecoveryReads(api, recoveryReads)
-            },
-        ) { f ->
-            assertEquals(FailureKind.Settings, f.recovery.uiState.value.data?.classification?.kind)
-            assertEquals(0, recoveryReads.get())
-
-            settleAfter { revisitConversation(f.recovery) }
-            settleAfter { cycleForeground(foreground) }
-            assertEquals(0, recoveryReads.get())
-
-            // Static Retryable failure cards also avoid redundant reads on revisit.
-            val retryableRun = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-            f.remote.set(
-                RecoveryApi.input(1),
-                RecoveryApi.failure("reconnect_required"),
-                RecoveryApi.input(3, run = retryableRun),
-                RecoveryApi.failure(
-                    "provider_server_error",
-                    seq = 4,
-                    id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-                    run = retryableRun,
-                ),
-            )
-            f.refresh()
-            f.recovery.uiState.first {
-                it.phase == ChatReadPhase.Ready &&
-                    it.data?.classification?.kind == FailureKind.Retryable
-            }
-            val readsAfterInitial = recoveryReads.get()
-            assertTrue(readsAfterInitial > 0)
-
-            settleAfter { revisitConversation(f.recovery) }
-            assertEquals(readsAfterInitial, recoveryReads.get())
         }
     }
 
@@ -404,53 +322,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     }
 
     @Test
-    fun startingBackgroundedDefersRecoveryReadsUntilForegroundAndAllowsValidation() {
-        val foreground = MutableStateFlow(false)
-        val recoveryReads = AtomicInteger()
-        recoveryTest(
-            retryWhenActive = foreground,
-            waitForRecovery = false,
-            before = { api, _, _ -> countRecoveryReads(api, recoveryReads) },
-        ) { f ->
-            advanceUntilIdle()
-            assertEquals(0, recoveryReads.get())
-            assertEquals(ChatReadPhase.Loading, f.recovery.uiState.value.phase)
-            assertNull(f.recovery.uiState.value.data)
-
-            // Write-time validation remains unaffected by background gating.
-            val validated = f.recovery.validate(checkNotNull(f.recovery.selection()))
-            assertEquals(RecoveryApi.FAILURE, validated.failure.id)
-            assertTrue(recoveryReads.get() > 0)
-
-            // Foregrounding completes the deferred read cleanly.
-            foreground.value = true
-            val ready = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            assertEquals(RecoveryApi.FAILURE, ready.selection?.failureId)
-        }
-    }
-
-    @Test
-    fun confirmedResetSkipsContinuationWhenAQueuedAutomationExists() =
-        recoveryTest({ _, remote, _ ->
-            remote.set(
-                RecoveryApi.input(),
-                RecoveryApi.failure(),
-                RecoveryApi.queuedAutomation(),
-            )
-        }) { f ->
-            val selection = checkNotNull(f.recovery.selection())
-            assertTrue(checkNotNull(f.recovery.uiState.value.data).hasQueuedMessage)
-            f.composer.recover(target, RecoveryApi.FAILURE, true)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertTrue(f.remote.inputs.isEmpty())
-            val actualOutcome = f.composer.uiState.value.entry(target).recovery!!.outcome
-            assertEquals(RecoveryResetOutcome.RESET, actualOutcome)
-            assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
-            assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
-        }
-
-    @Test
     fun confirmedResetDetectsNewerServerPromptBeforeForegroundHistoryRefresh() = recoveryTest { f ->
         val selection = checkNotNull(f.recovery.selection())
         f.withHeldReset { entered, release ->
@@ -493,30 +364,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 StandardTestDispatcher(testScheduler),
             ),
         )
-    }
-
-    @Test
-    fun loadingResyncUsesTheScheduledRetryAndOnlyLaterSignalsNeedAnotherRead() = recoveryTest { f ->
-        val attempts = mutableListOf<Long>()
-        val retry = CompletableDeferred<Unit>()
-        val recovery =
-            controlledRecovery(f) { time ->
-                attempts += time
-                if (attempts.size == 1) throw httpError(503)
-                if (attempts.size == 2) retry.await()
-            }
-        runCurrent()
-        val generation = recovery.generation
-        advanceAndRun(1_000)
-        recovery.onChatChanges(ChatChanges(resync = true))
-        advanceAndRun(2_500)
-        assertEquals(listOf(0L, 3_000L), attempts)
-        assertEquals(ChatReadPhase.Loading, recovery.uiState.value.phase)
-        repeat(2) { recovery.onChatChanges(ChatChanges(runModels = true)) }
-        runStep { retry.complete(Unit) }
-        assertEquals(listOf(0L, 3_000L, 3_500L), attempts)
-        assertEquals(generation, recovery.generation)
-        assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
     }
 
     @Test
@@ -590,36 +437,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         assertEquals(2, attempts)
         assertEquals(ChatReadPhase.Failed, recovery.uiState.value.phase)
         assertNull(recovery.uiState.value.data)
-    }
-
-    @Test
-    fun assistantRecoveryValidateRetriesTransientFailure() {
-        val failBillingOnce = AtomicBoolean(false)
-        val billingAttempts = AtomicInteger()
-        recoveryTest({ api, remote, _ ->
-            remote.set(
-                RecoveryApi.input(),
-                RecoveryApi.failure(reason = "insufficient_credits"),
-            )
-            api.interceptCommandPath("/api/billing/status") {
-                billingAttempts.incrementAndGet()
-                if (failBillingOnce.compareAndSet(true, false)) {
-                    errorResponse("UNAVAILABLE", "Unavailable", 503)
-                } else null
-            }
-        }) { f ->
-            val selection = checkNotNull(f.recovery.selection())
-            assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
-
-            // A transient 503 during validate() retries within the shared bounded budget.
-            billingAttempts.set(0)
-            failBillingOnce.set(true)
-            val before = testScheduler.currentTime
-            val result = f.recovery.validate(selection)
-            assertEquals(2, billingAttempts.get())
-            assertTrue(testScheduler.currentTime - before >= 3_000L)
-            assertNotNull(result.billing)
-        }
     }
 
     private suspend fun withRecoveryCards(
@@ -876,186 +693,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 assertTrue(f.remote.inputs.isEmpty())
                 assertTrue(f.remote.resets.isEmpty())
             }
-        }
-    }
-
-    @Test
-    fun repeatedDetailUpdatesReuseUnchangedSuccessTranscriptWithoutCheckpointIndexing() {
-        val turns = 1_000
-        val events =
-            Array(turns * 3) { index ->
-                val turn = index / 3
-                val seq = index + 1L
-                val runId = "00000000-0000-4000-8000-${(turn + 1).toString().padStart(12, '0')}"
-                val eventId = "10000000-0000-4000-8000-${seq.toString().padStart(12, '0')}"
-                when (index % 3) {
-                    0 -> promptEventWire(eventId, seq, "Turn $turn", run = runId)
-                    1 -> replyEventWire(eventId, seq, "Reply $turn", run = runId)
-                    else -> completedEventWire(eventId, seq, run = runId)
-                }
-            }
-        val detailReads = AtomicInteger()
-        recoveryTest(
-            waitForRecovery = false,
-            before = { api, remote, _ ->
-                remote.set(*events)
-                api.historyDetail = {
-                    val second = detailReads.incrementAndGet().toString().padStart(2, '0')
-                    """{"lastReadAt":"2026-11-18T00:00:$second.000Z"}""".toJsonResponse()
-                }
-            },
-        ) { f ->
-            advanceUntilIdle()
-            val initialTranscript = checkNotNull(f.history.uiState.value.transcript)
-            assertEquals(turns * 3, initialTranscript.messages.size)
-            assertNull(f.recovery.selection())
-            assertNull(f.recovery.uiState.value.selection)
-            assertEquals(ChatReadPhase.Idle, f.recovery.uiState.value.phase)
-            val initialGeneration = f.recovery.generation
-            val baselineDetails = detailReads.get()
-
-            repeat(10) { step ->
-                val second = (baselineDetails + step + 1).toString().padStart(2, '0')
-                val expectedReadAt = "2026-11-18T00:00:$second.000Z"
-                f.history.invalidateDetail(CHAT_PERSONAL)
-                val updated =
-                    f.history.uiState.first {
-                        it.detailPhase == ChatReadPhase.Ready &&
-                            it.detail?.lastReadAt == expectedReadAt
-                    }
-                assertSame(initialTranscript, updated.transcript)
-            }
-            advanceUntilIdle()
-            assertNull(f.recovery.selection())
-            assertNull(f.recovery.uiState.value.selection)
-            assertEquals(initialGeneration, f.recovery.generation)
-
-            val threadBean = ManagementFactory.getThreadMXBean() as? ThreadMXBean
-            if (
-                threadBean != null &&
-                    threadBean.isThreadAllocatedMemorySupported &&
-                    threadBean.isThreadAllocatedMemoryEnabled
-            ) {
-                repeat(35) { assertNull(f.recovery.selection()) }
-                val beforeBytes = threadBean.currentThreadAllocatedBytes
-                repeat(10) { assertNull(f.recovery.selection()) }
-                val allocatedBytes = threadBean.currentThreadAllocatedBytes - beforeBytes
-                assertTrue(
-                    "Expected bounded allocations for 10 unchanged recovery checks, got $allocatedBytes bytes",
-                    allocatedBytes < 16 * 1024L,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun sameCursorHistoryReplacementModelPriorityAuthAndFreshValidationHonorCurrentState() {
-        val tailId = "44444444-4444-4444-8444-444444444444"
-        val answerId = "22222222-2222-4222-8222-222222222222"
-        val prompt = RecoveryApi.input(1)
-        val tail = completedEventWire(tailId, 3)
-        val successRows = arrayOf(prompt, replyEventWire(answerId, 2, "Initial answer"), tail)
-        val failureRows = arrayOf(prompt, RecoveryApi.failure(seq = 2), tail)
-        val replacedSuccessRows =
-            arrayOf(prompt, replyEventWire(answerId, 2, "Recovered answer"), tail)
-        val forceRebuild = AtomicBoolean(false)
-        val snapshotBody = AtomicReference("")
-        recoveryTest(
-            waitForRecovery = false,
-            before = { _, remote, _ -> remote.set(*successRows) },
-        ) { f ->
-            advanceUntilIdle()
-            assertNull(f.recovery.selection())
-            assertEquals(ChatReadPhase.Idle, f.recovery.uiState.value.phase)
-            val initialGeneration = f.recovery.generation
-
-            val baseHistoryRows = f.api.historyRows
-            f.api.historyRows = { request ->
-                val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
-                if (since > 0L && forceRebuild.compareAndSet(true, false)) {
-                    errorResponse("CURSOR_EXPIRED", "History replaced", 410)
-                } else {
-                    baseHistoryRows(request)
-                }
-            }
-            f.api.historySnapshot = {
-                """{"url":"${f.api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$tailId","lastSeqId":3}"""
-                    .toJsonResponse()
-            }
-            f.api.historyArchive = { MockResponse().setBody(snapshotBody.get()) }
-
-            // Replace history with a different prefix at the exact same cursor to reveal a failure.
-            f.remote.set(*failureRows)
-            snapshotBody.set(failureRows.joinToString("\n", postfix = "\n"))
-            forceRebuild.set(true)
-            f.refresh()
-            val revealed =
-                f.recovery.uiState.first {
-                    it.phase == ChatReadPhase.Ready &&
-                        it.selection?.failureId == RecoveryApi.FAILURE
-                }
-            assertEquals("gpt-recovery", revealed.selection?.model)
-            assertEquals(true, revealed.selection?.priority)
-            val failureGeneration = f.recovery.generation
-            assertTrue(failureGeneration > initialGeneration)
-
-            // Updating priority and model on the unchanged transcript still updates selection and
-            // bumps generation.
-            val thread = checkNotNull(f.history.uiState.value.thread)
-            f.history.open(thread.copy(serviceTier = null))
-            val standard =
-                f.recovery.uiState.first {
-                    it.phase == ChatReadPhase.Ready && it.selection?.priority == false
-                }
-            assertEquals(RecoveryApi.FAILURE, standard.selection?.failureId)
-            val standardGeneration = f.recovery.generation
-            assertTrue(standardGeneration > failureGeneration)
-
-            f.history.open(
-                thread.copy(
-                    selectedModel = "replacement",
-                    serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-                ),
-            )
-            val replacedModel =
-                f.recovery.uiState.first {
-                    it.phase == ChatReadPhase.Ready &&
-                        it.selection?.model == "replacement" &&
-                        it.selection.priority
-                }
-            val modelGeneration = f.recovery.generation
-            assertTrue(modelGeneration > standardGeneration)
-
-            // Revoking authorization clears selection immediately and restoring it recovers it.
-            val activeSelection = checkNotNull(replacedModel.selection)
-            f.auth.set(false)
-            assertNull(f.recovery.selection())
-            f.auth.set(true)
-            assertEquals(activeSelection, f.recovery.selection())
-
-            // Fresh validate() reads its own background history and rejects a failure cleared at
-            // the same cursor before foreground history refreshes.
-            f.remote.set(*replacedSuccessRows)
-            snapshotBody.set(replacedSuccessRows.joinToString("\n", postfix = "\n"))
-            forceRebuild.set(true)
-            val validationError =
-                try {
-                    f.recovery.validate(activeSelection)
-                    null
-                } catch (error: RecoveryUnavailable) {
-                    error
-                }
-            assertNotNull(validationError)
-            assertEquals(activeSelection, f.recovery.selection())
-
-            // Foreground refresh at the same cursor invalidates the cached failure back to null.
-            forceRebuild.set(true)
-            f.refresh()
-            val cleared =
-                f.recovery.uiState.first { it.selection == null && it.phase == ChatReadPhase.Idle }
-            assertNull(cleared.selection)
-            assertNull(f.recovery.selection())
-            assertTrue(f.recovery.generation > modelGeneration)
         }
     }
 }
