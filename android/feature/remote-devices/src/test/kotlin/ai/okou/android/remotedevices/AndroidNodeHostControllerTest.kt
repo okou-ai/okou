@@ -398,7 +398,7 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
-    fun mapsQuotaUpgradeAuthAndAuthorityLossErrorsAndTearsDownLocalHost() = runTest {
+    fun mapsUpgradeAuthAndAuthorityLossErrorsAndTearsDownLocalHost() = runTest {
         suspend fun checkFailure(
             expected: HostError,
             event: EmbeddedHostEvent? = null,
@@ -418,11 +418,6 @@ class AndroidNodeHostControllerTest {
                 return api
             } finally {
                 controller.close()
-            }
-        }
-        checkFailure(HostError.QuotaReached) { api, _ ->
-            api.registerHandler = { _, _ ->
-                throw httpError(403, "COMPUTER_LIMIT_REACHED", message = "Limit reached")
             }
         }
         checkFailure(HostError.UpgradeRequired("0.200.0")) { api, _ ->
@@ -1174,7 +1169,7 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
-    fun restoringALinkStaysOfflineAndFailedUnlinkPreservesTheSlot() = runTest {
+    fun restoringALinkStaysOfflineAndFailedUnlinkPreservesTheLink() = runTest {
         withPhone { phone, _, _ ->
             runStep { phone.start(null) }
             assertEquals("host-1", phone.state.value.hostId)

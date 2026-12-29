@@ -161,7 +161,6 @@ internal data class WorkspaceModels(
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
-    val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,

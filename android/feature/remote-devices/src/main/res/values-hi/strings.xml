@@ -24,7 +24,6 @@
     <string name="computers_scope_mine">मेरे कंप्यूटर</string>
     <string name="computers_connect">कनेक्ट करें</string>
     <string name="computers_setup_title">कंप्यूटर कनेक्ट करें</string>
-    <string name="computers_setup_limit">इस वर्कस्पेस में कंप्यूटर की सीमा पूरी हो गई है। दूसरा कंप्यूटर कनेक्ट करने से पहले एक कंप्यूटर हटाएँ।</string>
     <string name="computers_setup_install_mac">Apple सिलिकॉन और macOS 14 या इसके बाद के वर्शन वाले Mac पर %1$s खोलें और कंप्यूटर सेक्शन से Okou Desktop डाउनलोड करें।</string>
     <string name="computers_setup_copy_link">Mac का डाउनलोड लिंक कॉपी करें</string>
     <string name="computers_setup_sign_in_mac">Okou Desktop खोलें और अपने फ़ोन वाले खाते से साइन इन करके वही वर्कस्पेस चुनें। Mac को ऑनलाइन रखें और स्लीप मोड में न जाने दें।</string>

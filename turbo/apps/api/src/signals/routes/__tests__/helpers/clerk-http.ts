@@ -16,6 +16,7 @@ export function serveClerkInvitations(
   admin: { readonly orgId: string | null; readonly userId: string },
   options: {
     readonly trackLimit?: boolean;
+    readonly initialLimit?: number;
     readonly pendingId?: string;
     readonly otherAdmins?: readonly string[];
   } = {},
@@ -36,7 +37,7 @@ export function serveClerkInvitations(
     created_by: admin.userId,
     name: "Invitation workspace",
     slug: `invite-${admin.orgId.slice(-8)}`,
-    max_allowed_memberships: 0,
+    max_allowed_memberships: options.initialLimit ?? 0,
   };
   getApiTestMocks().clerk.directoryHttp.mockImplementation((endpoint) => {
     return (
@@ -120,15 +121,8 @@ export function serveClerkInvitations(
       });
     }),
   );
-  function pendingInvitation() {
-    const [id] = pending;
-    if (!id || pending.size !== 1) {
-      throw new Error("Expected one pending invitation");
-    }
-    return id;
-  }
   function disconnectNextSend(stage: "before" | "after") {
     lostResponse = stage;
   }
-  return { created, revoked, limits, pendingInvitation, disconnectNextSend };
+  return { created, revoked, limits, disconnectNextSend };
 }

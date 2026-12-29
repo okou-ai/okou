@@ -418,7 +418,6 @@ internal fun SessionRoot(
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     workspaceName = ready?.organization?.name ?: workspace?.name,
-                                    computerLimit = ready?.organization?.computerLimit?.toInt(),
                                     isWorkspaceAdmin =
                                         ready?.organization?.role?.let {
                                             it == OrganizationRole.ADMIN

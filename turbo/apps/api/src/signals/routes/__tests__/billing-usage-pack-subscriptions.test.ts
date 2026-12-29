@@ -373,7 +373,6 @@ describe("member invitations", () => {
       [403],
     );
 
-    expect(invitations.limits).toStrictEqual([3]);
     expect(invitations.created).toStrictEqual([
       expect.objectContaining({
         email_address: "limited-free-1@example.test",
@@ -2535,6 +2534,7 @@ async function purchasedPlan(
   context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
     id: owner.orgId,
     name: "Usage pack workspace",
+    maxAllowedMemberships: 0,
     slug: `team-${randomUUID()}`,
     createdBy: owner.userId,
     createdAt: now(),
@@ -4294,7 +4294,6 @@ describe("paid invitation purchases", () => {
     await expect(readStatus(payment.owner)).resolves.toMatchObject({
       tier: "limited-free-1",
     });
-    expect(payment.invitations.limits).toStrictEqual([3]);
     expect(payment.refunds).toHaveLength(0);
 
     const event = paymentSucceeded(

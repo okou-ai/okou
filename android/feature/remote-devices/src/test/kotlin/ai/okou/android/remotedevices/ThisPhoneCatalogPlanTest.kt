@@ -61,7 +61,6 @@ internal class ThisPhoneCatalogPlanTest {
     private fun phoneDevice(
         id: String,
         name: String,
-        connected: Boolean = true,
         granted: Boolean = false,
     ) =
         RemoteDeviceItem(
@@ -69,8 +68,7 @@ internal class ThisPhoneCatalogPlanTest {
             displayName = name,
             accessAllowed = granted,
             isAndroidHost = true,
-            connections =
-                if (connected) listOf(RemoteDeviceConnectionInfo(id, name, null)) else emptyList(),
+            connections = listOf(RemoteDeviceConnectionInfo(id, name, null)),
             services =
                 listOf(
                     RemoteDeviceServicePolicy(
@@ -96,7 +94,7 @@ internal class ThisPhoneCatalogPlanTest {
         )
 
     @Test
-    fun catalogPlannerSeparatesThisPhonePreservesOtherPhonesAndTracksQuota() {
+    fun catalogPlannerSeparatesThisPhonePreservesOtherPhones() {
         val thisPhone = phoneDevice("phone-1", "Pixel 9")
         val otherPhone = phoneDevice("phone-2", "Xiaomi 15")
         val mac = macDevice()
@@ -130,23 +128,6 @@ internal class ThisPhoneCatalogPlanTest {
         assertTrue(linked.showPhone)
         assertEquals(thisPhone, linked.matchedPhone)
         assertEquals(listOf("mac-1", "phone-2"), linked.remoteSections?.mine?.map { it.id })
-        assertTrue(linked.quotaIncludesThisPhone)
-
-        val unlinkedConnection = phoneDevice("phone-1", "Pixel 9", connected = false)
-        val uncountedDir = RemoteDeviceDirectoryUiState(devices = listOf(mac, unlinkedConnection))
-        val uncounted =
-            planComputersCatalog(
-                directory = uncountedDir,
-                sections =
-                    ComputersCatalogSections(
-                        mine = listOf(mac, unlinkedConnection),
-                        shared = emptyList(),
-                    ),
-                link = PhoneLink.Linked(thisPhone.id),
-                showConnect = true,
-                hasStartupRecovery = false,
-            )
-        assertFalse(uncounted.quotaIncludesThisPhone)
 
         val searching =
             planComputersCatalog(
@@ -158,7 +139,6 @@ internal class ThisPhoneCatalogPlanTest {
             )
         assertFalse(searching.showPhone)
         assertFalse(searching.preparingPhone)
-        assertFalse(searching.quotaIncludesThisPhone)
         assertEquals(listOf("phone-1"), searching.remoteSections?.mine?.map { it.id })
 
         val noPhone =

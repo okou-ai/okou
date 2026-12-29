@@ -22,7 +22,6 @@
     <string name="computers_scope_mine">我的電腦</string>
     <string name="computers_connect">連接</string>
     <string name="computers_setup_title">連接新電腦</string>
-    <string name="computers_setup_limit">你在此工作區可連接的電腦數量已達上限。請先移除一台電腦。</string>
     <string name="computers_setup_install_mac">在搭載 Apple 晶片且執行 macOS 14 或以上版本的 Mac 上，開啟 %1$s，在「電腦」中下載 Okou Desktop。</string>
     <string name="computers_setup_copy_link">複製 Mac 下載連結</string>
     <string name="computers_setup_sign_in_mac">開啟 Okou Desktop，以與手機相同的帳號登入並選擇同一個工作區。請讓 Mac 保持喚醒和連線。</string>

@@ -12,9 +12,8 @@ phone in `My computers` with `· This phone`. Hide it in `Shared with me`.
 
 ## Linking and availability
 
-Confirm the first slot use in a sheet. Offer 30 minutes, one hour (default) and
-four hours. Only a registered phone counts against the limit. Add
-`used / limit · includes this phone` to finite quotas while linked.
+Confirm the first connection in a sheet. Offer 30 minutes, one hour (default)
+and four hours. Going online still requires separate permission for agent access.
 
 - Use the grouped header with phone illustration, name and local status. Allow
   cancellation during startup and stopping during reconnect. Show online only
@@ -25,13 +24,12 @@ four hours. Only a registered phone counts against the limit. Add
   offer grants once the link is healthy. Explain that local network access is
   unavailable. Omit the local Android version. Keep `File access` visible with
   its folder count or `None added` even offline.
-- Going offline is immediate and keeps the slot. The offline slot note and
+- Going offline is immediate and keeps the phone linked. The offline note and
   overflow `Unlink` actions open the same destructive confirmation. Keep failed
-  removal retryable. After confirmed removal here or elsewhere, stop the
-  session or pending start, clear unlink actions and the slot note, and ask
-  again before using another slot. Stay on the same phone. If only local
-  cleanup failed, offer to finish it. A failed refresh keeps the last confirmed
-  link.
+  removal retryable. After confirmed removal here or elsewhere, stop the session
+  or pending start, clear unlink actions and ask again before reconnecting.
+  Stay on the same phone. If only local cleanup failed, offer to finish it.
+  A failed refresh keeps the last confirmed link.
 - Switching workspaces, signing out and expiry end the session. Opening this
   page never restarts it.
 
@@ -43,7 +41,7 @@ dismissing it cancels startup or takes the phone offline. Dismissal where
 supported and blocking Okou or `This phone` notifications end the session.
 
 If the notification cannot appear, offer an explicit in-app session. Explain in
-the slot confirmation that locking the screen or leaving the last visible app
+the connection confirmation that locking the screen or leaving the last visible app
 window takes the phone offline.
 
 Show `Background activity restricted` below the controls only while online with
@@ -100,7 +98,7 @@ otherwise. A settings visit leaves the session deadline and access untouched.
 
 ## Verification
 
-- Check the local card, search, namesake phones and quota before and after
+- Check the local card, search and namesake phones before and after
   linking.
 - Check confirmation, pause, duration changes, expiry and unlinking on another
   device.

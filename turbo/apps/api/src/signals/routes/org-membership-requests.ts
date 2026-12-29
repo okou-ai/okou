@@ -57,7 +57,7 @@ const acceptInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return adminRequired;
   }
   if (result.kind === "member_limit_reached") {
-    return workspaceMemberLimitReached(result.limit);
+    return workspaceMemberLimitReached();
   }
   if (result.kind === "clerk_failed") {
     return clerkFailed;

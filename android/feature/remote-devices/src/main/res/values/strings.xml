@@ -20,7 +20,6 @@
         <item quantity="one">%1$d permission</item>
         <item quantity="other">%1$d permissions</item>
     </plurals>
-    <string name="computers_quota_value" translatable="false">%1$d / %2$d</string>
     <string name="computers_software_version" translatable="false">%1$s %2$s</string>
     <string name="computers_version_upgrade" translatable="false">v%1$s → v%2$s</string>
     <string name="computers_filter">Filter computers</string>
@@ -29,7 +28,6 @@
     <string name="computers_setup_linux" translatable="false">Linux</string>
     <string name="computers_connect">Connect</string>
     <string name="computers_setup_title">Connect a computer</string>
-    <string name="computers_setup_limit">You’ve reached the computer limit for this workspace. Remove a computer before connecting another.</string>
     <string name="computers_setup_install_mac">On an Apple silicon Mac with macOS 14 or later, download Okou Desktop from Computers at %1$s.</string>
     <string name="computers_setup_copy_link">Copy Mac download link</string>
     <string name="computers_setup_sign_in_mac">Open Okou Desktop and sign in with the same account and workspace as on your phone. Keep your Mac awake and online.</string>

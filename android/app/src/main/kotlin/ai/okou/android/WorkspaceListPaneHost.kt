@@ -313,7 +313,6 @@ internal fun WorkspaceListPaneHost(
                 computersAnnouncements = chrome.computersDirectoryAnnouncements,
                 computerSelectedId = hub.hubSelectedComputerId,
                 currentUserId = models.actionUserId,
-                computerLimit = models.computerLimit,
                 isWorkspaceAdmin = models.isWorkspaceAdmin,
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,

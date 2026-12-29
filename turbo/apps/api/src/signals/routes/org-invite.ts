@@ -309,14 +309,17 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (capabilities?.status !== "active") {
     return activePlanRequired;
   }
-  const policy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
-    invite: "direct",
-  });
+  const policy = await set(
+    syncOrgMemberLimit$,
+    auth.orgId,
+    signal,
+    "invitation",
+  );
   signal.throwIfAborted();
   if (policy?.status !== "active") {
     return activePlanRequired;
   }
-  const isFreePlan = policy.limit !== null;
+  const isFreePlan = policy.planKey === FREE_PLAN_KEY;
   const client = get(clerk$);
   const rewardClaim = isFreePlan
     ? null
@@ -357,7 +360,7 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal.throwIfAborted();
     }
     if (isClerkOrganizationMemberLimitReached(invitationResult.error)) {
-      return workspaceMemberLimitReached(policy.limit);
+      return workspaceMemberLimitReached();
     }
     if (conflictReason) {
       return invitationConflictError(conflictReason);
@@ -619,9 +622,12 @@ const purchaseConfirmInner$ = command(
       }
       paymentMethod = revalidated.paymentMethod;
     }
-    const currentPolicy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
-      invite: "paid",
-    });
+    const currentPolicy = await set(
+      syncOrgMemberLimit$,
+      auth.orgId,
+      signal,
+      "paid",
+    );
     signal.throwIfAborted();
     const currentPlanRejection = invitationPurchasePlanRejection(currentPolicy);
     if (currentPlanRejection) {
