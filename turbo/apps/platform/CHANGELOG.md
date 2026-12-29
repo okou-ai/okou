@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1389.0](https://github.com/okou-ai/okou/compare/app-v0.1388.0...app-v0.1389.0) (2026-12-29)
+
+
+### Features
+
+* **app:** remove the built-in tools step from onboarding ([#61003](https://github.com/okou-ai/okou/issues/61003)) ([d485c37](https://github.com/okou-ai/okou/commit/d485c37ec4d0244149cb8ea55ab144f240bf8cb2))
+
+
+### Bug Fixes
+
+* **app:** allow text selection on mac reading surfaces ([#61087](https://github.com/okou-ai/okou/issues/61087)) ([6a33c98](https://github.com/okou-ai/okou/commit/6a33c98932c22d7f21465bee81c285979c4d25de))
+* **app:** dismiss the chat resource list when opening an artifact preview ([#61090](https://github.com/okou-ai/okou/issues/61090)) ([e522786](https://github.com/okou-ai/okou/commit/e522786513c2d75bedfb785fdcfe9ef77cf91ce7))
+* open uploaded artifacts in google drive from the download menu ([#61061](https://github.com/okou-ai/okou/issues/61061)) ([b3de2c1](https://github.com/okou-ai/okou/commit/b3de2c1c192bdaa38bdc59ced7f39505cce81c52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.1
+    * @okouai/core bumped to 8.1057.1
+    * @okouai/ui bumped to 1.38.30
+
 ## [0.1388.0](https://github.com/okou-ai/okou/compare/app-v0.1387.0...app-v0.1388.0) (2026-12-29)
 
 
