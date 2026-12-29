@@ -494,6 +494,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public let supportsTerminal: Bool?
       public let supportsAgent: Bool?
+      public let supportsAgentCatalog: Bool?
       public let supportsBrowser: Bool?
       public let supportsRemoteDesktop: Bool?
       public let id: String
@@ -504,6 +505,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public init(
         supportsTerminal: Bool? = nil,
         supportsAgent: Bool? = nil,
+        supportsAgentCatalog: Bool? = nil,
         supportsBrowser: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
         id: String,
@@ -513,6 +515,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ) {
         self.supportsTerminal = supportsTerminal
         self.supportsAgent = supportsAgent
+        self.supportsAgentCatalog = supportsAgentCatalog
         self.supportsBrowser = supportsBrowser
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
@@ -524,6 +527,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       private enum CodingKeys: String, CodingKey {
         case supportsTerminal = "supportsTerminal"
         case supportsAgent = "supportsAgent"
+        case supportsAgentCatalog = "supportsAgentCatalog"
         case supportsBrowser = "supportsBrowser"
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
@@ -536,6 +540,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         supportsTerminal = try container.decodeIfPresent(Bool.self, forKey: .supportsTerminal)
         supportsAgent = try container.decodeIfPresent(Bool.self, forKey: .supportsAgent)
+        supportsAgentCatalog = try container.decodeIfPresent(
+          Bool.self, forKey: .supportsAgentCatalog)
         supportsBrowser = try container.decodeIfPresent(Bool.self, forKey: .supportsBrowser)
         supportsRemoteDesktop = try container.decodeIfPresent(
           Bool.self, forKey: .supportsRemoteDesktop)
@@ -556,6 +562,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(supportsTerminal, forKey: .supportsTerminal)
         try container.encodeIfPresent(supportsAgent, forKey: .supportsAgent)
+        try container.encodeIfPresent(supportsAgentCatalog, forKey: .supportsAgentCatalog)
         try container.encodeIfPresent(supportsBrowser, forKey: .supportsBrowser)
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)

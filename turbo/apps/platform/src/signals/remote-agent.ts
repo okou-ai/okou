@@ -1,3 +1,5 @@
+import { resetSignal } from "./utils.ts";
+import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
   type AgentAction,
@@ -18,7 +20,7 @@ import {
   createTerminalStream,
   createScreen,
   createTerminalInput,
-  terminalRuntime$,
+  loadTerminalRuntime,
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
@@ -39,13 +41,20 @@ interface Dialog {
   readonly kind: "new" | "end";
   readonly agent?: Agent;
 }
-type Action = Exclude<AgentAction, { type: "list" | "install" }>;
+type Action = Exclude<
+  AgentAction,
+  { type: "list" | "install" | "attachExact" }
+>;
 type Installation = { agent: Agent; status: "pending" | "failed" };
 
 function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
   const session$ = computed((get) => {
+    const target = get(currentCatalogTarget$);
+    if (target !== undefined) {
+      return target?.name;
+    }
     return get(params$).get(key) ?? undefined;
   });
   const select$ = command(({ get, set }, name: string | undefined) => {
@@ -53,6 +62,7 @@ function createSelection(standalone: boolean) {
       return;
     }
     const params = new URLSearchParams(get(params$));
+    params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
       params.set(key, name);
     } else {
@@ -255,6 +265,11 @@ export function createAgentPanel(
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
     const { sessions } = get(catalog.view$);
+    const target = get(currentCatalogTarget$);
+    if (target === null) {
+      set(phase$, "unavailable");
+      return;
+    }
     const requested = get(session$);
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
@@ -266,7 +281,17 @@ export function createAgentPanel(
     }
     set(phase$, "pending");
     set(select$, session.name);
-    set(input.send$, { type: "attach", name: session.name });
+    set(
+      input.send$,
+      target
+        ? {
+            type: "attachExact",
+            name: target.name,
+            instanceId: target.instanceId,
+            permit: target.permit,
+          }
+        : { type: "attach", name: session.name },
+    );
   });
 
   const action$ = command(({ get, set }, action: Action) => {
@@ -287,7 +312,9 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      set(select$, undefined);
+      if (get(currentCatalogTarget$) === undefined) {
+        set(select$, undefined);
+      }
       if (get(dialog.dialog$)?.kind === "end") {
         set(dialog.showDialog$, null);
       }
@@ -329,7 +356,10 @@ export function createAgentPanel(
         selectionChanged: boolean,
         signal: AbortSignal,
       ) => {
-        if (!get(connection.opened$)) {
+        if (
+          !get(connection.opened$) ||
+          (selectionChanged && get(currentCatalogTarget$) !== undefined)
+        ) {
           set(connection.open$, connectionId, signal);
           return;
         }
@@ -387,6 +417,21 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
   };
 }
 
+type Snapshot = Extract<
+  Awaited<ReturnType<ReturnType<typeof agentChannel>["receive"]>>,
+  { type: "snapshot" }
+>;
+
+interface AgentReaderSignals {
+  catalog: ReturnType<typeof createAgentCatalog>;
+  screen$: State<ReturnType<typeof createScreen> | null>;
+  session$: Computed<string | undefined>;
+  input: ReturnType<typeof createTerminalInput<AgentAction>>;
+  phase$: State<Phase>;
+  attach$: Command<void, []>;
+  clearSelection$: Command<void, ["empty" | "unavailable"]>;
+}
+
 function createAgentReader({
   catalog,
   screen$,
@@ -395,15 +440,8 @@ function createAgentReader({
   phase$,
   attach$,
   clearSelection$,
-}: {
-  catalog: ReturnType<typeof createAgentCatalog>;
-  screen$: State<ReturnType<typeof createScreen> | null>;
-  session$: Computed<string | undefined>;
-  input: ReturnType<typeof createTerminalInput<AgentAction>>;
-  phase$: State<Phase>;
-  attach$: Command<void, []>;
-  clearSelection$: Command<void, ["empty" | "unavailable"]>;
-}) {
+}: AgentReaderSignals) {
+  const resetScreen$ = resetSignal();
   return command(
     async (
       { get, set },
@@ -420,18 +458,37 @@ function createAgentReader({
           ? viewer
           : undefined;
       };
-      const screen = createScreen(
-        element,
-        (packet) => {
-          set(input.send$, packet);
-        },
-        controlledId,
-        signal,
-      );
-      set(screen$, screen);
       signal.addEventListener("abort", () => {
         set(screen$, null);
       });
+      async function snapshot(frame: Snapshot) {
+        if (requests.name !== frame.name) {
+          return;
+        }
+        // A resized Ghostty buffer can expose cells from a disposed
+        // terminal in the same WASM memory, even after reset and clear.
+        const runtime = await loadTerminalRuntime();
+        signal.throwIfAborted();
+        if (frame.name !== get(session$)) {
+          set(attach$);
+          return;
+        }
+        const active = set(resetScreen$, signal);
+        element.replaceChildren();
+        const screen = createScreen(
+          element,
+          (packet) => {
+            set(input.send$, packet);
+          },
+          controlledId,
+          active,
+        );
+        set(screen$, screen);
+        screen.snapshot(runtime, frame);
+        viewer = frame.id;
+        set(phase$, "ready");
+        await screen.fit(true);
+      }
       function receiveCatalog(frame: AgentCatalog) {
         set(catalog.refresh$, frame, latency);
         if (get(phase$) === "connecting") {
@@ -459,31 +516,19 @@ function createAgentReader({
               break;
             }
             case "snapshot": {
-              if (requests.name !== frame.name) {
-                break;
-              }
-              const runtime = await get(terminalRuntime$);
-              signal.throwIfAborted();
-              if (frame.name !== get(session$)) {
-                set(attach$);
-                break;
-              }
-              screen.snapshot(runtime, frame);
-              viewer = frame.id;
-              set(phase$, "ready");
-              await screen.fit(true);
+              await snapshot(frame);
               signal.throwIfAborted();
               break;
             }
             case "output": {
               if (controlledId()) {
-                screen.output(frame.data);
+                get(screen$)?.output(frame.data);
               }
               break;
             }
             case "size": {
               if (controlledId()) {
-                screen.size(frame.cols, frame.rows);
+                get(screen$)?.size(frame.cols, frame.rows);
               }
               break;
             }

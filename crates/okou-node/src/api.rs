@@ -173,6 +173,14 @@ struct HostRequest<'a> {
     authority: &'a HostAuthority,
 }
 
+#[derive(Serialize)]
+struct AccessRequest<'a> {
+    #[serde(flatten)]
+    authority: &'a HostAuthority,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalog: Option<bool>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStateResponse {
@@ -496,12 +504,17 @@ impl ApiClient {
         &self,
         connection_id: &str,
         authority: &HostAuthority,
+        catalog: bool,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!(
             "{}/api/computer-use/hosts/{connection_id}/v3-access",
             self.base_url
         );
-        self.authed_post_json(&url, authority, Duration::from_secs(10))
+        let body = AccessRequest {
+            authority,
+            catalog: catalog.then_some(true),
+        };
+        self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
     }
 
@@ -616,14 +629,23 @@ mod tests {
         ] {
             let mut device = body.clone();
             device["hostId"] = json!("host");
-            let access = api
-                .mock_async(|when, then| {
-                    when.method(POST)
-                        .path("/api/computer-use/hosts/host/v3-access")
-                        .json_body(body);
-                    then.json_body(json!({"control":0,"network":0}));
-                })
-                .await;
+            let mut catalog = body.clone();
+            catalog["catalog"] = json!(true);
+            for (request_catalog, expected) in [(false, body), (true, catalog)] {
+                let access = api
+                    .mock_async(|when, then| {
+                        when.method(POST)
+                            .path("/api/computer-use/hosts/host/v3-access")
+                            .json_body(expected);
+                        then.json_body(json!({"control":0,"network":0}));
+                    })
+                    .await;
+                client
+                    .v3_access("host", &authority, request_catalog)
+                    .await
+                    .unwrap();
+                access.assert_async().await;
+            }
             let token = api
                 .mock_async(|when, then| {
                     when.method(POST)
@@ -640,10 +662,8 @@ mod tests {
                     then.json_body(json!({"ok":true}));
                 })
                 .await;
-            client.v3_access("host", &authority).await.unwrap();
             assert!(client.realtime_token("host", &authority).await.is_err());
             client.stop_host("host", &authority).await.unwrap();
-            access.assert_async().await;
             token.assert_async().await;
             unregister.assert_async().await;
         }

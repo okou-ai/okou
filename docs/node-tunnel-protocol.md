@@ -1283,9 +1283,62 @@ login shell. Sessions survive transport loss, not process restart, unbinding
 or full local revocation. There is no SSH configuration, transcript store,
 input history replay or chat metadata in the terminal protocol.
 
+#### Read-only Agent directory
+
+Home and Devices can subscribe to each personal computer that advertises
+`node.agent.catalog.v1`, `node.agent.v1` and `node.terminal.v1`.
+Home merges sessions into a single list ordered by status across computers.
+`LocalCodingAgents` controls only rendering above the home composer. It
+does not control capabilities, discovery, subscription, stream admission,
+the Agent tab, standalone windows or MCP.
+
+In Devices, open the computer's menu and choose **Pair browser**. Run
+`okou-node agent-pair <connection-id> <browser-public-key>` on the computer
+and copy its public key back to that browser. Check the computer before
+doing this. A server ticket alone cannot enroll a new key. The same command
+with `--revoke` withdraws the local approval. Forgetting a computer in the
+browser removes its local key. This does not revoke any other browser or
+change the user's independent remote-control permission.
+
+A connected host requests a catalog admission through its authenticated
+`v3-access` route with `catalog: true`. A visible Home or Devices page batches the
+paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
+One WebSocket per side connects to the account's in-memory relay using a
+short-lived, single-use subprotocol ticket. Admissions expire after five
+minutes. During planned host renewal, the browser retains visible rows
+without allowing new attachments until it has a fresh permit. An actual
+disconnect removes the rows. A viewer follows the admitted computer IDs
+within its own organization and account. Host registration generations
+prevent an older process from displacing a newer one. A new registration
+can serve the existing viewer after a fresh authenticated subscription.
+The relay has no history or offline delivery. It can observe device
+membership, presence, traffic sizes and timing.
+
+Browser and host authenticate messages using RFC 9180 Auth mode with
+DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM. Each subscription has
+a fresh challenge. Responses bind that challenge, the host endpoint, a
+temporary viewer permit, epoch, revision and chunk sequence. Start with a
+snapshot, apply consecutive status changes and request a new snapshot on
+a gap. Live rows include the immutable instance, tool, name, last folder
+component and status. The directory omits terminal bytes, prompts, full
+paths, native resume IDs and ended sessions. The browser keeps session
+rows in memory only. Pairing keys belong to the browser, organization,
+user and computer, independently of login sessions.
+
+Opening a row still requires a fresh Control connection and a signed
+`agent` grant. The browser pins the endpoint from the authenticated directory.
+The request `attachExact` carries `name`, `instanceId` and `permit`. The host
+checks current browser approval and the instance under the native input
+lock. It refuses stale selections without falling back to a name. The
+Home panel and standalone window use the instance UUID as a URL selector.
+URLs can correlate visits to the same instance. They carry no session name,
+permit or terminal content. Each window obtains its own permit from the
+paired computer. This assumes trusted browser code and devices and does
+not alter other remote services or local agents' own model-provider traffic.
+
 #### Local Agent sessions
 
-A browser with `localCodingAgents` enabled can request a signed `agent`
+A browser can request a signed `agent`
 operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
 The same Control session, exec access, and terminal reverification apply.
 The transport still opens `terminal`. The host selects the Agent protocol

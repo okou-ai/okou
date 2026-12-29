@@ -39,6 +39,14 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Trust the public key displayed in Agent sessions for this computer.
+    AgentPair {
+        connection: uuid::Uuid,
+        browser_key: String,
+        /// Withdraw this browser's directory access.
+        #[arg(long)]
+        revoke: bool,
+    },
     #[command(flatten)]
     Dialer(dialer::Command),
     #[command(name = "__fs", hide = true)]
@@ -249,6 +257,12 @@ fn init_tracing(quiet: bool) {
 
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
+        Command::AgentPair {
+            connection,
+            browser_key,
+            revoke,
+        } => okou_node::node::pair_agent_browser(connection, &browser_key, revoke)
+            .map_err(|err| err.to_string()),
         Command::Dialer(remote) => return dialer::run(remote).await,
         Command::FileTransfer {
             socket,

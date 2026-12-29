@@ -67,6 +67,7 @@ const device = object({
 const connection = object({
   supportsTerminal: boolean().optional(),
   supportsAgent: boolean().optional(),
+  supportsAgentCatalog: boolean().optional(),
   supportsBrowser: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
@@ -156,6 +157,17 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
+  },
+  agentCatalog: {
+    method: "POST",
+    path: "/api/remote-devices/agent-catalog/subscriptions",
+    headers: authHeadersSchema,
+    body: object({ connections: array(uuid()).min(1).max(128) }).strict(),
+    responses: {
+      ...errors,
+      200: object({ url: string(), key: uuid(), connections: array(uuid()) }),
+      503: apiErrorSchema,
+    },
   },
   releases: {
     method: "GET",

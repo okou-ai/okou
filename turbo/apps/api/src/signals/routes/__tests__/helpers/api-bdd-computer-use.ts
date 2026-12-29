@@ -1,8 +1,6 @@
 import { nodeTunnelRoutes } from "../../node-tunnel";
-import {
-  nodeTunnelContract,
-  type IrohHostTransport,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ServerInferRequest } from "@okouai/api-contracts/contracts/trpc-contract";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -48,7 +46,9 @@ interface ComputerUseHostStartOptions {
   readonly appVersion?: string;
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
-  readonly irohTransport?: IrohHostTransport | null;
+  readonly irohTransport?: ServerInferRequest<
+    typeof deviceNodeContract.register
+  >["body"]["irohTransport"];
   readonly headers?: Readonly<Record<string, string>>;
 }
 

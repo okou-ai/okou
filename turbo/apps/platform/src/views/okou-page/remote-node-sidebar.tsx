@@ -1,3 +1,4 @@
+import { currentCatalogTarget$ } from "../../signals/agent-catalog.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
@@ -6,8 +7,6 @@ import {
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
@@ -228,13 +227,7 @@ function Dashboard({
 function useNode(connectionId: string) {
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.LocalCodingAgents];
-  const { device, connection, agent } = terminalDevice(
-    devices,
-    connectionId,
-    enabled,
-  );
+  const { device, connection, agent } = terminalDevice(devices, connectionId);
   const mac = useGet(thisMac$);
   const { terminal, desktop } = getNodeCapabilities(
     device,
@@ -258,12 +251,14 @@ function useNode(connectionId: string) {
   };
 }
 function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
+  const target = useGet(currentCatalogTarget$);
   const requested = useGet(nodePanel.terminal.sessionId$);
   const session = useGet(nodePanel.terminal.terminalView$).id;
   const agent = useGet(nodePanel.agent.view$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
   const openAgent = useSet(openMacAgent$);
+  const nativeAgent = selectNativeAgent(target, mac);
   // While the host confirms a switch, a generic pop-out could pick another shell.
   if (tab === "terminal" && requested && requested !== session) {
     return undefined;
@@ -277,9 +272,9 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
     };
   }
   if (tab === "agent") {
-    if (mac?.supportsAgentViewer) {
+    if (nativeAgent) {
       const name = agent.name;
-      if (!mac.computersAvailable || !name) {
+      if (!nativeAgent.computersAvailable || !name) {
         return undefined;
       }
       return () => {
@@ -288,14 +283,7 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
         onClose();
       };
     }
-    const params = new URLSearchParams({
-      scope: "remote-control",
-      localAgent: connectionId,
-    });
-    if (agent.name) {
-      params.set("session", agent.name);
-    }
-    return "/connectors?" + params.toString();
+    return browserAgentLink(connectionId, agent.name, target);
   }
   return tab === "desktop"
     ? desktopHref(connectionId)
@@ -754,4 +742,39 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
       </Tabs>
     </RemoteViewport>
   );
+}
+
+function browserAgentLink(
+  connectionId: string,
+  name: string | undefined,
+  target: { name: string; instanceId: string } | null | undefined,
+) {
+  if (target !== undefined) {
+    if (!target || target.name !== name) {
+      return undefined;
+    }
+    return (
+      "/connectors?" +
+      new URLSearchParams({
+        scope: "remote-control",
+        localAgent: connectionId,
+        agentRef: target.instanceId,
+      }).toString()
+    );
+  }
+  const params = new URLSearchParams({
+    scope: "remote-control",
+    localAgent: connectionId,
+  });
+  if (name) {
+    params.set("session", name);
+  }
+  return "/connectors?" + params.toString();
+}
+
+function selectNativeAgent<T extends { supportsAgentViewer?: boolean }>(
+  target: unknown,
+  mac: T | null | undefined,
+) {
+  return target === undefined && mac?.supportsAgentViewer ? mac : undefined;
 }

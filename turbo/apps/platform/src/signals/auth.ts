@@ -469,7 +469,8 @@ const publishSession$ = command(
     onSessionChanged$: Command<void, [SessionChange]>,
     change: SessionChange,
   ) => {
-    if (get(internalAuthenticatedSessionKey$) !== key) {
+    const previous = get(internalAuthenticatedSessionKey$);
+    if (previous !== key) {
       set(internalAuthenticatedSessionKey$, key);
       set(onSessionChanged$, change);
     }

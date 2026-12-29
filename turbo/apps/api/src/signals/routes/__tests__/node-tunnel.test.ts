@@ -767,7 +767,7 @@ describe("node tunnel routes", () => {
   });
 
   it.each([true, false])(
-    "gates signed Agent grants on the switch and host capability (capable: %s)",
+    "gates signed Agent grants on host capability even with the home list off (capable: %s)",
     async (capable) => {
       const owner = member();
       const installationId = randomUUID();
@@ -777,7 +777,7 @@ describe("node tunnel routes", () => {
         installationId,
         supportedCapabilities: serviceCapabilities(
           "node.terminal.v1",
-          ...(capable ? ["node.agent.v1"] : []),
+          ...(capable ? ["node.agent.v1", "node.agent.catalog.v1"] : []),
         ),
         irohTransport: makeIrohTransport(installationId).transport,
       });
@@ -793,6 +793,7 @@ describe("node tunnel routes", () => {
         });
       expect(host?.supportsTerminal).toBeTruthy();
       expect(!!host?.supportsAgent).toBe(capable);
+      expect(!!host?.supportsAgentCatalog).toBe(capable);
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
         return nodeTunnelApi.authorizeStream({
@@ -802,10 +803,6 @@ describe("node tunnel routes", () => {
       };
       await updateFeatureSwitchesForUser(context, owner, {
         [FeatureSwitchKey.LocalCodingAgents]: false,
-      });
-      await accept(authorize(current.hostId), [409]);
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.LocalCodingAgents]: true,
       });
       if (!capable) {
         await accept(authorize(current.hostId), [409]);

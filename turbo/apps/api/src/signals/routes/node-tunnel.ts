@@ -569,15 +569,6 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(writeDb$).execute(sql`SELECT ${event}`);
     signal.throwIfAborted();
   };
-  if (operation === "agent") {
-    const flags = await get(features$);
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.LocalCodingAgents, flags)) {
-      await recordAccess(409, null);
-      signal.throwIfAborted();
-      return hostUnsupported;
-    }
-  }
   const denied = await set(
     checkReverification$,
     terminal ? "terminal" : "remoteDesktop",

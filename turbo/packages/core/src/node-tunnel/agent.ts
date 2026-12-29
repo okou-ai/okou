@@ -33,6 +33,7 @@ export type AgentCatalog = Infer<typeof catalog>;
 export type AgentAction =
   | { type: "install"; agent: Infer<typeof localAgent> }
   | { type: "list" }
+  | { type: "attachExact"; name: string; instanceId: string; permit: string }
   | {
       type: "start";
       agent: Infer<typeof localAgent>;

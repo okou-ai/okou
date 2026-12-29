@@ -24,6 +24,7 @@ pub(crate) struct Request {
 pub(super) type Subscription = (Arc<Client>, mpsc::Receiver<Request>, AbortOnDropHandle<()>);
 
 pub(crate) struct Client {
+    pub(super) catalog: watch::Sender<bool>,
     requests: mpsc::Sender<Request>,
     attached: AtomicBool,
     versions: watch::Sender<Option<Snapshot>>,
@@ -189,6 +190,7 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
                 tracing::info!("V3 presence disconnected");
                 host.attached().store(false, Ordering::Release);
                 if let Some(client) = device {
+                    client.catalog.send_replace(false);
                     client.notify("v3Offline");
                 }
             }
@@ -196,6 +198,7 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
                 tracing::info!("V3 presence attached");
                 host.attached().store(true, Ordering::Release);
                 if let Some(client) = device {
+                    client.catalog.send_replace(true);
                     client.notify("v3Ready");
                     client.notify("accessChanged");
                     client.check_access().await;
@@ -239,6 +242,7 @@ impl Client {
         let (requests, rx) = mpsc::channel(64);
         let client = Arc::new(Self {
             requests,
+            catalog: watch::channel(false).0,
             attached: AtomicBool::new(false),
             versions: watch::channel(None).0,
             refresh: tokio::sync::Mutex::new(()),
@@ -247,11 +251,12 @@ impl Client {
     }
 
     pub fn disconnect(&self) {
+        self.catalog.send_replace(false);
         self.attached.store(false, Ordering::Release);
         self.versions.send_replace(None);
     }
 
-    async fn request(&self, route: &'static str) -> Option<Value> {
+    pub(super) async fn request(&self, route: &'static str) -> Option<Value> {
         let (reply, rx) = oneshot::channel();
         self.requests.try_send(Request { route, reply }).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx)

@@ -70,7 +70,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
-    description: "Open local coding agent sessions in the computer panel.",
+    description: "Show Agent sessions above the home composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

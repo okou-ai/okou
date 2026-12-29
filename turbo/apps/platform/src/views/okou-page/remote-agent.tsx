@@ -67,7 +67,7 @@ const providers = Object.freeze({
 });
 type Session = AgentCatalog["sessions"][number];
 
-function AgentIcon({
+export function AgentIcon({
   agent,
   size = 16,
 }: {
@@ -83,7 +83,11 @@ function AgentIcon({
   return <ProviderIcon type={type} size={size} />;
 }
 
-function Status({ session }: { readonly session: Session }) {
+export function Status({
+  session,
+}: {
+  readonly session: Pick<Session, "state">;
+}) {
   const { t } = useTranslation();
   const state = session.state;
   const label =

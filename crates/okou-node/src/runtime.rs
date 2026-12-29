@@ -94,6 +94,7 @@ pub async fn run_node_service(
     let installed = true;
     if installed && crate::node::agent_tools::tools().is_some() {
         capabilities.push("node.agent.v1".into());
+        capabilities.push("node.agent.catalog.v1".into());
     }
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
@@ -301,6 +302,7 @@ impl Host for Device {
         }
         let (client, mut requests) = v3_presence::Client::new();
         self.node.set_v3(client.clone());
+        let _catalog = crate::node::catalog::start(self.node.clone(), client.clone());
         let update_requested = Arc::new(tokio::sync::Notify::new());
         let updates = async {
             if let Some(exe) = &self.service
@@ -352,9 +354,13 @@ impl Host for Device {
                             }
                         }
                     }
-                    "v3-access" => match self
+                    "v3-access" | "agent-catalog" => match self
                         .api
-                        .v3_access(&grant.connection_id, &grant.authority)
+                        .v3_access(
+                            &grant.connection_id,
+                            &grant.authority,
+                            request.route == "agent-catalog",
+                        )
                         .await
                     {
                         Ok(response) => {

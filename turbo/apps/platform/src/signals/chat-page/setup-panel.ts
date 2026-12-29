@@ -168,6 +168,12 @@ const releaseHiddenDesktop$ = command(({ get, set }) => {
   }
 });
 
+const agentSelection$ = computed((get) => {
+  return (
+    get(panelSearchParams$).get("pnl_agentRef") ??
+    get(panelSearchParams$).get("pnl_agentSession")
+  );
+});
 export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (parent.aborted) {
     return;
@@ -188,7 +194,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   const selection = JSON.stringify(
     id === "agent"
-      ? get(panelSearchParams$).get("pnl_agentSession")
+      ? get(agentSelection$)
       : id === "image"
         ? get(imageLocation$)?.imageId
         : get(threadMailLocation$),

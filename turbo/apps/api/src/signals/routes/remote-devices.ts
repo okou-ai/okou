@@ -48,7 +48,10 @@ import {
 
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { and, eq, isNull } from "drizzle-orm";
+import { currentRequestRuntime } from "../../lib/request-runtime";
+import { catalogAdmission } from "../../lib/agent-catalog-relay";
+import { NODE_AGENT_CATALOG } from "@okouai/api-contracts/contracts/node-tunnel";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -128,6 +131,62 @@ function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
       : {}),
   };
 }
+
+const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const request = await get(bodyResultOf(remoteDevicesContract.agentCatalog));
+  signal.throwIfAborted();
+  if (!request.ok) {
+    return request.response;
+  }
+  const owner = get(organizationAuthContext$);
+  if ((await get(verificationDecision$)) === false) {
+    return verificationRequired;
+  }
+  const namespace = currentRequestRuntime()?.storage.AGENT_CATALOG;
+  if (!namespace) {
+    return providerUnavailable("Catalog relay unavailable");
+  }
+  const rows = await get(db$)
+    .select({
+      id: computerUseHosts.id,
+      capabilities: computerUseHosts.supportedCapabilities,
+    })
+    .from(computerUseHosts)
+    .where(
+      and(
+        ownedConnection(owner),
+        inArray(computerUseHosts.id, request.data.connections),
+      ),
+    );
+  signal.throwIfAborted();
+  const hosts = rows
+    .filter((row) => {
+      return (
+        row.capabilities.includes(NODE_AGENT_CATALOG) &&
+        row.capabilities.includes("node.agent.v1") &&
+        row.capabilities.includes("node.terminal.v1")
+      );
+    })
+    .map(({ id }) => {
+      return id;
+    });
+  if (!hosts.length) {
+    return badRequestMessage("No eligible computers");
+  }
+  const lease = await catalogAdmission(namespace, owner, get(request$).url, {
+    role: "viewer",
+    hosts,
+  });
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: {
+      ...lease,
+      connections: hosts,
+    },
+  };
+});
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
@@ -749,6 +808,10 @@ const manageAuth = {
 } as const;
 
 export const remoteDevicesRoutes: readonly RouteEntry[] = [
+  {
+    route: remoteDevicesContract.agentCatalog,
+    handler: authRoute(ownerAuth, catalog$),
+  },
   {
     route: remoteDevicesContract.list,
     handler: authRoute(ownerAuth, list$),

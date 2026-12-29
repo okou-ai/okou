@@ -6,8 +6,6 @@ import { command, computed, state, type Command } from "ccstate";
 import { animationFrame } from "signal-timers";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   remoteDeviceDirectory$,
   terminalDevice,
@@ -98,15 +96,11 @@ export function createTerminalStream(
       let phase: StreamPhase = "disconnected";
       async function open() {
         // Only standalone shells can target a host outside the directory.
-        // Agent links require the same capability and feature switch as the sidebar.
+        // Agent links require the same capability as the sidebar.
         if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
-          const enabled =
-            target === "agent" &&
-            (await get(featureSwitches$))[FeatureSwitchKey.LocalCodingAgents];
-          signal.throwIfAborted();
-          if (!terminalDevice(devices, connectionId, enabled)[target]) {
+          if (!terminalDevice(devices, connectionId)[target]) {
             phase = "denied";
             return;
           }
@@ -228,17 +222,20 @@ export function createTerminalInput<T extends { type: string }>() {
   };
 }
 
-async function loadTerminalRuntime() {
-  const { init, Terminal, FitAddon } = await import("ghostty-web");
-  await init();
-  return { Terminal, FitAddon };
+export async function loadTerminalRuntime() {
+  const { Ghostty, Terminal, FitAddon } = await import("ghostty-web");
+  return { Terminal, FitAddon, ghostty: await Ghostty.load() };
 }
 
-// Share initialization (including failures) until the page is reloaded.
+// Shell snapshots share their runtime across redraws.
 export const terminalRuntime$ = computed(loadTerminalRuntime);
 
 function mountScreen(
-  { Terminal, FitAddon }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
+  {
+    Terminal,
+    FitAddon,
+    ghostty,
+  }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
   element: HTMLDivElement,
   send: (request: TerminalInput) => void,
   {
@@ -251,6 +248,7 @@ function mountScreen(
   signal: AbortSignal,
 ) {
   const term = new Terminal({
+    ghostty,
     fontSize: 14,
     cursorBlink: true,
     theme: { background: "#000000" },

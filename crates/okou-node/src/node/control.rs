@@ -135,6 +135,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut presence = None;
+    let mut catalog = None;
     let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
     let mut pending = std::collections::HashMap::new();
     let mut chrome = super::chrome::Host::default();
@@ -275,6 +276,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);
+                drop(catalog.replace(super::catalog::start(ctx.clone(), client.clone())));
                 ctx.set_v3(client);
                 requests = Some(rx);
                 pending.clear();

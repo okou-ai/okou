@@ -1,3 +1,4 @@
+import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
@@ -523,7 +524,9 @@ function CapabilityHomeOverview({
           {holidayEntry}
         </div>
       )}
-      <CapabilityCards signals={signals} templatePages={templatePages} />
+      <HomeAgentSessions>
+        <CapabilityCards signals={signals} templatePages={templatePages} />
+      </HomeAgentSessions>
       <CapabilityHomeCompliance />
     </div>
   );
