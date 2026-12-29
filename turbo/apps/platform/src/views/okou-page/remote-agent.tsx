@@ -597,6 +597,9 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
   const show = useSet(panel.showDialog$);
   const computer = useComputerName(connectionId);
   const busy = installation?.status === "pending";
+  const hasMissingAgent = localAgent.options.some((agent) => {
+    return !agents.includes(agent);
+  });
   return (
     <div className="m-auto w-full max-w-sm text-center">
       <h2 className="text-xl font-semibold tracking-tight">
@@ -693,13 +696,15 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
           );
         })}
       </Card>
-      <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
-        {agents.length === 0 &&
-          t(($) => {
-            return $.localAgent.alreadyInstalled;
-          })}
-        <CheckAgents panel={panel} />
-      </div>
+      {hasMissingAgent && (
+        <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
+          {agents.length === 0 &&
+            t(($) => {
+              return $.localAgent.alreadyInstalled;
+            })}
+          <CheckAgents panel={panel} />
+        </div>
+      )}
     </div>
   );
 }
