@@ -2109,7 +2109,11 @@ this can confirm the write without sending it again.
 
 Pending SDK notifications merge resource flags and thread IDs until the
 observer drains them, so a conflated wake-up cannot discard a different topic.
-Initial attachment, reconnect and continuity loss still request full canonical
+After the immediate foreground read, the first connection requests one full
+catch-up when all three workspace channels attach. Topic changes from attached
+channels still reach their readers while others are connecting. If a channel
+fails or times out on a live connection, catch-up proceeds without waiting for
+that channel. Reconnects and later losses of continuity still request full
 catch-up.
 Each confirmed resource coalesces its own notifications and retains a trailing
 read, so held history cannot delay subsequent list or indicator updates. Run-state

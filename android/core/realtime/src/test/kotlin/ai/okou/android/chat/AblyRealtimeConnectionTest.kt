@@ -225,25 +225,26 @@ class AblyRealtimeConnectionTest {
     }
 
     @Test
-    fun realSdkTracksBothAttachmentsInvalidationsRenewalAndOwnedClose() =
+    fun failedInitialAttachmentCatchesUpWithoutWaitingForEveryChannel() =
         withAblyConnection(attachInitial = false, awaitClosed = true) { remote, sdk ->
-            val channels =
-                setOf(
-                    remote.attachments.receive(),
-                    remote.attachments.receive(),
-                    remote.attachments.receive(),
-                )
-            assertEquals(setOf(memberChannel, orgChannel, userOrgChannel), channels)
-            val connection = sdk.state.first { it.revision > 0 }
+            repeat(3) { remote.attachments.receive() }
             remote.attach(memberChannel)
-            val partial = sdk.state.first { it.revision > connection.revision }
-            assertEquals(Phase.Connecting, partial.phase)
-            remote.attach(orgChannel)
-            val secondPartial = sdk.state.first { it.revision > partial.revision }
-            assertEquals(Phase.Connecting, secondPartial.phase)
-            remote.attach(userOrgChannel)
-            val ready = sdk.state.first { it.phase == Phase.Connected }
+            remote.message(memberChannel, "billing:changed")
+            sdk.state.first { it.revision > 0 }
+            sdk.assertChanges(ChatChanges(billing = true))
+
+            remote.fail(orgChannel)
+            val failed = sdk.state.first { it.phase == Phase.Unavailable }
             sdk.assertChanges(ChatChanges(resync = true))
+            remote.attach(userOrgChannel)
+            sdk.state.first { it.revision > failed.revision }
+            sdk.assertChanges(ChatChanges(resync = true))
+        }
+
+    @Test
+    fun realSdkTracksInvalidationsRenewalAndOwnedClose() =
+        withAblyConnection(awaitClosed = true) { remote, sdk ->
+            val ready = sdk.takeObservation()
             remote.message(userOrgChannel, "chatThreadMessageCreated:$threadId")
             val changed = sdk.state.first { it.revision > ready.revision }
             assertEquals(Phase.Connected, changed.phase)
@@ -354,7 +355,7 @@ class AblyRealtimeConnectionTest {
         try {
             AblyProtocolFixture().use { remote ->
                 val target = MutableStateFlow<RunOutputTarget?>(null)
-                val connected = CompletableDeferred<RealtimeSnapshot>()
+                val changes = Channel<RealtimeSnapshot>()
                 val outputDelta = CompletableDeferred<Pair<RunOutputTarget, RunOutputSignal>>()
                 val job = launch {
                     observeAblyRealtime(
@@ -362,14 +363,29 @@ class AblyRealtimeConnectionTest {
                         workspaceId = "org-a",
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
-                        observe = { if (it.phase == Phase.Connected) connected.complete(it) },
+                        observe = { if (it.changes != ChatChanges()) changes.send(it) },
                         clientFactory = remote::client,
                         token = remote::jwt,
                     )
                 }
                 try {
-                    repeat(3) { remote.attach(remote.attachments.receive()) }
-                    assertEquals(Phase.Connected, connected.await().phase)
+                    val channels = List(3) { remote.attachments.receive() }
+                    assertEquals(setOf(memberChannel, orgChannel, userOrgChannel), channels.toSet())
+                    // Drain between acknowledgements so conflation cannot hide an early resync.
+                    remote.attach(memberChannel)
+                    remote.message(memberChannel, "billing:changed")
+                    val member = changes.receive()
+                    assertEquals(Phase.Connecting, member.phase)
+                    assertEquals(ChatChanges(billing = true), member.changes)
+                    remote.attach(orgChannel)
+                    remote.message(orgChannel, "runQueueChanged")
+                    val org = changes.receive()
+                    assertEquals(Phase.Connecting, org.phase)
+                    assertEquals(ChatChanges(runQueue = true), org.changes)
+                    remote.attach(userOrgChannel)
+                    val ready = changes.receive()
+                    assertEquals(Phase.Connected, ready.phase)
+                    assertEquals(ChatChanges(resync = true), ready.changes)
                     target.value = outputTarget
                     assertEquals(outputChannel, remote.attachments.receive())
                     remote.attach(outputChannel)
