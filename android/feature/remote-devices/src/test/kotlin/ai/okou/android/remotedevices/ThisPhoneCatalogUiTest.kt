@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -121,7 +120,6 @@ internal class ThisPhoneCatalogUiTest {
                 query = "",
                 hasPendingInput = false,
                 currentUserId = "user-1",
-                computerLimit = 5,
                 isWorkspaceAdmin = false,
                 activeChats = emptyList(),
                 runningIndicator = {},
@@ -160,7 +158,7 @@ internal class ThisPhoneCatalogUiTest {
     }
 
     @Test
-    fun linkedPhoneRendersInTopSectionWithQuotaMineScopeAndSearch() {
+    fun linkedPhoneRendersInTopSectionWithMineScopeAndSearch() {
         val api = AndroidNodeHostControllerTest.FakeHostApi()
         val engine = AndroidNodeHostControllerTest.FakeHostEngine()
         val store = MemoryIdentityStore(StoredAndroidHostIdentity("install-1", "phone-1"))
@@ -199,7 +197,6 @@ internal class ThisPhoneCatalogUiTest {
                 query = queryState.value,
                 hasPendingInput = false,
                 currentUserId = "user-1",
-                computerLimit = 5,
                 isWorkspaceAdmin = false,
                 activeChats = emptyList(),
                 runningIndicator = {},
@@ -221,22 +218,20 @@ internal class ThisPhoneCatalogUiTest {
         compose.waitForIdle()
 
         // Top section displays linked phone name without duplicate suffix, plus active Agent
-        // access summary; My computers includes quota note and keeps the other Android phone.
+        // access summary; My computers keeps the other Android phone.
         compose.onNodeWithText("This phone").assertIsDisplayed()
         assertEquals(1, compose.onAllNodesWithText("Pixel 9").fetchSemanticsNodes().size)
         compose.onNodeWithText("Agent access · Always allowed").assertIsDisplayed()
-        compose.onNodeWithText("3 / 5 · includes this phone").assertIsDisplayed()
         compose.onNodeWithText("Mac Studio").assertIsDisplayed()
         compose.onNodeWithText("Xiaomi 15").assertIsDisplayed()
         assertTrue(
             compose.onAllNodesWithText("Pixel 9 · This phone").fetchSemanticsNodes().isEmpty(),
         )
 
-        // My computers scope keeps This phone + annotated quota and hides Cloud Computers.
+        // My computers scope keeps This phone and hides Cloud Computers.
         compose.runOnIdle { scopeState.value = ComputersDirectoryScope.Mine }
         compose.waitForIdle()
         compose.onNodeWithText("This phone").assertIsDisplayed()
-        compose.onNodeWithText("3 / 5 · includes this phone").assertIsDisplayed()
         assertTrue(
             compose.onAllNodesWithText("Okou Cloud Computers").fetchSemanticsNodes().isEmpty(),
         )
@@ -258,13 +253,6 @@ internal class ThisPhoneCatalogUiTest {
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("No shared computers").assertIsDisplayed()
-        assertNull(
-            compose
-                .onAllNodesWithText("3 / 5 · includes this phone")
-                .fetchSemanticsNodes()
-                .firstOrNull(),
-        )
-
         phone.close()
     }
 
@@ -303,7 +291,6 @@ internal class ThisPhoneCatalogUiTest {
                 query = "",
                 hasPendingInput = false,
                 currentUserId = "user-1",
-                computerLimit = 5,
                 isWorkspaceAdmin = false,
                 activeChats = emptyList(),
                 runningIndicator = {},

@@ -118,7 +118,6 @@ import {
   closeRemoteDeviceRename$,
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
-  computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountInlineDeviceRename$,
@@ -1601,7 +1600,6 @@ export function ComputerGroups({
   readonly surface: "directory" | "panel";
   readonly searching?: boolean;
 }) {
-  const allowance = useLastResolved(computerAllowance$);
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1638,42 +1636,29 @@ export function ComputerGroups({
           : "@container grid min-w-0 grid-cols-1 gap-3"
       }
     >
-      <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <TabsList
-          variant="plain"
-          indicator
-          activateOnFocus
-          aria-label={t(($) => {
-            return $.remoteDevices.title;
-          })}
-          className="h-auto max-w-full flex-wrap justify-start"
-        >
-          {groups.map(({ value, items, title }) => {
-            return (
-              <TabsTrigger
-                key={value}
-                value={value}
-                data-ownership={value}
-                disabled={searching && !items.length}
-                className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
-              >
-                {title}
-                <span className="text-xs tabular-nums">{items.length}</span>
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-        {allowance && !searching && mine.length > 0 && (
-          <span className="hidden text-xs text-muted-foreground tabular-nums @lg:group-has-[[data-ownership=mine][data-active]]/tabs:block">
-            {t(
-              ($) => {
-                return $.computers.registered;
-              },
-              { used: allowance.used, limit: allowance.limit },
-            )}
-          </span>
-        )}
-      </div>
+      <TabsList
+        variant="plain"
+        indicator
+        activateOnFocus
+        aria-label={t(($) => {
+          return $.remoteDevices.title;
+        })}
+        className="h-auto max-w-full flex-wrap justify-start"
+      >
+        {groups.map(({ value, items, title }) => {
+          return (
+            <TabsTrigger
+              key={value}
+              value={value}
+              disabled={searching && !items.length}
+              className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
+            >
+              {title}
+              <span className="text-xs tabular-nums">{items.length}</span>
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
       {groups.map(({ value, items }) => {
         const received = value === "shared";
         return (

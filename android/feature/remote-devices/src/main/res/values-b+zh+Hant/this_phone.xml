@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">這支手機</string>
     <string name="phone_local_name">%1$s · 本機</string>
-    <string name="phone_quota_included">%1$d / %2$d · 含本機</string>
     <string name="phone_entry">讓這支手機上線</string>
     <string name="phone_start">上線</string>
     <string name="phone_stop">下線</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">%1$s 自動下線</string>
     <string name="phone_count">目前連線</string>
     <string name="phone_start_title">讓這支手機上線</string>
-    <string name="phone_first">首次上線會佔用 1 個裝置名額。Agent 存取這支手機仍需另外授權。</string>
+    <string name="phone_first">Agent 存取這支手機仍需另外授權。</string>
     <string name="phone_background">切換應用程式或鎖定螢幕後，Okou 會在背景執行。</string>
     <string name="phone_handlers">僅可存取已新增的資料夾。暫不支援區域網路存取。</string>
     <string name="phone_files">檔案存取</string>
@@ -55,10 +54,10 @@
     <string name="phone_files_different">請重新選擇原資料夾以恢復存取。</string>
     <string name="phone_files_error">無法存取資料夾，請再試一次。</string>
     <string name="phone_files_read_failed">無法載入資料夾</string>
-    <string name="phone_slot">裝置仍佔用 1 個名額。%1$s即可釋出名額。</string>
+    <string name="phone_linked">這支手機仍與工作區連結。%1$s</string>
     <string name="phone_unlink">解除連結</string>
     <string name="phone_unlink_title">解除與「%1$s」的連結？</string>
-    <string name="phone_unlink_body">將停止遠端存取，並從電腦清單移除這支手機。確認移除後會釋出名額。</string>
+    <string name="phone_unlink_body">將停止遠端存取，並從電腦清單移除這支手機。</string>
     <string name="phone_unlink_failed">無法確認是否已移除。請檢查網路後再試一次。</string>
     <string name="phone_cleanup_failed">無法清除這支手機上的連結記錄，請再試一次。</string>
     <string name="phone_no_background">背景執行需要顯示通知。請在系統設定中允許通知，或僅在應用程式內保持上線。</string>
@@ -68,8 +67,7 @@
     <string name="phone_pause_note">已暫停存取。繼續上線後，自動下線時間不變。</string>
     <string name="phone_expired">已到設定時間，這支手機已下線。</string>
     <string name="phone_storage">無法讀取連結資訊，請再試一次。</string>
-    <string name="phone_corrupt">連結資訊已損毀。解除連結只會清除本機記錄。如需釋出名額，請在電腦清單中移除原裝置。</string>
-    <string name="phone_limit">裝置名額已滿，請先移除其他裝置。</string>
+    <string name="phone_corrupt">連結資訊已損毀。解除連結只會清除本機記錄。</string>
     <string name="phone_upgrade">請更新 Okou 後再上線。</string>
     <string name="phone_sign_in">請重新登入後再上線。</string>
     <string name="phone_denied">你沒有讓這支手機上線的權限。</string>

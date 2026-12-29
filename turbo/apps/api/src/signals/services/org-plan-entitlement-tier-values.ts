@@ -3,8 +3,6 @@ import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { env } from "../../lib/env";
 
 interface OrgTierLimits {
-  readonly computerLimit: number;
-  readonly computerUpgradeTier: "pro" | "team" | null;
   readonly reverificationAllowed: boolean;
   readonly computerAccessLimitAllowed: boolean;
   readonly planRank: number;
@@ -28,8 +26,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
 > = {
   "limited-free-1": {
     planRank: 0,
-    computerLimit: 1,
-    computerUpgradeTier: "pro",
     reverificationAllowed: false,
     computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: false,
@@ -45,8 +41,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   pro: {
     planRank: 1,
-    computerLimit: 5,
-    computerUpgradeTier: "team",
     reverificationAllowed: false,
     computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: true,
@@ -62,8 +56,6 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   team: {
     planRank: 2,
-    computerLimit: 100,
-    computerUpgradeTier: null,
     reverificationAllowed: true,
     computerAccessLimitAllowed: true,
     hostedSiteCustomDomainsAllowed: true,

@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">Ponsel ini</string>
     <string name="phone_local_name">%1$s · Ponsel ini</string>
-    <string name="phone_quota_included">%1$d / %2$d · termasuk ponsel ini</string>
     <string name="phone_entry">Hubungkan ponsel ini</string>
     <string name="phone_start">Hubungkan</string>
     <string name="phone_stop">Putuskan</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">Offline pukul %1$s</string>
     <string name="phone_count">Koneksi aktif</string>
     <string name="phone_start_title">Hubungkan ponsel ini</string>
-    <string name="phone_first">Koneksi pertama menggunakan 1 slot perangkat. Agen masih perlu izin terpisah untuk mengakses ponsel ini.</string>
+    <string name="phone_first">Agen masih perlu izin terpisah untuk mengakses ponsel ini.</string>
     <string name="phone_background">Okou tetap berjalan di latar belakang saat Anda beralih aplikasi atau mengunci layar.</string>
     <string name="phone_handlers">Akses terbatas pada folder yang ditambahkan. Jaringan lokal belum tersedia.</string>
     <string name="phone_files">Akses file</string>
@@ -55,10 +54,10 @@
     <string name="phone_files_different">Pilih folder asli untuk memulihkan akses.</string>
     <string name="phone_files_error">Tidak dapat mengakses folder. Coba lagi.</string>
     <string name="phone_files_read_failed">Folder tidak dapat dimuat</string>
-    <string name="phone_slot">Perangkat masih menggunakan 1 slot. Ketuk “%1$s” untuk mengosongkannya.</string>
+    <string name="phone_linked">Ponsel ini masih tertaut. %1$s</string>
     <string name="phone_unlink">Lepas tautan</string>
     <string name="phone_unlink_title">Lepas tautan %1$s?</string>
-    <string name="phone_unlink_body">Akses jarak jauh akan dihentikan dan ponsel dihapus dari daftar komputer. Slot kosong setelah penghapusan dikonfirmasi.</string>
+    <string name="phone_unlink_body">Akses jarak jauh akan dihentikan dan ponsel dihapus dari daftar komputer.</string>
     <string name="phone_unlink_failed">Penghapusan belum terkonfirmasi. Periksa koneksi dan coba lagi.</string>
     <string name="phone_cleanup_failed">Tautan yang tersimpan di ponsel ini tidak dapat dihapus. Coba lagi.</string>
     <string name="phone_no_background">Notifikasi harus terlihat agar dapat berjalan di latar belakang. Izinkan notifikasi di Setelan atau tetap di aplikasi.</string>
@@ -68,8 +67,7 @@
     <string name="phone_pause_note">Akses dijeda. Waktu berakhir tetap sama saat dilanjutkan.</string>
     <string name="phone_expired">Sesi berakhir otomatis.</string>
     <string name="phone_storage">Tautan tidak dapat dibaca. Coba lagi.</string>
-    <string name="phone_corrupt">Tautan rusak. Melepas tautan hanya menghapus catatan lokal. Hapus perangkat lama dari daftar komputer untuk mengosongkan slot.</string>
-    <string name="phone_limit">Slot perangkat penuh. Hapus perangkat lain terlebih dahulu.</string>
+    <string name="phone_corrupt">Tautan rusak. Melepas tautan hanya menghapus catatan lokal.</string>
     <string name="phone_upgrade">Perbarui Okou agar bisa online.</string>
     <string name="phone_sign_in">Masuk lagi agar bisa online.</string>
     <string name="phone_denied">Anda tidak punya izin untuk menghubungkan ponsel ini.</string>

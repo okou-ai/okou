@@ -8,7 +8,6 @@ const entryPointSchema = enum_([
   "audit_upgrade",
   "pwa_me_upgrade",
   "queue_upgrade",
-  "computer_limit",
   "billing_settings",
   "workspace_security",
   "credit_balance",

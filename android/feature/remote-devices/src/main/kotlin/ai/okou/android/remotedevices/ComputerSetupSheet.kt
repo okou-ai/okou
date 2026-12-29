@@ -64,7 +64,6 @@ internal fun ComputerSetupSheet(
     model: RemoteDeviceDirectoryModel,
     state: RemoteDeviceDirectoryUiState,
     setup: ComputerSetupState,
-    computerLimit: Int?,
     now: Instant,
     dates: LocalActivityDates,
     onDismiss: () -> Unit,
@@ -72,11 +71,6 @@ internal fun ComputerSetupSheet(
 ) {
     val linked = state.newComputers
     val ready = setup.initialHostIds != null
-    val full =
-        ready &&
-            linked.isEmpty() &&
-            computerLimit != null &&
-            state.linkedComputerCount >= computerLimit
     val failed = state.directoryFailure != null && !state.directoryRefreshing
     val feedback = remember { SnackbarHostState() }
     val clipboard = LocalClipboard.current
@@ -112,7 +106,6 @@ internal fun ComputerSetupSheet(
             SetupActions(
                 checking = state.directoryRefreshing,
                 failed = failed,
-                full = full,
                 noResult = setup.checked && linked.isEmpty(),
                 retry = !ready && failed,
                 onDismiss = onDismiss,
@@ -135,7 +128,6 @@ internal fun ComputerSetupSheet(
                     }
                 }
             }
-            full -> SetupText(stringResource(R.string.computers_setup_limit))
             else -> {
                 if (linked.isNotEmpty()) {
                     OkouSectionHeader(
@@ -173,7 +165,6 @@ internal fun ComputerSetupSheet(
 private fun SetupActions(
     checking: Boolean,
     failed: Boolean,
-    full: Boolean,
     noResult: Boolean,
     retry: Boolean,
     onDismiss: () -> Unit,
@@ -182,17 +173,15 @@ private fun SetupActions(
     val status =
         when {
             failed -> R.string.computers_setup_check_failed
-            !checking && !full && noResult -> R.string.computers_setup_no_result
+            !checking && noResult -> R.string.computers_setup_no_result
             else -> null
         }
     OkouFormFooter(
         statusLabels =
-            if (full) emptyList()
-            else
-                listOf(
-                    R.string.computers_setup_check_failed,
-                    R.string.computers_setup_no_result,
-                ),
+            listOf(
+                R.string.computers_setup_check_failed,
+                R.string.computers_setup_no_result,
+            ),
         status = {
             if (status != null) {
                 Text(
@@ -208,11 +197,8 @@ private fun SetupActions(
         OkouFormActions(
             cancelLabel = stringResource(UiR.string.updates_close),
             confirmLabel =
-                when {
-                    full -> null
-                    retry -> stringResource(UiR.string.okou_retry)
-                    else -> stringResource(R.string.computers_setup_check)
-                },
+                if (retry) stringResource(UiR.string.okou_retry)
+                else stringResource(R.string.computers_setup_check),
             cancel = onDismiss,
             confirm = onCheck,
             confirmEnabled = !checking,

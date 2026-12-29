@@ -42,7 +42,6 @@ enum class AndroidNodeHostStatus {
 }
 
 sealed interface AndroidNodeHostError {
-    data object QuotaReached : AndroidNodeHostError
 
     data class UpgradeRequired(val minimumSupportedVersion: String?) : AndroidNodeHostError
 
@@ -559,7 +558,7 @@ class AndroidNodeHostController(
                     transport = identity.registration,
                 )
             pendingUnregister = registered.hostId to registered.connectionGeneration
-            // Registration has consumed a slot even if Stop won the race. Stop and Unlink
+            // Registration linked the phone even if Stop won the race. Stop and Unlink
             // join this job before publishing or clearing the link. Neither can revive it.
             withContext(NonCancellable + dispatcher) {
                 synchronized(stateLock) {
@@ -1064,7 +1063,6 @@ class AndroidNodeHostController(
                     401 -> AndroidNodeHostError.Authentication
                     403 ->
                         when (error.code) {
-                            COMPUTER_LIMIT_REACHED_CODE -> AndroidNodeHostError.QuotaReached
                             INVALID_IROH_TRANSPORT_CODE -> AndroidNodeHostError.InvalidTransport
                             else -> AndroidNodeHostError.PermissionDenied
                         }
@@ -1079,7 +1077,6 @@ class AndroidNodeHostController(
     companion object {
         private const val UNREGISTER_TIMEOUT_MS = 5_000L
         private val SYNC_RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
-        private const val COMPUTER_LIMIT_REACHED_CODE = "COMPUTER_LIMIT_REACHED"
         private const val INVALID_IROH_TRANSPORT_CODE = "INVALID_IROH_TRANSPORT"
 
         fun create(

@@ -285,7 +285,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
                     devices = devices,
                     setup = ComputerSetupState(initialHostIds = emptySet()),
                 )
-            assertEquals(3, state.linkedComputerCount)
             assertEquals(listOf(deviceId, nodeId), state.newComputers.map { it.id })
         }
 

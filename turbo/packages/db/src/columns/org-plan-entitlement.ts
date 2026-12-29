@@ -38,11 +38,11 @@ export function orgPlanEntitlementColumns() {
       .notNull()
       .default(false),
     cn2RelayAllowed: boolean("cn2_relay_allowed").notNull().default(false),
-    // Applies only while this workspace is Free, including after a downgrade.
+    // Outgoing billing projections still include these columns. Keep their
+    // defaults until those API versions and their rollback targets drain.
     freeMemberLimit: integer("free_member_limit").notNull().default(3),
-    // Preserve any pre-existing Clerk limit when releasing the Free policy.
     clerkMemberLimitBeforeFree: integer("clerk_member_limit_before_free"),
-    // A positive value is the confirmed Free policy. Zero means released to paid, -1 means Clerk confirmed the organization is gone.
+    // Zero confirms unlimited membership. -1 means the Clerk organization is gone.
     clerkSyncedFreeMemberLimit: integer("clerk_synced_free_member_limit"),
     // Outstanding native write, retained across plan changes and lost responses.
     clerkMemberLimitWriteTarget: integer("clerk_member_limit_write_target"),
@@ -72,13 +72,13 @@ export function orgPlanEntitlementColumns() {
 
 // Shared with the partial index used by the billing reconciliation sweep.
 export function pendingClerkMemberLimit(table: {
-  planKey: SQLWrapper;
-  freeMemberLimit: SQLWrapper;
   clerkMemberLimitBeforeFree: SQLWrapper;
   clerkSyncedFreeMemberLimit: SQLWrapper;
+  clerkMemberLimitWriteTarget: SQLWrapper;
 }) {
-  return sql`${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM -1 AND CASE WHEN ${table.planKey} = 'limited-free-1'
-          THEN ${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM ${table.freeMemberLimit}
-          ELSE ${table.clerkMemberLimitBeforeFree} IS NOT NULL
-            AND ${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM 0 END`;
+  // An old paid release could have restored a nonzero pre-Free limit.
+  return sql`${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM -1 AND (
+    ${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM 0
+    OR ${table.clerkMemberLimitBeforeFree} > 0
+    OR ${table.clerkMemberLimitWriteTarget} IS NOT NULL)`;
 }
