@@ -197,7 +197,7 @@ class WorkspaceSearchProjectionTest {
             )
         val saved = listOf("chat-7", "hidden", "archived", "missing", "chat-2")
         val recent = search.chats(chats, saved, "New chat")
-        assertEquals(listOf("chat-7", "chat-2"), recent.map { it.id })
+        assertEquals(listOf("chat-7", "chat-2"), recent.rows.map { it.id })
         val groups =
             search.groups(
                 confirmed,
@@ -211,7 +211,33 @@ class WorkspaceSearchProjectionTest {
             SearchStatus(search, confirmed, emptySet(), emptySet(), groups).outcome,
         )
         val fallback = search.chats(chats, listOf("hidden", "missing"), "New chat")
-        assertEquals((1..8).map { "chat-$it" }, fallback.map { it.id })
+        assertEquals((1..8).map { "chat-$it" }, fallback.rows.map { it.id })
+    }
+
+    @Test
+    fun titlePreviewCountsAllVisibleMatchesAndKeepsViewAllDuringRefresh() {
+        val chats =
+            listOf(
+                testConfirmedChat("hidden", "News", hidden = true),
+                testConfirmedChat("other", "Updates"),
+                testConfirmedChat("archived", "Daily NEWS", archived = true),
+                testConfirmedChat("untitled", null),
+                testConfirmedChat("blank", "  "),
+                testConfirmedChat("last", "Renewal"),
+            )
+        val search = WorkspaceSearchProjection("new", WorkspaceSearchType.All)
+        val matches = search.chats(chats, emptyList(), "New chat")
+        assertEquals(listOf("archived", "untitled"), matches.rows.map { it.id })
+
+        fun heading(list: ChatListUiState) =
+            search
+                .groups(list, matches, groupSearchMessages(chats, search.messageHits), emptyList())
+                .heading(WorkspaceSearchType.Chats)
+
+        val loading = heading(ChatListUiState(confirmedAt = 1, listPhase = ChatReadPhase.Loading))
+        assertNull(loading.count)
+        assertTrue(loading.more)
+        assertEquals(SearchCount(4), heading(confirmed).count)
     }
 
     @Test

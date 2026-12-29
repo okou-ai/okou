@@ -215,6 +215,32 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     @Test
+    fun sameQueryShowsAllChatMatchesOnlyInTheChatsTab() {
+        val chats = (1..3).map { confirmedChat("chat-$it", "Launch chat $it") }
+        var list by mutableStateOf(chatState())
+        setSearchContent(ChatSearchState("Launch"), state = { list })
+        val rows = compose.onAllNodesWithText("Launch chat", substring = true)
+        val viewAll = desc("View all Chats")
+
+        for (count in 0..chats.size) {
+            compose.runOnIdle { list = chatState(chats.take(count)) }
+            rows.assertCountEquals(minOf(count, 2))
+            if (count > 0) assertSearchCount("Chats", count)
+            if (count > 2) {
+                viewAll.performClick()
+            } else {
+                viewAll.assertDoesNotExist()
+                typeTab("Chats").performClick()
+            }
+            typeTab("Chats").assertIsSelected()
+            rows.assertCountEquals(count)
+            viewAll.assertDoesNotExist()
+            typeTab("All").performClick()
+            rows.assertCountEquals(minOf(count, 2))
+        }
+    }
+
+    @Test
     fun blankMessagesFocusesSearchWhileOtherChipsAndUserScrollDismissFocus() {
         val search = ChatSearchState()
         val chats = List(12) { index -> confirmedChat("chat-$index", "Thread $index") }
