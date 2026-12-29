@@ -564,7 +564,7 @@ function authorizationPolicy(
       return { features: undefined, requestFilters: false };
     }
     const features = await get(connectorFeatures$);
-    if (workspace && !workspaceMcpOnly(features, connectorSlug)) {
+    if (workspace && !workspaceMcpOnly(features)) {
       return badRequestMessage(
         `${workspace.label} is unavailable for this account`,
       );

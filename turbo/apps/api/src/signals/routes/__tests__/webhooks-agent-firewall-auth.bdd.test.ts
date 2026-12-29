@@ -1809,14 +1809,9 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it.each([
-    { gmail: true, drive: false, slides: false },
-    { gmail: false, drive: true, slides: false },
-    { gmail: false, drive: false, slides: true },
-    { gmail: true, drive: true, slides: true },
-  ])(
-    "routes file and mail tasks independently with Gmail $gmail, Drive $drive and Slides $slides",
-    async ({ gmail, drive, slides }) => {
+  it.each([true, false])(
+    "routes Gmail, Drive and Slides together and rechecks live Runs with Google remediation initially %s",
+    async (enabled) => {
       const harness = await readyRunHarness();
       const { actor } = harness;
       const connections = createPublicFirewallConnections(context);
@@ -1834,9 +1829,7 @@ describe("FW-6: Test OAuth token resolution", () => {
       });
       const connectors = createConnectorBddApi(context);
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: slides,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",
@@ -1881,44 +1874,41 @@ describe("FW-6: Test OAuth token resolution", () => {
       };
       const sheets = await accept(directAuth("google-sheets"), [200]);
       expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
-      for (const api of [0, 1, 2]) {
-        await accept(directAuth("google-drive", api), [drive ? 424 : 200]);
+      for (const api of [0, 1, 2, 3]) {
+        await accept(directAuth("google-drive", api), [enabled ? 424 : 200]);
       }
-      await accept(directAuth("google-drive", 3), [slides ? 424 : 200]);
-      if (drive || slides) {
+      if (enabled) {
         await accept(directAuth("google-drive", 4), [424]);
       }
-      await accept(directAuth("gmail"), [gmail ? 424 : 200]);
+      await accept(directAuth("gmail"), [enabled ? 424 : 200]);
       const prompt = execution.appendSystemPrompt;
-      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(drive);
-      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(slides);
+      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(enabled);
+      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(enabled);
       expect(prompt?.includes("An existing link needs no Drive search")).toBe(
-        slides,
+        enabled,
       );
       expect(
         prompt?.includes(
           "Never use direct REST, scripts or bearer tokens for Gmail data.",
         ),
-      ).toBe(gmail);
+      ).toBe(enabled);
       expect(execution.platformEnvironment.OKOU_GOOGLE_DRIVE_MCP_ONLY).toBe(
-        drive ? "1" : undefined,
+        enabled ? "1" : undefined,
       );
       expect(execution.platformEnvironment.OKOU_GOOGLE_SLIDES_MCP_ONLY).toBe(
-        slides ? "1" : undefined,
+        enabled ? "1" : undefined,
       );
       expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
-        gmail ? "1" : undefined,
+        enabled ? "1" : undefined,
       );
 
-      // Re-evaluate a live Run, including the sibling service on the same account.
+      // Re-evaluate all three services on a live Run after the switch changes.
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: !gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: !drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: !slides,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !enabled,
       });
-      await accept(directAuth("google-drive"), [drive ? 200 : 424]);
-      await accept(directAuth("google-drive", 3), [slides ? 200 : 424]);
-      await accept(directAuth("gmail"), [gmail ? 200 : 424]);
+      await accept(directAuth("google-drive"), [enabled ? 200 : 424]);
+      await accept(directAuth("google-drive", 3), [enabled ? 200 : 424]);
+      await accept(directAuth("gmail"), [enabled ? 200 : 424]);
     },
   );
 

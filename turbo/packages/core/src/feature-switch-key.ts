@@ -41,8 +41,6 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
-  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
-  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
@@ -68,22 +66,4 @@ export enum FeatureSwitchKey {
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
   ComposerRoundControls = "composerRoundControls",
-}
-
-// Use the same rollout for a service's OAuth entry point and its agent policy.
-// Graduate one service at a time by removing its cases from this mapping.
-export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
-  switch (source) {
-    case "google-drive":
-    case "google-workspace-drive-mcp": {
-      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
-    }
-    case "google-slides":
-    case "google-workspace-slides-mcp": {
-      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
-    }
-    default: {
-      return FeatureSwitchKey.GoogleOAuthRemediation;
-    }
-  }
 }

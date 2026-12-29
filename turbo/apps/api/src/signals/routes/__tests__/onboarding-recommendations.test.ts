@@ -464,9 +464,7 @@ test.each([
   async (slug, enabled, enabledAtCompletion) => {
     const actor = createBddApi(context).user();
     await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-      _googleOAuthRemediation: !enabled,
-      _googleSlidesOAuthRemediation: !enabled,
-      _googleDriveOAuthRemediation: enabled,
+      _googleOAuthRemediation: enabled,
     });
     mockGoogleDriveConnectorOAuth();
     await connect(actor, slug);
@@ -498,7 +496,7 @@ test.each([
     }
     if (enabled !== enabledAtCompletion) {
       await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-        _googleDriveOAuthRemediation: enabledAtCompletion,
+        _googleOAuthRemediation: enabledAtCompletion,
       });
     }
     if (enabledAtCompletion) {

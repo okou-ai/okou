@@ -402,7 +402,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it.each([
     [
       "google-workspace-drive-mcp",
-      "_googleDriveOAuthRemediation",
       "Google Drive",
       [
         "https://www.googleapis.com/auth/drive",
@@ -411,7 +410,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-slides-mcp",
-      "_googleSlidesOAuthRemediation",
       "Google Slides",
       [
         "https://www.googleapis.com/auth/presentations",
@@ -420,7 +418,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-gmail-mcp",
-      "_googleOAuthRemediation",
       "Gmail",
       [
         "https://www.googleapis.com/auth/gmail.modify",
@@ -431,21 +428,15 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
   ] as const)(
     "starts %s on its own callback only during remediation",
-    async (slug, key, label, scopes) => {
+    async (slug, label, scopes) => {
       configureClient("GOOGLE", "google-client-id");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
-        [key]: false,
+        _googleOAuthRemediation: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
-        _googleDriveOAuthRemediation: false,
-        _googleSlidesOAuthRemediation: false,
-        [key]: true,
+        _googleOAuthRemediation: true,
       });
       configureClient("GOOGLE_USER", "user");
       const { url, state } = await start(slug);
@@ -455,10 +446,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
-        [key]: false,
+        _googleOAuthRemediation: false,
       });
       await expect(
         callback(slug, { code: "stale-grant", state }),
@@ -581,16 +569,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   );
 
   it.each([true, false])(
-    "pins the Drive client through callback when the Drive switch starts %s",
+    "pins the Drive client through callback when Google remediation starts %s",
     async (enabled) => {
       configureClient("GOOGLE", "agent");
       configureClient("GOOGLE_USER", "user");
       mockEnv("ENV", "production");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: !enabled,
-        _googleSlidesOAuthRemediation: !enabled,
-        _googleDriveOAuthRemediation: enabled,
+        _googleOAuthRemediation: enabled,
       });
       const requests = mockTokenEndpoint(
         "https://oauth2.googleapis.com/token",
@@ -612,7 +598,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         appCallback("google-drive"),
       );
       await updateFeatureSwitchesForUser(context, member, {
-        _googleDriveOAuthRemediation: !enabled,
+        _googleOAuthRemediation: !enabled,
       });
       const result = await callback("google-drive", {
         code: "authorized",
@@ -627,7 +613,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it("requires a separate Drive user client for new consent", async () => {
     configureClient("GOOGLE", "agent");
     configureClient("GOOGLE_USER", "agent");
-    await signInWithSwitch(FeatureSwitchKey.GoogleDriveOAuthRemediation);
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
     const same = await requestStart("google-drive", {}, [403]);
     expect(same.body).toMatchObject({ error: { code: "FORBIDDEN" } });
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", undefined);

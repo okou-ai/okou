@@ -1030,14 +1030,7 @@ test.each([
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
       featureSwitches: {
-        [FeatureSwitchKey.GoogleOAuthRemediation]:
-          source === "google-gmail-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]:
-          source === "google-drive" || source === "google-workspace-drive-mcp"
-            ? enabled
-            : !enabled,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]:
-          source === "google-workspace-slides-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");
@@ -1138,7 +1131,7 @@ test.each([
       context,
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, threadId),
-      featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
     });
     const card = await screen.findByTestId("elicitation-action-card");
     const selected = await findEnabledButton(label, card);
@@ -1260,9 +1253,7 @@ test.each([
       host: "app.okou.ai",
       path: memberConfirmationPath(requestId, RUN_THREAD_ID),
       featureSwitches: {
-        [source === "google-drive"
-          ? FeatureSwitchKey.GoogleDriveOAuthRemediation
-          : FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");

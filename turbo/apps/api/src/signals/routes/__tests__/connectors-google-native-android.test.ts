@@ -382,24 +382,16 @@ describe("Android Google AuthorizationClient native OAuth", () => {
   });
 
   it.each([
-    ["google-gmail-mcp", undefined, FeatureSwitchKey.GoogleOAuthRemediation],
-    [
-      "google-workspace-drive-mcp",
-      "drive",
-      FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    ],
-    [
-      "google-workspace-slides-mcp",
-      "presentations",
-      FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    ],
+    ["google-gmail-mcp", undefined],
+    ["google-workspace-drive-mcp", "drive"],
+    ["google-workspace-slides-mcp", "presentations"],
   ] as const)(
     "negotiates the correct OAuth route and scopes for eligible %s members",
-    async (slug, scope, key) => {
+    async (slug, scope) => {
       mockGoogleEnv();
       const member = newMember();
       await updateFeatureSwitchesForUser(context, member, {
-        [key]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       });
       const started = await startAndroidGoogleOAuth(member, slug);
       if (scope) {
@@ -419,11 +411,15 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     },
   );
 
-  it("selects the Android user client independently for Gmail and Drive", async () => {
+  it("selects the Android user client for Gmail and Drive together", async () => {
     mockGoogleEnv();
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user-client");
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", "user-secret");
     const member = newMember();
+    const original = await startAndroidGoogleOAuth(member, "google-drive");
+    expect(
+      new URL(original.authorizationUrl).searchParams.get("client_id"),
+    ).toBe(GOOGLE_CLIENT_ID);
     await updateFeatureSwitchesForUser(context, member, {
       _googleOAuthRemediation: true,
     });
@@ -432,13 +428,6 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       "user-client",
     );
     expect(JSON.stringify(gmail)).not.toContain("user-secret");
-    const original = await startAndroidGoogleOAuth(member, "google-drive");
-    expect(
-      new URL(original.authorizationUrl).searchParams.get("client_id"),
-    ).toBe(GOOGLE_CLIENT_ID);
-    await updateFeatureSwitchesForUser(context, member, {
-      _googleDriveOAuthRemediation: true,
-    });
     const drive = await startAndroidGoogleOAuth(member, "google-drive");
     expect(new URL(drive.authorizationUrl).searchParams.get("client_id")).toBe(
       "user-client",

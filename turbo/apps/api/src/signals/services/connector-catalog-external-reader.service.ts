@@ -2,10 +2,7 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import {
-  FeatureSwitchKey,
-  googleRemediationSwitch,
-} from "@okouai/core/feature-switch-key";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   connectorScorer,
   connectorSearchTerms,
@@ -48,7 +45,7 @@ import {
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
-  hidesLegacyWorkspaceSkill,
+  hasLegacyWorkspaceSkill,
   DRIVE_MCP,
   SLIDES_MCP,
 } from "./google-workspace-access";
@@ -871,14 +868,8 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const access = {
-    workspaceMcpOnly:
-      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
-    driveMcpOnly:
-      args.featureStates?.[googleRemediationSwitch(DRIVE_MCP)] === true,
-    slidesMcpOnly:
-      args.featureStates?.[googleRemediationSwitch(SLIDES_MCP)] === true,
-  };
+  const mcpOnly =
+    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -898,7 +889,9 @@ export function connectorCatalogSearchFromSnapshot(
       ...(connector.custom ? { custom: connector.custom } : {}),
       skillAvailable:
         !(
-          !connector.custom && hidesLegacyWorkspaceSkill(connector.slug, access)
+          !connector.custom &&
+          mcpOnly &&
+          hasLegacyWorkspaceSkill(connector.slug)
         ) && skillSlugs.has(connector.slug),
       score,
     });
@@ -930,15 +923,14 @@ export function connectorCatalogSearchFromSnapshot(
   }
   const connectors = hits.slice(0, limit);
   const showGmailGuidance =
-    access.workspaceMcpOnly &&
+    mcpOnly &&
     connectors.some((hit) => {
       return !hit.custom && isGmailConnector(hit.slug);
     });
   return {
     connectors,
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
-    ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
+    ...(mcpOnly ? { driveMcpOnly: true, slidesMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }
