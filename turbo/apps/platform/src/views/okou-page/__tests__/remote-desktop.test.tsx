@@ -2963,6 +2963,41 @@ test("a failed installation can be retried or discovered after installing outsid
   ).toHaveTextContent("Antigravity");
 });
 
+test("Check again disappears when the last missing agent is discovered", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const agents = ["codex", "claude"];
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    async agentReply(request, publish) {
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          canInstall: true,
+          agents,
+          sessions: [],
+        });
+      }
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const check = await findFastControl("button", "Check again");
+  agents.push("antigravity");
+  click(check);
+  await waitFor(() => {
+    expect(screen.getAllByText("New session")).toHaveLength(3);
+  });
+  expect(queryFastControl("button", "Check again")).toBeNull();
+});
+
 test("rechecking agents requires a new choice if the selected CLI disappears", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
