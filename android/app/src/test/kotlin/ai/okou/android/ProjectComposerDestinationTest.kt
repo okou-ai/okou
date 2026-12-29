@@ -107,6 +107,7 @@ internal class WorkspaceFirstSendNavigationTest : ProjectComposerRootTestFixture
         }
 
         withQualifiers("en-rUS-w1200dp-h800dp", recreate = ::recreate) {
+            val sendEnabled = hasContentDescription("Send") and isEnabled()
             if (acceptedBeforeResize) {
                 waitTag("workspace_new_chat")
                 assertEquals(
@@ -116,13 +117,18 @@ internal class WorkspaceFirstSendNavigationTest : ProjectComposerRootTestFixture
                 input.performTextInput("Start another conversation")
                 send.assertIsEnabled()
                 tag("chat_$threadId").clickAndExpect { waitTag("conversation") }
+                waitExists(sendEnabled)
             } else {
                 waitTag("conversation")
                 input.assertTextContains(followUp)
                 send.assertIsNotEnabled()
-                current.sendGate.countDown()
+                val selection = TextRange(3, 9)
+                input.performClick()
+                input.performTextInputSelection(selection)
+                input.assertIsFocused()
+                current.sendGate.signalAndAwait { waitExists(sendEnabled) }
+                assertEquals(selection, input.assertIsFocused().selectionRange())
             }
-            waitExists(hasContentDescription("Send") and isEnabled())
             input.assertTextContains(followUp)
         }
     }
