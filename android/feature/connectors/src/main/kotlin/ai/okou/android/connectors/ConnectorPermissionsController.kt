@@ -4,7 +4,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
-import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -139,6 +138,8 @@ internal class ConnectorPermissionsController(
             },
             onFailure = { error, denied ->
                 val slug = mutableState.value.slug ?: return@CoalescedRead
+                // A terminal failure also settles changes queued during the last attempt.
+                permissionGrantsInvalidated = false
                 if (error is ApiFailure.Http && error.status == 404) {
                     onMissingPermissionAccounts(ConnectorTarget.Builtin(slug))
                     return@CoalescedRead
@@ -207,6 +208,10 @@ internal class ConnectorPermissionsController(
     }
 
     fun refresh() {
+        // Keep the request if the account list has not loaded yet.
+        if (mutableState.value.selectedAccountContent.isNullOrEmpty()) {
+            permissionGrantsInvalidated = true
+        }
         // Check the prior denial before a catalog read can complete and resume grants.
         grantsRead.join()
         catalogRead.join()
@@ -275,23 +280,25 @@ internal class ConnectorPermissionsController(
         }
     }
 
+    fun onAccountChanged(target: ConnectorTarget) {
+        val state = mutableState.value
+        if (state.target != target) return
+        // Retire any pre-change response. Either account read can unblock the new request.
+        grantsRead.cancel(keepScheduledRetry = true)
+        permissionGrantsInvalidated = true
+        if (state.permissions.failure != null) catalogRead.join()
+    }
+
     fun syncAccountAccess() {
         val state = mutableState.value
         val slug = state.slug ?: return
-        when (state.permissionAccess) {
-            ConnectorPermissionAccess.Editable -> {
-                // A late account reply can unlock the first read, but cannot retry a failed one.
-                val grants = state.permissionGrants
-                if (grants.failure == null && !grants.confirmedAt.isFreshMemorySnapshot()) {
-                    grantsRead.join()
-                }
-            }
-            ConnectorPermissionAccess.Unconnected,
-            ConnectorPermissionAccess.Pending -> forgetGrants(slug)
-            ConnectorPermissionAccess.Denied ->
-                if (state.selectedAccountContent.isNullOrEmpty()) {
-                    forgetGrants(slug)
-                }
+        if (state.selectedAccountContent.isNullOrEmpty()) {
+            forgetGrants(slug)
+            return
+        }
+        val grants = state.permissionGrants
+        if (permissionGrantsInvalidated || (grants.data == null && grants.failure == null)) {
+            grantsRead.join()
         }
     }
 

@@ -175,7 +175,10 @@ class ConnectorModel(
             onAccountChanged = onAccountChanged,
             reportSessionFailure = ::reportSessionFailure,
             readReceiptAccounts = ::readReceiptAccounts,
-            publishAccounts = ::publishAccounts,
+            publishAccounts = { target, accounts ->
+                permissions.onAccountChanged(target)
+                publishAccounts(target, accounts)
+            },
             invalidateConnectionReads = ::invalidateConnectionReads,
             pauseAccountReads = ::pauseAccountReads,
             resumeAccountReads = ::resumeAccountReads,
@@ -1963,19 +1966,10 @@ class ConnectorModel(
                 connected = state.connected.copy(data = services),
                 accounts = if (state.target == target) confirmed else state.accounts,
                 cachedAccounts = if (state.target == target) null else state.cachedAccounts,
-                permissionGrants =
-                    if (
-                        state.target == target &&
-                            accounts.isNotEmpty() &&
-                            state.selectedAccountContent.isNullOrEmpty() &&
-                            state.permissionGrants.failure == ConnectorReadFailure.Unavailable
-                    )
-                        ConnectorRead()
-                    else state.permissionGrants,
             )
         }
-        if (accounts.isEmpty()) permissions.forgetGrants(target)
         if (mutableState.value.target == target) permissions.syncAccountAccess()
+        else if (accounts.isEmpty()) permissions.forgetGrants(target)
     }
 
     // A card may lose access after its panel was dismissed. Drop its snapshots without
@@ -2000,6 +1994,7 @@ class ConnectorModel(
         val selected = mutableState.value.target == target
         if (selected) {
             accountsRead.cancel()
+            permissions.onAccountChanged(target)
             if (target is ConnectorTarget.Custom) {
                 detailRead.cancel()
             }
