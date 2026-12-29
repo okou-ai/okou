@@ -174,6 +174,12 @@ function LeftResizeSeam() {
   );
 }
 
+// Electron combines rectangles in document order, regardless of z-index.
+// The later pane's header would reclaim the 6px of the resize handle on
+// its side. Exclude that half after the header without changing tab order.
+const LEFT_RESIZE_EDGE =
+  "mac-window:md:after:pointer-events-none mac-window:md:after:absolute mac-window:md:after:inset-y-0 mac-window:md:after:left-0 mac-window:md:after:w-1.5 mac-window:md:after:[app-region:no-drag] mac-window:md:group-data-[chat-list=collapsed]/workspace-sheet:after:inset-y-(--radius-2xl)";
+
 function Sidebar({ children }: { readonly children: ReactNode }) {
   const hidden = useGet(storedChatListHidden$);
   const width = useGet(chatListWidth$);
@@ -235,6 +241,7 @@ export function SplitPane({
   header,
   footer,
   pwaNavigation,
+  sidebar,
   panel,
 }: FrameProps & { readonly panel: WorkspacePanel }) {
   const session = useGet(panelSession$);
@@ -260,7 +267,12 @@ export function SplitPane({
       style={style}
     >
       {header}
-      <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div
+        className={cn(
+          "relative flex min-h-0 min-w-0 flex-1",
+          !pwaNavigation && Boolean(sidebar) && LEFT_RESIZE_EDGE,
+        )}
+      >
         <WorkspaceInset
           surface="transparent"
           className={cn(
@@ -324,7 +336,7 @@ export function PageFrame(props: FrameProps) {
       {panel ? (
         <SplitPane {...props} panel={panel} />
       ) : (
-        <WorkspaceInset>
+        <WorkspaceInset className={hasLeft ? LEFT_RESIZE_EDGE : undefined}>
           {header}
           {children}
           {footer}

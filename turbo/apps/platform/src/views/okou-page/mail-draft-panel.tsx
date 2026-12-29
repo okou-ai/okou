@@ -225,7 +225,7 @@ function MailMessageHeader({ draft }: { readonly draft: MailDraft }) {
   const senderName = draft.fromName?.trim() || null;
   const senderInitial = (senderName ?? draft.from).slice(0, 1).toUpperCase();
   return (
-    <header className="border-b border-border/60 pb-5">
+    <header className="border-b border-border/60 pb-5 mac-window:select-text">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
           {draft.subject ||
