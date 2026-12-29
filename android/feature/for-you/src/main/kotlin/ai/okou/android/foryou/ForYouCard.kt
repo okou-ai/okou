@@ -77,11 +77,7 @@ internal sealed interface ForYouCard {
 
     data class CreditExpiry(override val id: String, val content: CreditExpiryContent) : ForYouCard
 
-    data class Automation(
-        override val id: String,
-        val content: AutomationContent,
-        val enableConfirmed: Boolean = false,
-    ) : ForYouCard
+    data class Automation(override val id: String, val content: AutomationContent) : ForYouCard
 }
 
 private fun ComposerDraft.sourceIds(): Sequence<String> =

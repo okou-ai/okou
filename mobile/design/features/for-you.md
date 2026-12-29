@@ -146,7 +146,8 @@ If enabling succeeds but the reminder stays because dismissal failed, use
 `Automation enabled` as the heading and replace the pause details with
 `Couldn’t dismiss this reminder. Try again.` Keep the automation’s name and
 description. Offer only `Dismiss`, which retries clearing the reminder.
-Keep this confirmation when the same reminder refreshes.
+Keep this confirmation when the same reminder refreshes or returns to view.
+A new pause of the same automation offers both actions again.
 
 ### Purchased credit expiration
 
@@ -188,6 +189,6 @@ Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
   must prompt again before sending without failed uploads.
 - Dismiss a suggestion and acknowledge expiring credits. A failed action
   keeps the card usable.
-- Compare a failed enable with a failed dismissal after enabling. Refresh
-  the reminder and check that only the unfinished action needs a retry.
+- Compare a failed enable with a failed dismissal after enabling. When the
+  reminder returns, check that only the unfinished action needs a retry.
 - Compare initial failure, a failed refresh with cards and the caught-up state.

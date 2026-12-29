@@ -139,10 +139,15 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         assertEquals(listOf("read", "enable"), scheduleRequests)
         assertEquals(listOf(pauseEvent), feed.dismissals)
 
-        // A second pause of the same schedule has its own event identity.
+        // Five higher-priority suggestions can temporarily push the reminder off the page.
+        feed.ids = FULL_SUGGESTION_PAGE
+        reloadFeed()
+        awaitCardTitle(FIRST_SUGGESTION_TITLE)
+
+        // The original reminder returns alongside a new pause of the same schedule.
         feed.ids = listOf(pauseEvent, PAUSED_AUTOMATION)
         reloadFeed()
-        waitIdle { model.state.value.cardIds == feed.ids }
+        awaitCardTitle(confirmation)
         tag("for_you_card_title").assertTextContains(confirmation)
         text("Interview summary").assertIsDisplayed()
         enable.assertDoesNotExist()

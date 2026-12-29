@@ -71,6 +71,8 @@ internal constructor(
     internal val feedbackOpen: Boolean = false,
     internal val unavailableSources: Set<String> = emptySet(),
     internal val sourceTitles: Map<String, String> = emptyMap(),
+    // A pause event can leave the ranked page while its dismissal is still unresolved.
+    internal val confirmedEnableEventIds: Set<String> = emptySet(),
     internal val confirmationRevision: Long = 0,
     internal val notice: FeedbackReceipt<ForYouNotice>? = null,
     internal val refreshFailure: FeedbackReceipt<Int>? = null,
@@ -87,6 +89,9 @@ internal constructor(
 
     internal fun isPending(cardId: String, action: ForYouAction) =
         selectedId == cardId && pendingAction == action
+
+    internal fun isEnableConfirmed(card: ForYouCard?) =
+        card is ForYouCard.Automation && card.id in confirmedEnableEventIds
 
     internal fun displayedSource(card: ForYouCard): String? =
         (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in unavailableSources }
@@ -292,15 +297,10 @@ class ForYouModel(
                     service.cards()
                 }
             requireCurrent()
-            // The feed can return the same pause event after activation until it is dismissed.
-            val enabledEvent =
-                (mutable.value.current as? ForYouCard.Automation)?.takeIf { it.enableConfirmed }
             // A lagging feed read can still offer an input we already confirmed.
             val cards =
                 page.items.mapNotNull { snapshot ->
                     val card = snapshot.toForYouCard() ?: return@mapNotNull null
-                    if (card is ForYouCard.Automation && card.id == enabledEvent?.id)
-                        return@mapNotNull card.copy(enableConfirmed = true)
                     val attempt = responses.attempt(card.id)
                     card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
                 }
@@ -522,7 +522,9 @@ class ForYouModel(
                 is ForYouAction.Source ->
                     cardActionsVisible && state.displayedSource(card) == action.id
                 ForYouAction.EnableAutomation ->
-                    cardActionsVisible && card is ForYouCard.Automation && !card.enableConfirmed
+                    cardActionsVisible &&
+                        card is ForYouCard.Automation &&
+                        !state.isEnableConfirmed(card)
                 else -> cardActionsVisible
             }
         if (!actionVisible) return
@@ -538,7 +540,6 @@ class ForYouModel(
                 val responses = responsesReady.await()
                 var sendingDirection = action is ForYouAction.SendDirection
                 var deniedDirectionId: String? = null
-                var enabledAutomation: ForYouCard.Automation? = null
                 try {
                     val attempt =
                         if (action is ForYouAction.Source) ForYouAttempt()
@@ -611,21 +612,11 @@ class ForYouModel(
                             }
                             remove(card)
                         }
-                        ForYouAction.EnableAutomation,
+                        ForYouAction.EnableAutomation ->
+                            enableAutomation(card as ForYouCard.Automation)
                         ForYouAction.DismissEvent -> {
-                            if (action == ForYouAction.EnableAutomation) {
-                                card as ForYouCard.Automation
-                                service.enableAutomation(card.content.automationId)
-                                requireCurrent()
-                                enabledAutomation = card.copy(enableConfirmed = true)
-                            }
                             settleIfGone { service.dismissEvent(card.id) }
-                            remove(
-                                card,
-                                R.string.for_you_automation_enabled.takeIf {
-                                    enabledAutomation != null
-                                },
-                            )
+                            remove(card)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -637,15 +628,6 @@ class ForYouModel(
                         return@launch
                     }
                     if (authorized()) {
-                        if (enabledAutomation != null) {
-                            val latest = mutable.value
-                            val cards =
-                                latest.cards?.map {
-                                    if (it.id == card.id) enabledAutomation else it
-                                }
-                            confirm(latest.copy(cards = cards), R.string.for_you_automation_enabled)
-                            return@launch
-                        }
                         if (sendingDirection) {
                             if (!responses.attempt(card.id).submitted) {
                                 val targetId =
@@ -845,6 +827,26 @@ class ForYouModel(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
+    private suspend fun enableAutomation(card: ForYouCard.Automation) {
+        service.enableAutomation(card.content.automationId)
+        requireCurrent()
+        val message = R.string.for_you_automation_enabled
+        try {
+            settleIfGone { service.dismissEvent(card.id) }
+        } catch (error: Exception) {
+            if (error is CancellationException || error.isWorkspaceSessionFailure()) throw error
+            requireCurrent()
+            val state = mutable.value
+            confirm(
+                state.copy(confirmedEnableEventIds = state.confirmedEnableEventIds + card.id),
+                card.id,
+                message,
+            )
+            return
+        }
+        remove(card, message)
+    }
+
     private suspend fun remove(
         card: ForYouCard,
         message: Int? = null,
@@ -853,17 +855,24 @@ class ForYouModel(
         requireCurrent()
         responsesReady.await().finish(card.id, retainReceipt)
         val next = pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
-        confirm(next, message)
+        val settled =
+            if (next.isEnableConfirmed(card))
+                next.copy(confirmedEnableEventIds = next.confirmedEnableEventIds - card.id)
+            else next
+        confirm(settled, card.id, message)
         refreshSummary()
         currentCoroutineContext().ensureActive()
         deckDirty = true
     }
 
-    private fun confirm(next: ForYouState, message: Int?) {
+    private fun confirm(next: ForYouState, cardId: String, message: Int?) {
         mutable.value =
             next.copy(
                 confirmationRevision = next.confirmationRevision + 1,
-                notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
+                notice =
+                    message
+                        ?.takeIf { visible }
+                        ?.let { FeedbackReceipt(ForYouNotice(it, cardId = cardId)) },
             )
     }
 
@@ -910,6 +919,7 @@ class ForYouModel(
                     readFailed = true,
                     unreadCount = 0,
                     pendingAction = null,
+                    confirmedEnableEventIds = emptySet(),
                     notice = null,
                     refreshFailure = null,
                     openChat = null,
@@ -946,6 +956,9 @@ internal fun ForYouState.withCards(next: List<ForYouCard>): ForYouState {
         initialReadStartedAt = null,
         direction = direction?.takeIf { it.cardId == nextId },
         feedbackOpen = feedbackOpen && nextId != null && nextId == selectedId,
-        notice = notice?.takeIf { it.value.cardId == null || it.value.cardId == nextId },
+        notice =
+            notice?.takeIf {
+                !it.value.isFailure || it.value.cardId == null || it.value.cardId == nextId
+            },
     )
 }
