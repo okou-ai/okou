@@ -1,5 +1,12 @@
 # Changelog
 
+## [11.71.4](https://github.com/okou-ai/okou/compare/cli-v11.71.3...cli-v11.71.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cli:** isolate bulk transfers from interactive commands and ticket renewal ([#61196](https://github.com/okou-ai/okou/issues/61196)) ([a095bfd](https://github.com/okou-ai/okou/commit/a095bfdd423dfd5fc4f18392f537295f1e0daa11))
+
 ## [11.71.3](https://github.com/okou-ai/okou/compare/cli-v11.71.2...cli-v11.71.3) (2026-12-29)
 
 
