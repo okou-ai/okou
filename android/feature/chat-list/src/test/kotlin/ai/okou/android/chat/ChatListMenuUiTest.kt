@@ -1,12 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
@@ -500,7 +502,12 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             var submitted: String? = null
             compose.setContent {
                 OkouTheme {
-                    CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
+                    CreateProjectDialog(
+                        editor,
+                        null,
+                        create = { name, _ -> submitted = name },
+                        dismiss = {},
+                    )
                 }
             }
             text("New project").assertIsDisplayed()
@@ -523,9 +530,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 ai.okou.android.core.ui.R.drawable.okou_ic_computer,
             )
         val computers =
-            ProjectComputers(listOf(computer), failed = false, denied = false, retry = {}) {
-                host,
-                path ->
+            ProjectComputers(listOf(computer), failed = false, retry = {}) { host, path ->
                 assertEquals("host", host)
                 val firstAtlasRead = path == "/home/Atlas" && path !in reads
                 reads += path
@@ -538,7 +543,13 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 }
             }
         compose.setOkouContent {
-            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+            CreateProjectDialog(
+                editor,
+                null,
+                computers = computers,
+                create = { _, _ -> },
+                dismiss = {},
+            )
         }
         text("Computer folder").performClick()
         text("Studio").performClick()
@@ -617,7 +628,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 ai.okou.android.core.ui.R.drawable.okou_ic_computer,
             )
         val computers =
-            ProjectComputers(listOf(computer), false, false, {}) { _, path ->
+            ProjectComputers(listOf(computer), false, {}) { _, path ->
                 when (path) {
                     null -> FolderRead.Listing("/home", "/", "/home", emptyList(), true)
                     "~/Atlas ",
@@ -627,7 +638,13 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 }
             }
         compose.setOkouContent {
-            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+            CreateProjectDialog(
+                editor,
+                null,
+                computers = computers,
+                create = { _, _ -> },
+                dismiss = {},
+            )
         }
         text("Computer folder").performClick()
         text("Studio").performClick()
@@ -660,7 +677,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         )
 
     private fun studioWithAtlasFolder() =
-        ProjectComputers(listOf(studio), false, false, {}) { _, _ ->
+        ProjectComputers(listOf(studio), false, {}) { _, _ ->
             FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
         }
 
@@ -677,6 +694,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 computers,
                 selectedName = "Field notes",
                 selectedFolder = folder,
+                isActive = { !dismissed },
                 onFolderAccessLost = { fail("A computer rename preserves access") },
                 select = { _, _ -> fail("Cancel must not replace the saved target") },
                 dismiss = { dismissed = true },
@@ -704,7 +722,6 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 ProjectComputers(
                     devices,
                     failed = devices == null,
-                    denied = false,
                     retry = { devices = listOf(studio, laptop) },
                 ) { _, path ->
                     if (path == folder.path) FolderRead.Failure.Denied
@@ -715,6 +732,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 computers,
                 selectedName = "Field notes",
                 selectedFolder = folder,
+                isActive = { true },
                 onFolderAccessLost = { lost = it },
                 select = { _, _ -> fail("Browsing must not confirm edits") },
                 dismiss = {},
@@ -738,7 +756,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     }
 
     @Test
-    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
+    fun draftProjectConfirmsTheSameBindingAndNormalizedNameAcrossDisplayChanges() {
         val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
         val computers = studioWithAtlasFolder()
         var selected: Pair<String, ProjectFolder?>? = null
@@ -748,6 +766,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 computers,
                 selectedName = null,
                 selectedFolder = null,
+                isActive = { true },
                 onFolderAccessLost = {},
                 select = { name, folder -> selected = name to folder },
                 dismiss = {},
@@ -759,13 +778,163 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Select “Atlas”").performClick()
         text("~/Atlas").assertIsDisplayed()
         text("The project will be created when you send your first message.").assertExists()
-        onIdle { assertNull(selected) }
-        text("Use this project").performClick()
+        val confirm = text("Use this project").clickAction()
+        val renamed = ProjectFolder("studio", "/home/Atlas", "/", "Renamed")
         onIdle {
-            assertEquals(
-                "Field notes" to ProjectFolder("studio", "/home/Atlas", "/home", "Studio"),
-                selected,
-            )
+            assertNull(selected)
+            editor.field.input.setTextAndPlaceCursorAtEnd("Field notes")
+            editor.selectFolder(renamed)
+            assertTrue(confirm())
+            assertEquals("Field notes" to renamed, selected)
+        }
+    }
+
+    private fun ViewModelStore.projectList(service: FakeChatListService) = testModel {
+        listOnlyModel(
+            service = service,
+            cache = InMemoryChatListCache(),
+            identity =
+                WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member"),
+            dispatcher = Dispatchers.Unconfined,
+            readDetail = { null },
+        )
+    }
+
+    private fun SemanticsNodeInteraction.clickAction() =
+        checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+    private fun projectComputers(devices: () -> List<ProjectComputer>) =
+        ProjectComputers(
+            devices(),
+            failed = false,
+            retry = {},
+            removed = { id -> devices().none { it.connectionId == id } },
+        ) { _, _ ->
+            error("Unexpected folder read")
+        }
+
+    @Test
+    fun closingBeforeRedrawPreservesTheLossOfAccessDetectedByConfirmation() {
+        val folder = ProjectFolder("studio", "/home/Atlas", "/home", "Studio")
+        val editor = ProjectCreationEditor(false, initialName = "Notes", initialFolder = folder)
+        var open by mutableStateOf(true)
+        var devices by mutableStateOf(listOf(studio, studio.copy(connectionId = "other")))
+        var lost: ProjectFolder? = null
+        compose.setOkouContent {
+            if (open) {
+                ProjectDestinationDialog(
+                    editor,
+                    projectComputers { devices },
+                    selectedName = "Notes",
+                    selectedFolder = folder,
+                    isActive = { open },
+                    onFolderAccessLost = { lost = it },
+                    select = { _, _ -> fail("An obsolete choice cannot replace the draft") },
+                    dismiss = { open = false },
+                )
+            }
+        }
+        val confirm = text("Use this project").clickAction()
+        val cancel = text("Cancel").clickAction()
+        onIdle {
+            editor.selectFolder(folder.copy(connectionId = "other"))
+            assertTrue(confirm())
+            assertNull(lost)
+            editor.selectFolder(folder)
+            devices = emptyList()
+            assertTrue(confirm())
+            assertTrue(cancel())
+            assertEquals(folder, lost)
+        }
+        text("Use this project").assertDoesNotExist()
+    }
+
+    @Test
+    fun createAndMoveOnlySendsTheChoiceStillOpenForThatChat() {
+        val store = ViewModelStore()
+        try {
+            val writes = mutableListOf<CreateProjectRequest>()
+            val moves = mutableListOf<String>()
+            val service =
+                object : FakeChatListService() {
+                    override suspend fun moveThreadToProject(
+                        threadId: String,
+                        projectId: String?,
+                        eventId: String,
+                    ) {
+                        moves += threadId
+                    }
+                }
+            service.eventsRead = { since ->
+                if (since != null) EmptyChatEvents
+                else
+                    TestJson.decodeFromString(
+                        ChatReplayFixture.eventsJson(
+                            chatEventWire(),
+                            chatEventWire(
+                                id = AltEventId,
+                                seq = 18,
+                                thread = CHAT_IN_PROJECT,
+                                title = "Second",
+                            ),
+                        ),
+                    )
+            }
+            service.createProjectWrite = {
+                writes += it
+                confirmedProject(it.name, it.id)
+            }
+            val chats = store.projectList(service)
+            val names = store.testModel { WorkspaceNamePresentation() }
+            val folder = ProjectFolder("studio", "/home/Atlas", "/home", "Studio")
+            var ready by mutableStateOf(true)
+            fun open(id: String) {
+                names.openProjectCreation(false, id)
+                checkNotNull(names.projectCreation).selectFolder(folder)
+            }
+            compose.runOnUiThread {
+                chats.refresh()
+                open(CHAT_PERSONAL)
+            }
+            compose.setOkouContent {
+                ProjectCreationHost(chats, names, null, chats.uiState.collectAsState(), { ready }) {
+                    studioWithAtlasFolder()
+                }
+            }
+            val move = text("Create and move")
+            val first = move.clickAction()
+            onIdle {
+                names.dismissProjectCreation(checkNotNull(names.projectCreation), chats)
+                open(CHAT_IN_PROJECT)
+                assertTrue(first())
+            }
+            text("Second").assertExists()
+            val second = move.clickAction()
+            onIdle {
+                val editor = checkNotNull(names.projectCreation)
+                ready = false
+                assertTrue(second())
+                ready = true
+                editor.selectFolder(folder.copy(path = "/home/Other"))
+                assertTrue(second())
+                editor.selectFolder(folder)
+                editor.field.input.setTextAndPlaceCursorAtEnd("  Notes ")
+                assertTrue(second())
+                assertTrue(writes.isEmpty())
+                assertTrue(moves.isEmpty())
+            }
+            desc("Project name").performClick().performImeAction()
+            onIdle {
+                val request = writes.single()
+                assertEquals(CHAT_IN_PROJECT, request.fromThreadId)
+                assertEquals("Notes", request.name)
+                assertEquals(folder.connectionId, request.connectionId)
+                assertEquals(folder.path, request.path)
+                assertEquals(request.id, request.eventId)
+                assertTrue(moves.isEmpty())
+            }
+        } finally {
+            store.clear()
         }
     }
 
@@ -777,22 +946,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 FakeChatListService().apply {
                     createProjectWrite = { throw httpError(404) }
                 }
-            val chats = store.testModel {
-                listOnlyModel(
-                    service = service,
-                    cache = InMemoryChatListCache(),
-                    identity =
-                        WorkspaceIdentity(
-                            "https://api.okou.ai/",
-                            "user-a",
-                            "session-a",
-                            "org-a",
-                            "member",
-                        ),
-                    dispatcher = Dispatchers.Unconfined,
-                    readDetail = { null },
-                )
-            }
+            val chats = store.projectList(service)
             val names = store.testModel { WorkspaceNamePresentation() }
             names.openProjectCreation(restoreFocus = false)
             val computer =
@@ -810,12 +964,11 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     names,
                     null,
                     chats.uiState.collectAsState(),
-                    workspaceReady = true,
+                    workspaceReady = { true },
                 ) {
                     ProjectComputers(
                         devices,
                         failed = false,
-                        denied = false,
                         retry = { devices = emptyList() },
                     ) { _, _ ->
                         FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
@@ -840,27 +993,62 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
     @Test
     fun revokedFolderCannotBeSubmittedOrSilentlyDropped() {
-        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
-        editor.selectFolder(ProjectFolder("host", "/private", "/home", "Studio"))
-        val computers =
-            ProjectComputers(emptyList(), failed = false, denied = false, retry = {}) { _, _ ->
-                error("Revoked computer cannot be opened")
+        val store = ViewModelStore()
+        try {
+            val writes = mutableListOf<CreateProjectRequest>()
+            val service =
+                FakeChatListService().apply {
+                    createProjectWrite = {
+                        writes += it
+                        confirmedProject(it.name, it.id)
+                    }
+                }
+            val chats = store.projectList(service)
+            val names = store.testModel { WorkspaceNamePresentation() }
+            names.openProjectCreation(false)
+            val editor = checkNotNull(names.projectCreation)
+            val folder = ProjectFolder("studio", "/private", "/home", "Studio")
+            editor.selectFolder(folder)
+            var directoryReady by mutableStateOf(false)
+            var devices by mutableStateOf(listOf(studio))
+            compose.setOkouContent {
+                ProjectCreationHost(chats, names, null, chats.uiState.collectAsState(), { true }) {
+                    if (directoryReady) projectComputers { devices } else null
+                }
             }
-        var submitted: String? = null
-        compose.setOkouContent {
-            CreateProjectDialog(
-                editor,
-                null,
-                computers = computers,
-                create = { submitted = it },
-                dismiss = {},
-            )
+            val create = text("Create")
+            create.assertIsNotEnabled()
+            onIdle { directoryReady = true }
+            text("/private").assertIsDisplayed()
+            val submit = create.clickAction()
+            onIdle {
+                devices = emptyList()
+                assertTrue(submit())
+            }
+            text("/private").assertDoesNotExist()
+            onIdle { devices = listOf(studio) }
+            create.assertIsNotEnabled()
+            desc("Project name").performClick().performImeAction()
+            onIdle { editor.selectFolder(folder) }
+            val clear = desc("Clear folder").clickAction()
+            val withFolder = create.clickAction()
+            onIdle {
+                assertTrue(clear())
+                assertTrue(withFolder())
+                assertTrue(writes.isEmpty())
+            }
+            desc("Project name").assertTextContains("private")
+            create.assertIsEnabled().performClick()
+            onIdle {
+                val request = writes.single()
+                assertEquals("private", request.name)
+                assertNull(request.fromThreadId)
+                assertNull(request.connectionId)
+                assertNull(request.path)
+            }
+        } finally {
+            store.clear()
         }
-        text("/private").assertDoesNotExist()
-        text("Create").assertIsNotEnabled()
-        desc("Clear folder").performClick()
-        text("Create").assertIsEnabled().performClick()
-        onIdle { assertEquals("Field notes", submitted) }
     }
 
     @Test
