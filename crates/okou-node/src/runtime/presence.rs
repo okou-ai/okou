@@ -1,5 +1,5 @@
 //! A standalone device keeps its registered endpoint while replacing Ably subscriptions.
-use super::{ApiError, NodeContext, v3_presence};
+use super::{ApiError, DeviceFailure, NodeContext, v3_presence};
 use ably_subscriber::{BoxError, SubscribeConfig, TokenRequest, TokenRequestStatus};
 use std::{
     collections::BTreeMap,
@@ -182,7 +182,7 @@ pub(super) async fn run(
     config: impl Fn() -> SubscribeConfig,
     mut connected: impl FnMut(bool),
     handle: impl AsyncFn(v3_presence::Request) -> Result<(), ApiError>,
-) -> Result<(), String> {
+) -> Result<(), DeviceFailure> {
     let mut recovery = Recovery::default();
     let mut next = None;
     while !stop.is_cancelled() {
@@ -231,16 +231,9 @@ pub(super) async fn run(
             Ok(End::Rotate(token)) => Some(token),
             Err(error @ ApiError::UpgradeRequired { .. }) => {
                 node.revoke_all();
-                return Err(error.to_string());
+                return Err(DeviceFailure::Failed(error.to_string()));
             }
-            Ok(End::Denied) | Err(_) => {
-                // Exiting the service would let its supervisor register again
-                // and potentially displace the host that replaced us.
-                tracing::warn!("Device authority lost, stopping presence recovery");
-                node.revoke_all();
-                stop.cancelled().await;
-                break;
-            }
+            Ok(End::Denied) | Err(_) => return Err(DeviceFailure::authority_lost(node)),
         };
         let delay = recovery.retry(rotation.is_some());
         if delay.is_zero() {

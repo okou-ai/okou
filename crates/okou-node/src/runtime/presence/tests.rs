@@ -218,7 +218,6 @@ async fn recover(channel: &str, id: &str, terminal: bool) {
         renew(&mut new).await;
         revoked.cancelled().await;
         assert!(!*status.borrow());
-        stop.cancel();
     };
     let (result, ()) = timeout(Duration::from_secs(10), async {
         tokio::join!(
@@ -236,7 +235,12 @@ async fn recover(channel: &str, id: &str, terminal: bool) {
     })
     .await
     .unwrap();
-    result.unwrap();
+    assert!(matches!(result, Err(DeviceFailure::AuthorityLost)));
+    let service = super::super::finish_service(result, &stop);
+    tokio::pin!(service);
+    assert!(futures_util::poll!(&mut service).is_pending());
+    stop.cancel();
+    service.await.unwrap();
     let requests = api.assert_finished_with_requests().await;
     assert_eq!(requests.len(), 4);
     for request in requests {
@@ -311,13 +315,16 @@ async fn temporary_setup_failure_retries_but_denied_credentials_and_shutdown_sto
         tokio::pin!(running);
         assert!(futures_util::poll!(&mut running).is_pending());
         tokio::time::advance(FIRST_RETRY + Duration::from_secs(1)).await;
-        assert!(futures_util::poll!(&mut running).is_pending());
-        if status != 503 {
-            tokio::time::advance(MAX_RETRY).await;
+        if status == 503 {
             assert!(futures_util::poll!(&mut running).is_pending());
+            stop.cancel();
+            running.await.unwrap();
+        } else {
+            assert!(matches!(
+                futures_util::poll!(&mut running),
+                std::task::Poll::Ready(Err(DeviceFailure::AuthorityLost))
+            ));
         }
-        stop.cancel();
-        running.await.unwrap();
         assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 }

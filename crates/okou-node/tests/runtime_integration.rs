@@ -129,6 +129,118 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
 
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
+async fn a_rejected_presence_grant_stops_the_state_publisher_without_exiting() {
+    superseded_device("realtime-token").await;
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn an_address_update_can_detect_a_superseded_device_before_renewal() {
+    superseded_device("state").await;
+}
+
+#[cfg(test)]
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+async fn superseded_device(rejected: &str) {
+    use okou_node::node::iroh::relay_server::LocalIrohRelay;
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let relay = LocalIrohRelay::spawn("127.0.0.1:0".parse().unwrap(), None)
+        .await
+        .unwrap();
+    let url = relay.url();
+    let api = MockServer::start_async().await;
+    let registration = api
+        .mock_async(move |when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/register");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let body: serde_json::Value = serde_json::from_slice(req.body_ref()).unwrap();
+                HttpMockResponse::builder()
+                    .status(200)
+                    .body(
+                        json!({
+                            "hostId": "host", "endpointId": body["irohTransport"]["endpointId"],
+                            "v3Channel": "host", "irohRelays": [url]
+                        })
+                        .to_string(),
+                    )
+                    .build()
+            });
+        })
+        .await;
+    // Allow only one path to discover the replacement. The other path
+    // must not keep the old registration running or force the process out.
+    let denial = api
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path(format!("/api/node-tunnel/v3/{rejected}"));
+            then.status(409)
+                .json_body(json!({"error":{"code":"HOST_CONNECTION_INVALID"}}));
+        })
+        .await;
+    if rejected == "state" {
+        api.mock_async(|when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/realtime-token");
+            then.status(503);
+        })
+        .await;
+    } else {
+        api.mock_async(|when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/state");
+            then.json_body(json!({"ok":true, "hostId":"host"}));
+        })
+        .await;
+    }
+    let withdrawn = Arc::new(tokio::sync::Notify::new());
+    let signal = withdrawn.clone();
+    let withdraw = api
+        .mock_async(move |when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/unregister");
+            then.respond_with(move |_: &HttpMockRequest| {
+                signal.notify_one();
+                HttpMockResponse::builder().status(409).build()
+            });
+        })
+        .await;
+    let config_path = home.path().join("node.json");
+    let options = NodeRuntimeOptions {
+        config_path: config_path.clone(),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".into()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "local-test".into(),
+        home_dir: home.path().into(),
+    };
+    let stop = CancellationToken::new();
+    let service = run_node_service(options, stop.clone(), None);
+    tokio::pin!(service);
+    tokio::time::timeout(Duration::from_secs(12), async {
+        tokio::select! {
+            result = &mut service => panic!("service exited before shutdown: {result:?}"),
+            () = withdrawn.notified() => {}
+        }
+        assert!(
+            !okou_node::instance::status(&config_path)
+                .unwrap()
+                .unwrap()
+                .connected
+        );
+        stop.cancel();
+        service.await.unwrap();
+    })
+    .await
+    .unwrap();
+    registration.assert_async().await;
+    denial.assert_async().await;
+    withdraw.assert_async().await;
+    relay.shutdown().await;
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
     assert_eq!(
         stop_after_standby_update(403).await,

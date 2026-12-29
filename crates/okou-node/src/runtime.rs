@@ -166,7 +166,37 @@ pub async fn run_node_service(
     )
     .await;
     node.shutdown();
-    result
+    finish_service(result, &shutdown).await
+}
+
+async fn finish_service(
+    result: Result<(), DeviceFailure>,
+    shutdown: &CancellationToken,
+) -> Result<(), String> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(DeviceFailure::Failed(error)) => Err(error),
+        Err(DeviceFailure::AuthorityLost) => {
+            // Both presence and the state publisher have stopped. Exiting here
+            // would let the service manager register over the new owner.
+            shutdown.cancelled().await;
+            Ok(())
+        }
+    }
+}
+
+#[derive(Debug)]
+enum DeviceFailure {
+    AuthorityLost,
+    Failed(String),
+}
+
+impl DeviceFailure {
+    fn authority_lost(node: &NodeContext) -> Self {
+        tracing::warn!("Device authority lost, retiring this registration");
+        node.revoke_all();
+        Self::AuthorityLost
+    }
 }
 
 struct Device {
@@ -205,13 +235,13 @@ impl DeviceGrant {
 impl Host for Device {
     type Grant = DeviceGrant;
     type State = (Vec<String>, HostPermissions);
-    type Error = String;
+    type Error = DeviceFailure;
 
     async fn register(
         &self,
         transport: &Transport,
         state: &Self::State,
-    ) -> Result<Registration<DeviceGrant>, String> {
+    ) -> Result<Registration<DeviceGrant>, DeviceFailure> {
         let body = HostRegisterBody {
             installation_id: self.options.installation_id.clone(),
             host_name: self.options.host_name.clone(),
@@ -239,12 +269,14 @@ impl Host for Device {
                 {
                     tracing::warn!(%error, "Required node update failed");
                 }
-                return Err(err.to_string());
+                return Err(DeviceFailure::Failed(err.to_string()));
             }
         };
         let connection_id = registration.connection_id;
         if registration.endpoint_id != transport.endpoint_id {
-            return Err("Registration does not match the local endpoint".into());
+            return Err(DeviceFailure::Failed(
+                "Registration does not match the local endpoint".into(),
+            ));
         }
         let endpoint_id = registration.endpoint_id;
         self.node
@@ -270,7 +302,7 @@ impl Host for Device {
         grant: &DeviceGrant,
         transport: &Transport,
         state: &Self::State,
-    ) -> Result<Relays, String> {
+    ) -> Result<Relays, DeviceFailure> {
         let body = HostRuntimeBody {
             connection_id: grant.connection_id.clone(),
             installation_id: self.options.installation_id.clone(),
@@ -282,11 +314,18 @@ impl Host for Device {
             permissions: state.1.clone(),
             iroh_transport: Some(transport.clone()),
         };
+        // An address change can reveal a replaced registration before the
+        // next renewal. A rejected transport proof (403) is a separate error.
         let response = self
             .api
             .publish_state(&body)
             .await
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| match err {
+                ApiError::Unauthorized | ApiError::ConnectionInvalid => {
+                    DeviceFailure::authority_lost(&self.node)
+                }
+                _ => DeviceFailure::Failed(err.to_string()),
+            })?;
         Ok(Relays {
             urls: response.iroh_relays,
             token: response.iroh_relay_token,
@@ -294,7 +333,11 @@ impl Host for Device {
         })
     }
 
-    async fn presence(&self, grant: &DeviceGrant, stop: CancellationToken) -> Result<(), String> {
+    async fn presence(
+        &self,
+        grant: &DeviceGrant,
+        stop: CancellationToken,
+    ) -> Result<(), DeviceFailure> {
         let update_requested = Arc::new(tokio::sync::Notify::new());
         let updates = async {
             if let Some(exe) = &self.service
@@ -365,12 +408,12 @@ impl Host for Device {
         }
     }
 
-    fn relay_error(&self, error: String) -> String {
-        error
+    fn relay_error(&self, error: String) -> DeviceFailure {
+        DeviceFailure::Failed(error)
     }
 
-    fn endpoint_error(&self) -> String {
-        "Host endpoint stopped".into()
+    fn endpoint_error(&self) -> DeviceFailure {
+        DeviceFailure::Failed("Host endpoint stopped".into())
     }
 
     async fn drain(&self) {
@@ -386,7 +429,7 @@ impl Host for Device {
         }
     }
 
-    async fn unregister(&self, grant: Option<&DeviceGrant>, _: Option<&String>) {
+    async fn unregister(&self, grant: Option<&DeviceGrant>, _: Option<&DeviceFailure>) {
         let Some(grant) = grant else {
             return;
         };
