@@ -44,6 +44,7 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
     override val composeEffectContext = motion
     private var chatJob: Job? = null
     private var historyJob: Job? = null
+    private var chatArtifactsJob: Job? = null
     internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
@@ -89,6 +90,8 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
             val ready = sessionReady()
             chatJob = ready.chats.viewModelScope.coroutineContext[Job]
             historyJob = ready.history.viewModelScope.coroutineContext[Job]
+            // Deleting a chat also evicts its catalog on a separate cache writer.
+            chatArtifactsJob = ready.entries.chatArtifacts.viewModelScope.coroutineContext[Job]
         }
     }
 
@@ -98,7 +101,13 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
         app.responseGate.countDown()
         runAllCleanups(
             { compose.activityRule.scenario.close() },
-            { waitMainIdle { chatJob?.isCompleted != false && historyJob?.isCompleted != false } },
+            {
+                waitMainIdle {
+                    chatJob?.isCompleted != false &&
+                        historyJob?.isCompleted != false &&
+                        chatArtifactsJob?.isCompleted != false
+                }
+            },
             { app.fixture.close() },
             { app.cacheSnapshot.restore() },
         )
