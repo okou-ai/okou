@@ -369,6 +369,126 @@ describe("Data Router discovery and JSON calls", () => {
     expect(attempts).toBe(1);
   });
 
+  it("retries transient 502 version negotiation and catalog discovery failures before calling a paid tool once", async () => {
+    let discoverAttempts = 0;
+    let listAttempts = 0;
+    server.use(
+      http.post(endpoint, ({ request }) => {
+        const method = request.headers.get("Mcp-Method");
+        if (method === "server/discover" && ++discoverAttempts === 1) {
+          return new HttpResponse("bad gateway", { status: 502 });
+        }
+        if (method === "tools/list" && ++listAttempts === 1) {
+          return new HttpResponse("service unavailable", { status: 503 });
+        }
+        return undefined;
+      }),
+    );
+
+    await run(["call", "future_research", "--input", '{"topic":"retry"}']);
+    expect(discoverAttempts).toBe(3);
+    expect(listAttempts).toBe(2);
+    expect(calls).toEqual([
+      { name: "future_research", arguments: { topic: "retry" } },
+    ]);
+    expect(callSummary().status).toBe(200);
+  });
+
+  it("does not retry non-transient 403 failures during version negotiation", async () => {
+    let discoverAttempts = 0;
+    server.use(
+      http.post(endpoint, ({ request }) => {
+        if (request.headers.get("Mcp-Method") !== "server/discover") return;
+        discoverAttempts++;
+        return new HttpResponse("forbidden", { status: 403 });
+      }),
+    );
+
+    await failedRun(["tools", "--json"]);
+    expect(discoverAttempts).toBe(1);
+  });
+
+  it("retries transient failures for read-only tools up to the bounded limit", async () => {
+    pages = [
+      {
+        tools: [
+          {
+            ...futureTool,
+            name: "read_status",
+            annotations: { readOnlyHint: true },
+          },
+        ],
+        _meta: { "ai.okou/data": { families: [] } },
+      },
+    ];
+    let callAttempts = 0;
+    server.use(
+      http.post(endpoint, async ({ request }) => {
+        if (request.headers.get("Mcp-Method") !== "tools/call") return;
+        callAttempts++;
+        if (callAttempts === 1) return HttpResponse.error();
+        if (callAttempts === 2) {
+          const body = (await request.json()) as { id: string | number };
+          const envelope = {
+            requestId: "request-retry",
+            data: {
+              status: 502,
+              body: { error: { code: "DATA_REQUEST_FAILED" } },
+            },
+          };
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(envelope) }],
+              structuredContent: envelope,
+              isError: true,
+              resultType: "complete",
+            },
+          });
+        }
+        return undefined;
+      }),
+    );
+
+    await run(["call", "read_status", "--input", '{"topic":"status"}']);
+    expect(callAttempts).toBe(3);
+    expect(callSummary().status).toBe(200);
+  });
+
+  it("stops retrying read-only tools after exhausting transient retries", async () => {
+    pages = [
+      {
+        tools: [
+          {
+            ...futureTool,
+            name: "read_status",
+            annotations: { readOnlyHint: true },
+          },
+        ],
+        _meta: { "ai.okou/data": { families: [] } },
+      },
+    ];
+    let callAttempts = 0;
+    server.use(
+      http.post(endpoint, ({ request }) => {
+        if (request.headers.get("Mcp-Method") !== "tools/call") return;
+        callAttempts++;
+        return HttpResponse.error();
+      }),
+    );
+
+    const error = await failedRun([
+      "call",
+      "read_status",
+      "--input",
+      '{"topic":"status"}',
+    ]);
+    expect(callAttempts).toBe(3);
+    expect(error).toContain("read-only request");
+    expect(error).not.toContain("incurred a charge");
+  });
+
   it("injects caller-owned history and never reuses that response", async () => {
     pages = [
       {
