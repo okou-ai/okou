@@ -95,8 +95,13 @@ final class ApprovalCardRegistry {
   var stateStore: CCState.Store { graph }
   private let featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>?
   private let gmailReviewEnabled: Computed<Bool>
-  private let mailIconLifetime = CCState.State(true)
-  private let mailIconTasks = LifecycleTasks()
+  private let iconLifetime = CCState.State(true)
+  private let iconTasks = LifecycleTasks()
+  private final class ConfirmationIconRead {
+    let value: Computed<Task<ChatConnectorConfirmationIcon?, Error>>
+    init(_ value: Computed<Task<ChatConnectorConfirmationIcon?, Error>>) { self.value = value }
+  }
+  private let confirmationIcons = NSCache<NSString, ConfirmationIconRead>()
   private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
@@ -153,27 +158,47 @@ final class ApprovalCardRegistry {
       return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
     }
 
-    // Cards share one catalog read per provider until this conversation closes.
-    let lifetime = mailIconLifetime
-    let tasks = mailIconTasks
+    let lifetime = iconLifetime
+    let tasks = iconTasks
     func mailIcon(_ slug: String) -> Computed<Task<ChatConnectorIcon?, Error>> {
-      Computed { get, options in
-        guard try get(lifetime) else { throw CancellationError() }
-        let signal = options.signal
-        let task = Task { @MainActor in
-          try Task.checkCancellation()
-          let connector = try await catalog.catalogConnector(slug: slug)
-          try Task.checkCancellation()
-          try signal.checkCancellation()
-          return connector.icon
-        }
-        tasks.track(task)
-        signal.onCancel { task.cancel() }
-        return task
+      Self.iconRead(lifetime: lifetime, tasks: tasks) {
+        try await catalog.catalogConnector(slug: slug).icon
       }
     }
     gmailIcon = mailIcon("gmail")
     outlookIcon = mailIcon("outlook-mail")
+    confirmationIcons.countLimit = 64
+  }
+
+  // Recycled rows share reads within the conversation. Closing it cancels outstanding requests.
+  private static func iconRead<Value: Sendable>(
+    lifetime: CCState.State<Bool>, tasks: LifecycleTasks,
+    load: @escaping @MainActor () async throws -> Value?
+  ) -> Computed<Task<Value?, Error>> {
+    Computed { get, options in
+      guard try get(lifetime) else { throw CancellationError() }
+      let signal = options.signal
+      let task = Task<Value?, Error> { @MainActor in
+        try Task.checkCancellation()
+        let result = try await load()
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        return result
+      }
+      tasks.track(task)
+      signal.onCancel { task.cancel() }
+      return task
+    }
+  }
+
+  func confirmationIcon(_ id: String) -> Computed<Task<ChatConnectorConfirmationIcon?, Error>> {
+    if let read = confirmationIcons.object(forKey: id as NSString) { return read.value }
+    let catalog = ChatComposerAccess(client: client)
+    let read = Self.iconRead(lifetime: iconLifetime, tasks: iconTasks) {
+      try await catalog.confirmationIcon(attemptID: id)
+    }
+    confirmationIcons.setObject(ConfirmationIconRead(read), forKey: id as NSString)
+    return read
   }
 
   var isBusy: Bool {
@@ -449,8 +474,9 @@ final class ApprovalCardRegistry {
   func close() {
     guard !closed else { return }
     closed = true
-    mailIconTasks.close()
-    do { try graph.set(mailIconLifetime, false) } catch { didFail(error) }
+    iconTasks.close()
+    confirmationIcons.removeAllObjects()
+    do { try graph.set(iconLifetime, false) } catch { didFail(error) }
     active = false
     deviceApprovals.closeAll { $0.deactivate() }
     mailDraftBatchLinks.closeAll { $0.close() }

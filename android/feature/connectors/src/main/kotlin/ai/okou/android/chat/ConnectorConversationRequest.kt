@@ -16,7 +16,7 @@ fun ConnectorConversationRequest.cardId(
             .toString()
 
 sealed interface ConnectorConversationLink {
-    data object Confirmation : ConnectorConversationLink
+    data class Confirmation(val attemptId: String) : ConnectorConversationLink
 
     data object Unavailable : ConnectorConversationLink
 }

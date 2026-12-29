@@ -217,10 +217,13 @@ private struct MessageRenderUnitView: View {
       .id(timeFormat)
       .padding(.leading, message.leadingProseInset)
       .environment(\.assistantProseLeadingInset, message.leadingProseInset)
-    case .connector(.confirmation(let url)):
+    case .connector(.confirmation(let url, let attemptID)):
       Link(destination: url) {
         ChatCardSummary(
-          title: String(localized: "Connect account"), icon: "link", subtitle: nil,
+          title: String(localized: "Connect account"),
+          icon: ConnectorConfirmationLogo(
+            attemptID: attemptID, approvals: message.loadsActions ? message.approvals : nil),
+          subtitle: nil,
           status: String(localized: "Open in browser"))
       }
       .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))

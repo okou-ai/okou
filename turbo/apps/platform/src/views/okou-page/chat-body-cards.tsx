@@ -13,6 +13,7 @@ import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import type {
   CatalogConnectorSignals,
+  ConnectorConfirmationSignals,
   ConnectorSignals,
   CustomConnectorSignals,
   CustomReconnectConnectorSignals,
@@ -44,7 +45,10 @@ import { AllowDurationButton } from "./components/allow-duration.tsx";
 import { connectedStatusText } from "./components/settings/add-connection-dialog.tsx";
 import { ConnectorCard } from "./components/settings/connector-card.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { AttachmentPreview } from "./attachment-preview.tsx";
@@ -797,7 +801,38 @@ function CustomConnectorActionCard({
   );
 }
 
-function ConnectorConfirmationCard({ href }: { href: string }) {
+function ConnectorConfirmationIcon({
+  signals,
+}: {
+  signals: ConnectorConfirmationSignals;
+}) {
+  const icon = useLoadable(signals.icon$);
+  if (icon.state === "loading") {
+    return <ConnectorIcon icon={undefined} size={22} />;
+  }
+  if (icon.state === "hasError" || !icon.data) {
+    return <Link2 size={22} aria-hidden />;
+  }
+  return typeof icon.data === "string" ? (
+    <span className="relative inline-flex shrink-0 [&:has(img[hidden])>svg]:block">
+      <ConnectorIcon icon={connectorCatalogIcon(icon.data)} size={22} />
+      <Link2 className="absolute inset-0 hidden" size={22} aria-hidden />
+    </span>
+  ) : (
+    <CustomConnectorIcon
+      id={icon.data.id}
+      iconDataUrl={icon.data.iconDataUrl}
+      displayName={icon.data.displayName}
+      size={22}
+    />
+  );
+}
+
+function ConnectorConfirmationCard({
+  signals,
+}: {
+  signals: ConnectorConfirmationSignals;
+}) {
   const { t } = useTranslation();
   return (
     <ChatActionCard
@@ -805,7 +840,7 @@ function ConnectorConfirmationCard({ href }: { href: string }) {
       data-testid="connector-action-card"
     >
       <ChatActionCardBody
-        icon={<Link2 size={22} aria-hidden />}
+        icon={<ConnectorConfirmationIcon signals={signals} />}
         title={t(($) => {
           return $.chat.connectorConfirmation.title;
         })}
@@ -814,7 +849,7 @@ function ConnectorConfirmationCard({ href }: { href: string }) {
         })}
       >
         <a
-          href={href}
+          href={signals.originalUrl}
           target="_blank"
           rel="noopener noreferrer"
           className={buttonVariants()}
@@ -835,7 +870,7 @@ function ConnectorActionCard({ signals }: { signals: ConnectorSignals }) {
       className={cn("w-full", CHAT_ACTION_CARD_HEIGHT_CLASS)}
     >
       {signals.kind === "oauth-confirmation" ? (
-        <ConnectorConfirmationCard href={signals.originalUrl} />
+        <ConnectorConfirmationCard signals={signals} />
       ) : signals.kind === "catalog" ? (
         <CatalogConnectorActionCard signals={signals} />
       ) : signals.kind === "catalog-reconnect" ||

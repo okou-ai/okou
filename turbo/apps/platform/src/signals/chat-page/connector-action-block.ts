@@ -33,6 +33,7 @@ import {
   connectCustomConnectorDirectly$,
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
+import { readPendingAuthorization } from "../connectors-page/connector-authorization.ts";
 import { ROUTES } from "../route-paths.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 import {
@@ -86,6 +87,7 @@ export interface CustomConnectorActionDescriptor extends ConnectorActionDescript
 
 interface ConnectorConfirmationDescriptor extends ConnectorActionDescriptorBase {
   readonly kind: "oauth-confirmation";
+  readonly attemptId: string;
 }
 
 export type ConnectorActionDescriptor =
@@ -145,8 +147,14 @@ export type CustomConnectorSignals = CustomConnectorActionDescriptor &
     >;
   };
 
+export type ConnectorConfirmationSignals = ConnectorConfirmationDescriptor & {
+  readonly icon$: Computed<
+    Promise<ConnectorSlug | CustomConnectorResponse | null>
+  >;
+};
+
 export type ConnectorSignals =
-  | ConnectorConfirmationDescriptor
+  | ConnectorConfirmationSignals
   | CatalogConnectorSignals
   | ExactReconnectConnectorSignals
   | CustomReconnectConnectorSignals
@@ -261,18 +269,15 @@ function parseConnectorConfirmation(
   if (url.username || url.password) {
     return { status: "unrelated" };
   }
-  if (
-    !context ||
-    url.hash ||
-    url.searchParams.size !== 1 ||
-    !uuid().safeParse(url.searchParams.get("attemptId")).success
-  ) {
+  const attempt = uuid().safeParse(url.searchParams.get("attemptId"));
+  if (!context || url.hash || url.searchParams.size !== 1 || !attempt.success) {
     return { status: "invalid", originalUrl: value };
   }
   return {
     status: "valid",
     descriptor: {
       kind: "oauth-confirmation",
+      attemptId: attempt.data,
       originalUrl: value,
       threadId: null,
       callbackPrompt: null,
@@ -920,7 +925,26 @@ function createConnectorSignals(
 ): ConnectorSignals {
   switch (descriptor.kind) {
     case "oauth-confirmation": {
-      return descriptor;
+      const icon$ = computed(async (get) => {
+        const pending = await readPendingAuthorization(
+          get(apiClient$),
+          descriptor.attemptId,
+        );
+        const target = pending?.target;
+        if (!target) {
+          return null;
+        }
+        if (target.kind === "builtin") {
+          return target.connectorSlug;
+        }
+        const custom = await get(customConnectors$);
+        return (
+          custom.find((connector) => {
+            return connector.id === target.customConnectorId;
+          }) ?? null
+        );
+      });
+      return { ...descriptor, icon$ };
     }
     case "catalog": {
       return createCatalogConnectorSignals(descriptor, shared);

@@ -11,6 +11,8 @@ import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVaria
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectQuery
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionPendingAuthorizationTargetVariant1
+import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionPendingAuthorizationTargetVariant2
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItem
 import ai.okou.android.api.generated.connectors.ConnectorAccountInspectionRequestSelectionsItemTargetVariant1
@@ -732,6 +734,30 @@ class ConnectorService(
                     )
                 }
             }
+        }
+    }
+
+    /** Only an owned pending attempt can identify the logo. Never resolve a default account. */
+    internal suspend fun confirmationVisual(attemptId: String): ConnectorVisual? {
+        val inspection =
+            transport.read(service) {
+                connectorAccountInspect(
+                    it,
+                    ConnectorAccountInspectionRequest(
+                        oauthAttemptId = attemptId,
+                        selections = emptyList(),
+                    ),
+                    ConnectorAccountInspectQuery(),
+                )
+            }
+        return when (val target = inspection.pendingAuthorization?.target) {
+            is ConnectorAccountInspectionPendingAuthorizationTargetVariant1 ->
+                detail(target.connectorSlug).entry.icon?.let { ConnectorVisual.Brand(it) }
+            is ConnectorAccountInspectionPendingAuthorizationTargetVariant2 ->
+                conversation.customConnectorBranding(target.customConnectorId)?.let {
+                    ConnectorVisual.Custom(it.id, it.displayName, it.iconDataUrl)
+                }
+            null -> null
         }
     }
 

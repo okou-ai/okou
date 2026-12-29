@@ -24,8 +24,8 @@ class ConnectorConversationLinkTest {
     fun browserConfirmationAcceptsOnlyOneAttemptOnTheAppOrigin() {
         val attempt = "01aa2222-1111-4111-8111-333333333333"
         val path = "/connectors/oauth/confirm?attemptId=$attempt"
-        assertEquals(Link.Confirmation, classify(path))
-        assertEquals(Link.Confirmation, classify(origin + path))
+        assertEquals(Link.Confirmation(attempt), classify(path))
+        assertEquals(Link.Confirmation(attempt), classify(origin + path))
         assertNull(classify("https://api.okou.ai$path"))
         assertEquals(Link.Unavailable, classify("$path&attemptId=$threadId"))
         assertEquals(Link.Unavailable, classify("$path&callbackPrompt=Continue"))

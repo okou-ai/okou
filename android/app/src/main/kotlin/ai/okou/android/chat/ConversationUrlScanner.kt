@@ -19,6 +19,7 @@ internal sealed interface ExternalConversationActionBlock : ConversationActionBl
     data class ConnectorConfirmation(
         override val originalUrl: String,
         val link: ConversationLink.Web,
+        val attemptId: String,
     ) : ExternalConversationActionBlock, MarkdownActionAfterLabel {
         override val usesLinkFocus: Boolean
             get() = true
@@ -196,10 +197,11 @@ internal fun classifyExternalConversationActionUrl(
                     context.userId,
                 )
         ) {
-            ConnectorConversationLink.Confirmation ->
+            is ConnectorConversationLink.Confirmation ->
                 ExternalConversationActionBlock.ConnectorConfirmation(
                     value,
                     ConversationLink.Web(url),
+                    link.attemptId,
                 )
             is ConnectorConversationRequest ->
                 ExternalConversationActionBlock.Connector(value, link)

@@ -24,15 +24,57 @@ final class ConnectorReturnTests: XCTestCase {
       content, webURL: origin, threadID: storeThreadID, permissionMember: nil)
     XCTAssertEqual(blocks.count, 2)
     guard case .markdown(let hint) = blocks.first,
-      case .connector(.confirmation(let destination)) = blocks.last
+      case .connector(.confirmation(let destination, let attemptID)) = blocks.last
     else { return XCTFail("Expected an account hint followed by a browser confirmation") }
     XCTAssertEqual(String(hint.characters), "Choose Drive account second@example.invalid")
     XCTAssertEqual(destination.absoluteString, url)
+    XCTAssertEqual(attemptID, "01aa2222-1111-4111-8111-333333333333")
 
     let bare = await markdown.content(for: path)
     let actions = MessageActionBody.blocks(
       bare, webURL: origin, threadID: storeThreadID, permissionMember: nil)
-    XCTAssertEqual(actions, [.connector(.confirmation(destination))])
+    XCTAssertEqual(actions, [.connector(.confirmation(destination, attemptID: attemptID))])
+  }
+
+  func testConfirmationIconUsesOnlyTheInspectedTargetOfTheExistingAttempt() async throws {
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "POST", path: "/api/connector-accounts/inspect") {
+        struct Inspection: Decodable {
+          let oauthAttemptId: String
+          let selections: [ChatConnectorSelection]
+        }
+        let body = try JSONDecoder().decode(Inspection.self, from: chatRequestBody(request))
+        XCTAssertEqual(body.oauthAttemptId, API.attemptID)
+        XCTAssertTrue(body.selections.isEmpty)
+        return .init(
+          body: """
+            {"results":[],"pendingAuthorization":{
+              "target":{"kind":"builtin","connectorSlug":"google-workspace-drive-mcp"}}}
+            """)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-catalog/google-workspace-drive-mcp")
+      {
+        return .init(body: API.catalog(slug: "google-workspace-drive-mcp"))
+      }
+      XCTFail("Loading a logo must not start authorization")
+      throw URLError(.unsupportedURL)
+    }
+    let access = ChatComposerAccess(client: http.client)
+    let icon = try await access.confirmationIcon(attemptID: API.attemptID)
+    guard case .catalog(let image) = icon else { return XCTFail("Expected the Drive logo") }
+    XCTAssertEqual(image.url.lastPathComponent, "google-workspace-drive-mcp.svg")
+  }
+
+  func testMissingPendingAuthorizationDoesNotLookUpAConnector() async throws {
+    let http = ChatHTTPFixture.api { request in
+      XCTAssertTrue(
+        matchesChatRequest(request, method: "POST", path: "/api/connector-accounts/inspect"))
+      return .init(body: #"{"results":[],"pendingAuthorization":null}"#)
+    }
+    let access = ChatComposerAccess(client: http.client)
+    let icon = try await access.confirmationIcon(attemptID: API.attemptID)
+    XCTAssertNil(icon)
   }
 
   func testBrowserConfirmationRejectsAmbiguousAttemptsAndIgnoresOtherSites() throws {

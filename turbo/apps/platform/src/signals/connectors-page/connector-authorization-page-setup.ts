@@ -13,6 +13,7 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { clerk$ } from "../auth.ts";
 import { updatePage$ } from "../react-router.ts";
 import { setupAuthPageWrapper } from "../route.ts";
+import { readPendingAuthorization } from "./connector-authorization.ts";
 import { readConfirmationId$ } from "./connector-oauth-continuation.ts";
 
 export const showConnectorRecovery$ = command(
@@ -73,17 +74,12 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
     }
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).inspect({
-        body: { selections: [], oauthAttemptId: attemptId },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 401, 403],
+    const pending = await readPendingAuthorization(
+      get(apiClient$),
+      attemptId,
       signal,
     );
     signal.throwIfAborted();
-    const pending =
-      result.status === 200 ? result.body.pendingAuthorization : undefined;
     if (!pending || !clerk.user || !clerk.organization) {
       await set(showConnectorRecovery$, signal);
       return;

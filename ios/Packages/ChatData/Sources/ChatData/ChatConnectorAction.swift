@@ -55,7 +55,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
 
 /// A browser confirmation already has an attempt. It must not start a native connection.
 public enum ChatConnectorLink: Equatable, Sendable {
-  case confirmation(URL)
+  case confirmation(URL, attemptID: String)
   case action(ChatConnectorAction)
 
   public static func parse(_ value: String, webURL: URL, threadID: String)
@@ -91,7 +91,7 @@ public enum ChatConnectorLink: Equatable, Sendable {
       guard components.fragment == nil, query.count == 1,
         let attempt = param("attemptId"), validAttemptID(attempt)
       else { return invalid() }
-      return .confirmation(url)
+      return .confirmation(url, attemptID: attempt)
     }
     let prompt = param("callbackPrompt")
     let callbackThread = param("threadId")

@@ -139,8 +139,31 @@ test("a second account keeps its instructions and opens the original confirmatio
     });
   });
   const path = "/connectors/oauth/confirm?attemptId=";
-  const first = origin + path + crypto.randomUUID();
+  const firstId = crypto.randomUUID();
+  const first = origin + path + firstId;
   const second = path + crypto.randomUUID();
+  const custom = acmeOAuthConnector();
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [custom] });
+  });
+  context.mocks.api(connectorAccountsContract.inspect, ({ body, respond }) => {
+    const drive = body.oauthAttemptId === firstId;
+    expect(body.selections).toStrictEqual([]);
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        target: drive
+          ? { kind: "builtin", connectorSlug: "google-workspace-drive-mcp" }
+          : { kind: "custom", customConnectorId: custom.id },
+        connector: drive ? "Google Drive" : custom.displayName,
+        account: { intent: "add" },
+        source: "agent",
+        authMethod: "oauth",
+        family: drive ? "builtin" : "custom",
+        scopes: [],
+      },
+    });
+  });
   const hint = "Connect **Google Drive** using second@example.test";
   await open(`[${hint}](${first})\n\n${second}`);
   const [labeled, bare] = await connectorCardPair("connector-action-card");
@@ -149,6 +172,13 @@ test("a second account keeps its instructions and opens the original confirmatio
     "Connect Google Drive using second@example.test",
   );
   follows(label, labeled);
+  await waitFor(() => {
+    expect(labeled.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://api.okou.ai/api/connector-catalog/google-workspace-drive-mcp/icon",
+    );
+    expect(within(bare).getByLabelText(custom.displayName)).toBeInTheDocument();
+  });
   for (const [card, destination] of [
     [labeled, first],
     [bare, second],
@@ -158,6 +188,42 @@ test("a second account keeps its instructions and opens the original confirmatio
     expect(link).toHaveAttribute("href", destination);
     expect(link).toHaveAttribute("target", "_blank");
   }
+});
+
+test("a confirmation uses the verified provider even with a misleading label and keeps an expired link usable", async () => {
+  const path = "/connectors/oauth/confirm?attemptId=";
+  const active = crypto.randomUUID();
+  const expired = path + crypto.randomUUID();
+  context.mocks.api(connectorAccountsContract.inspect, ({ body, respond }) => {
+    if (body.oauthAttemptId !== active) {
+      return respond(200, { results: [] });
+    }
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        target: { kind: "builtin", connectorSlug: "github" },
+        connector: "GitHub",
+        account: { intent: "reconnect", connectionId: crypto.randomUUID() },
+        source: "cli",
+        authMethod: "oauth",
+        family: "builtin",
+        scopes: [],
+      },
+    });
+  });
+  await open(`[Connect Google Drive](${path}${active})\n\n${expired}`);
+  const [current, missing] = await connectorCardPair("connector-action-card");
+  await waitFor(() => {
+    expect(current.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://api.okou.ai/api/connector-catalog/github/icon",
+    );
+    expect(missing.querySelector("svg.lucide-link-2")).toBeInTheDocument();
+  });
+  expect(within(missing).getByText("Open in browser")).toHaveAttribute(
+    "href",
+    expired,
+  );
 });
 
 test("ambiguous confirmation attempts are unavailable and other origins remain links", async () => {

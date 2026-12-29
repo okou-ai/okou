@@ -1,21 +1,24 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.ConnectorVisual
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 
 class ConnectorCardStores(
-    service: ConnectorService,
+    private val service: ConnectorService,
     continuation: ConversationActionContinuation,
     val overlayAuthorization: ConversationConnectorAuthorization,
     onAccepted: (String) -> Unit,
-    onSessionFailure: (ApiFailure) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
     onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
     clock: Clock = Clock.System,
@@ -53,6 +56,17 @@ class ConnectorCardStores(
             monotonicClock,
             claims,
         )
+
+    fun confirmationVisual(attemptId: String): Flow<ConnectorVisual?> = flow {
+        val visual =
+            try {
+                service.confirmationVisual(attemptId)
+            } catch (failure: ApiFailure) {
+                if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
+                null
+            }
+        emit(visual)
+    }
 
     fun onChatChanges(changes: ChatChanges) {
         authorization.onChatChanges(changes)

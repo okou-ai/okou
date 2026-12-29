@@ -23,6 +23,33 @@ class ConnectorServiceTest {
     ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }
 
     @Test
+    fun confirmationLogoUsesTheOwnedAttemptEvenWithoutAnExistingAccount() =
+        withConnectorService { fixture, service ->
+            val attempt = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+            fixture.icons = mapOf("google-drive" to FixtureConnectorIcon("drive-v2"))
+            fixture.pendingAuthorization = { id ->
+                if (id != attempt) null
+                else
+                    buildJsonObject {
+                        putJsonObject("target") {
+                            put("kind", "builtin")
+                            put("connectorSlug", "google-drive")
+                        }
+                        put("connector", "Google Drive")
+                        put("source", "agent")
+                        put("authMethod", "oauth")
+                        put("family", "builtin")
+                        putJsonObject("account") { put("intent", "add") }
+                        putJsonArray("scopes") {}
+                    }
+            }
+            val visual = service.confirmationVisual(attempt) as ConnectorVisual.Brand
+            assertEquals("drive-v2.svg", visual.icon?.url?.pathSegments?.last())
+            assertNull(service.confirmationVisual("482b2a2e-0b80-4306-90e3-aa2973368b46"))
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
+
+    @Test
     fun scopeReviewUsesTheSelectedAccountAndDoesNotStartAuthorization() =
         withConnectorService { fixture, service ->
             val selected =

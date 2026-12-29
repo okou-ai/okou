@@ -8,6 +8,8 @@ import ai.okou.android.chat.ConversationCardOverlay.Permissions
 import ai.okou.android.chat.ConversationCardOverlay.RemoteBatch
 import ai.okou.android.chat.RemoteDeviceActionModel.Status as RemoteStatus
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorVisual
+import ai.okou.android.connectors.ConnectorVisualMark
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.identity.OkouLogoTile
@@ -19,9 +21,11 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -183,7 +187,7 @@ internal fun ExternalConversationCard(
         is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)
         is ExternalConversationActionBlock.ConnectorConfirmation ->
-            ConnectorConfirmationCard(action.link, cardFocusKey, links, modifier)
+            ConnectorConfirmationCard(action, cardFocusKey, links, modifier)
         is ExternalConversationActionBlock.Connector ->
             ConnectorConversationCard(action, messageBlock, modifier)
         is ExternalConversationActionBlock.WorkspaceAction ->
@@ -238,13 +242,22 @@ internal fun ExternalConversationCard(
 
 @Composable
 private fun ConnectorConfirmationCard(
-    link: ConversationLink.Web,
+    action: ExternalConversationActionBlock.ConnectorConfirmation,
     focusKey: String,
     links: ConversationLinkActions?,
     modifier: Modifier,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val link = action.link
+    val stores = LocalConversationActionCards.current?.connectors
+    val visual =
+        if (stores != null && LocalDestinationInteractive.current) {
+            key(stores, action.attemptId) {
+                val source = remember { stores.confirmationVisual(action.attemptId) }
+                source.collectAsStateWithLifecycle(initialValue = null).value
+            }
+        } else null
     val enabled = links?.canOpen(link) == true
     LaunchedWhenInteractive(links?.restoreKey, enabled) {
         if (links?.restoreKey == focusKey) {
@@ -255,6 +268,11 @@ private fun ConnectorConfirmationCard(
     ConversationApprovalCard(
         title = stringResource(ConnectorsR.string.connector_connect),
         icon = UiR.drawable.okou_ic_link,
+        leadingIcon =
+            if (visual == null) null
+            else {
+                { ConnectorConfirmationLogo(visual) }
+            },
         status = stringResource(UiR.string.okou_action_open_in_browser),
         testTag = "connector-conversation-card",
         modifier = modifier,
@@ -262,6 +280,22 @@ private fun ConnectorConfirmationCard(
         enabled = enabled,
         onOpen = { links?.open(link, focusKey) },
     )
+}
+
+@Composable
+private fun ConnectorConfirmationLogo(visual: ConnectorVisual) {
+    when (visual) {
+        is ConnectorVisual.Custom -> ConnectorVisualMark(visual, OkouIconSize.inline)
+        is ConnectorVisual.Brand ->
+            ConnectorMark(visual.icon, OkouIconSize.inline) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_link),
+                    contentDescription = null,
+                    modifier = Modifier.size(OkouIconSize.inline),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+    }
 }
 
 internal fun connectorConversationId(

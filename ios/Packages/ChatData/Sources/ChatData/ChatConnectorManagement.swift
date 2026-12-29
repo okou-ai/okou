@@ -6,12 +6,52 @@ public struct ChatConnectorDeletionImpact: Decodable, Sendable {
   public let hasSibling: Bool
 }
 
+public enum ChatConnectorConfirmationIcon: Sendable {
+  case catalog(ChatConnectorIcon)
+  case customPNG(Data)
+}
+
 extension ChatComposerAccess {
   public func catalogConnector(slug: String) async throws -> ChatCatalogConnector {
     struct Response: Decodable, Sendable { let connector: ChatCatalogConnector }
     let result: Response = try await client.request("/api/connector-catalog/\(slug)")
     guard result.connector.slug == slug else { throw APIClientError.invalidResponse }
     return result.connector
+  }
+
+  /// The link identifies an existing attempt. Only its inspected target can name the connector.
+  public func confirmationIcon(attemptID: String) async throws -> ChatConnectorConfirmationIcon? {
+    struct Body: Encodable {
+      let oauthAttemptId: String
+      let selections: [ChatConnectorSelection] = []
+    }
+    struct Pending: Decodable, Sendable { let target: ChatConnectorTarget }
+    struct Response: Decodable, Sendable { let pendingAuthorization: Pending? }
+    let response: Response = try await client.request(
+      "/api/connector-accounts/inspect", method: "POST",
+      body: JSONEncoder().encode(Body(oauthAttemptId: attemptID)))
+    try Task.checkCancellation()
+    guard let target = response.pendingAuthorization?.target else { return nil }
+    if target.kind == "builtin", let slug = target.connectorSlug,
+      slug.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil
+    {
+      let item = try await catalogConnector(slug: slug)
+      return item.icon.map(ChatConnectorConfirmationIcon.catalog)
+    }
+    guard target.kind == "custom", let id = target.customConnectorId, UUID(uuidString: id) != nil
+    else { return nil }
+    struct Custom: Decodable, Sendable {
+      let id: String
+      let iconDataUrl: String?
+    }
+    let connector: Custom = try await client.request("/api/custom-connectors/\(id)")
+    // Private logos are bounded PNG data URLs. Never resolve them through the public logo cache.
+    let prefix = "data:image/png;base64,"
+    guard connector.id.lowercased() == id.lowercased(), let url = connector.iconDataUrl,
+      url.hasPrefix(prefix), let data = Data(base64Encoded: String(url.dropFirst(prefix.count))),
+      data.count <= 128 * 1024, data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
+    else { return nil }
+    return .customPNG(data)
   }
 
   /// Fetch the visible rows and their saved account identities together.

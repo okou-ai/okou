@@ -4,6 +4,43 @@ import ChatData
 import SafariServices
 import SwiftUI
 
+struct ConnectorConfirmationLogo: View {
+  let attemptID: String
+  let approvals: ApprovalCardRegistry?
+
+  var body: some View {
+    if let approvals {
+      StoreProvider(approvals.stateStore) {
+        ConnectorConfirmationLogoValue(read: approvals.confirmationIcon(attemptID))
+      }
+      .id(attemptID)
+    } else {
+      OkouIcon("link", size: OkouIconSize.inline)
+    }
+  }
+}
+
+private struct ConnectorConfirmationLogoValue: View {
+  @LoadableValue private var icon: Loadable<ChatConnectorConfirmationIcon?>
+  @ScaledMetric(relativeTo: .body) private var side = OkouIconSize.inline
+
+  init(read: Computed<Task<ChatConnectorConfirmationIcon?, Error>>) {
+    _icon = LoadableValue(task: read)
+  }
+
+  var body: some View {
+    let value = icon.data ?? nil
+    if case .catalog(let catalog) = value {
+      ConnectorLogo(icon: catalog, fallback: "link", pointSize: OkouIconSize.inline)
+    } else if case .customPNG(let bytes) = value, let image = UIImage(data: bytes) {
+      Image(uiImage: image).renderingMode(.original).resizable().scaledToFit()
+        .frame(width: side, height: side)
+    } else {
+      OkouIcon("link", size: OkouIconSize.inline)
+    }
+  }
+}
+
 struct ConnectorActionCard: View {
   let action: ChatConnectorAction
   let store: ConnectorActionStore

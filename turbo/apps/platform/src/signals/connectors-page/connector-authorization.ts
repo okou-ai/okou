@@ -1,3 +1,4 @@
+import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type { ScopeDiffResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 import {
   builtinConnectorAutomaticContract,
@@ -27,6 +28,24 @@ export interface ConnectorConfirmation {
   readonly changes?: ScopeDiffResponse;
   readonly workspace: string;
   readonly user: string;
+}
+
+/** The chat card and confirmation page resolve the same workspace-owned attempt. */
+export async function readPendingAuthorization(
+  createClient: ApiClientFactory,
+  attemptId: string,
+  signal?: AbortSignal,
+) {
+  const result = await accept(
+    createClient(connectorAccountsContract).inspect({
+      body: { selections: [], oauthAttemptId: attemptId },
+      ...(signal ? { fetchOptions: { signal } } : {}),
+    }),
+    [200, 400, 401, 403],
+    signal,
+  );
+  signal?.throwIfAborted();
+  return result.status === 200 ? result.body.pendingAuthorization : undefined;
 }
 
 function startConfirmed(

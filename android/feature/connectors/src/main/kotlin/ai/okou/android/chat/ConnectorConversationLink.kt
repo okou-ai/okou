@@ -44,14 +44,9 @@ fun classifyConnectorConversationLink(
 
     if (path == "/connectors/oauth/confirm") {
         if (!TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin)) return null
-        if (
-            url.fragment != null ||
-                url.querySize != 1 ||
-                !isStrictUuid(url.queryParameter("attemptId"))
-        ) {
-            return invalid
-        }
-        return ConnectorConversationLink.Confirmation
+        val attemptId = url.queryParameter("attemptId") ?: return invalid
+        if (url.fragment != null || url.querySize != 1 || !isStrictUuid(attemptId)) return invalid
+        return ConnectorConversationLink.Confirmation(attemptId)
     }
 
     connectorAccountActionPath.matchEntire(path)?.let { match ->

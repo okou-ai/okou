@@ -273,6 +273,7 @@ class ConnectorApiFixture(
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var accountListHandler: (() -> MockResponse?)? = null
+    @Volatile var pendingAuthorization: ((String) -> JsonObject?)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -1145,8 +1146,15 @@ class ConnectorApiFixture(
                     putJsonArray("storedScopes") { add("calendar.readonly") }
                 }
             path == "/api/connector-accounts/inspect" -> {
-                val selected = body(request).getValue("selections").jsonArray
+                val input = body(request)
+                val selected = input.getValue("selections").jsonArray
+                val attempt = input["oauthAttemptId"]?.jsonPrimitive?.content
                 json {
+                    if (attempt != null && selected.isEmpty()) {
+                        pendingAuthorization?.invoke(attempt)?.let {
+                            put("pendingAuthorization", it)
+                        }
+                    }
                     putJsonArray("results") {
                         for (item in selected) {
                             val selection = item.jsonObject
