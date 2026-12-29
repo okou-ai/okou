@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.227.7](https://github.com/okou-ai/okou/compare/android-v0.227.6...android-v0.227.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** recheck computer card permissions and duration before approval ([#60790](https://github.com/okou-ai/okou/issues/60790)) ([55e82fa](https://github.com/okou-ai/okou/commit/55e82faec36d3db2b5795a6fbe59f618b33a35a4))
+
+
+### Refactoring
+
+* **android:** share draft and message voice playback in core media ([#60785](https://github.com/okou-ai/okou/issues/60785)) ([aa57c4c](https://github.com/okou-ai/okou/commit/aa57c4c55576e855732b9c5091bd3390709dccd4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.227.6](https://github.com/okou-ai/okou/compare/android-v0.227.5...android-v0.227.6) (2026-12-29)
 
 ### Release Dependencies

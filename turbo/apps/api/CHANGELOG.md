@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.6](https://github.com/okou-ai/okou/compare/api-v3.125.5...api-v3.125.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mail:** keep confirmed sends visible during gmail preview failures ([#60890](https://github.com/okou-ai/okou/issues/60890)) ([5a981b0](https://github.com/okou-ai/okou/commit/5a981b0a6f18d331885580326930492d818d5613))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/db bumped to 3.55.6
+    * @okouai/pi-agent-runtime bumped to 1.59.89
+
 ## [3.125.5](https://github.com/okou-ai/okou/compare/api-v3.125.4...api-v3.125.5) (2026-12-29)
 
 
