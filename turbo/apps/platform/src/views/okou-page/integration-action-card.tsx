@@ -3,13 +3,13 @@ import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
 import { Check, CircleCheck, Loader2, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { IntegrationChannel } from "@okouai/core/integration-routes";
+import { platformOkouSymbolLightColorfulImg } from "../../lib/static-assets.ts";
 import type {
   IntegrationActionSignals,
   IntegrationActionStatus,
   IntegrationPhoneCode,
 } from "../../signals/chat-page/integration-action-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { AgentPhoneConnectionCodeContent } from "./agentphone-connect-dialog.tsx";
 import {
   ChatActionCard,
@@ -243,9 +243,14 @@ function PhoneConnected() {
       className="my-auto flex flex-col items-center gap-4 px-4 py-3 text-center"
     >
       <div aria-hidden className="flex items-center">
-        <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-brand-text">
-          <OkouLogomark className="size-7" />
-        </span>
+        <ConnectorIcon
+          icon={{
+            url: platformOkouSymbolLightColorfulImg,
+            invertInDarkMode: false,
+          }}
+          size={48}
+          className="overflow-hidden rounded-xl"
+        />
         <span className="mx-1.5 w-6 border-t border-dashed border-border" />
         <CircleCheck className="size-6 fill-emerald-600 text-on-filled dark:fill-emerald-500" />
         <span className="mx-1.5 w-6 border-t border-dashed border-border" />
