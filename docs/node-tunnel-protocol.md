@@ -163,7 +163,7 @@ Agent and Context tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
-current relay grant. Device clients renew on the same connection with the
+current relay grant. Device clients that renew use the same connection with the
 original service and `renewEndpoint=<endpoint ID>`. The API verifies current
 access and the endpoint again and returns a ticket without fetching new
 routes or relay credentials. Thread clients repeat the original Sandbox dial
@@ -208,11 +208,20 @@ The host verifies it locally without a pairing record or key exchange.
 Desktop video and input share one QUIC stream. Clipboard identifies its
 active desktop on that same Control session.
 
-Concurrent consumers of the same device, identity and service share a dial and
-ticket renewal. Closing a stream leaves siblings running. The browser drops
-the session when the last consumer releases it. CLI processes share a local
-daemon per authorization context, device and service. Several TCP listeners
-can share Network.
+Concurrent browser consumers of the same device, identity and service share
+a dial and ticket renewal. Closing a stream leaves siblings running. The browser
+drops the session when the last consumer releases it. CLI processes share local
+daemons within an authorization context and device. Several TCP listeners can
+share Network.
+
+The CLI keeps interactive Control traffic, rsync (`svc:exec`) and native file
+transfers (`svc:fs`) on separate Control connections. Each transfer daemon
+reuses its original ticket without renewal so a control timeout behind bulk
+data cannot interrupt admitted transfers. At ordinary expiry it stops
+accepting requests and drains active transfers. The next transfer opens a
+freshly authorized connection. Revocation and the original access deadline
+still terminate active transfers.
+
 Sandbox `svc:agent` and published ports have independent authorization.
 
 During rollout, `remote_computer_services` projects Control and Network over
@@ -1231,8 +1240,8 @@ Record one host activity result for the operation.
 
 The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`
 or `okou remote __fs download <remote> <local>` with `--connection-id` and
-`--reason`. The file daemon uses a separate Control session requesting
-only `svc:fs`, including renewals. The local helper sends one newline-delimited
+`--reason`. The file daemon requests only `svc:fs`.
+The local helper sends one newline-delimited
 `{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
 `{"ok":true,"protocol":"okou-tree/1"}` reply before sending HTTP. The reply
 can include the existing activity thread labels. Keep the local path in the

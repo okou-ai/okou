@@ -1150,7 +1150,6 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             } else {
               await runDesktopRemoteRsync({
                 ...common,
-                ...daemonService(resolved),
                 sourcePath,
                 destinationPath,
               });
