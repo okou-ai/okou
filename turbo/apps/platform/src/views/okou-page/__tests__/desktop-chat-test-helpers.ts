@@ -7,16 +7,18 @@ import type {
 export function desktop(
   computer?: DesktopComputerBridge,
   contextMenu?: DesktopMenu,
+  connector?: NonNullable<Window["okouDesktop"]>["connector"],
 ) {
   const checks = new Set<() => Promise<boolean>>();
   const bridge = {
     ...(computer ? { computer } : {}),
     ...(contextMenu ? { contextMenu } : {}),
+    ...(connector ? { connector } : {}),
     verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
       return Promise.resolve(true);
     }),
     failed: vi.fn<() => void>(),
-    manageAccount: vi.fn<() => void>(),
+    manageAccount: vi.fn<NonNullable<Window["okouDesktop"]>["manageAccount"]>(),
     onRefreshCheck: (check: () => Promise<boolean>) => {
       checks.add(check);
       return () => {

@@ -66,7 +66,7 @@ use runner_host::{host, lock};
 use runner_lifecycle::active_runs::ActiveRuns;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, ConnectorRuntimeSyncHandle,
-    JobProvider, LocalProvider, RunCancellationRegistry,
+    JobProvider, LocalProvider, RunControlRegistry,
 };
 use runner_supervisor::reactor::{
     self, CapacityPolicy, EarlySignals, OrphanReapState, ProviderState, ProxyState, RunConfig,
@@ -495,7 +495,7 @@ async fn run_start_observed(
         None
     };
     let group = runner_config.group;
-    let cancel_tokens = RunCancellationRegistry::new();
+    let run_registry = RunControlRegistry::new();
     let local_group_dir = if args.local {
         let group_dir = home.groups_dir().join(&group);
         runner_provider::local_queue::ensure_group_dir(&group_dir).map_err(|e| {
@@ -742,7 +742,7 @@ async fn run_start_observed(
     ) = if let Some(group_dir) = local_group_dir {
         let profiles: Vec<String> = runner_config.profiles.keys().cloned().collect();
         let provider =
-            LocalProvider::new(group_dir, profiles, cancel.clone(), cancel_tokens.clone());
+            LocalProvider::new(group_dir, profiles, cancel.clone(), run_registry.clone());
         (provider, group, None, None)
     } else {
         let group_name = group.clone();
@@ -760,7 +760,7 @@ async fn run_start_observed(
                 lock_path: paths.builtin_firewall_catalog_cache_lock(),
             },
             cancel.clone(),
-            cancel_tokens.clone(),
+            run_registry.clone(),
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
         let reader = provider.session_backup_reader(runner_identity);
@@ -866,7 +866,7 @@ async fn run_start_observed(
         },
         provider: ProviderState {
             provider,
-            cancel_tokens,
+            run_registry,
             cancel,
         },
         proxy: ProxyState {

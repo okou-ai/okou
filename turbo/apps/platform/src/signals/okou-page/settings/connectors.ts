@@ -10,6 +10,10 @@ import {
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
 import { openIsolatedWindow } from "@okouai/ui";
+import {
+  authorizeDesktopConnector,
+  connectorStartHeaders,
+} from "../../connectors-page/desktop-connector-authorization.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../../../lib/accept.ts";
@@ -943,6 +947,14 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
     const verificationUrl =
       current.approval.verificationUriComplete ??
       current.approval.verificationUri;
+    if (window.okouDesktop?.connector) {
+      window.open(verificationUrl, "_blank", "noopener,noreferrer");
+      set(internalConnectorOAuthDeviceAuthState$, {
+        ...current,
+        errorMessage: null,
+      });
+      return true;
+    }
     const verification = openIsolatedWindow();
     if (verification.kind !== "opened") {
       set(internalConnectorOAuthDeviceAuthState$, {
@@ -1487,6 +1499,7 @@ const startConnectorBrowserAuthorization$ = command(
     };
     const request = {
       params: { connectorSlug: args.connectorSlug },
+      extraHeaders: connectorStartHeaders(),
       body,
     };
     if (args.method.grantKind === "automatic") {
@@ -1612,6 +1625,7 @@ const launchBuiltinConnectorAuthorization$ = command(
   async ({ get, set }, args: BrowserGrantParams, signal: AbortSignal) => {
     const { connectorSlug } = args;
     const standalone = isStandaloneMode();
+    const desktop = window.okouDesktop?.connector;
     const redirect = {
       connectorSlug,
       label: args.options.connectorLabel ?? connectorSlug,
@@ -1621,6 +1635,7 @@ const launchBuiltinConnectorAuthorization$ = command(
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
     const initial =
+      desktop ||
       get(reverificationExpected$) ||
       (args.options.account.intent === "reconnect" &&
         args.options.recoveryConnector?.connectNotice)
@@ -1674,7 +1689,7 @@ const launchBuiltinConnectorAuthorization$ = command(
         return null;
       }
       const { options, body } = started;
-      if ("result" in body && body.result === "connected") {
+      if (("result" in body && body.result === "connected") || desktop) {
         signal.removeEventListener("abort", closeWindow);
         closeWindow();
       } else if (authWindow) {
@@ -1738,19 +1753,29 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     }
     const { options, body, authWindow } = launched;
 
-    const connectionId =
-      "result" in body && body.result === "connected"
-        ? body.connectionId
-        : await set(
-            waitForConnectorAuthorization$,
-            {
-              connectorSlug,
-              account: options.account,
-              oauthAttemptId: body.oauthAttemptId,
-            },
-            authWindow,
-            signal,
-          );
+    let connectionId: string | null;
+    if ("result" in body && body.result === "connected") {
+      connectionId = body.connectionId;
+    } else if (window.okouDesktop?.connector) {
+      connectionId = await authorizeDesktopConnector(
+        get(apiClient$),
+        body,
+        { kind: "builtin", connectorSlug },
+        options.account,
+        signal,
+      );
+    } else {
+      connectionId = await set(
+        waitForConnectorAuthorization$,
+        {
+          connectorSlug,
+          account: options.account,
+          oauthAttemptId: body.oauthAttemptId,
+        },
+        authWindow,
+        signal,
+      );
+    }
     signal.throwIfAborted();
     if (
       connectionId === null ||

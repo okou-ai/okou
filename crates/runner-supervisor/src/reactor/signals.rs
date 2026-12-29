@@ -3,7 +3,7 @@ use tracing::{info, warn};
 
 use crate::idle_pool::ParkingGate;
 use crate::lifecycle::{LifecycleController, RunnerMode, SoftDrainOutcome};
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 
 /// Pre-registered signal streams.
 ///
@@ -128,7 +128,7 @@ impl SignalController {
     /// construct a controller with no real handler task.
     pub fn spawn(
         cancel: CancellationToken,
-        cancel_tokens: RunCancellationRegistry,
+        run_registry: RunControlRegistry,
         signals: EarlySignals,
         parking_gate: ParkingGate,
     ) -> Self {
@@ -145,10 +145,10 @@ impl SignalController {
             loop {
                 tokio::select! {
                     _ = sigterm.recv() => {
-                        handle_stopping_signal("SIGTERM", &cancel, &cancel_tokens, &lifecycle_for_task).await;
+                        handle_stopping_signal("SIGTERM", &cancel, &run_registry, &lifecycle_for_task).await;
                     }
                     _ = sigint.recv() => {
-                        handle_stopping_signal("SIGINT", &cancel, &cancel_tokens, &lifecycle_for_task).await;
+                        handle_stopping_signal("SIGINT", &cancel, &run_registry, &lifecycle_for_task).await;
                     }
                     _ = sigusr1.recv() => {
                         handle_drain_signal(&lifecycle_for_task);
@@ -211,7 +211,7 @@ pub(super) fn handle_resume_signal(lifecycle: &LifecycleController) {
 pub(super) async fn handle_stopping_signal(
     name: &str,
     cancel: &CancellationToken,
-    cancel_tokens: &RunCancellationRegistry,
+    run_registry: &RunControlRegistry,
     lifecycle: &LifecycleController,
 ) {
     if lifecycle.current_mode() == RunnerMode::Stopping {
@@ -225,7 +225,7 @@ pub(super) async fn handle_stopping_signal(
     // registrations are returned already cancelled. The discovery path also
     // rechecks mode after registration so cancellation still precedes claim.
     lifecycle.hard_stop();
-    let handles = cancel_tokens.begin_hard_stop().await;
+    let handles = run_registry.begin_hard_stop().await;
     let count = handles.len();
     dispatch_hard_cancellations(handles).await;
     info!(active_jobs = count, "dispatched per-job cancellations");

@@ -195,6 +195,7 @@ class ConnectorApiFixture(
     @Volatile var keywordDiscoveryRequested: CountDownLatch? = null
     @Volatile var keywordDiscoveryGate: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
+    @Volatile var detailReplyStarted: CountDownLatch? = null
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
@@ -587,7 +588,11 @@ class ConnectorApiFixture(
                     if (path == "/api/connector-accounts/inspect") inspectionReplyGate?.await()
                     if (path == "/api/connector-account-access/policies")
                         policyReadReplyGate?.await()
-                    if (parts.size == 3 && parts[1] == "connector-catalog") detailReplyGate?.await()
+                    if (parts.size == 3 && parts[1] == "connector-catalog") {
+                        val gate = detailReplyGate
+                        detailReplyStarted?.countDown()
+                        gate?.await()
+                    }
                     if (request.method == "POST" && path == DEVICE_POLL_PATH) {
                         devicePollReplyStarted.countDown()
                         devicePollReplyGate?.await()
@@ -678,6 +683,8 @@ class ConnectorApiFixture(
         }
 
     fun removeAccount(id: String): Unit = synchronized(accounts) { accounts.remove(id) }
+
+    fun clearAccounts(): Unit = synchronized(accounts) { accounts.clear() }
 
     fun setFirewallGrant(
         slug: String,

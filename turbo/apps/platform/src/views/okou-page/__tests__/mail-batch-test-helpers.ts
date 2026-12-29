@@ -25,7 +25,11 @@ export function batchMailPageFixture(
 ) {
   return {
     // The batch fixtures mock direct mail writes. Gmail approval tests opt in separately.
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+    featureSwitches: {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+      // Closing a batch must end its lifetime in the teardown and recovery tests.
+      [FeatureSwitchKey.WorkspacePanelToggle]: false,
+    },
     auth: {
       user: { id: userId, fullName: "Test User" },
       organization: {

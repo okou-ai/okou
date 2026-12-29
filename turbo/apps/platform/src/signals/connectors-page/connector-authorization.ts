@@ -10,6 +10,10 @@ import type {
   ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { openIsolatedWindow } from "@okouai/ui";
+import {
+  authorizeDesktopConnector,
+  connectorStartHeaders,
+} from "./desktop-connector-authorization.ts";
 import { command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
@@ -33,11 +37,13 @@ function startConfirmed(
   const { target, account, authMethod, family } = pending;
   const completion = { mode: "web" as const, confirmationId: attemptId };
   const fetchOptions = { signal };
+  const extraHeaders = connectorStartHeaders();
   if (target.kind === "custom") {
     return accept(
       client(customConnectorOAuth2Contract).start({
         params: { id: target.customConnectorId },
         body: { account, completion },
+        extraHeaders,
         fetchOptions,
       }),
       [200],
@@ -47,6 +53,7 @@ function startConfirmed(
   const request = {
     params: { connectorSlug: target.connectorSlug },
     body: { account, authMethod, completion },
+    extraHeaders,
     fetchOptions,
   };
   if (family === "automatic") {
@@ -75,9 +82,11 @@ export const confirmConnectorAuthorization$ = command(
     if (!(await set(reverify$, signal))) {
       return;
     }
-    // Desktop sends external top-level navigation to the system browser.
-    // Reserve its shared-session popup before consuming the confirmation.
-    const popup = window.okouDesktop ? openIsolatedWindow() : null;
+    // Older Desktop versions still need their shared-session popup.
+    const popup =
+      window.okouDesktop && !window.okouDesktop.connector
+        ? openIsolatedWindow()
+        : null;
     if (popup && popup.kind !== "opened") {
       return "blocked" as const;
     }
@@ -92,6 +101,16 @@ export const confirmConnectorAuthorization$ = command(
         throw new Error("Unexpected connector confirmation");
       }
       set(clearConfirmation$);
+      if (window.okouDesktop?.connector) {
+        const connectionId = await authorizeDesktopConnector(
+          get(apiClient$),
+          body,
+          details.pending.target,
+          details.pending.account,
+          signal,
+        );
+        return connectionId ? ("connected" as const) : ("expired" as const);
+      }
       if (!pendingWindow) {
         window.location.assign(body.authorizationUrl);
         return;

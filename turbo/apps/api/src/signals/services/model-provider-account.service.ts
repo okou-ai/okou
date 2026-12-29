@@ -146,6 +146,7 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     id: account.id,
     modelProviderId: account.modelProviderId,
     isActive: account.isActive,
+    hideAccountIdentity: account.hideAccountIdentity,
     type,
     framework: getFrameworkForType(type),
     accountEmail: account.hideAccountIdentity ? null : account.accountEmail,

@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactContent as Content
 import ai.okou.android.artifacts.ArtifactLinkSource as LinkSource
 import java.util.concurrent.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import okhttp3.mockwebserver.MockResponse
@@ -74,16 +75,6 @@ class ArtifactActionsTest {
         }
         result.await()
     }
-
-    private fun ArtifactsTestApi.directory(chat: CatalogModel, owners: ArtifactCatalogOwners) =
-        CatalogModel(
-                artifacts,
-                sharedLinkEditors = chat.linkEditors,
-                sharedActions = chat.actions,
-            ) {
-                throw AssertionError("Unexpected session failure", it)
-            }
-            .also { owners.put("directory", it) }
 
     private suspend fun CatalogModel.openSite(link: String): ArtifactPreviewState {
         select(link)
@@ -246,6 +237,45 @@ class ArtifactActionsTest {
         }
 
     @Test
+    fun chatDenialWithdrawsDirectoryFavoritesAndRejectsLateResolution() =
+        withArtifactCatalogModel { api, chat, owners ->
+            api.serveFavorites(relation)
+            api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(403) }
+            val directory = chat.directory().also { owners.put("directory", it) }
+            directory.setActive(true, favorites)
+            val savedPage = directory.observeCatalog(favorites)
+            val items = checkNotNull(savedPage.first { it.page != null }.page).items
+            val visit = checkNotNull(items.artifactVisit(id, favorites))
+            directory.showArtifactVisit(visit)
+            val item = items.single().copy(favoritedAt = null)
+            assertEquals(true, chat.actions.favorite(item))
+
+            val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+            val chatPage = chat.observeCatalog(query)
+            val result =
+                api.delayResolution(
+                    id,
+                    { runCatching { directory.actions.resolve(item, siteRoot) } },
+                ) {
+                    chat.setActive(true, query)
+                    chatPage.first { it.failedRead == ArtifactCatalogFailure.Denied }
+                    assertEquals(ArtifactCatalogFailure.Denied, savedPage.value.failedRead)
+                    assertNull(savedPage.value.page)
+                    assertEquals(ArtifactPreviewEdge.Denied, visit.edge)
+                    assertNull(chat.actions.favorite(item))
+                }
+            assertTrue(result.exceptionOrNull() is CancellationException)
+            assertNull(directory.actions.favorite(item))
+
+            directory.pause()
+            directory.resume()
+            savedPage.first { it.page != null }
+            assertEquals(true, directory.actions.favorite(item))
+            assertEquals(ArtifactCatalogFailure.Denied, chatPage.value.failedRead)
+            assertNull(chatPage.value.page)
+        }
+
+    @Test
     fun resolvedLinkUsesServerIdentityAndRollsBackARejectedFavorite() =
         withArtifactCatalogModel { api, model, _ ->
             val link = "https://okou.ai/artifacts/checklist1.md"
@@ -324,7 +354,7 @@ class ArtifactActionsTest {
             chat.select(null)
             assertTrue(preview.value?.content is Content.Text)
 
-            val directory = api.directory(chat, owners)
+            val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true)
             val catalog = directory.observeCatalog(ArtifactQuery())
             val item = checkNotNull(catalog.first { it.page != null }.page).items.single()
@@ -374,7 +404,7 @@ class ArtifactActionsTest {
             assertNotNull(preview.value?.info)
             assertNull(preview.value?.content)
 
-            val directory = api.directory(chat, owners)
+            val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true, favorites)
             val catalog = directory.observeCatalog(favorites)
             val unavailable = checkNotNull(catalog.first { it.page != null }.page).items.single()

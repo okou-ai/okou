@@ -7,6 +7,8 @@ import {
   openAccountMenu,
   setupAddAccountPage,
 } from "./sidebar-account-test-helpers.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -43,6 +45,7 @@ import {
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -77,19 +80,32 @@ import {
 
 const context = testContext();
 
-test("the Mac window verifies the owner and directs workspace changes to Desktop", async () => {
+test("the Mac window sends the selected workspace to its verified owner", async () => {
   const bridge = desktop();
   await directory(context, () => {
     return Promise.resolve();
   });
   const menu = await switchMenu();
   expect(bridge.verify).toHaveBeenCalledWith("taylor", acme.id);
-  click(await within(menu).findByText(design.name));
-  expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
+  click(await findFastControl("menuitem", design.name, menu));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([
+    ["switchWorkspace", design.id],
+  ]);
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
   const trigger = await switchButton();
   expect(
     within(trigger).getByRole("img", { name: acme.name }),
   ).toBeInTheDocument();
+});
+
+test("Sign out from the avatar menu signs out the Mac instead of the embedded session", async () => {
+  const bridge = desktop();
+  await setupAddAccountPage(context);
+  const menu = await openAccountMenu();
+  expect(bridge.manageAccount).not.toHaveBeenCalled();
+  click(await findFastControl("menuitem", "Sign out", menu));
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([["signOut"]]);
+  expect(mockedClerk.signOut).not.toHaveBeenCalled();
 });
 
 test("connector recovery asks Desktop to manage the account only on a click", async () => {
@@ -98,10 +114,99 @@ test("connector recovery asks Desktop to manage the account only on a click", as
   const button = await findButton("Switch account");
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
-  expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
+  expect(bridge.manageAccount.mock.calls).toStrictEqual([[]]);
 });
 
-test("confirmation keeps the provider in Desktop's cookie partition and a blocked popup leaves the request usable", async () => {
+test("Desktop returns delegated consent to the signed-in window and checks the requested account", async () => {
+  const attemptId = crypto.randomUUID();
+  const connectionId = crypto.randomUUID();
+  const ticket = "t".repeat(43);
+  const authorizationUrl = "https://github.example.test/approval";
+  const provider = context.mocks.deferred<string>();
+  const open = vi.fn<(id: string, url: string) => Promise<string | null>>(
+    () => {
+      return provider.promise;
+    },
+  );
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  const target = { kind: "builtin", connectorSlug: "github" } as const;
+  const account = { intent: "reconnect", connectionId } as const;
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target,
+        authMethod: "oauth",
+        family: "builtin",
+        account,
+        source: "agent",
+        scopes: ["read:user"],
+      },
+    });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, query, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      expect(query).toStrictEqual(target);
+      return respond(
+        200,
+        connectorAccountFixture(target, {
+          id: connectionId,
+          displayName: "Work GitHub",
+          isDefault: false,
+        }),
+      );
+    },
+  );
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, request, respond }) => {
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      expect(body).toMatchObject({
+        account,
+        completion: { mode: "web", confirmationId: attemptId },
+      });
+      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ request, body, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      return respond(200, { status: "success", username: "tester" });
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.oauthCompletion,
+    ({ query, params, respond }) => {
+      expect(params.attemptId).toBe(attemptId);
+      expect(query).toStrictEqual(target);
+      return respond(200, { connectionId });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+  });
+  await screen.findByText("Work GitHub");
+  click(await findButton("Reconnect"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, authorizationUrl);
+  });
+  expect(popup.calls).toStrictEqual([]);
+  expect(screen.queryByText("GitHub connected")).toBeNull();
+  provider.resolve(ticket);
+  await screen.findByText("GitHub connected");
+});
+
+test("legacy Desktop confirmation keeps its cookie partition and a blocked popup leaves the request usable", async () => {
   desktop();
   const attemptId = crypto.randomUUID();
   const authorizationUrl = "https://github.example.test/approval";
@@ -324,8 +429,6 @@ function macSettings() {
     screenRecording: true,
     accessUpdating: false,
     profiles: [],
-    email: "alex@example.test",
-    workspace: "Acme",
   };
 }
 
@@ -355,23 +458,17 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   ).resolves.toHaveAttribute("aria-current", "page");
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
   await view.findByText("Local Mac");
-  expect(view.getByText("alex@example.test")).toBeInTheDocument();
+  expect(view.queryByText("Account")).not.toBeInTheDocument();
+  expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
+  expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
-  for (const label of [
-    "Go offline",
-    "Open logs",
-    "Switch workspace",
-    "Sign out",
-    "Check for updates…",
-  ]) {
+  for (const label of ["Go offline", "Open logs", "Check for updates…"]) {
     click(await findFastControl("button", label, settings));
   }
   expect(open.mock.calls).toStrictEqual([
     ["keepAwake"],
     ["offline"],
     ["logs"],
-    ["confirmWorkspace"],
-    ["confirmSignOut"],
     ["updates"],
   ]);
   click(await findFastControl("button", /Agent access.*3h left/u, settings));

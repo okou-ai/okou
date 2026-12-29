@@ -55,10 +55,10 @@ test(
   "invalidates sibling Runs before stopping a shared Browser and tolerates a rejected notice",
   { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const activeProvidersAtPublish: number[] = [];
+    const activeProvidersAtInvalidation: number[] = [];
     const { batches, browserInvalidationReply } = recordBrowserInvalidations(
       () => {
-        activeProvidersAtPublish.push(provider.sessionIds.size);
+        activeProvidersAtInvalidation.push(provider.sessionIds.size);
         return new HttpResponse(null, { status: 503 });
       },
     );
@@ -99,7 +99,7 @@ test(
     const result = await accept(restart(instanceId), [200]);
     expect(result.body).toStrictEqual({ ok: true });
     expect(provider.sessionIds.size).toBe(0);
-    expect(activeProvidersAtPublish).toStrictEqual([1, 1]);
+    expect(activeProvidersAtInvalidation).toStrictEqual([1, 1]);
     const batch = {
       runIds: expect.arrayContaining([first.runId, sibling.runId]),
       instanceId,

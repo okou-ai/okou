@@ -377,28 +377,203 @@ export function installActivity(key) {
   const edited = new WeakSet();
   const written = new WeakSet();
   const clicks = new WeakMap();
+  // Only this isolated world sees the expected values. A snapshot can expire
+  // between two edits, but it must not reset the document's draft protection.
+  const edits = new WeakMap();
+  const pendingFields = new Set();
+  const editedForms = new WeakSet();
+  let focused;
+  let inserting;
+  let committing;
+  function sensitive(field) {
+    return (
+      field.matches("input[type=password],input[type=file],:autofill") ||
+      /(?:^|\s)(?:one-time-code|current-password|new-password|username|cc-\S+|webauthn)(?:$|\s)/i.test(
+        field.getAttribute("autocomplete") ?? "",
+      ) ||
+      getComputedStyle(field).webkitTextSecurity !== "none"
+    );
+  }
+  function unchanged(field, edit) {
+    return (
+      field.isConnected &&
+      field.getRootNode() === document &&
+      field.type === edit.type &&
+      field.form === edit.form &&
+      !field.matches(":disabled,[readonly],[aria-disabled=true]") &&
+      !edited.has(field) &&
+      !sensitive(field) &&
+      field.value === edit.value
+    );
+  }
+  function intact() {
+    for (const field of pendingFields)
+      if (!unchanged(field, edits.get(field))) return false;
+    return true;
+  }
   function editing(field, allowWritten) {
+    if (edited.has(field)) return true;
+    const edit = edits.get(field);
+    if (edit && !unchanged(field, edit)) return true;
     const ownFocus =
-      allowWritten && document.hidden && activity.enterFocus === field;
-    if ((!ownFocus && field.matches(":focus")) || edited.has(field))
-      return true;
+      allowWritten &&
+      (focused?.field === field ||
+        (document.hidden && activity.enterFocus === field));
+    if (!ownFocus && field.matches(":focus")) return true;
     // Submitting a form sets :user-valid / :user-invalid even for untouched
     // fields. Keep that pre-bind signal unless we wrote this exact control.
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
-  // Virtual focus belongs to this document, independent of snapshot handles.
-  // Keep only a weak reference. A fill already sent change, while a stream
-  // of appends needs one change when the agent leaves the control.
+  function canLeave(next, backgroundOnly) {
+    const form = next.form ?? next.closest("form");
+    if (!intact() || editedForms.has(form)) return false;
+    const active = document.activeElement;
+    if (!active || active === next) return true;
+    if (
+      active.matches("input,textarea,select,iframe") ||
+      active.isContentEditable ||
+      active.shadowRoot?.activeElement
+    ) {
+      if (edits.has(active)) return unchanged(active, edits.get(active));
+      return (
+        backgroundOnly &&
+        document.hidden &&
+        active.matches("input,textarea") &&
+        ["text", "search", "textarea"].includes(active.type) &&
+        active.value === "" &&
+        active.defaultValue === "" &&
+        !sensitive(active) &&
+        !editing(active) &&
+        !written.has(active)
+      );
+    }
+    return true;
+  }
+  function prepare(field, backgroundOnly, focus) {
+    if (
+      !canLeave(field, backgroundOnly) ||
+      sensitive(field) ||
+      edited.has(field)
+    )
+      return false;
+    const prior = edits.get(field);
+    if (prior && !unchanged(field, prior)) return false;
+    const active = document.activeElement === field;
+    if (
+      !prior &&
+      (field.matches(":user-valid,:user-invalid") ||
+        field.value !== field.defaultValue ||
+        (active && field.value !== ""))
+    )
+      return false;
+    if (!focus) return true;
+    const edit = {
+      field,
+      type: field.type,
+      form: field.form,
+      value: field.value,
+    };
+    field.focus({ preventScroll: true });
+    if (
+      document.activeElement !== field ||
+      !unchanged(field, edit) ||
+      !intact()
+    )
+      return false;
+    // Match type on an untouched default. Subsequent input uses Chrome's
+    // actual selection, including a caret retained between snapshots.
+    if (!active)
+      field.setSelectionRange(field.value.length, field.value.length);
+    focused = edit;
+    return true;
+  }
+  function commit(field) {
+    if (
+      !focused ||
+      focused.field !== field ||
+      document.activeElement !== field ||
+      !unchanged(field, focused)
+    )
+      return false;
+    committing = field;
+    try {
+      field.blur();
+    } finally {
+      committing = undefined;
+      focused = undefined;
+    }
+    return document.activeElement === document.body && intact();
+  }
+  function insert(field, text, replace, value) {
+    const edit = focused;
+    const ready = () =>
+      edit &&
+      edit === focused &&
+      edit.field === field &&
+      document.activeElement === field &&
+      field.matches(":focus") &&
+      unchanged(field, edit) &&
+      intact();
+    if (!ready()) return false;
+    if (replace) field.select();
+    // Chrome's editing command dispatches native input and change, but skips
+    // beforeinput. Allow cancellation, then recheck both the node and caret.
+    const start = field.selectionStart,
+      end = field.selectionEnd;
+    if (
+      !field.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          inputType: "insertText",
+          data: text,
+        }),
+      ) ||
+      !ready() ||
+      field.selectionStart !== start ||
+      field.selectionEnd !== end
+    )
+      return false;
+    inserting = field;
+    try {
+      // A separate debugger insertText command could hit another frame or a
+      // redirected caret. Check focus and edit in the same renderer turn.
+      if (!document.execCommand("insertText", false, text)) return false;
+    } finally {
+      inserting = undefined;
+    }
+    edit.value = value;
+    edits.set(field, edit);
+    pendingFields.add(field);
+    if (!ready()) return false;
+    written.add(field);
+    return !replace || commit(field);
+  }
+  // Direct element actions and foreground edits must not move the real caret.
   let pendingEdit;
-  function recordEdit(field, needsChange) {
+  function recordEdit(field, needsChange, value) {
+    if (edits.has(field)) {
+      edits.get(field).value = value;
+      pendingFields.add(field);
+    }
     pendingEdit = { ref: new WeakRef(field), type: field.type, needsChange };
   }
   function finishEdit(next) {
+    if (
+      focused &&
+      focused.field !== next &&
+      next?.closest("label")?.control !== focused.field
+    ) {
+      if (!commit(focused.field))
+        throw new Error("Field changed before leaving");
+      return true;
+    }
     if (!pendingEdit) return;
     const { ref, type, needsChange } = pendingEdit;
     const field = ref.deref();
-    if (field && (field === next || next.closest("label")?.control === field))
+    if (field && (field === next || next?.closest("label")?.control === field))
       return;
     pendingEdit = undefined;
     const value = field?.value;
@@ -433,6 +608,15 @@ export function installActivity(key) {
   function remember(event) {
     const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
+    // isTrusted alone cannot identify user input. Exempt only the synchronous
+    // events emitted by the exact native edit or commit in progress.
+    if (
+      (type === "input" &&
+        target === inserting &&
+        event.inputType === "insertText") ||
+      (type === "change" && target === committing)
+    )
+      return;
     // A native Enter on a single-line input generates a trusted beforeinput
     // without editing the value. All actual edits still belong to the user.
     if (
@@ -459,7 +643,11 @@ export function installActivity(key) {
     // A scripted checkbox click also generates trusted input/change events.
     // Only the originating click distinguishes a person's toggle from ours.
     const toggle = target.matches("input[type=checkbox],input[type=radio]");
-    if (toggle ? type === "click" : type !== "click") edited.add(target);
+    if (toggle ? type === "click" : type !== "click") {
+      edited.add(target);
+      if (target.form && target.matches("input,textarea"))
+        editedForms.add(target.form);
+    }
   }
   let captures = 0;
   function capture(hide) {
@@ -471,7 +659,11 @@ export function installActivity(key) {
     key,
     stop,
     show,
+    sensitive,
     editing,
+    prepare,
+    insert,
+    canLeave,
     recordEdit,
     finishEdit,
     written,
@@ -490,7 +682,22 @@ export function installActivity(key) {
   window.addEventListener(
     "blur",
     (event) => {
+      if (event.target === focused?.field && event.target !== committing) {
+        if (edits.get(event.target) === focused) edited.add(event.target);
+        focused = undefined;
+      }
       if (event.target === activity.enterFocus) activity.enterFocus = undefined;
+    },
+    { capture: true, signal },
+  );
+  // A submitted form can be replaced in-place. Keep the weak ownership
+  // proof for repeated edits without pinning the old controls indefinitely.
+  window.addEventListener(
+    "submit",
+    (event) => {
+      if (!event.isTrusted) return;
+      for (const field of pendingFields)
+        if (field.form === event.target) pendingFields.delete(field);
     },
     { capture: true, signal },
   );

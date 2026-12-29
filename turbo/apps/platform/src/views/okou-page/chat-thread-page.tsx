@@ -17,7 +17,7 @@ import {
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { DeviceReference } from "./device-reference.tsx";
@@ -129,10 +129,6 @@ import {
   Panel,
   PanelBody,
   PanelTitle,
-  PanelControls,
-  PanelClose,
-  PanelActions,
-  PanelSeparator,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -158,7 +154,6 @@ import {
   ElapsedTime,
   LazySpinner,
   ThinkingMessages,
-  useMediaQuery,
   buttonVariants,
   inlineReferenceVariants,
   surfaceVariants,
@@ -229,6 +224,7 @@ import {
 import {
   chatReplyLayout$,
   featureSwitches$,
+  workspacePanelToggleEnabled$,
 } from "../../signals/external/feature-switch.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
@@ -405,7 +401,6 @@ import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
-import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
   openSettingsBillingPlansDialog$,
   openSettingsDialogAt$,
@@ -538,13 +533,17 @@ export function AutomationMenuButton({
 
 export function ChatThreadHeaderTitle({
   thread,
+  readOnly = false,
 }: {
   thread: ChatPanelSignals;
+  readOnly?: boolean;
 }) {
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
   const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
+  const editable = !readOnly && !optimisticCreateUnsettled;
+  const title = readOnly ? threadTitle : threadTitleText;
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -560,33 +559,25 @@ export function ChatThreadHeaderTitle({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {!optimisticCreateUnsettled && (
+      {editable && (
         <ChatThreadEmojiMenuButton
           threadId={thread.threadId}
           title={threadTitle}
           emoji={threadTitleEmoji}
         />
       )}
-      {threadTitleText && (
+      {title && (
         <PanelTitle
           render={<span />}
           className="text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
-          onDoubleClick={
-            optimisticCreateUnsettled ? undefined : openRenameDialog
-          }
+          onDoubleClick={editable ? openRenameDialog : undefined}
         >
-          {threadTitleText}
+          {title}
         </PanelTitle>
       )}
     </div>
   );
-}
-
-function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
-  const isDesktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  // Only mount one emoji picker for the thread's shared menu state.
-  return isDesktop ? <DesktopChatThreadHeader thread={thread} /> : null;
 }
 
 export function SettledChatThreadActions({
@@ -599,8 +590,9 @@ export function SettledChatThreadActions({
   return useGet(thread.optimisticCreateUnsettled$) ? null : children;
 }
 
-function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
+  const shareOnly = useGet(workspacePanelToggleEnabled$) && side;
   const close = useSet(unloadRightThread$);
   const transitioning = useChatHeaderTransitioning(thread);
   const { t } = useTranslation();
@@ -608,23 +600,24 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const sharingPhase = useGet(thread.sharing.phase$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
-    return (
-      <ChatPageHeader>
-        <ChatShareHeaderControls sharing={thread.sharing} />
-      </ChatPageHeader>
-    );
+    return <ChatShareHeaderControls sharing={thread.sharing} />;
   }
 
   return (
-    <ChatPageHeader className="mac-window:gap-x-10">
+    <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
-        <ChatThreadHeaderTitle thread={thread} />
-        <SettledChatThreadActions thread={thread}>
-          <ChatThreadMutedButton thread={thread} />
-        </SettledChatThreadActions>
+        <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        {!shareOnly && (
+          <SettledChatThreadActions thread={thread}>
+            <ChatThreadMutedButton thread={thread} />
+          </SettledChatThreadActions>
+        )}
       </div>
       <SettledChatThreadActions thread={thread}>
-        <PanelActions className="gap-0.5">
+        <ChatPageActions
+          disabled={transitioning}
+          onClose={side ? close : undefined}
+        >
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 />}
@@ -642,31 +635,17 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               },
             }}
           />
-          <ChatResourcesButton thread={thread} />
-          <ProjectGitAction thread={thread} />
-          <ChatComputersAction thread={thread} />
-          <DesktopChatThreadMoreMenu thread={thread} />
-          {side && <PanelSeparator />}
-          {side && (
-            <PanelControls
-              close={
-                <PanelClose
-                  disabled={transitioning}
-                  focusableWhenDisabled
-                  aria-busy={transitioning}
-                  aria-label={t(($) => {
-                    return $.actions.close;
-                  })}
-                  onClick={() => {
-                    close();
-                  }}
-                />
-              }
-            />
+          {!shareOnly && (
+            <>
+              <ChatResourcesButton thread={thread} />
+              <ProjectGitAction thread={thread} />
+              <ChatComputersAction thread={thread} />
+              <DesktopChatThreadMoreMenu thread={thread} />
+            </>
           )}
-        </PanelActions>
+        </ChatPageActions>
       </SettledChatThreadActions>
-    </ChatPageHeader>
+    </>
   );
 }
 
@@ -2632,7 +2611,7 @@ function formatCompactDuration(totalSeconds: number): string {
 const RUN_SECTION_LABEL_CLASS =
   "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
-  "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
+  "grid grid-cols-1 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start";
 
 function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
   const fullDateFormat = useGet(fullDateFormat$);
@@ -2704,7 +2683,7 @@ function RunSectionDividerRow({
       aria-live={announce ? "polite" : undefined}
       className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {avatarColumn && <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden transcript-wide:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -3525,7 +3504,7 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
         ) : avatarColumn ? (
-          <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
+          <Skeleton className="h-7 w-7 transcript-wide:h-9 transcript-wide:w-9 shrink-0 transcript-wide:mt-0.5 rounded-xl" />
         ) : null}
         <div className="flex flex-col gap-2">
           <Skeleton
@@ -5470,7 +5449,9 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
+        <div
+          className={cn("min-w-0", avatarColumn && "transcript-wide:pl-[46px]")}
+        >
           {messages}
         </div>
       </div>
@@ -6650,7 +6631,7 @@ function WorkflowUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
           <MessageAnnotation renderPart={renderPart} />
@@ -6844,7 +6825,7 @@ function PagedUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
           {annotationPart ? (
@@ -7202,7 +7183,7 @@ function AssistantGroupLayout({
             <OkouMessageAvatar
               size={36}
               animated={animateAvatar}
-              className="size-7 @[900px]:size-9"
+              className="size-7 transcript-wide:size-9"
             />
           </MyOkouAvatarButton>
         ) : null}
@@ -7849,7 +7830,7 @@ function PagedGroupActions({
   }
   return (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS}>
-      <div className="hidden @[900px]:block" />
+      <div className="hidden transcript-wide:block" />
       {actions}
     </div>
   );

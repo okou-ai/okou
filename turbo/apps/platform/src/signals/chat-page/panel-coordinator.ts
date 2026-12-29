@@ -189,15 +189,17 @@ export const closeDeletedThreadArtifact$ = command(
   },
 );
 
-export const openThreadArtifacts$ = command(({ set }, threadId: string) => {
-  set(
-    updatePanelParams$,
-    panelParams({
-      type: "artifacts",
-      threadId: threadId || undefined,
-    }),
-  );
-});
+export const openThreadArtifacts$ = command(
+  ({ set }, threadId: string | null) => {
+    set(
+      updatePanelParams$,
+      panelParams({
+        type: "artifacts",
+        threadId: threadId || undefined,
+      }),
+    );
+  },
+);
 
 export const expandWorkspacePanel$ = command(({ get, set }) => {
   set(prepareNarrowPanelScroll$);
@@ -214,10 +216,15 @@ export const openProjectGit$ = command(({ set }, projectId: string) => {
   set(updatePanelParams$, panelParams({ type: "local", projectId }));
 });
 
-export const openThreadComputers$ = command(({ set }, threadId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "computers", threadId }));
-});
+export const openThreadComputers$ = command(
+  ({ set }, threadId: string | null) => {
+    set(prepareNarrowPanelScroll$);
+    set(
+      updatePanelParams$,
+      panelParams({ type: "computers", threadId: threadId ?? undefined }),
+    );
+  },
+);
 export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
   set(updatePanelParams$, panelParams({ type: "automations", threadId }));

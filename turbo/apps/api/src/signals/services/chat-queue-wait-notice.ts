@@ -12,5 +12,5 @@ export function chatQueueWaitNotice(
   if (reason !== "org-full") {
     return null;
   }
-  return `All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: ${new URL("/computers", env("APP_URL")).href}`;
+  return `All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: ${new URL("/?pnl_type=queue", env("APP_URL")).href}`;
 }

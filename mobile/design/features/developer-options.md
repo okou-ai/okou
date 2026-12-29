@@ -52,6 +52,12 @@ page without disturbing other preferences.
 
 ## Feature switches
 
+When restoring this page without a known debug access decision, keep it open.
+Use one [first-read loading state](../shared/state-and-feedback.md#content-reads)
+across the access check and catalog load. Load the catalog only after access
+is confirmed. If access is denied, return to Settings with keyboard focus on
+`Account`.
+
 Use [catalog defaults](../shared/state-and-feedback.md#catalog-memory-cache)
 on entry. Search keys, descriptions and maintainers after typing commits. Offer
 one maintainer filter. Group nonempty sections in `Released`, `Beta`, `Alpha`

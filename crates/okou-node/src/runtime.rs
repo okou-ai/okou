@@ -176,7 +176,7 @@ struct Device {
 }
 
 struct DeviceGrant {
-    host_id: String,
+    connection_id: String,
     generation: i64,
     channel: String,
 }
@@ -185,13 +185,13 @@ impl DeviceGrant {
     fn presence_config(&self, api: ApiClient) -> ably_subscriber::SubscribeConfig {
         // The standalone host can preserve HTTP failures and cancel in-flight
         // token requests directly with the subscription.
-        let host_id = self.host_id.clone();
+        let connection_id = self.connection_id.clone();
         let generation = self.generation;
         ably_subscriber::SubscribeConfig::new(
             Box::new(move || {
                 let api = api.clone();
-                let host_id = host_id.clone();
-                Box::pin(async move { api.realtime_token(&host_id, generation).await })
+                let connection_id = connection_id.clone();
+                Box::pin(async move { api.realtime_token(&connection_id, generation).await })
             }),
             self.channel.clone(),
         )
@@ -234,15 +234,15 @@ impl Host for Device {
                 return Err(err.to_string());
             }
         };
-        let host_id = registration.host_id;
+        let connection_id = registration.connection_id;
         let generation = registration.connection_generation;
         self.node
-            .update_state(|state| state.node_id = Some(host_id.clone()));
-        tracing::info!(%host_id, generation, host_name = %self.options.host_name, "okou-node registered");
+            .update_state(|state| state.node_id = Some(connection_id.clone()));
+        tracing::info!(%connection_id, generation, host_name = %self.options.host_name, "okou-node registered");
         Ok(Registration {
             context: self.node.clone(),
             grant: DeviceGrant {
-                host_id,
+                connection_id,
                 generation,
                 channel: registration.v3_channel,
             },
@@ -261,7 +261,7 @@ impl Host for Device {
         state: &Self::State,
     ) -> Result<Relays, String> {
         let body = HostRuntimeBody {
-            host_id: grant.host_id.clone(),
+            connection_id: grant.connection_id.clone(),
             installation_id: self.options.installation_id.clone(),
             connection_generation: grant.generation,
             host_name: self.options.host_name.clone(),
@@ -340,7 +340,10 @@ impl Host for Device {
                             }
                         }
                     }
-                    "v3-access" => match self.api.v3_access(&grant.host_id, grant.generation).await
+                    "v3-access" => match self
+                        .api
+                        .v3_access(&grant.connection_id, grant.generation)
+                        .await
                     {
                         Ok(response) => {
                             let _ = request.reply.send(response);
@@ -400,7 +403,11 @@ impl Host for Device {
             return;
         };
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
-        if let Err(err) = self.api.stop_host(&grant.host_id, grant.generation).await {
+        if let Err(err) = self
+            .api
+            .stop_host(&grant.connection_id, grant.generation)
+            .await
+        {
             tracing::warn!(error = %err, "Failed to report host stop");
         }
     }
@@ -501,7 +508,7 @@ mod tests {
         )
         .unwrap();
         let grant = DeviceGrant {
-            host_id: "host".into(),
+            connection_id: "host".into(),
             generation: 7,
             channel: "ch".into(),
         };

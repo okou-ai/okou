@@ -383,15 +383,15 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     assert_eq!(issued.access_token, "at_ephemeral_enroll_only");
 
     // 3. Exchange ephemeral OAuth access token at /enroll for a per-host credential.
-    let host_id = Uuid::new_v4().to_string();
-    let host_id_enroll = host_id.clone();
+    let connection_id = Uuid::new_v4().to_string();
+    let connection_id_enroll = connection_id.clone();
     api_server
         .mock_async(move |when, then| {
             when.method(POST)
                 .path("/api/computer-use/hosts/enroll")
                 .header("authorization", "Bearer at_ephemeral_enroll_only");
             then.status(200).json_body(json!({
-                "hostId": host_id_enroll,
+                "hostId": connection_id_enroll,
                 "hostCredential": "okou_gw_per_host_secret_123"
             }));
         })
@@ -436,7 +436,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
         .enroll_host(&issued.access_token, &enroll_body)
         .await
         .unwrap();
-    assert_eq!(enrolled.host_id, host_id);
+    assert_eq!(enrolled.connection_id, connection_id);
     assert_eq!(enrolled.host_credential, "okou_gw_per_host_secret_123");
 
     // 4. Persist ONLY per-host credential, register with it, and revoke it cleanly.
@@ -445,27 +445,27 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let cfg = NodeConfig {
         api_url: api_server.base_url(),
         installation_id: installation_id.clone(),
-        host_id: Some(enrolled.host_id.clone()),
+        connection_id: Some(enrolled.connection_id.clone()),
         host_name: Some("enroll-test".to_string()),
         host_credential: Some(enrolled.host_credential.clone()),
     };
     cfg.save(&cfg_path).unwrap();
 
-    let host_id_reg = host_id.clone();
+    let connection_id_reg = connection_id.clone();
     api_server
         .mock_async(move |when, then| {
             when.method(POST)
                 .path("/api/node-tunnel/v3/register")
                 .header("authorization", "Bearer okou_gw_per_host_secret_123");
             then.status(200).json_body(json!({
-                "hostId": host_id_reg,
+                "hostId": connection_id_reg,
                 "connectionGeneration": 1,
                 "v3Channel": "host"
             }));
         })
         .await;
 
-    let revoke_path = format!("/api/computer-use/hosts/{host_id}/revoke");
+    let revoke_path = format!("/api/computer-use/hosts/{connection_id}/revoke");
     let revoke_mock = api_server
         .mock_async(move |when, then| {
             when.method(POST)
@@ -481,10 +481,10 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let manager = Arc::new(TokenManager::static_token(enrolled.host_credential).unwrap());
     let authed_client = ApiClient::with_token_manager(api_server.base_url(), manager).unwrap();
     let reg = authed_client.register_host(&enroll_body).await.unwrap();
-    assert_eq!(reg.host_id, host_id);
+    assert_eq!(reg.connection_id, connection_id);
     assert_eq!(reg.v3_channel, "host");
 
-    authed_client.revoke_host(&host_id).await.unwrap();
+    authed_client.revoke_host(&connection_id).await.unwrap();
     revoke_mock.assert_async().await;
 }
 

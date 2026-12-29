@@ -127,23 +127,105 @@ data class ArtifactCatalogState(
         get() = catalog?.page
 }
 
-/** One authorized workspace owns catalog reads, recent document content and image cache keys. */
-class ArtifactCatalogModel(
+/** Notifications for search results that keep their own first page and cursor. */
+interface ArtifactCatalogSearch {
+    fun catalogRefreshed(query: ArtifactQuery)
+
+    fun artifactsUnavailable(ids: Set<String>)
+
+    fun evictDeniedArtifacts()
+}
+
+/** One catalog's reads, paging, previews and cache policy within an authorized workspace. */
+class ArtifactCatalogModel
+private constructor(
     internal val service: ArtifactService,
-    private val cache: ArtifactCatalogCache? = null,
-    catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
-    private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
-    private val wallMillis: () -> Long = System::currentTimeMillis,
-    internal val snapshotClock: TimeSource = MemorySnapshotClock,
-    private val onCatalogDenied: (() -> Unit)? = null,
-    private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
-    sharedInlineImages: InlineArtifactImages? = null,
-    sharedLinkEditors: ArtifactLinkCache? = null,
-    sharedActions: ArtifactActions? = null,
-    onArtifactsUnavailable: (Set<String>) -> Unit = {},
-    private val authorized: () -> Boolean = { true },
+    private val cache: ArtifactCatalogCache?,
+    catalogChanges: Flow<ArtifactCatalogChanges>,
+    unavailableThreads: Flow<Set<String>>,
+    private val wallMillis: () -> Long,
+    internal val snapshotClock: TimeSource,
+    private val authorized: () -> Boolean,
     private val sessionFailure: (Exception) -> Unit,
+    shared: SharedResources?,
+    private val search: ArtifactCatalogSearch? = null,
 ) : ViewModel() {
+    constructor(
+        service: ArtifactService,
+        cache: ArtifactCatalogCache? = null,
+        catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+        unavailableThreads: Flow<Set<String>> = emptyFlow(),
+        wallMillis: () -> Long = System::currentTimeMillis,
+        snapshotClock: TimeSource = MemorySnapshotClock,
+        authorized: () -> Boolean = { true },
+        sessionFailure: (Exception) -> Unit,
+    ) : this(
+        service,
+        cache?.let(::SessionArtifactCache),
+        catalogChanges,
+        unavailableThreads,
+        wallMillis,
+        snapshotClock,
+        authorized,
+        sessionFailure,
+        shared = null,
+    )
+
+    /** The directory shares the workspace lifetime but has no chat cache or history feed. */
+    fun directory(
+        catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+        search: ArtifactCatalogSearch? = null,
+    ): ArtifactCatalogModel =
+        ArtifactCatalogModel(
+            service,
+            cache = null,
+            catalogChanges = catalogChanges,
+            unavailableThreads = emptyFlow(),
+            wallMillis = wallMillis,
+            snapshotClock = snapshotClock,
+            authorized = authorized,
+            sessionFailure = sessionFailure,
+            shared = resources,
+            search = search,
+        )
+
+    private class SharedResources(private val owner: ArtifactCatalogModel) {
+        private val catalogs = mutableSetOf<ArtifactCatalogModel>()
+        val actions = ArtifactActions(owner, catalogs)
+        val linkEditors =
+            ArtifactLinkCache(
+                owner.service.links,
+                owner.scope,
+                owner::handleSessionFailure,
+                beginLinkLookup = actions::beginLinkLookup,
+            )
+        val inlineImages =
+            InlineArtifactImages(owner.service, owner.scope) { error ->
+                val failure = owner.problem(error)
+                if (error.isWorkspaceSessionFailure()) ArtifactProblem.Denied else failure
+            }
+
+        fun attach(catalog: ArtifactCatalogModel) {
+            catalogs.add(catalog)
+        }
+
+        fun detach(catalog: ArtifactCatalogModel) {
+            catalogs.remove(catalog)
+            if (catalog === owner) clear()
+        }
+
+        fun denyAccess() {
+            clear()
+            catalogs.forEach { it.evictDeniedCatalog() }
+        }
+
+        private fun clear() {
+            actions.clear()
+            linkEditors.clear()
+            inlineImages.invalidate()
+        }
+    }
+
     private data class CachedCatalog(
         val catalog: ConfirmedArtifactCatalog,
         val cachedAt: TimeMark,
@@ -164,16 +246,10 @@ class ArtifactCatalogModel(
     private var workflowRevision = 0L
     private var workflowReadOrder = 0L
 
-    val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
-    private val ownsLinkEditors = sharedLinkEditors == null
-    val linkEditors =
-        sharedLinkEditors
-            ?: ArtifactLinkCache(
-                service.links,
-                viewModelScope,
-                ::handleSessionFailure,
-                beginLinkLookup = actions::beginLinkLookup,
-            )
+    private val resources = shared ?: SharedResources(this)
+    internal val actions = resources.actions
+    internal val linkEditors = resources.linkEditors
+    val inlineImages = resources.inlineImages
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -188,13 +264,6 @@ class ArtifactCatalogModel(
     var thumbnailRevision by mutableStateOf(0L)
         private set
 
-    private val ownsInlineImages = sharedInlineImages == null
-    val inlineImages =
-        sharedInlineImages
-            ?: InlineArtifactImages(service, viewModelScope) { error ->
-                val failure = problem(error)
-                if (error.isWorkspaceSessionFailure()) ArtifactProblem.Denied else failure
-            }
     var active by mutableStateOf(false)
         private set
 
@@ -246,7 +315,7 @@ class ArtifactCatalogModel(
 
     override fun onCleared() {
         cleared = true
-        actions.detach(this)
+        resources.detach(this)
         active = false
         catalogVisible = false
         cancelCatalogRead()
@@ -263,18 +332,17 @@ class ArtifactCatalogModel(
         workspaceCatalogDenied = false
         catalogs.clear()
         relatedChatsCache.clear()
-        if (ownsLinkEditors) linkEditors.clear()
         thumbnails.evictAll()
         activeCatalogState = ArtifactCatalogState()
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
     }
 
     init {
-        actions.attach(this)
+        resources.attach(this)
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (!isAuthorized()) return@collect
-                if (ownsInlineImages) {
+                if (shared == null) {
                     if (changes.artifactThreads.isNotEmpty())
                         inlineImages.invalidate(changes.artifactThreads, discardActive = false)
                     if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
@@ -330,9 +398,7 @@ class ArtifactCatalogModel(
                     }
                 }
                 for (threadId in added) {
-                    if (ownsInlineImages) {
-                        inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
-                    }
+                    inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
                     evictChatCatalog(threadId, ArtifactCatalogFailure.ChatUnavailable)
                 }
             }
@@ -664,6 +730,7 @@ class ArtifactCatalogModel(
         cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()
+        search?.artifactsUnavailable(ids)
     }
 
     private fun updateRows(ids: Set<String>, removeFavorite: Boolean) {
@@ -857,7 +924,7 @@ class ArtifactCatalogModel(
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
                     storeCatalog(allowUnauthorized = true) {
-                        lease.saveRelatedResources(threadId, null)
+                        lease.deleteRelatedResources(threadId)
                     }
                 }
                 if (!cleared) {
@@ -1118,7 +1185,6 @@ class ArtifactCatalogModel(
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
-                catalogWrite?.join()
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch
@@ -1168,9 +1234,8 @@ class ArtifactCatalogModel(
                     8,
                     retain = { previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it) },
                 )
-                val recoveredPolicy =
-                    workspaceCatalogDenied ||
-                        (threadId != null && catalogMissingChats.remove(threadId))
+                val recoveredChat = threadId != null && catalogMissingChats.remove(threadId)
+                val recoveredWorkspace = workspaceCatalogDenied
                 workspaceCatalogDenied = false
                 activeCatalogState =
                     activeCatalogState.copy(
@@ -1180,12 +1245,12 @@ class ArtifactCatalogModel(
                         reading = null,
                         initialReadRound = null,
                     )
-                if (recoveredPolicy) {
+                if (recoveredChat || recoveredWorkspace) {
                     syncAll()
                 } else {
                     catalogObservers.sync(query)
                 }
-                if (!append) onCatalogRefreshed(query)
+                if (!append) search?.catalogRefreshed(query)
                 actions.pageLoaded(fresh, query.filter == ArtifactFilter.Favorites)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1226,7 +1291,7 @@ class ArtifactCatalogModel(
 
     private fun failCatalog(query: ArtifactQuery, append: Boolean, problem: ArtifactProblem) {
         if (problem == ArtifactProblem.Denied) {
-            onCatalogDenied?.invoke() ?: evictDeniedCatalogs()
+            evictDeniedCatalogs()
             return
         }
         val removed = problem == ArtifactProblem.Missing
@@ -1274,12 +1339,7 @@ class ArtifactCatalogModel(
 
         previewStore.evictForChat(threadId, evictActiveByCatalog)
 
-        cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog(threadId)
-                it.deleteRelatedResources(threadId)
-            }
-        }
+        deleteCachedResources(threadId)
         if (activeCatalogMatches) {
             cancelCatalogRead()
             relatedRefresh.cancel()
@@ -1293,14 +1353,14 @@ class ArtifactCatalogModel(
         syncAll()
     }
 
-    fun evictDeniedCatalogs() {
+    fun evictDeniedCatalogs() = resources.denyAccess()
+
+    private fun evictDeniedCatalog() {
         workspaceCatalogDenied = true
-        actions.clear()
         cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
-        linkEditors.clear()
         catalogs.clear()
         relatedChatsCache.clear()
         workspaceWorkflows = null
@@ -1309,12 +1369,8 @@ class ArtifactCatalogModel(
         val writeRevision = ++workflowRevision
         thumbnails.evictAll()
         thumbnailRevision++
-        inlineImages.invalidate()
+        deleteCachedResources(null)
         cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog()
-                it.deleteRelatedResources(null)
-            }
             storeCatalog(allowUnauthorized = true) {
                 if (writeRevision == workflowRevision) {
                     it.saveWorkflowResources(null)
@@ -1327,10 +1383,23 @@ class ArtifactCatalogModel(
                 failedRead = ArtifactCatalogFailure.Denied,
             )
         syncAll()
+        search?.evictDeniedArtifacts()
+    }
+
+    private fun deleteCachedResources(threadId: String?) {
+        val store = cache ?: return
+        storeCatalog(allowUnauthorized = true) {
+            try {
+                store.deleteArtifactCatalog(threadId)
+            } finally {
+                store.deleteRelatedResources(threadId)
+            }
+        }
     }
 
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
         return try {
+            catalogWrite?.join()
             cache?.loadArtifactCatalog(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled

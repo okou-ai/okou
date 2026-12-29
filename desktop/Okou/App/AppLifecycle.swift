@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var window: NSWindow!
   private var model: DesktopModel!
   private var chatOwner: DesktopSessionIdentity?
+  private var switchingChatWorkspace = false
   private var chromeSetup: ChromeSetupPanel?
   private let chatViewer = ChatViewerWindow()
   private var statusItem: NSStatusItem!
@@ -542,6 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationDidBecomeActive(_ notification: Notification) {
     DesktopTelemetry.hangs?.setActive(true)
     guard model != nil, !terminating else { return }
+    model.chat.nativeDidActivate()
     Task {
       await model.refreshPermissions()
       await model.checkCompatibility()
@@ -585,6 +587,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       requiredCheckPending = true
     }
   }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard !terminating, let model, let owner = chatOwner, model.chatIdentity == owner,
+      let identifier = Bundle.main.bundleIdentifier
+    else { return }
+    for url in urls {
+      if let result = DesktopConnectorReturn(url, bundleIdentifier: identifier) {
+        model.chat.resumeConnector(result)
+      }
+    }
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
     showWindow()
@@ -949,11 +963,18 @@ extension AppDelegate {
       model.chat.stop()
       model.setWindowMode(.status)
       model.chatPane = .opening
-      if owner != nil {
-        if window.isVisible { showWindow() }
-      } else if wasChat {
-        showNativeWindow()
+      if !switchingChatWorkspace {
+        if owner != nil {
+          if window.isVisible { showWindow() }
+        } else if wasChat {
+          showNativeWindow()
+        }
       }
+    }
+    // A switch briefly has no verified owner. Only present the final destination.
+    if switchingChatWorkspace, !model.busy {
+      switchingChatWorkspace = false
+      showWindow()
     }
     guard owner != nil else { return }
     if !model.computersAvailable { chatViewer.reset() }
@@ -1076,6 +1097,13 @@ extension AppDelegate {
       chromeSetup?.present()
     case .renameProfile, .stopProfile, .stopAllProfiles:
       manageProfiles(request)
+    case .switchWorkspace:
+      guard !model.busy, let owner = model.chatIdentity, let id = request.organizationId else { return }
+      switchingChatWorkspace = true
+      model.switchChatWorkspace(to: id, owner: owner)
+    case .signOut:
+      guard !model.busy else { return }
+      model.signOut()
     case .confirmWorkspace:
       if confirm("Switch workspace?", "This disconnects this Mac from the current workspace.", "Continue") {
         model.switchWorkspace()

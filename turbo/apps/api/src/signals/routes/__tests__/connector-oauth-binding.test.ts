@@ -152,11 +152,15 @@ async function receipt(
 async function webStart(
   actor: ApiTestUser,
   account: ConnectorAccountMutationIntent = { intent: "add" },
+  desktop = false,
 ) {
   const response = await accept(
     builtin.start({
       headers: bdd.authenticate(actor),
-      extraHeaders: { origin },
+      extraHeaders: {
+        origin,
+        ...(desktop && { "X-Okou-Connector-Return": "desktop" }),
+      },
       params: { connectorSlug: "github" },
       body: { authMethod: "oauth", completion: { mode: "web" }, account },
     }),
@@ -653,6 +657,42 @@ describe("Bound connector OAuth completion", () => {
       [400],
     );
   });
+  it("returns Desktop tickets through both callback routes and redeems only with the initiating cookie", async () => {
+    const actor = owner();
+    const codes = captureExchanges();
+    const { attemptId, query, headers } = await webStart(
+      actor,
+      { intent: "add" },
+      true,
+    );
+    const staged = await stage(github, query);
+    expect(staged).toMatchObject({ attemptId, desktopReturn: true });
+    const redirect = await accept(
+      callbacks.callback({ params: { connectorSlug: "github" }, query }),
+      [307],
+    );
+    const href = new URL(redirect.headers.get("location") ?? "");
+    expect(href.origin + href.pathname).toBe(
+      origin + "/connectors/oauth/return",
+    );
+    expect(href.search).toBe("");
+    const fragment = new URLSearchParams(href.hash.slice(1));
+    expect(Object.fromEntries(fragment)).toStrictEqual({
+      platform: "desktop",
+      attemptId,
+      ticket: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/u),
+    });
+    const body = { kind: "return", attemptId, ticket: staged.ticket } as const;
+    expect((await finish(actor, body, { origin })).status).toBe(400);
+    expect(codes).toStrictEqual([]);
+    expect((await finish(actor, body, headers)).body).toMatchObject({
+      status: "success",
+    });
+    await expect(receipt(actor, attemptId, github)).resolves.toBeDefined();
+    expect((await finish(actor, body, headers)).status).toBe(400);
+    expect(codes).toStrictEqual([query.code]);
+  });
+
   it("requires the initiating browser, user and workspace, then exchanges only the selected return once", async () => {
     const actor = owner();
     const challenges: string[] = [];

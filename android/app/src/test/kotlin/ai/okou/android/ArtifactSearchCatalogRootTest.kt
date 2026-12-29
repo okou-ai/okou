@@ -43,6 +43,19 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
 
     private fun assertNoArtifactCount() = node(artifactsHeading).assertDoesNotExist()
 
+    private fun assertArtifactAccessLost() {
+        assertNoArtifactCount()
+        val results = ready.search.results.value
+        assertEquals(SearchRead.AccessLost, results.artifacts)
+        assertNull(results.artifactsReadStartedAt)
+        val directory = artifactModel.observeCatalog(ArtifactQuery(keyword = "summary")).value
+        for (catalog in listOf(directory, chatCatalog.value)) {
+            assertEquals(ArtifactCatalogFailure.Denied, catalog.failedRead)
+            assertNull(catalog.page)
+            assertNull(catalog.reading)
+        }
+    }
+
     @Test
     fun returningToAllAfterDirectoryRemovalRechecksTheSameKeyword() {
         val fixture = findSummary()
@@ -62,12 +75,11 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         val respond = denyCatalog()
         selectTab("Artifacts")
         awaitText("You don’t have access to this artifact catalog")
-        assertNoArtifactCount()
-        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
-        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
+        assertArtifactAccessLost()
         app.fixture.commandResponse = respond
         selectTab("All")
         awaitText(fixture.summary.title)
+        waitExists(artifactsHeading and stateDesc("Results: 1"))
     }
 
     @Test
@@ -81,12 +93,7 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
             hasText(app.getString(UiR.string.chat_list_first_load_failed)) and
                 inTag("chat_search_results")
         waitExists(matcher)
-        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
-        assertNoArtifactCount()
-        val searchCatalog = artifactModel.observeCatalog(ArtifactQuery(keyword = "summary")).value
-        assertNull(searchCatalog.page)
-        assertEquals(ArtifactCatalogFailure.Denied, searchCatalog.failedRead)
-        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
+        assertArtifactAccessLost()
     }
 
     @Test

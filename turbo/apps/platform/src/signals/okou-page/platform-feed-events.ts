@@ -1,10 +1,15 @@
-import { command, computed, type State } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import type { PlatformEvent } from "@okouai/api-contracts/contracts/feed";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { reloadWorkflowData$ } from "../workflows-page/workflow-reload.ts";
+
+interface EventAction {
+  readonly type: "enable" | "dismiss";
+  readonly request: Promise<void>;
+}
 
 export function createPlatformEventEntry(
   item: PlatformEvent,
@@ -13,7 +18,10 @@ export function createPlatformEventEntry(
   const dismissed$ = computed((get) => {
     return get(processedItemIds$).includes(item.id);
   });
-  const dismiss$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const automationEnabled$ = state(false);
+  // Feed refreshes can unmount the card while its page-scoped write is pending.
+  const action$ = state<EventAction | undefined>(undefined);
+  const dismissEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(dismissed$)) {
       return;
     }
@@ -34,7 +42,12 @@ export function createPlatformEventEntry(
       });
     }
   });
-  const enable$ = command(
+  const dismiss$ = command(({ set }, signal: AbortSignal) => {
+    const request = set(dismissEvent$, signal);
+    set(action$, { type: "dismiss", request });
+    return request;
+  });
+  const enableAutomation$ = command(
     async ({ get, set }, automationId: string, signal: AbortSignal) => {
       const client = get(apiClient$)(workflowAutomationsContract);
       const request = {
@@ -49,13 +62,30 @@ export function createPlatformEventEntry(
         await accept(client.enable(request), [200], signal, options);
       }
       signal.throwIfAborted();
+      set(automationEnabled$, true);
       set(reloadWorkflowData$);
       await set(dismiss$, signal);
+    },
+  );
+  const enable$ = command(
+    ({ set }, automationId: string, signal: AbortSignal) => {
+      const request = set(enableAutomation$, automationId, signal);
+      set(action$, { type: "enable", request });
+      return request;
     },
   );
   return {
     item,
     dismissed$,
+    automationEnabled$: computed((get) => {
+      return get(automationEnabled$);
+    }),
+    actionType$: computed((get) => {
+      return get(action$)?.type;
+    }),
+    result$: computed((get) => {
+      return get(action$)?.request;
+    }),
     dismiss$,
     enable$,
   };

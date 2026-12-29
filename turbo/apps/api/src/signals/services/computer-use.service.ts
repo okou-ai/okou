@@ -94,7 +94,7 @@ type ComputerUseHostRow = typeof computerUseHosts.$inferSelect;
 
 interface StartComputerUseHostResult {
   readonly status: "started";
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly connectionGeneration: number;
 }
 
@@ -111,13 +111,13 @@ type SyncComputerUseHostStateResult =
   | DesktopUpgradeRequired
   | {
       readonly status: "ok";
-      readonly hostId: string;
+      readonly connectionId: string;
     }
   | { readonly status: "invalid_connection" }
   | { readonly status: "invalid_iroh_transport" };
 
 type StopComputerUseHostResult =
-  | { readonly status: "stopped"; readonly hostId: string }
+  | { readonly status: "stopped"; readonly connectionId: string }
   | { readonly status: "invalid_connection" };
 
 type DesktopUpgradeRequired = {
@@ -285,7 +285,7 @@ function presenceAuthority(
     return undefined;
   }
   return {
-    hostId: host.id,
+    connectionId: host.id,
     orgId: host.orgId,
     userId: host.userId,
     sessionId: host.sessionId,
@@ -342,7 +342,11 @@ export const computerUseHostAvailability$ = command(
       });
     const result = await settleIncludingAbort(async () => {
       const presence = await settle(
-        set(computerUseHostPresence$, host, signal),
+        set(
+          computerUseHostPresence$,
+          { ...authority, hostKind: host.hostKind },
+          signal,
+        ),
         signal,
       );
       span.setAttribute(
@@ -359,7 +363,7 @@ export const computerUseHostAvailability$ = command(
       }
       span.setAttribute("computer_use.online", presence.value.online);
       L.debug("Computer-use host availability evaluated", {
-        hostId: host.id,
+        connectionId: host.id,
         connectionGeneration: host.connectionGeneration,
         source: "ably_presence",
         online: presence.value.online,
@@ -455,10 +459,10 @@ function normalizeHostRegistration(params: {
 }
 
 const clearHostShares$ = command(
-  async ({ set }, hostId: string, signal: AbortSignal): Promise<void> => {
+  async ({ set }, connectionId: string, signal: AbortSignal): Promise<void> => {
     await set(writeDb$)
       .delete(remoteShares)
-      .where(eq(remoteShares.connectionId, hostId));
+      .where(eq(remoteShares.connectionId, connectionId));
     signal.throwIfAborted();
   },
 );
@@ -604,7 +608,7 @@ export const startComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "started",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
     };
   },
@@ -630,7 +634,7 @@ type EnrollNodeHostResult =
   | InvalidHostProfile
   | {
       readonly status: "enrolled";
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly hostCredential: string;
     }
   | DesktopUpgradeRequired
@@ -671,7 +675,7 @@ export const enrollNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "enrolled",
-      hostId: host.id,
+      connectionId: host.id,
       hostCredential: credential,
     };
   },
@@ -685,7 +689,7 @@ export const startNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly userId: string;
       readonly orgId: string;
       readonly credentialHash: string;
@@ -733,7 +737,7 @@ export const startNodeComputerUseHost$ = command(
         .from(computerUseHosts)
         .where(
           and(
-            eq(computerUseHosts.id, params.hostId),
+            eq(computerUseHosts.id, params.connectionId),
             eq(computerUseHosts.orgId, params.orgId),
             eq(computerUseHosts.userId, params.userId),
             eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
@@ -761,7 +765,7 @@ export const startNodeComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-        sessionId: nodeHostSessionId(params.hostId),
+        sessionId: nodeHostSessionId(params.connectionId),
         sessionValidatedAt: now,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         appVersion,
@@ -777,7 +781,7 @@ export const startNodeComputerUseHost$ = command(
       })
       .where(
         and(
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
@@ -800,7 +804,7 @@ export const startNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "started",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
     };
   },
@@ -814,7 +818,7 @@ export const revokeNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
       readonly credentialHash?: string;
@@ -836,7 +840,7 @@ export const revokeNodeComputerUseHost$ = command(
       })
       .where(
         and(
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
@@ -855,7 +859,7 @@ export const revokeNodeComputerUseHost$ = command(
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       });
     signal.throwIfAborted();
@@ -866,13 +870,13 @@ export const revokeNodeComputerUseHost$ = command(
     set(publishComputerUseAccessChangedSafely$, {
       userId: revoked.userId,
       orgId: revoked.orgId,
-      hostId: revoked.id,
-      supportedCapabilities: revoked.supportedCapabilities,
+      connectionId: revoked.id,
+      hostKind: revoked.hostKind,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
     await set(publishComputerUseHostsChanged$, revoked);
     signal.throwIfAborted();
-    return { status: "stopped", hostId: revoked.id };
+    return { status: "stopped", connectionId: revoked.id };
   },
 );
 
@@ -910,7 +914,7 @@ interface NodeAccessParams {
   readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
-  readonly targetHostId: string;
+  readonly connectionId: string;
   readonly services: readonly RemoteService[];
 }
 
@@ -939,7 +943,7 @@ const resolveOnlineTargetHost$ = command(
             sharedConnection(params),
           ),
           isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.id, params.targetHostId),
+          eq(computerUseHosts.id, params.connectionId),
           params.credentialActive,
         ),
       )
@@ -994,12 +998,12 @@ export const resolveGrantedNodeAccess$ = command(
   ): Promise<
     | {
         readonly status: "allowed";
-        readonly hostId: string;
+        readonly connectionId: string;
         readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
@@ -1023,7 +1027,7 @@ export const resolveGrantedNodeAccess$ = command(
     const allowedBase = {
       accessVersion,
       status: "allowed" as const,
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...hostTransport(host),
     };
@@ -1064,12 +1068,12 @@ export const resolveBrowserNodeAccess$ = command(
   ): Promise<
     | {
         readonly status: "allowed";
-        readonly hostId: string;
+        readonly connectionId: string;
         readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
@@ -1101,7 +1105,7 @@ export const resolveBrowserNodeAccess$ = command(
     const transport = hostTransport(host);
     return {
       status: "allowed",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...transport,
       accessVersion,
@@ -1145,7 +1149,7 @@ export const syncComputerUseHostState$ = command(
       !samePermissions(host.permissions, params.permissions) ||
       irohChanged;
     if (!stateChanged) {
-      return { status: "ok", hostId: host.id };
+      return { status: "ok", connectionId: host.id };
     }
 
     const updated = await db
@@ -1174,7 +1178,7 @@ export const syncComputerUseHostState$ = command(
       await set(publishComputerUseHostsChanged$, host);
       signal.throwIfAborted();
     }
-    return { status: "ok", hostId: host.id };
+    return { status: "ok", connectionId: host.id };
   },
 );
 
@@ -1206,7 +1210,7 @@ export const stopComputerUseHost$ = command(
     }
     await set(publishComputerUseHostsChanged$, host);
     signal.throwIfAborted();
-    return { status: "stopped", hostId: stopped.id };
+    return { status: "stopped", connectionId: stopped.id };
   },
 );
 
@@ -1277,7 +1281,7 @@ export const readComputerUseHost$ = command(
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly credentialActive?: SQL;
     },
     signal: AbortSignal,
@@ -1288,7 +1292,7 @@ export const readComputerUseHost$ = command(
       .where(
         and(
           ownedHostsCondition(params),
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
         ),
       );
     signal.throwIfAborted();

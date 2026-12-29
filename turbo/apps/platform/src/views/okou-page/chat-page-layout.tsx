@@ -1,6 +1,23 @@
 import type { ReactNode, Ref } from "react";
-import { PanelBody, PanelHeader, PanelFooter, cn } from "@okouai/ui";
+import { useGet } from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import {
+  PanelActions,
+  PanelBody,
+  PanelControls,
+  PanelFooter,
+  PanelHeader,
+  PanelSeparator,
+  cn,
+  useMediaQuery,
+} from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
+import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelToggle,
+} from "./workspace-panel-toggle.tsx";
 
 /** Shared geometry for discovery pages and conversation panes. */
 export function ChatPageLayout({
@@ -12,9 +29,20 @@ export function ChatPageLayout({
   readonly children: ReactNode;
   readonly footer: ReactNode;
 }) {
+  const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
+  const showToggle = useGet(chatPanelToggle$) === "show";
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      {header}
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {desktop && (
+        <PanelHeader
+          className={cn(
+            "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0 mac-window:gap-x-10",
+            showToggle && "@container/chat-header",
+          )}
+        >
+          {header}
+        </PanelHeader>
+      )}
       <PanelBody
         scrollable={false}
         className="isolate relative flex flex-col overflow-visible"
@@ -26,22 +54,40 @@ export function ChatPageLayout({
   );
 }
 
-export function ChatPageHeader({
+export function ChatPageActions({
   children,
-  className,
+  disabled,
+  onClose,
 }: {
   readonly children: ReactNode;
-  readonly className?: string;
+  readonly disabled?: boolean;
+  readonly onClose?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <PanelHeader
-      className={cn(
-        "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0",
-        className,
-      )}
-    >
+    <PanelActions className="ml-auto gap-0.5 @max-[28rem]/chat-header:max-w-full">
       {children}
-    </PanelHeader>
+      {onClose ? (
+        <>
+          <PanelSeparator />
+          <PanelControls
+            close={
+              <WorkspacePanelClose
+                disabled={disabled}
+                focusableWhenDisabled
+                aria-busy={disabled}
+                aria-label={t(($) => {
+                  return $.actions.close;
+                })}
+                onClick={onClose}
+              />
+            }
+          />
+        </>
+      ) : (
+        <WorkspacePanelToggle pressed={false} disabled={disabled} />
+      )}
+    </PanelActions>
   );
 }
 
