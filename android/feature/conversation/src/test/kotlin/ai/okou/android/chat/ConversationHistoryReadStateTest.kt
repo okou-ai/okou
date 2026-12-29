@@ -237,6 +237,56 @@ internal class ConversationHistoryReadStateTest {
     }
 
     @Test
+    fun failedLastDetailAttemptWaitsForANewInvalidation() =
+        invalidateDuringLastDetailAttempt(fails = true)
+
+    @Test
+    fun successfulLastDetailAttemptRunsOneQueuedRefresh() =
+        invalidateDuringLastDetailAttempt(fails = false)
+
+    private fun invalidateDuringLastDetailAttempt(fails: Boolean) = runTest {
+        val attempts = mutableListOf<Long>()
+        val lastAttempt = SuspendGate()
+        val service =
+            readService(
+                onThreadDetail = {
+                    attempts += currentTime
+                    when (attempts.size) {
+                        1,
+                        2 -> throw httpError(429, retryAfter = 9)
+                        3 -> {
+                            lastAttempt.hold()
+                            if (fails) throw httpError(429, retryAfter = 9)
+                            ThreadDetail(null)
+                        }
+                        else -> ThreadDetail(CHAT_DATE)
+                    }
+                },
+            )
+        withHistoryModel(service, gates = listOf(lastAttempt.release)) { model ->
+            model.open(testConfirmedChat())
+            advanceAndRun(18_000)
+            val budget = listOf(0L, 9_000L, 18_000L)
+            assertEquals(budget, attempts)
+            assertTrue(lastAttempt.started.isCompleted)
+
+            model.invalidateDetail(CHAT_PERSONAL)
+            runStep { lastAttempt.release.complete(Unit) }
+            if (fails) {
+                assertEquals(ChatReadPhase.Failed, model.state.detailPhase)
+                assertEquals(429, (model.state.detailFailure as? ApiFailure.Http)?.status)
+                expectAfter(9_000) { assertEquals(budget, attempts) }
+                runStep { model.invalidateDetail() }
+            }
+
+            assertEquals(budget + currentTime, attempts)
+            assertEquals(ChatReadPhase.Ready, model.state.detailPhase)
+            assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
+            assertNull(model.state.detailFailure)
+        }
+    }
+
+    @Test
     fun conversationHistoryRefreshDetailRetriesTransientAndStopsOn403() = runTest {
         var detailAttempts = 0
         var denyDetail = false
