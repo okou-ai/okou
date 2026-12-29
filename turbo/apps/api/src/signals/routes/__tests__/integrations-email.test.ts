@@ -96,6 +96,7 @@ const sentEmailsSchema = array(
   object({
     to: string(),
     text: string(),
+    html: string(),
     reply_to: string().optional(),
     headers: record(string(), string()).optional(),
     tags: array(object({ name: string(), value: string() })).optional(),
@@ -3317,6 +3318,49 @@ describe("Email integration runs", () => {
     },
   );
 
+  it("replies once to a queued email and delivers its result in the same thread when capacity frees", async () => {
+    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+    const { harness, admin, execution, runnerGroup } = await startEmailRun(
+      "Occupy the only computer",
+    );
+    expect(sentEmails()).toHaveLength(0);
+    const request = {
+      from: admin.email,
+      subject: "Weekly report",
+      text: "Prepare the weekly report",
+      messageId: `<report-${randomUUID()}@sender.test>`,
+    };
+    await harness.deliverInboundEmail(request);
+    await harness.deliverInboundEmail(request);
+
+    const replies = () => {
+      return sentEmails().filter((email) => {
+        return email.headers?.["In-Reply-To"] === request.messageId;
+      });
+    };
+    expect(replies()).toMatchObject([
+      {
+        to: admin.email,
+        text: expect.stringContaining("https://app.okou.ai/?pnl_type=queue"),
+        html: expect.stringContaining(
+          'href="https://app.okou.ai/?pnl_type=queue"',
+        ),
+      },
+    ]);
+
+    await harness.completeRun(execution, "First request complete");
+    const queued = await harness.nextExecution(runnerGroup, admin.actor);
+    expect(queued.prompt).toContain(request.text);
+    await harness.completeRun(queued, "Here is your weekly report");
+    expect(replies()).toMatchObject([
+      { text: expect.stringContaining("Your task is queued") },
+      {
+        to: admin.email,
+        text: expect.stringContaining("Here is your weekly report"),
+      },
+    ]);
+  });
+
   it(
     "integrations-email-050 maps provider-rewritten replies and deduplicates inbound retry independently of subject",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -3539,6 +3583,11 @@ describe("Email integration runs", () => {
         headers: { "In-Reply-To": inbound.messageId },
         text: "Please follow up",
       });
+      expect(
+        sentEmails().some((email) => {
+          return email.headers?.["In-Reply-To"] === messageId;
+        }),
+      ).toBeFalsy();
       const { input } = await runsApi.nextSteerableInput(
         execution.sandboxToken,
         execution.runId,

@@ -1,5 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
-import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
+import { sendEmailQueueWaitNotice$ } from "./internal-email-chat-run-callback.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -30,7 +29,10 @@ import { requestIO } from "../context/request-io";
 import { completeOnboarding$ } from "./onboarding.service";
 import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
@@ -335,6 +337,11 @@ const completeEmailOnboarding$ = command(
   },
 );
 
+const scheduleEmailChannelChat$ = createEnqueuedChannelChatScheduler(
+  sendEmailQueueWaitNotice$,
+  "markdown",
+);
+
 export const processEmailChannelMessage$ = command(
   async (
     { set },
@@ -421,18 +428,26 @@ export const processEmailChannelMessage$ = command(
         .set({ text: "", attachmentIds: [], attachmentNames: [] })
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
+      const owner = {
+        orgId: link.orgId,
+        userId: link.userId,
+        chatThreadId: route.chatThreadId,
+      };
       requestIO().join(
         set(
-          pickEnqueuedChatThread$,
+          scheduleEmailChannelChat$,
           {
-            orgId: link.orgId,
-            chatThreadId: route.chatThreadId,
+            ...owner,
+            createdAt: message.createdAt,
+            eventId,
+            waitPayload: {
+              ...owner,
+              target: { userLinkId: link.id, emailMessageId: message.id },
+              chatEventId: eventId,
+            },
           },
           signal,
         ),
-      );
-      requestIO().join(
-        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
       );
     }
   },
