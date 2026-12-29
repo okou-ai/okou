@@ -214,10 +214,12 @@ class ConversationRunUsageStore(
                 }
                 val failed = scheduleRetries(batch, error)
                 if (failed.isEmpty()) return
+                // A refresh queued during the last attempt cannot restart its retry budget.
+                val failureRevision = threadRevisions.getValue(thread)
                 onFailure(error)
-                if (current(job) && threadRevisions[thread] == revision) {
+                if (current(job) && threadRevisions[thread] == failureRevision) {
                     for (run in failed) {
-                        if (terminatedRuns?.contains(run) == true) failures[run] = revision
+                        if (terminatedRuns?.contains(run) == true) failures[run] = failureRevision
                     }
                     publish()
                 }

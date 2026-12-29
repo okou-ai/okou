@@ -113,10 +113,12 @@ class ConversationRunUsageRetryTest {
     }
 
     @Test
-    fun aFailedBatchExhaustsOnlyRunsOnTheirLastAttempt() = runTest {
+    fun invalidationDuringAMixedBatchDoesNotRestartExhaustedRuns() = runTest {
         val reads = mutableListOf<Pair<Long, List<String>>>()
+        val mixed = CompletableDeferred<Unit>()
         val store = showRun { _, runs ->
             reads += currentTime to runs
+            if (reads.size == 3) mixed.await()
             if (reads.size < 5) throw httpError(503)
             mapOf("other" to amount)
         }
@@ -126,7 +128,11 @@ class ConversationRunUsageRetryTest {
         advanceTimeBy(3_000)
         store.show("chat", viewport, listOf("run", "other"))
         runCurrent()
-        assertEquals(mapOf("run" to RunUsageResult(0L, null)), store.state.value.results)
+        assertEquals(3, reads.size)
+        store.invalidate("chat")
+        mixed.complete(Unit)
+        runCurrent()
+        assertEquals(mapOf("run" to RunUsageResult(1L, null)), store.state.value.results)
         advanceUntilIdle()
 
         assertEquals(
@@ -139,7 +145,36 @@ class ConversationRunUsageRetryTest {
             ),
             reads,
         )
-        assertEquals(amount, store.state.value.results["other"]?.usage)
+        assertEquals(RunUsageResult(1L, amount), store.state.value.results["other"])
+        store.close()
+    }
+
+    @Test
+    fun invalidationDuringASuccessfulLastAttemptStillRefreshesOnce() = runTest {
+        val reads = mutableListOf<Long>()
+        val lastAttempt = CompletableDeferred<Unit>()
+        val store = showRun { _, _ ->
+            reads += currentTime
+            when (reads.size) {
+                1,
+                2 -> throw httpError(429, retryAfter = 9)
+                3 -> {
+                    lastAttempt.await()
+                    mapOf("run" to amount.copy(totalCredits = 5))
+                }
+                else -> mapOf("run" to amount)
+            }
+        }
+
+        advanceTimeBy(18_000)
+        runCurrent()
+        assertEquals(3, reads.size)
+        store.invalidate()
+        lastAttempt.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L, 18_000L), reads)
+        assertEquals(RunUsageResult(1L, amount), store.state.value.results["run"])
         store.close()
     }
 
