@@ -2,7 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.SignedTransferClient
 import coil3.disk.DiskCache
-import java.nio.file.Files
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -10,6 +11,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.*
+import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.Path
 import okio.Path.Companion.toOkioPath
 import org.junit.*
 import org.junit.Assert.*
@@ -18,31 +22,30 @@ import org.junit.rules.TemporaryFolder
 class PinnedDiskFilesTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun openCache() =
+    private fun openCache(fileSystem: FileSystem = FileSystem.SYSTEM) =
         DiskCache.Builder()
+            .fileSystem(fileSystem)
             .directory(temporary.root.resolve("cache").toOkioPath())
             .maxSizeBytes(1024 * 1024)
             .build()
 
     @Test
-    fun downloadUsesOneBackingFileAndReopensAfterWorkingNameIsRemoved() = runBlocking {
-        val file = temporary.newFile()
-        val bytes = ByteArray(16384) { it.toByte() }
-        val cache = openCache()
-        try {
-            val snapshot = retainDiskCacheFile(cache, "preview", file) { file.writeBytes(bytes) }
-            checkNotNull(snapshot).use {
-                assertTrue(Files.isSameFile(file.toPath(), it.data.toFile().toPath()))
-                assertTrue(file.delete())
-                assertArrayEquals(bytes, it.data.toFile().readBytes())
+    fun coldPreviewWritesNoPayloadToTheWorkingFileAndReopensFromDisk() {
+        val staging = temporary.newFile()
+        staging.inputStream().use { original ->
+            withDownloads(createReadFile = { staging }) { files, _, server ->
+                server.enqueue(MockResponse().setBody("complete"))
+                val url = server.url("/preview")
+                assertEquals("complete", files.withFile(url, "preview") { it.file.readText() })
+                assertFalse(staging.exists())
+                // Retain the descriptor so a deleted staging file cannot hide a second write.
+                assertEquals(-1, original.read())
             }
-        } finally {
-            cache.shutdown()
         }
         val reopened = openCache()
         try {
             checkNotNull(reopened.openSnapshot("preview")).use {
-                assertArrayEquals(bytes, it.data.toFile().readBytes())
+                assertEquals("complete", it.data.toFile().readText())
             }
         } finally {
             reopened.shutdown()
@@ -75,6 +78,35 @@ class PinnedDiskFilesTest {
         }
 
     @Test
+    fun failedCommitServesTheDownloadOnceAndReleasesTheEditor() {
+        val storage =
+            object : ForwardingFileSystem(FileSystem.SYSTEM) {
+                @Volatile var rejectMoves = false
+
+                override fun atomicMove(source: Path, target: Path) {
+                    if (rejectMoves) throw IOException("Cache promotion failed")
+                    super.atomicMove(source, target)
+                }
+            }
+        withDownloads(fileSystem = storage) { files, cache, server ->
+            val url = server.url("/preview")
+            assertEquals(0L, cache.size) // Initialize the journal before failing the edit.
+            storage.rejectMoves = true
+            server.enqueue(MockResponse().setBody("complete"))
+            assertEquals("complete", files.withFile(url, "preview") { it.file.readText() })
+            assertEquals(1, server.requestCount)
+            assertNull(files.withFile(url, "preview", cachedOnly = true) { it.file })
+
+            storage.rejectMoves = false
+            server.enqueue(MockResponse().setBody("retry"))
+            assertEquals("retry", files.withFile(url, "preview") { it.file.readText() })
+            checkNotNull(cache.openSnapshot("preview")).use {
+                assertEquals("retry", it.data.toFile().readText())
+            }
+        }
+    }
+
+    @Test
     fun cancellingTheLastReaderReleasesTheEditorForTheNextTransfer() =
         withDownloads { files, cache, server ->
             val url = server.url("/preview")
@@ -94,16 +126,18 @@ class PinnedDiskFilesTest {
         }
 
     private fun withDownloads(
+        createReadFile: () -> File = { temporary.newFile() },
+        fileSystem: FileSystem = FileSystem.SYSTEM,
         block: suspend CoroutineScope.(PinnedDiskFiles, DiskCache, MockWebServer) -> Unit,
     ) = runBlocking {
-        val cache = openCache()
+        val cache = openCache(fileSystem)
         try {
             MockWebServer().use { server ->
                 server.start()
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     PinnedDiskFiles(
                             diskCache = { cache },
-                            createReadFile = { temporary.newFile() },
+                            createReadFile = createReadFile,
                             transfers = transfers,
                             maxFileBytes = 1024,
                             closeMessage = "Preview closed",

@@ -156,7 +156,7 @@ class NativePdfPreviewTest {
             firstOpen.assertConfigured()
             assertEquals(1, pdfByteReads.get())
             assertTrue(released.await(5, TimeUnit.SECONDS))
-            assertEquals(1, writerCloses.get())
+            assertEquals(0, writerCloses.get())
             assertEquals(0, readEvents.get())
             val cached =
                 checkNotNull(app.pdfDiskCache.openSnapshot(cacheKey)).use {
