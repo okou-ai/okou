@@ -53,9 +53,10 @@ placeholder text. Accepting it inserts editable text without sending.
 - **Android** uses a neutral tonal `Accept suggestion` in the primary slot.
   Hold it for `300ms` after acceptance to prevent accidental submission. Typing
   restores `Send`.
-- **iOS** keeps the primary action and adds an inline `Use` chip
-  (`Use this suggestion`). `Use`, Space or Tab insert the suggestion. Tapping
-  the text only focuses the editor.
+- **iOS** keeps the primary action in place. In the compact capsule, show
+  only the suggestion text. Tapping anywhere in the text area opens the
+  editor with an empty draft. Show the inline `Use` chip (`Use this suggestion`)
+  only in the expanded editor. `Use`, Space or Tab insert the suggestion.
 
 ## Short windows and keyboard
 
@@ -238,6 +239,8 @@ the composer when composing inside a Project.
 
 - Check focus, toolbar reach and caret visibility with a short window, keyboard
   and large text. Check folding with reduced motion.
+- On iOS, tap the trailing end of a compact suggestion and confirm the editor
+  opens empty with `Use` available. Fold it again to hide `Use`.
 - Accept a suggestion by touch or keyboard and confirm it remains editable.
 - Check microphone denial, interruption and the recording limit. Compare
   silence with a failed transcription and check voice-only labels on saved clips.
