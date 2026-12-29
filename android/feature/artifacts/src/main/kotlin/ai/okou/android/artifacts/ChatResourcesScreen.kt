@@ -95,7 +95,8 @@ fun ChatResourcesScreen(
     onClose: () -> Unit,
     history: ChatResourceHistory,
     resourceFocusKey: String?,
-    availableRelatedChats: Map<String, String?>,
+    // A present key with a null title still identifies an accessible chat.
+    resolveRelatedChats: (Set<String>) -> Map<String, String?>,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     actions: ArtifactPreviewActions,
@@ -243,7 +244,7 @@ fun ChatResourcesScreen(
                     position,
                     wide,
                     refreshAnnouncements,
-                    availableRelatedChats,
+                    resolveRelatedChats,
                     onOpenLink,
                     ::back,
                 )
@@ -307,7 +308,7 @@ private fun ChatResourcesList(
     position: LazyListState,
     wide: Boolean,
     refreshAnnouncements: PaneReadAnnouncements,
-    availableRelatedChats: Map<String, String?>,
+    resolveRelatedChats: (Set<String>) -> Map<String, String?>,
     onOpenLink: (ConversationLink, String) -> Unit,
     back: () -> Unit,
 ) {
@@ -328,6 +329,7 @@ private fun ChatResourcesList(
     var favoriteFailure by remember(model, query) { mutableStateOf<PaneReadNotice?>(null) }
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
+    val confirmedRelated = related?.confirmed
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
@@ -335,16 +337,26 @@ private fun ChatResourcesList(
             workflows?.readStart.takeIf { workflows?.confirmed == null },
         )
     val external = references?.external
-    val forwarded =
+    val forwardingSource =
         references?.forwarded?.takeIf {
             it.threadId != threadId &&
-                it.threadId in availableRelatedChats &&
                 related?.failure != RelatedChatReadFailure.AccessLost &&
-                related?.confirmed?.unavailable(it.threadId) != true
+                confirmedRelated?.unavailable(it.threadId) != true
         }
+    val peers = remember(confirmedRelated) { confirmedRelated?.rows().orEmpty() }
+    val relatedIds =
+        remember(forwardingSource?.threadId, peers) {
+            buildSet(peers.size + 1) {
+                forwardingSource?.let { add(it.threadId) }
+                peers.mapTo(this) { it.threadId }
+            }
+        }
+    val availableRelatedChats =
+        remember(relatedIds, resolveRelatedChats) { resolveRelatedChats(relatedIds) }
+    val forwarded = forwardingSource?.takeIf { it.threadId in availableRelatedChats }
     val relatedRows =
-        remember(related?.confirmed, availableRelatedChats, forwarded) {
-            related?.confirmed?.rows().orEmpty().filter {
+        remember(peers, availableRelatedChats, forwarded) {
+            peers.filter {
                 it.threadId in availableRelatedChats && it.threadId != forwarded?.threadId
             }
         }
@@ -357,7 +369,7 @@ private fun ChatResourcesList(
     val showRelatedSkeleton =
         rememberContentReadSkeleton(
             related?.readStart.takeIf {
-                related?.confirmed == null && (result != null || failure != null)
+                confirmedRelated == null && (result != null || failure != null)
             },
         )
     val showSkeleton = rememberArtifactCatalogSkeleton(state.takeIf { matchesQuery })
@@ -367,7 +379,6 @@ private fun ChatResourcesList(
     val historySettled =
         history.status != ChatResourceHistory.Status.Pending &&
             history.status != ChatResourceHistory.Status.Missing
-    val confirmedRelated = related?.confirmed
     val allResourcesEmpty =
         result?.items?.isEmpty() == true &&
             result.nextCursor == null &&
@@ -416,7 +427,7 @@ private fun ChatResourcesList(
                         workflows?.denied == true)
             restoreRow.startsWith("related:") ->
                 forwarded?.threadId == restoreRow.substringAfter(':') ||
-                    related?.confirmed != null ||
+                    confirmedRelated != null ||
                     related?.failure != null ||
                     history.status == ChatResourceHistory.Status.Failed
             restoreRow == "origin-external" -> historySettled

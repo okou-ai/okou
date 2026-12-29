@@ -8,6 +8,7 @@ import android.os.*
 import android.view.*
 import android.webkit.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.*
@@ -206,6 +207,43 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun forwardingOriginFollowsWorkspaceTitleAndVisibilityWithoutPeerRows() {
+        val fixture = installFixture { showOnlyFiles() }
+        installSecondChat(fixture.sourceTitle, "")
+        interceptChatRelations()
+        val events = app.fixture.rowEventTail()
+        val origin =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$HISTORY_RUN","titleSnapshot":"Old title"}"""
+        app.fixture.setChatHistory(
+            promptPayloadWire(HISTORY_RUN, 1, promptPartsPayload(origin)),
+            completedEventWire(),
+        )
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        awaitMatch(hasText("Origin") and hasText("New chat")).assertIsDisplayed()
+
+        events += 24L to ChatReplayFixture.event(24, "archived", CHAT_IN_PROJECT)
+        events += 25L to ChatReplayFixture.event(25, "renamed", CHAT_IN_PROJECT, "Renamed source")
+        onIdle { ready.chats.refresh() }
+        awaitMatch(hasText("Origin") and hasText("Renamed source")).assertIsDisplayed()
+
+        events +=
+            26L to
+                ChatReplayFixture.event(
+                    26,
+                    "sort_touched",
+                    CHAT_IN_PROJECT,
+                    extra = ""","hidden":true""",
+                )
+        onIdle { ready.chats.refresh() }
+        waitTextGone("Renamed source")
+        assertMissing("Origin")
+        assertDisplayed(fixture.summary.title)
+    }
+
+    @Test
+    @KeyboardInput
     fun relatedChatsDeduplicateAndReturnToTheResourcesList() {
         val fixture = ArtifactApiFixture(app.fixture)
         val communicationStatus = AtomicInteger(200)
@@ -214,7 +252,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         openChatResources(fixture.sourceTitle)
         awaitText("Handoff conversation")
         assertMissing("Original title")
-        text("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
+        text("Handoff conversation").assertHeightIsAtLeast(56.dp).focusAndPress(Key.Enter)
         tag("chat_artifact_resources").assertDoesNotExist()
         val chat = tag("conversation").assertIsDisplayed()
         val underlay = unmergedTag("chat_artifact_resources")
@@ -228,7 +266,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             beforeCommit = { underlay.assertExists() },
         )
         awaitText("Related chats")
-        assertDisplayed("Handoff conversation")
+        awaitMatch(hasText("Handoff conversation") and isFocused()).assertIsDisplayed()
         communicationStatus.set(400)
         realtime.invalidate()
         val failure = "Couldn’t load related chats"
