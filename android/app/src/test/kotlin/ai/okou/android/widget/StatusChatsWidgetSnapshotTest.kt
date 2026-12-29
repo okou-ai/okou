@@ -1568,6 +1568,34 @@ class StatusChatsWidgetDisplayRefreshTest {
     }
 
     @Test
+    fun identicalConfirmationRestoresANewWidgetAfterItsFirstRenderFails() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val updates = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val subject =
+            publisher(
+                store,
+                onChanged = { updates += it },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+            )
+        subject.publish(homeSurfaceIdentity, confirmed(1))
+        val original = checkNotNull(updates.single())
+        updates.clear()
+
+        // The launcher adds a widget after the last successful update to all existing widgets.
+        val failure = IllegalStateException("New widget update failed")
+        val result = runCatching { subject.renderCurrent { throw failure } }
+        assertSame(failure, result.exceptionOrNull())
+
+        subject.publish(homeSurfaceIdentity, confirmed(2))
+        assertEquals("Alpha", updates.single()?.chats?.single()?.title)
+        subject.renderCurrent { assertEquals(original, it) }
+        subject.publish(homeSurfaceIdentity, confirmed(3))
+        assertEquals(listOf(original), updates)
+        assertEquals(1, store.writeCount)
+    }
+
+    @Test
     fun repeatedSignOutRetriesOnlyTheIncompleteLauncherClear() = runTest {
         val store = InMemoryWidgetSnapshotStore()
         val dispatcher = StandardTestDispatcher(testScheduler)

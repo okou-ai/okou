@@ -268,9 +268,14 @@ class StatusChatsWidgetPublisher(
             awaitAuthentication(authReadyTimeoutMillis)
             access.withLock {
                 val snapshot = readAuthorizedLocked()
-                // Resizing one widget or reloading a legacy list can change just those labels.
-                if (!clearPending && sharedDisplay != displayFor(snapshot)) sharedDisplay = null
+                val previous = sharedDisplay
+                if (previous !is Display.TimeContext) return@withLock render(snapshot)
+                // A new widget or a reloaded list can fail even with unchanged clock settings.
+                // Only a successful, matching render preserves the last full update.
+                sharedDisplay = null
+                val display = displayFor(snapshot)
                 render(snapshot)
+                if (display == previous) sharedDisplay = previous
             }
         }
     }
