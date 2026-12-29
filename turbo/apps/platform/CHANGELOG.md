@@ -14,6 +14,41 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1390.0](https://github.com/okou-ai/okou/compare/app-v0.1389.0...app-v0.1390.0) (2026-12-29)
+
+
+### Features
+
+* **app:** offer okou credits in developer onboarding ([#61097](https://github.com/okou-ai/okou/issues/61097)) ([1a1e2b2](https://github.com/okou-ai/okou/commit/1a1e2b20cbdcdcc579c9a35f596633152792aaf1))
+* **app:** toggle the right panel from desktop chat headers ([#61094](https://github.com/okou-ai/okou/issues/61094)) ([da07d7f](https://github.com/okou-ai/okou/commit/da07d7fd0a45b3d19ede669aa3f8bcdc0937c1c4))
+* **mcp:** guide new hosts through okou-node login and install ([#61010](https://github.com/okou-ai/okou/issues/61010)) ([9824bba](https://github.com/okou-ai/okou/commit/9824bba0abd3b281dbc08f1642353c1693eb7dab))
+* **platform:** strengthen build capability card on home ([#61116](https://github.com/okou-ai/okou/issues/61116)) ([b7c399f](https://github.com/okou-ai/okou/commit/b7c399febecb5040cb3d69f1d206821a4faa9070))
+
+
+### Bug Fixes
+
+* **app:** cancel phone link, desktop share and handoff timers when finished ([#61101](https://github.com/okou-ai/okou/issues/61101)) ([8c5de5d](https://github.com/okou-ai/okou/commit/8c5de5dd1e45f38492a3248ad80a6dbaac865b9d))
+* **app:** group narrow composer settings under the active task ([#60906](https://github.com/okou-ai/okou/issues/60906)) ([3a3e943](https://github.com/okou-ai/okou/commit/3a3e9431eb775e53bd5a5d8e25a75727a860239d))
+* **app:** keep reply avatars inside narrow chat panes ([#61096](https://github.com/okou-ai/okou/issues/61096)) ([682ea4e](https://github.com/okou-ai/okou/commit/682ea4e6fc8995b2502ee7a69b06793c7bec9d47))
+* **app:** localize built-in template names, descriptions and search ([#61088](https://github.com/okou-ai/okou/issues/61088)) ([e6c3c3e](https://github.com/okou-ai/okou/commit/e6c3c3ef98fd65d937f377f3d9c676b803ce6e95))
+* **app:** reflect codex quota resets and available subscription actions in models ([#61118](https://github.com/okou-ai/okou/issues/61118)) ([85ab10f](https://github.com/okou-ai/okou/commit/85ab10fbcf2869a4829e8174d19d185dd698d4aa))
+* **app:** scope the copy link shortcut to the active chat ([#61098](https://github.com/okou-ai/okou/issues/61098)) ([f77b600](https://github.com/okou-ai/okou/commit/f77b6008592f950b692b6aea5d66873ef2228e17))
+* **app:** skip existing names when suggesting a new agent session name ([#61140](https://github.com/okou-ai/okou/issues/61140)) ([53f7369](https://github.com/okou-ai/okou/commit/53f736987dcf29a54e35387fd06af1caf90822de))
+* **app:** skip unknown quests in the get started menu ([#61145](https://github.com/okou-ai/okou/issues/61145)) ([c17ec64](https://github.com/okou-ai/okou/commit/c17ec64c9ef98891e8e29308cc85c5432c0d4961))
+* **desktop:** open connector oauth in the default browser ([#61006](https://github.com/okou-ai/okou/issues/61006)) ([9156a00](https://github.com/okou-ai/okou/commit/9156a003ab1d4441936b07dcda431404f64ee3cd))
+* **desktop:** show the native mac menu bar in chat ([#61095](https://github.com/okou-ai/okou/issues/61095)) ([a653e90](https://github.com/okou-ai/okou/commit/a653e900919ac7f4dac36ecaaf869270b6f4a8ef))
+* **desktop:** switch workspaces and sign out from chat menus ([#61052](https://github.com/okou-ai/okou/issues/61052)) ([ae3f3a7](https://github.com/okou-ai/okou/commit/ae3f3a702f2e3dc6eb631b9b39d07f5282305e3c))
+* **platform:** keep automation enable confirmation when reminder dismissal fails ([#61110](https://github.com/okou-ai/okou/issues/61110)) ([7be8a82](https://github.com/okou-ai/okou/commit/7be8a822fec48f21a1ab047bc92c709cf64b0efa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.122.0
+    * @okouai/core bumped to 8.1058.0
+    * @okouai/ui bumped to 1.38.31
+
 ## [0.1389.0](https://github.com/okou-ai/okou/compare/app-v0.1388.0...app-v0.1389.0) (2026-12-29)
 
 

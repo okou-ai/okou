@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.55.0](https://github.com/okou-ai/okou/compare/okou-node-v1.54.2...okou-node-v1.55.0) (2026-12-29)
+
+
+### Features
+
+* **mcp:** guide new hosts through okou-node login and install ([#61010](https://github.com/okou-ai/okou/issues/61010)) ([9824bba](https://github.com/okou-ai/okou/commit/9824bba0abd3b281dbc08f1642353c1693eb7dab))
+
+
+### Performance Improvements
+
+* **okou-node:** compact tree metadata and reduce batch round trips ([#60967](https://github.com/okou-ai/okou/issues/60967)) ([6e298c9](https://github.com/okou-ai/okou/commit/6e298c92e9f0687b896f5b6fe939fd7ff22ef26e))
+
 ## [1.54.2](https://github.com/okou-ai/okou/compare/okou-node-v1.54.1...okou-node-v1.54.2) (2026-12-29)
 
 
