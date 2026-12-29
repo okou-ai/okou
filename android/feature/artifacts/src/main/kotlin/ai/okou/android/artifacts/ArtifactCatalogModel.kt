@@ -277,6 +277,7 @@ private constructor(
     private var catalogJob: Job? = null
     private var catalogRefreshPending = false
     private var catalogWrite: Job? = null
+    private val pendingCacheDeletes = mutableSetOf<String?>()
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     var historyUnavailableThreads: Set<String> = emptySet()
@@ -978,8 +979,7 @@ private constructor(
 
     private suspend fun restoreRelatedChats(threadId: String): ConfirmedRelatedChats? =
         try {
-            catalogWrite?.join()
-            cache?.loadRelatedResources(threadId)
+            restorableCache(threadId)?.loadRelatedResources(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1185,7 +1185,6 @@ private constructor(
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
-                catalogWrite?.join()
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch
@@ -1340,12 +1339,7 @@ private constructor(
 
         previewStore.evictForChat(threadId, evictActiveByCatalog)
 
-        cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog(threadId)
-                it.deleteRelatedResources(threadId)
-            }
-        }
+        deleteCachedResources(threadId)
         if (activeCatalogMatches) {
             cancelCatalogRead()
             relatedRefresh.cancel()
@@ -1375,11 +1369,8 @@ private constructor(
         val writeRevision = ++workflowRevision
         thumbnails.evictAll()
         thumbnailRevision++
+        deleteCachedResources(null)
         cache?.let {
-            storeCatalog(allowUnauthorized = true) {
-                it.deleteArtifactCatalog()
-                it.deleteRelatedResources(null)
-            }
             storeCatalog(allowUnauthorized = true) {
                 if (writeRevision == workflowRevision) {
                     it.saveWorkflowResources(null)
@@ -1395,9 +1386,31 @@ private constructor(
         search?.evictDeniedArtifacts()
     }
 
+    private fun deleteCachedResources(threadId: String?) {
+        val store = cache ?: return
+        storeCatalog(allowUnauthorized = true) {
+            // A failed delete leaves the old rows on disk. A fresh read of another chat
+            // can lift workspace denial, but cannot make those rows safe to restore.
+            pendingCacheDeletes.add(threadId)
+            try {
+                store.deleteArtifactCatalog(threadId)
+            } finally {
+                store.deleteRelatedResources(threadId)
+            }
+            if (threadId == null) pendingCacheDeletes.clear()
+            else pendingCacheDeletes.remove(threadId)
+        }
+    }
+
+    private suspend fun restorableCache(threadId: String): ArtifactCatalogCache? {
+        catalogWrite?.join()
+        if (null in pendingCacheDeletes || threadId in pendingCacheDeletes) return null
+        return cache
+    }
+
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
         return try {
-            cache?.loadArtifactCatalog(threadId)
+            restorableCache(threadId)?.loadArtifactCatalog(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
