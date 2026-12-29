@@ -2,7 +2,6 @@ import {
   agentChannel,
   type AgentAction,
   type AgentCatalog,
-  type AgentSetup,
 } from "@okouai/core/node-tunnel/agent";
 import {
   command,
@@ -35,12 +34,13 @@ export const agentConnection$ = computed((get) => {
 });
 
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
+type Agent = AgentCatalog["agents"][number];
 interface Dialog {
   readonly kind: "new" | "end";
-  readonly agent?: AgentSetup["agent"];
+  readonly agent?: Agent;
 }
-type Action = Exclude<AgentAction, { type: "list" } | AgentSetup>;
-type Setup = AgentSetup & { status: "pending" | "failed" | "done" };
+type Action = Exclude<AgentAction, { type: "list" | "install" }>;
+type Installation = { agent: Agent; status: "pending" | "failed" };
 
 function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
@@ -114,7 +114,7 @@ function createSessionDialog(
       return get(dialog$);
     }),
     showDialog$,
-    chooseAgent$: command(({ set }, agent: AgentSetup["agent"]) => {
+    chooseAgent$: command(({ set }, agent: Agent) => {
       set(dialog$, { kind: "new", agent });
     }),
     folderBrowser,
@@ -153,38 +153,37 @@ function createAgentCatalog(
   input: ReturnType<typeof createTerminalInput<AgentAction>>,
   dialog: ReturnType<typeof createSessionDialog>,
 ) {
-  const setup$ = state<Setup | null>(null);
+  const installation$ = state<Installation | null>(null);
   const checking$ = state(false);
 
-  const requestSetup$ = command(({ get, set }, request: AgentSetup) => {
+  const requestInstall$ = command(({ get, set }, agent: Agent) => {
     const catalog = get(catalog$);
     if (
-      !catalog.canSetup ||
+      get(phase$) !== "empty" ||
+      !catalog.canInstall ||
       get(checking$) ||
-      get(setup$)?.status === "pending"
+      get(installation$)?.status === "pending"
     ) {
       return;
     }
-    set(setup$, { ...request, status: "pending" });
-    set(input.send$, request);
+    set(installation$, { agent, status: "pending" });
+    set(input.send$, { type: "install", agent });
   });
 
-  const finishSetup$ = command(
+  const finishInstall$ = command(
     ({ get, set }, success: boolean, agents: AgentCatalog["agents"]) => {
-      const setup = get(setup$);
-      if (setup?.status !== "pending") {
+      const installation = get(installation$);
+      if (installation?.status !== "pending") {
         return;
       }
       set(catalog$, { ...get(catalog$), agents });
-      const done = success && agents.includes(setup.agent);
-      set(setup$, { ...setup, status: done ? "done" : "failed" });
-      if (
-        done &&
-        setup.action === "install" &&
-        get(phase$) === "empty" &&
-        !get(dialog.dialog$)
-      ) {
-        set(dialog.showDialog$, "new", setup.agent);
+      const done = success && agents.includes(installation.agent);
+      set(
+        installation$,
+        done ? null : { agent: installation.agent, status: "failed" },
+      );
+      if (done && get(phase$) === "empty" && !get(dialog.dialog$)) {
+        set(dialog.showDialog$, "new", installation.agent);
       }
     },
   );
@@ -193,19 +192,19 @@ function createAgentCatalog(
     view$: computed((get) => {
       return {
         ...get(catalog$),
-        setup: get(setup$),
+        installation: get(installation$),
         checking: get(checking$),
       };
     }),
     reset$: command(({ set }) => {
       set(catalog$, { sessions: [], agents: [] });
-      set(setup$, null);
+      set(installation$, null);
       set(checking$, false);
     }),
     refresh$: command(({ set }, frame: AgentCatalog, latency?: number) => {
       set(checking$, false);
-      const { agents, sessions, canSetup } = frame;
-      set(catalog$, { agents, sessions, canSetup, latency });
+      const { agents, sessions, canInstall } = frame;
+      set(catalog$, { agents, sessions, canInstall, latency });
     }),
     status$: command(({ get, set }, name: string, status: string) => {
       const catalog = get(catalog$);
@@ -216,15 +215,15 @@ function createAgentCatalog(
       });
       set(catalog$, { ...catalog, sessions });
     }),
-    finishSetup$,
-    requestSetup$,
+    finishInstall$,
+    requestInstall$,
     checkAgents$: command(({ get, set }) => {
       if (
         get(phase$) === "empty" &&
         !get(checking$) &&
-        get(setup$)?.status !== "pending"
+        get(installation$)?.status !== "pending"
       ) {
-        set(setup$, null);
+        set(installation$, null);
         set(checking$, true);
         set(input.send$, { type: "list" });
       }
@@ -309,7 +308,7 @@ export function createAgentPanel(
     }),
     close$: connection.close$,
     reconnect$: connection.open$,
-    requestSetup$: catalog.requestSetup$,
+    requestInstall$: catalog.requestInstall$,
     checkAgents$: catalog.checkAgents$,
     view$: computed((get) => {
       const phase = get(phase$);
@@ -444,8 +443,8 @@ function createAgentReader({
           const frame = await channel.receive();
           signal.throwIfAborted();
           switch (frame.type) {
-            case "setupResult": {
-              set(catalog.finishSetup$, frame.success, frame.agents);
+            case "installResult": {
+              set(catalog.finishInstall$, frame.success, frame.agents);
               break;
             }
             case "agents": {

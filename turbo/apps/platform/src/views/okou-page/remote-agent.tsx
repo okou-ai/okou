@@ -381,63 +381,6 @@ function useComputerName(connectionId: string) {
   return terminalDevice(devices, connectionId).device?.displayName;
 }
 
-function AgentLogin({
-  panel,
-  connectionId,
-  agent,
-}: AgentPanelProps & { readonly agent: Session["agent"] }) {
-  const { t } = useTranslation();
-  const { setup, checking } = useGet(panel.view$);
-  const send = useSet(panel.requestSetup$);
-  const computer = useComputerName(connectionId);
-  const login =
-    setup?.action === "login" && setup.agent === agent
-      ? setup.status
-      : undefined;
-  return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span
-        role="status"
-        className={cn(
-          "flex-1 wrap-anywhere",
-          login === "failed" && "text-destructive",
-        )}
-      >
-        {login === "done"
-          ? t(($) => {
-              return $.localAgent.signedIn;
-            })
-          : login === "failed"
-            ? t(($) => {
-                return $.localAgent.loginFailed;
-              })
-            : t(
-                ($) => {
-                  return $.localAgent.loginHint;
-                },
-                { computer },
-              )}
-      </span>
-      {login !== "done" && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          pending={login === "pending"}
-          disabled={checking || setup?.status === "pending"}
-          onClick={() => {
-            send({ type: "setup", action: "login", agent });
-          }}
-        >
-          {t(($) => {
-            return $.localAgent.signIn;
-          })}
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function NewSessionFields({
   agents,
   panel,
@@ -449,7 +392,6 @@ function NewSessionFields({
 }) {
   const { t } = useTranslation();
   const dialog = useGet(panel.dialog$);
-  const { canSetup } = useGet(panel.view$);
   const choose = useSet(panel.chooseAgent$);
   const selected =
     dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : agents[0];
@@ -493,13 +435,6 @@ function NewSessionFields({
             })}
           </SelectContent>
         </Select>
-        {canSetup && selected && (
-          <AgentLogin
-            agent={selected}
-            panel={panel}
-            connectionId={connectionId}
-          />
-        )}
       </div>
       <label className="grid gap-1.5 text-sm">
         {t(($) => {
@@ -620,14 +555,14 @@ const vendors = Object.freeze({
 
 function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
   const { t } = useTranslation();
-  const { checking, setup, canSetup } = useGet(panel.view$);
+  const { checking, installation, canInstall } = useGet(panel.view$);
   const check = useSet(panel.checkAgents$);
   return (
     <Button
-      variant={canSetup ? "quiet" : "outline"}
+      variant={canInstall ? "quiet" : "outline"}
       size="sm"
       pending={checking}
-      disabled={setup?.status === "pending"}
+      disabled={installation?.status === "pending"}
       onClick={() => {
         check();
       }}
@@ -642,11 +577,11 @@ function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
 
 function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { agents, setup, checking } = useGet(panel.view$);
-  const send = useSet(panel.requestSetup$);
+  const { agents, installation, checking } = useGet(panel.view$);
+  const send = useSet(panel.requestInstall$);
   const show = useSet(panel.showDialog$);
   const computer = useComputerName(connectionId);
-  const busy = setup?.status === "pending";
+  const busy = installation?.status === "pending";
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto p-4 text-sm">
       <div className="m-auto w-full max-w-sm text-center">
@@ -667,9 +602,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
           {localAgent.options.map((agent) => {
             const installed = agents.includes(agent);
             const install =
-              setup?.action === "install" && setup.agent === agent
-                ? setup.status
-                : undefined;
+              installation?.agent === agent ? installation.status : undefined;
             return (
               <div key={agent} className="flex items-center gap-3 py-4">
                 <AgentIcon agent={agent} size={24} />
@@ -729,7 +662,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
                     disabled={busy || checking}
                     pending={install === "pending"}
                     onClick={() => {
-                      send({ type: "setup", action: "install", agent });
+                      send(agent);
                     }}
                   >
                     {install === "failed" ? <RotateCw /> : <Download />}
@@ -760,7 +693,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
 
 export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { phase, agents, canSetup } = useGet(panel.view$);
+  const { phase, agents, canInstall } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
   const signal = useViewSignal();
   const show = useSet(panel.showDialog$);
@@ -799,7 +732,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
           phase !== "ready" && "hidden",
         )}
       />
-      {empty && canSetup ? (
+      {empty && canInstall ? (
         <AgentSetupPanel panel={panel} connectionId={connectionId} />
       ) : (
         phase !== "ready" && (

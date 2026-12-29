@@ -2158,7 +2158,7 @@ test("a blank session name skips ended and live names on the device", async () =
   ).resolves.toHaveAttribute("aria-selected", "true");
 });
 
-test("installing an agent opens a preselected session with optional browser sign-in", async () => {
+test("installing an agent preselects it and leaves authentication to the session", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();
@@ -2173,7 +2173,7 @@ test("installing an agent opens a preselected session with optional browser sign
       if (request.type === "list") {
         await publish({
           type: "agents",
-          canSetup: true,
+          canInstall: true,
           agents: [],
           sessions: [
             {
@@ -2185,10 +2185,10 @@ test("installing an agent opens a preselected session with optional browser sign
             },
           ],
         });
-      } else if (request.type === "setup") {
+      } else if (request.type === "install") {
         await install.promise;
         await publish({
-          type: "setupResult",
+          type: "installResult",
           success: true,
           agents: ["codex", "claude"],
         });
@@ -2209,16 +2209,12 @@ test("installing an agent opens a preselected session with optional browser sign
   expect(
     within(dialog).getByRole("combobox", { name: "Agent" }),
   ).toHaveTextContent("Claude Code");
-  click(await findFastControl("button", "Sign in", dialog));
-  await expect(
-    within(dialog).findByText("Signed in"),
-  ).resolves.toBeInTheDocument();
+  expect(queryFastControl("button", "Sign in", dialog)).toBeNull();
   click(within(dialog).getByText("Start session"));
   await screen.findByLabelText("Terminal input");
   expect(requests).toStrictEqual([
     { type: "list" },
-    { type: "setup", action: "install", agent: "claude" },
-    { type: "setup", action: "login", agent: "claude" },
+    { type: "install", agent: "claude" },
     { type: "start", agent: "claude", name: "home-2", cwd: "~" },
   ]);
 });
@@ -2237,12 +2233,12 @@ test("a failed installation can be retried or discovered after installing outsid
       if (request.type === "list") {
         await publish({
           type: "agents",
-          canSetup: true,
+          canInstall: true,
           agents: installed ? ["antigravity"] : [],
           sessions: [],
         });
-      } else if (request.type === "setup") {
-        await publish({ type: "setupResult", success: false, agents: [] });
+      } else if (request.type === "install") {
+        await publish({ type: "installResult", success: false, agents: [] });
       }
     },
   });
@@ -2265,7 +2261,7 @@ test("a failed installation can be retried or discovered after installing outsid
   ).toHaveTextContent("Antigravity");
 });
 
-test("older nodes can rediscover a manual installation without setup requests", async () => {
+test("older nodes can rediscover a manual installation without sending install requests", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();

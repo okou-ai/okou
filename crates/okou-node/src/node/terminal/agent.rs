@@ -54,18 +54,10 @@ pub(in crate::node) enum Client {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Setup {
-    Install,
-    Login,
-}
-
-#[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
     List,
-    Setup {
-        action: Setup,
+    Install {
         agent: Agent,
     },
     Start {
@@ -131,58 +123,40 @@ impl Tools {
         }
     }
 
-    async fn setup(&self, action: Setup, agent: Agent, agents: &Agents) -> io::Result<bool> {
+    async fn install(&self, agent: Agent, agents: &Agents) -> io::Result<bool> {
         let _guard = agents
-            .setup
+            .install
             .try_lock()
             .map_err(|_| io::ErrorKind::WouldBlock)?;
         let installed = self.installed().await?;
-        let present = installed.iter().any(|id| id == agent.program());
-        let mut cmd = match action {
-            Setup::Install if present => return Ok(true),
-            Setup::Login if !present => return Ok(false),
-            Setup::Install => {
-                let url = match agent {
-                    Agent::Codex => "https://chatgpt.com/codex/install.sh",
-                    Agent::Claude => "https://claude.ai/install.sh",
-                    Agent::Antigravity => "https://antigravity.google/cli/install.sh",
-                };
-                // Finish the HTTPS transfer before executing any installer code.
-                let mut cmd = Command::new("/bin/sh");
-                cmd.args([
-                    "-c",
-                    r#"script=$(curl -qfsSL --proto '=https' "$1") && exec /bin/bash -c "$script""#,
-                    "install",
-                    url,
-                ]);
-                // Let the installer see the original PATH so it can configure
-                // the user's shell for future sessions.
-                if let Some(vars) = &self.shell.vars {
-                    cmd.envs(vars);
-                }
-                if matches!(agent, Agent::Codex) {
-                    cmd.env("CODEX_NON_INTERACTIVE", "1");
-                }
-                cmd
-            }
-            Setup::Login => {
-                let mut cmd = Command::new(match agent {
-                    Agent::Codex => "codex",
-                    Agent::Claude => "claude",
-                    Agent::Antigravity => "agy",
-                });
-                if matches!(agent, Agent::Claude) {
-                    cmd.arg("auth");
-                }
-                cmd.arg("login");
-                self.environment(&mut cmd);
-                cmd
-            }
+        if installed.iter().any(|id| id == agent.program()) {
+            return Ok(true);
+        }
+        let url = match agent {
+            Agent::Codex => "https://chatgpt.com/codex/install.sh",
+            Agent::Claude => "https://claude.ai/install.sh",
+            Agent::Antigravity => "https://antigravity.google/cli/install.sh",
         };
+        // Finish the HTTPS transfer before executing any installer code.
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            r#"script=$(curl -qfsSL --proto '=https' "$1") && exec /bin/bash -c "$script""#,
+            "install",
+            url,
+        ]);
+        // Let the installer see the original PATH so it can configure
+        // the user's shell for future sessions.
+        if let Some(vars) = &self.shell.vars {
+            cmd.envs(vars);
+        }
+        if matches!(agent, Agent::Codex) {
+            cmd.env("CODEX_NON_INTERACTIVE", "1");
+        }
         if let Some(home) = self.shell.vars.as_ref().and_then(|vars| vars.get("HOME")) {
             cmd.current_dir(home);
         }
-        // Never attach a PTY or forward a vendor's sign-in URL, code or logs.
+        // Keep installer output on the host. The CLI handles authentication in its session.
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -240,7 +214,7 @@ struct Entry {
 
 #[derive(Default)]
 struct Catalog {
-    can_setup: bool,
+    can_install: bool,
     agents: Vec<Value>,
     sessions: Vec<Entry>,
 }
@@ -252,8 +226,8 @@ enum CatalogFrame<'a> {
         sessions: &'a [Entry],
     },
     Agents {
-        #[serde(rename = "canSetup")]
-        can_setup: bool,
+        #[serde(rename = "canInstall")]
+        can_install: bool,
         agents: &'a [Value],
         sessions: &'a [Entry],
     },
@@ -264,7 +238,7 @@ impl Catalog {
         // Reserve the larger, final envelope on every frame. Measure encoded
         // bytes so escaped paths and multi-byte characters count correctly.
         let last = |sessions| CatalogFrame::Agents {
-            can_setup: self.can_setup,
+            can_install: self.can_install,
             agents: &self.agents,
             sessions,
         };
@@ -431,7 +405,7 @@ struct Writer {
 
 #[derive(Default)]
 pub(super) struct Agents {
-    setup: Mutex<()>,
+    install: Mutex<()>,
     writers: Mutex<BTreeMap<String, Writer>>,
     monitor: std::sync::Mutex<Weak<Monitor>>,
 }
@@ -596,11 +570,11 @@ async fn serve_tools(
         .ok_or(io::ErrorKind::BrokenPipe)?
         .subscribe();
     let mut catalog = Catalog {
-        can_setup: matches!(client, Client::Web),
+        can_install: matches!(client, Client::Web),
         ..Catalog::default()
     };
     // Poll the command with the stream so a disconnect drops its process group.
-    let mut setup = FuturesUnordered::new();
+    let mut install = FuturesUnordered::new();
     let mut watching = false;
     loop {
         // Keep a partially received frame alive while forwarding native output.
@@ -609,10 +583,10 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
-                Some(result) = setup.next() => {
+                Some(result) = install.next() => {
                     catalog.agents = tools.installed().await?;
                     write_json(&mut out, &json!({
-                        "type": "setupResult", "success": matches!(result, Ok(true)),
+                        "type": "installResult", "success": matches!(result, Ok(true)),
                         "agents": catalog.agents,
                     })).await?;
                 }
@@ -673,14 +647,14 @@ async fn serve_tools(
                     current.session.resize(SHARED_WRITER, cols, rows);
                 }
             }
-            Request::Setup { action, agent } => {
-                if !catalog.can_setup {
+            Request::Install { agent } => {
+                if !catalog.can_install {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                if !setup.is_empty() {
+                if !install.is_empty() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
-                setup.push(tools.setup(action, agent, agents));
+                install.push(tools.install(agent, agents));
             }
             Request::List => {
                 watching = true;
@@ -747,7 +721,7 @@ mod tests {
         }
     }
 
-    fn setup_tools(home: &Path) -> Tools {
+    fn install_tools(home: &Path) -> Tools {
         executable(
             &home.join("herdr-core"),
             "#!/bin/sh\nexec /bin/cat \"$HOME/events\"\n",
@@ -763,7 +737,7 @@ else
 fi
 "#,
         );
-        // Isolate PATH so even an erroneous real download or login cannot run.
+        // Isolate PATH so the fixture cannot download a real installer.
         let path = home.to_str().unwrap();
         Tools {
             dir: home.to_owned(),
@@ -778,10 +752,10 @@ fi
     }
 
     #[tokio::test]
-    async fn setup_runs_without_a_terminal_and_rediscovers_the_local_binary() {
+    async fn install_runs_without_a_terminal_and_rediscovers_the_local_binary() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
-        let tools = setup_tools(home);
+        let tools = install_tools(home);
         executable(
             &home.join("curl"),
             r#"#!/bin/sh
@@ -798,13 +772,11 @@ esac
 [ "$PATH" = "$HOME" ] && [ ! -f "$HOME/.local/bin/claude" ] || exit 1
 [ ! -t 0 ] && [ ! -t 1 ] && [ ! -t 2 ] || exit 1
 /bin/mkdir -p "$HOME/.local/bin"
-/bin/cat > "$HOME/.local/bin/claude" <<'LOGIN'
-#!/bin/sh
-[ "$*" = 'auth login' ] && [ ! -t 0 ] && [ ! -t 1 ] && [ ! -t 2 ] || exit 1
 if read -r input; then exit 1; fi
-echo 'private authorization URL'
-echo 'private device code' >&2
-LOGIN
+/bin/cat > "$HOME/.local/bin/claude" <<'CLI'
+#!/bin/sh
+: > "$HOME/cli-invoked"
+CLI
 /bin/chmod +x "$HOME/.local/bin/claude"
 "#,
         )
@@ -817,28 +789,26 @@ LOGIN
                 .await
                 .unwrap();
             let initial = receive(&mut client, "agents").await;
-            assert_eq!(initial["canSetup"], true);
+            assert_eq!(initial["canInstall"], true);
             assert_eq!(initial["agents"], json!([]));
-            write_json(
-                &mut client,
-                &json!({"type":"setup","action":"install","agent":"codex"}),
-            )
-            .await
-            .unwrap();
-            assert_eq!(receive(&mut client, "setupResult").await["success"], false);
-            assert!(!home.join("partial").exists());
-            for action in ["install", "install", "login"] {
-                write_json(
-                    &mut client,
-                    &json!({"type":"setup","action":action,"agent":"claude"}),
-                )
+            write_json(&mut client, &json!({"type":"install","agent":"codex"}))
                 .await
                 .unwrap();
+            assert_eq!(
+                receive(&mut client, "installResult").await["success"],
+                false
+            );
+            assert!(!home.join("partial").exists());
+            for _ in 0..2 {
+                write_json(&mut client, &json!({"type":"install","agent":"claude"}))
+                    .await
+                    .unwrap();
                 let result: Value = read_json(&mut client).await.unwrap();
                 assert_eq!(
                     result,
-                    json!({"type":"setupResult","success":true,"agents":["claude"]})
+                    json!({"type":"installResult","success":true,"agents":["claude"]})
                 );
+                assert!(!home.join("cli-invoked").exists());
             }
         };
         tokio::select! {
@@ -848,18 +818,15 @@ LOGIN
     }
 
     #[tokio::test]
-    async fn cli_session_access_does_not_grant_agent_setup() {
+    async fn cli_session_access_does_not_grant_agent_install() {
         let temp = tempfile::tempdir().unwrap();
-        let tools = setup_tools(temp.path());
+        let tools = install_tools(temp.path());
         let directories = crate::directories::DirectoryBrowser::new(temp.path().to_owned());
         let agents = Agents::default();
         let (mut client, server) = tokio::io::duplex(65536);
-        write_json(
-            &mut client,
-            &json!({"type":"setup","action":"install","agent":"codex"}),
-        )
-        .await
-        .unwrap();
+        write_json(&mut client, &json!({"type":"install","agent":"codex"}))
+            .await
+            .unwrap();
         let err = serve_tools(server, tools, &directories, &agents, Client::Cli)
             .await
             .unwrap_err();

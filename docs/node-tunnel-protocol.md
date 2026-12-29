@@ -1294,14 +1294,13 @@ Core lifecycle events refresh the catalog. A status change sends only
 stays on the host. Opening a menu uses the subscribed catalog. Clients never
 need to poll. Send `list` to check again after a manual installation.
 
-A final `agents` frame with `canSetup: true` allows a verified Web viewer
-to send `setup` with `action` (`install` or `login`) and `agent` (`codex`,
-`claude` or `antigravity`). Older hosts omit this flag. CLI session access
-does not grant setup. The host runs one fixed command at a time with no PTY
-or stdin. Login can open the provider's browser flow on the host. A
-`setupResult` contains `success` and the refreshed `agents` list. Command
-text, output and credentials never cross the stream. Disconnecting drops
-the running setup process group.
+A final `agents` frame with `canInstall: true` allows a verified Web viewer
+to send `install` with an `agent` (`codex`, `claude` or `antigravity`).
+Older hosts omit this flag. CLI session access does not grant installation.
+The host runs one fixed installer at a time without a PTY or stdin.
+`installResult` contains `success` and the refreshed `agents` list.
+Disconnecting drops the running installer process group. The CLI handles
+authentication inside the session after the user starts it.
 
 Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
