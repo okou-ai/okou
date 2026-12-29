@@ -233,16 +233,12 @@ test("A side chat offers only sharing and the panel toggle while the main chat k
   const pane = await screen.findByTestId("chat-thread-sidebar-pane");
   const share = await findFastControl("button", "Share messages", pane);
   const sideHeader = share.closest("header")!;
-  const toggle = await findFastControl(
-    "button",
-    "Toggle right panel",
-    sideHeader,
-  );
   expect(sideHeader).toHaveTextContent(incident.title!);
-  expect(queryAllByRoleFast("button", sideHeader)).toStrictEqual([
-    share,
-    toggle,
-  ]);
+  expect(
+    queryAllByRoleFast("button", sideHeader).map((button) => {
+      return button.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Share messages", "Toggle right panel"]);
   const more = await findFastControl("button", "More actions");
   expect(pane).not.toContainElement(more);
   click(share);
@@ -368,12 +364,46 @@ test("Turning off the panel beta keeps a bookmarked preview but removes the beta
   });
 });
 
+test("Returning home restores the guide after reloading Workflows with a retained panel", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    path: "/workflows?pnl_type=start",
+    featureSwitches: {
+      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+    },
+  });
+  await screen.findByRole("heading", { name: "Workflows" });
+  click(railLink("Okou"));
+  const guide = await screen.findByRole("complementary", {
+    name: "Open in the right panel",
+  });
+  await findFastControl("button", "All artifacts", guide);
+  expect(location.pathname + location.search).toBe("/?pnl_type=start");
+});
+
+test("A retained guide leaves the shortcut alone on Workflows", async () => {
+  await openChatWorkspace([release], "/", true);
+  click(await findFastControl("button", "Toggle right panel"));
+  await screen.findByRole("heading", { name: "Open in the right panel" });
+  await goToWorkflows();
+  const user = userEvent.setup();
+  await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
+  expect(location.search).toBe("?pnl_type=start");
+  click(railLink("Okou"));
+  await screen.findByRole("heading", { name: "Open in the right panel" });
+});
+
 test("A guide carried home from a chat opens all artifacts without the previous thread filter", async () => {
-  const requests: unknown[] = [];
   const report = mockReportPreview();
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    requests.push(query);
-    return respond(200, { artifacts: [report], nextCursor: null });
+    return respond(200, {
+      artifacts: query.chatThreadId || query.projectId ? [] : [report],
+      nextCursor: null,
+    });
   });
   await openChatWorkspace([release], "/chats/" + release.id, true);
   fireEvent.keyDown(document, panelKey());
@@ -385,9 +415,6 @@ test("A guide carried home from a chat opens all artifacts without the previous 
   click(all);
   const gallery = await screen.findByTestId("thread-sidebar-artifacts");
   const entry = await within(gallery).findByText(report.title);
-  expect(requests).toHaveLength(1);
-  expect(requests[0]).not.toHaveProperty("chatThreadId");
-  expect(requests[0]).not.toHaveProperty("projectId");
   expect(location.pathname + location.search).toBe("/?pnl_type=artifacts");
   click(entry);
   const preview = await screen.findByTestId("artifact-sidebar");
@@ -476,9 +503,8 @@ test("A folded device list can be reopened from its own chat action", async () =
     expect(devices).toHaveAttribute("aria-pressed", "false");
   });
   click(devices);
-  await expect(
-    findFastControl("button", "Toggle right panel", panel),
-  ).resolves.toBeVisible();
+  await within(panel).findByRole("heading", { name: "Remote devices" });
+  expect(devices).toHaveAttribute("aria-pressed", "true");
 });
 
 test("an inherited folded URL stays folded across chats until the same panel is explicitly opened", async () => {

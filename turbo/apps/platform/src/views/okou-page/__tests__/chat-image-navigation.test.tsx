@@ -1079,7 +1079,11 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
     name: "quay.png preview",
   });
   click(await findNamedButton("Close artifact", dialog));
-  await expect(findNamedButton("Toggle right panel")).resolves.toBeVisible();
+  await expect(findNamedButton("Toggle right panel")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(dialog).not.toBeInTheDocument();
 });
 
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
