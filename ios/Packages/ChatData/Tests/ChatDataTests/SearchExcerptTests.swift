@@ -1,0 +1,100 @@
+import ChatData
+import ChatDataTestSupport
+import Foundation
+import XCTest
+
+@MainActor
+final class SearchExcerptTests: XCTestCase {
+  private func search(_ keyword: String, in source: String) async throws -> ChatSearchResult {
+    let content = try JSONEncoder().encodeString(source)
+    let matches = source.ranges(of: keyword).map { range in
+      let span = NSRange(range, in: source)
+      return ["start": span.location, "end": NSMaxRange(span)]
+    }
+    let ranges = try JSONEncoder().encodeString(matches)
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/chat/search", query: ["keyword": keyword])
+      return ChatHTTPResponse(
+        body: """
+          {"results":[{"chatThreadId":"\(fixtureThread)",
+            "matchedMessage":{"chatThreadId":"\(fixtureThread)","role":"assistant",
+              "content":\(content),"createdAt":"\(fixtureDate)","seqId":52,"runId":"\(fixtureRun)"},
+            "matchedRanges":\(ranges)}]}
+          """)
+    }
+    let results = try await ChatSync(client: api.client).searchMessages(keyword: keyword)
+    return try XCTUnwrap(results.first)
+  }
+
+  private func highlights(_ result: ChatSearchResult) -> [String] {
+    let snippet = result.snippet
+    return snippet.runs.compactMap { run in
+      guard run.inlinePresentationIntent == .stronglyEmphasized else { return nil }
+      return String(snippet.characters[run.range])
+    }
+  }
+
+  func testHiddenPreviewHitKeepsNavigationAndReadableContext() async throws {
+    let source = "```html-preview\n<p hidden>Draft</p><p>Roadmap</p>\n```"
+    let hidden = try await search("Draft", in: source)
+    XCTAssertEqual(String(hidden.snippet.characters), "… Roadmap …")
+    XCTAssertEqual(highlights(hidden), [])
+    XCTAssertEqual(hidden.matchedMessage.content, source)
+    XCTAssertEqual(
+      hidden.matchedRanges.first?.start, (source as NSString).range(of: "Draft").location)
+    XCTAssertEqual(hidden.id, "\(fixtureThread):52")
+
+    let visible = try await search("Roadmap", in: source)
+    XCTAssertEqual(String(visible.snippet.characters), "… Roadmap …")
+    XCTAssertEqual(highlights(visible), ["Roadmap"])
+  }
+
+  func testOnlyVisibleOccurrencesSurviveMarkupEntitiesAndWhitespace() async throws {
+    let source = """
+      ~~~html-preview
+      <style>.draft { display: none }</style><p class="draft">Sales</p>
+      <script>report("Sales")</script><!-- Sales -->
+      <p title="Sales > 0">📈 Q1 &amp;    <b>Sales</b></p>
+      <div style="visibility:hidden"><span>Sales</span></div>
+      ~~~
+      """
+    let result = try await search("Sales", in: source)
+    XCTAssertEqual(String(result.snippet.characters), "… 📈 Q1 & Sales …")
+    XCTAssertEqual(highlights(result), ["Sales"])
+  }
+
+  func testVisibleProseTakesPriorityOverEarlierHiddenMatches() async throws {
+    let prefix = "```mermaid\ngraph TD\nA-->B\n```"
+    let diagram = try await search("graph", in: prefix)
+    XCTAssertEqual(String(diagram.snippet.characters), "… Mermaid …")
+    XCTAssertEqual(highlights(diagram), [])
+
+    let source = prefix + "\n\n" + String(repeating: "Context ", count: 24) + "Read the graph."
+    let later = try await search("graph", in: source)
+    XCTAssertTrue(String(later.snippet.characters).contains("Read the graph."))
+    XCTAssertEqual(highlights(later), ["graph"])
+  }
+
+  func testImageOnlyPreviewKeepsContextWithoutHighlightingImageData() async throws {
+    let image = "~~~html-preview\n<img src='data:image/png;base64,dGVzdA=='>\n~~~"
+    let standalone = try await search("png", in: image)
+    XCTAssertEqual(String(standalone.snippet.characters), "… HTML …")
+    XCTAssertEqual(highlights(standalone), [])
+
+    let withProse = try await search("png", in: "Chart attached\n\n" + image)
+    XCTAssertTrue(String(withProse.snippet.characters).contains("Chart attached"))
+    XCTAssertEqual(highlights(withProse), [])
+  }
+
+  func testLiteralExamplesAndUnfinishedPreviewsKeepSearchableCode() async throws {
+    for source in [
+      "```html\n<p hidden>Draft</p>\n```",
+      "```html-preview\n<p hidden>Draft</p>",
+      "````markdown\n```html-preview\n<p hidden>Draft</p>\n```\n````"
+    ] {
+      let result = try await search("Draft", in: source)
+      XCTAssertTrue(String(result.snippet.characters).contains("<p hidden>Draft</p>"))
+      XCTAssertEqual(highlights(result), ["Draft"])
+    }
+  }
+}

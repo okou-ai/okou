@@ -1,3 +1,4 @@
+import ChatDomain
 import Foundation
 
 enum MessageVisualBody {
@@ -14,13 +15,13 @@ enum MessageVisualBody {
     var cursor = content.startIndex
     var previousID: Int?
     for run in content.runs {
-      guard let component = run.presentationIntent?.components.first,
+      guard let components = run.presentationIntent?.components, let component = components.first,
         case .codeBlock(let language) = component.kind,
         language == "mermaid" || (language == "html-preview" && action != nil),
         component.identity != previousID,
         let position = run.markdownSourcePosition, let sourceRange = Range(position, in: source)
       else { continue }
-      let closed = isClosedFence(source[sourceRange])
+      let closed = ChatCodeFence.body(in: source[sourceRange], nested: components.count > 1) != nil
       guard closed || (language == "html-preview" && action?.isStreaming == true) else { continue }
       previousID = component.identity
       // Source positions and presentation intents come from the Markdown parser, so quoted
@@ -44,18 +45,5 @@ enum MessageVisualBody {
     }
     if cursor < content.endIndex { blocks.append(.markdown(AttributedString(content[cursor...]))) }
     return blocks
-  }
-
-  private static func isClosedFence(_ source: Substring) -> Bool {
-    let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
-    guard lines.count > 1, let first = lines.first, let last = lines.last,
-      let marker = first.first, marker == "`" || marker == "~"
-    else { return false }
-    let fenceLength = first.prefix(while: { $0 == marker }).count
-    // A nested block's source range includes the quote prefix on its closing line.
-    let closing = last.trimmingCharacters(in: .whitespacesAndNewlines)
-      .drop(while: { $0 == ">" || $0.isWhitespace })
-    return fenceLength >= 3 && closing.count >= fenceLength
-      && closing.allSatisfy { $0 == marker || $0 == "\r" }
   }
 }

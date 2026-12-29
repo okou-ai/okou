@@ -43,7 +43,7 @@ extension ChatSearchExcerpt {
     let content = text as NSString
     let first = ranges.first
     let context = max(0, 140 - ((first?.end ?? 0) - (first?.start ?? 0)))
-    var start = max(0, (first?.start ?? cardStart ?? 0) - context / 2)
+    var start = max(0, (first?.start ?? blockStart ?? 0) - context / 2)
     var end = min(content.length, start + 140)
     start = max(0, end - 140)
     if start > 0, start < content.length, (0xDC00...0xDFFF).contains(content.character(at: start)) {

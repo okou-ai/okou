@@ -1,51 +1,72 @@
 import ChatDomain
 import Foundation
 
-/// The search API indexes the original message, including card metadata. Only copy highlights
-/// from source spans that survive in the excerpt, never from a matching ID or button.
+/// The search API indexes the original message. Only copy highlights from source spans
+/// that survive in the excerpt, even when hidden and visible text happen to match.
 struct ChatSearchExcerpt {
   typealias Hit = ChatSearchResult.MatchRange
 
   private(set) var text = ""
   private(set) var ranges: [Hit] = []
-  private(set) var cardStart: Int?
+  private(set) var blockStart: Int?
 
   init(message: ChatSearchResult.Message, hits: [Hit]) {
     let source = message.content
-    let cards = message.role == "assistant" ? SearchCard.read(source) : []
-    guard !cards.isEmpty else {
+    let blocks = message.role == "assistant" ? SearchBlock.read(source) : []
+    guard !blocks.isEmpty else {
       text = source
       ranges = hits
       return
     }
 
     var cursor = source.startIndex
-    for card in cards {
-      append(source[cursor..<card.block.lowerBound], hits: hits)
-      let span = NSRange(card.block, in: source)
-      if cardStart == nil, hits.contains(where: { NSLocationInRange($0.start, span) }) {
-        cardStart = text.utf16.count
+    for block in blocks {
+      append(source[cursor..<block.range.lowerBound], hits: hits)
+      let span = NSRange(block.range, in: source)
+      if blockStart == nil, hits.contains(where: { NSLocationInRange($0.start, span) }) {
+        blockStart = text.utf16.count
       }
-      for (index, field) in card.fields.enumerated() {
-        if index > 0 { text.append(" ") }
-        if let literal = field.literal {
-          // Each JSON escape represents one UTF-16 unit, including each half of a surrogate
-          // pair. Only unescaped spans have a literal correspondence to indexed terms.
-          var offset = text.utf16.count - literal.leadingWhitespace
-          for token in literal.source.matches(of: #/\\u[0-9a-fA-F]{4}|\\.|([^\\]+)/#) {
-            if let part = token.1 {
-              copyHits(hits, in: part, to: offset)
-              offset += part.utf16.count
-            } else {
-              offset += 1
-            }
-          }
+      switch block.content {
+      case .card(let fields):
+        append(fields, hits: hits)
+      case .diagram:
+        text.append("Mermaid")
+      case .preview(let html, let nested):
+        let preview = SearchPreviewText(html, nested: nested)
+        let start = text.utf16.count
+        // Both the API hits and the preview's literal spans are in source order.
+        var next = 0
+        for literal in preview.literals {
+          if next == hits.count { break }
+          next = copyHits(hits, in: literal.source, to: start + literal.offset, from: next)
         }
-        text.append(field.value)
+        text.append(preview.text)
       }
-      cursor = card.block.upperBound
+      cursor = block.range.upperBound
     }
     append(source[cursor...], hits: hits)
+    // An image-only preview can be the entire reply, with no prose to show.
+    if text.allSatisfy(\.isWhitespace) { text = "HTML" }
+  }
+
+  private mutating func append(_ fields: [SearchBlock.Field], hits: [Hit]) {
+    for (index, field) in fields.enumerated() {
+      if index > 0 { text.append(" ") }
+      if let literal = field.literal {
+        // Each JSON escape represents one UTF-16 unit, including each half of a surrogate
+        // pair. Only unescaped spans have a literal correspondence to indexed terms.
+        var offset = text.utf16.count - literal.leadingWhitespace
+        for token in literal.source.matches(of: #/\\u[0-9a-fA-F]{4}|\\.|([^\\]+)/#) {
+          if let part = token.1 {
+            copyHits(hits, in: part, to: offset)
+            offset += part.utf16.count
+          } else {
+            offset += 1
+          }
+        }
+      }
+      text.append(field.value)
+    }
   }
 
   private mutating func append(_ part: Substring, hits: [Hit]) {
@@ -54,16 +75,25 @@ struct ChatSearchExcerpt {
     text.append(contentsOf: part)
   }
 
-  private mutating func copyHits(_ hits: [Hit], in part: Substring, to offset: Int) {
+  @discardableResult
+  private mutating func copyHits(
+    _ hits: [Hit], in part: Substring, to offset: Int, from index: Int = 0
+  ) -> Int {
     let span = NSRange(part.startIndex..<part.endIndex, in: part.base)
     let shift = offset - span.location
-    for hit in hits where hit.start >= span.location && hit.end <= NSMaxRange(span) {
-      ranges.append(Hit(start: hit.start + shift, end: hit.end + shift))
+    var next = index
+    while next < hits.count, hits[next].start < NSMaxRange(span) {
+      let hit = hits[next]
+      if hit.start >= span.location && hit.end <= NSMaxRange(span) {
+        ranges.append(Hit(start: hit.start + shift, end: hit.end + shift))
+      }
+      next += 1
     }
+    return next
   }
 }
 
-private struct SearchCard {
+private struct SearchBlock {
   struct Field {
     let key: String
     let value: String
@@ -75,8 +105,14 @@ private struct SearchCard {
     }
   }
 
-  private(set) var block: Range<String.Index>
-  let fields: [Field]
+  enum Content {
+    case card([Field])
+    case diagram
+    case preview(Substring, nested: Bool)
+  }
+
+  let range: Range<String.Index>
+  let content: Content
 
   static func read(_ source: String) -> [Self] {
     // Saved recaps are standalone messages. An example in prose is still code.
@@ -84,47 +120,48 @@ private struct SearchCard {
       let closing = source.range(of: "\n```", options: .backwards),
       source[closing.upperBound...].unicodeScalars.allSatisfy(
         CharacterSet.ecmaScriptWhitespace.contains),
-      var card = SearchCard(block: source[..<closing.upperBound], fields: workflow)
+      let json = ChatCodeFence.body(in: source[..<closing.upperBound]),
+      let fields = cardFields(in: json, read: workflow)
     {
       // A saved recap owns the entire message, including any whitespace after its fence.
-      card.block = source.startIndex..<source.endIndex
-      return [card]
+      return [Self(range: source.startIndex..<source.endIndex, content: .card(fields))]
     }
-    guard source.contains("okou-options"),
+    guard
+      source.contains("okou-options") || source.contains("html-preview")
+        || source.contains("mermaid"),
       let markdown = try? AttributedString(
         markdown: source, options: .init(appliesSourcePositionAttributes: true))
     else { return [] }
 
-    // Let the same Markdown parser as the conversation distinguish top-level fences from
-    // quotes, nested code samples and lists. Read the JSON from the unnormalized source.
-    var cards: [Self] = []
+    // The conversation accepts nested visuals, but only top-level Options.
+    var blocks: [Self] = []
     for run in markdown.runs {
-      guard let components = run.presentationIntent?.components, components.count == 1,
-        case .codeBlock(let language) = components[0].kind, language == "okou-options",
+      guard let components = run.presentationIntent?.components, let component = components.first,
+        case .codeBlock(let language) = component.kind,
         let position = run.markdownSourcePosition, let range = Range(position, in: source),
-        range.lowerBound >= (cards.last?.block.upperBound ?? source.startIndex),
-        let card = SearchCard(block: source[range], fields: options)
+        range.lowerBound >= (blocks.last?.range.upperBound ?? source.startIndex),
+        let body = ChatCodeFence.body(in: source[range], nested: components.count > 1)
       else { continue }
-      cards.append(card)
+      let content: Content
+      switch language {
+      case "okou-options" where components.count == 1:
+        guard let fields = cardFields(in: body, read: options) else { continue }
+        content = .card(fields)
+      case "mermaid": content = .diagram
+      case "html-preview": content = .preview(body, nested: components.count > 1)
+      default: continue
+      }
+      blocks.append(Self(range: range, content: content))
     }
-    return cards
+    return blocks
   }
 
   typealias Object = [String: MessageJSON]
 
-  private init?(block: Substring, fields: (Object) -> [Field]?) {
-    guard let first = block.firstIndex(where: \.isNewline),
-      let last = block.lastIndex(where: \.isNewline), first < last,
-      let marker = block.first, marker == "`" || marker == "~"
-    else { return nil }
-    let fence = block.prefix(while: { $0 == marker })
-    let close = block[block.index(after: last)...].trimmingCharacters(in: .whitespaces)
-    guard fence.count >= 3, close.count >= fence.count, close.allSatisfy({ $0 == marker })
-    else { return nil }
-    let json = block[block.index(after: first)..<last]
+  private static func cardFields(in json: Substring, read: (Object) -> [Field]?) -> [Field]? {
     guard json.utf16.count <= 65_536,
       let object = try? JSONDecoder().decode(Object.self, from: Data(json.utf8)),
-      var visible = fields(object)
+      var visible = read(object)
     else { return nil }
 
     // Keep the source spelling for escapes and CRLF. Key and text together must resolve
@@ -143,12 +180,11 @@ private struct SearchCard {
       let leading = value[..<range.lowerBound].utf16.count
       visible[index].literal = assigned.insert(index).inserted ? (raw, leading) : nil
     }
-    self.block = block.startIndex..<block.endIndex
-    self.fields = visible
+    return visible
   }
 }
 
-extension SearchCard {
+extension SearchBlock {
   fileprivate static func options(_ card: Object) -> [Field]? {
     guard card.keys.allSatisfy(["title", "note", "options", "actions"].contains),
       let title = card["title"]?.label(limit: 128),
