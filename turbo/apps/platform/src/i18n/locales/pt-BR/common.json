@@ -3355,6 +3355,10 @@
           "prompt": "Crie uma galeria interativa para minha linha de maquiagem com salas temáticas, a história de cada tom e detalhes dos produtos.",
           "title": "Coleção de maquiagem"
         },
+        "beauty-pleat": {
+          "prompt": "Crie um site para meu salão com um guia de cortes para cachos, dicas de cuidados e agendamento.",
+          "title": "Salão para cabelos cacheados"
+        },
         "beauty-riot": {
           "prompt": "Crie um site para uma marca de moda independente onde os visitantes explorem as coleções da estação, conheçam a história da marca e comprem peças de edição limitada.",
           "title": "Marca de moda independente"
@@ -3379,6 +3383,10 @@
           "prompt": "Apresente minhas novas bebidas com latas em 3D que o visitante pode girar, um guia de sabores e os principais ingredientes.",
           "title": "Bebidas gaseificadas"
         },
+        "consumer-penumbra": {
+          "prompt": "Apresente minha arandela de cerâmica com uma cúpula giratória, uma vista interna e três opções de acabamento.",
+          "title": "Arandela de cerâmica"
+        },
         "creative-driftwall": {
           "prompt": "Crie o site da minha agência com um mural de fotos em movimento, perfis dos fotógrafos e uma seleção de trabalhos sob encomenda.",
           "title": "Agência de fotografia"
@@ -3390,6 +3398,10 @@
         "creative-tearline": {
           "prompt": "Apresente meu estúdio de design com um mural de projetos que permite ampliar as imagens, nosso processo criativo e pacotes de serviços.",
           "title": "Estúdio de design de marcas"
+        },
+        "creator-overprint": {
+          "prompt": "Crie uma página para meu curso de linogravura em duas cores com um exercício de registro, aulas de demonstração e inscrição.",
+          "title": "Curso de linogravura"
         },
         "creator-posterfield": {
           "prompt": "Crie um site para meu podcast de entrevistas com cartazes de episódios que possam ser arrastados, perfis dos convidados e um player de áudio.",
@@ -3443,6 +3455,10 @@
           "prompt": "Crie uma página de produto com os principais recursos, preços e respostas às perguntas frequentes.",
           "title": "Visão geral e FAQ"
         },
+        "health-cadence": {
+          "prompt": "Ajude os corredores a comparar sessões de recuperação, escolher uma unidade e reservar um horário.",
+          "title": "Recuperação pós-corrida"
+        },
         "health-monochrome": {
           "prompt": "Crie um site para uma clínica odontológica boutique que conte sua abordagem, apresente tratamentos e profissionais e receba pedidos de consulta.",
           "title": "Clínica odontológica"
@@ -3458,6 +3474,10 @@
         "hotel-daylight": {
           "prompt": "Crie um site para seis apartamentos de design administrados pelo anfitrião em Gante, onde os hóspedes conheçam os quartos e o anfitrião e solicitem uma reserva direta.",
           "title": "Apartamentos de design"
+        },
+        "hotel-nocturne": {
+          "prompt": "Guie os visitantes do chão da floresta à copa das árvores com sons de animais, um roteiro e datas disponíveis para reserva.",
+          "title": "Trilha noturna na floresta"
         },
         "professional-casefile": {
           "prompt": "Apresente nosso escritório de direito tributário com áreas de atuação, perfis dos advogados e artigos em destaque.",
@@ -3475,6 +3495,14 @@
           "prompt": "Crie um site para um empreendimento residencial à beira-mar onde os compradores explorem o prédio andar por andar, comparem as unidades disponíveis e agendem uma visita.",
           "title": "Residencial à beira-mar"
         },
+        "realestate-loomlight": {
+          "prompt": "Apresente os apartamentos da nossa antiga tecelagem com os materiais originais, as plantas e a opção de agendar uma visita privativa.",
+          "title": "Apartamentos à beira do rio"
+        },
+        "realestate-sunprint": {
+          "prompt": "Permita que artistas comparem luz natural, pé-direito e diária dos ateliês e agendem uma visita.",
+          "title": "Aluguel de ateliês"
+        },
         "restaurant-roundel": {
           "prompt": "Crie um site para um restaurante familiar de bairro onde os clientes vejam os pratos do dia, reservem uma mesa e peçam para viagem.",
           "title": "Reservas de restaurante"
@@ -3483,9 +3511,21 @@
           "prompt": "Crie um site para minha loja de bagels com uma animação 3D da montagem do sanduíche, os sabores da casa, horários e orientações para a retirada.",
           "title": "Loja de bagels"
         },
+        "restaurant-tideglass": {
+          "prompt": "Crie um site para nosso restaurante na ilha com histórias da pesca, pratos da estação e reserva de mesas.",
+          "title": "Restaurante na ilha"
+        },
+        "saas-beamline": {
+          "prompt": "Demonstre meu software em um ensaio interativo em que os visitantes possam mover o artista e ajustar o refletor.",
+          "title": "Software de iluminação cênica"
+        },
         "saas-glassline": {
           "prompt": "Crie um site para um assistente de reuniões com IA para equipes pequenas que mostre como ele grava, transcreve e resume reuniões e convide a começar um teste ou agendar uma demo.",
           "title": "Notas de reunião com IA"
+        },
+        "saas-sounding": {
+          "prompt": "Mostre o mergulho do nosso perfilador acústico e explique como a equipe transforma ecos em mapas do fundo do mar.",
+          "title": "Mapeamento do fundo do mar"
         },
         "serif-stack": {
           "prompt": "Crie uma página de produto que apresente projetos selecionados como estudos de caso e inclua um link para os preços.",

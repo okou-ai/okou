@@ -3315,6 +3315,10 @@
           "prompt": "Gestalte eine interaktive Galerie für meine Make-up-Linie mit Themenräumen, Geschichten zu den Farbtönen und Produktdetails.",
           "title": "Make-up-Kollektion"
         },
+        "beauty-pleat": {
+          "prompt": "Erstelle eine Website für meinen Lockensalon mit Schnittberatung, Pflegetipps und Terminbuchung.",
+          "title": "Lockensalon"
+        },
         "beauty-riot": {
           "prompt": "Erstelle eine Website für ein unabhängiges Modelabel, auf der Besucher die Saisonkollektionen entdecken, die Markengeschichte kennenlernen und limitierte Stücke kaufen können.",
           "title": "Unabhängiges Modelabel"
@@ -3339,6 +3343,10 @@
           "prompt": "Präsentiere meine neuen Limonaden mit drehbaren 3D-Dosen, einer Übersicht der Sorten und den wichtigsten Zutaten.",
           "title": "Neue Erfrischungsgetränke"
         },
+        "consumer-penumbra": {
+          "prompt": "Zeige meine Wandleuchte aus Keramik mit drehbarem Schirm, einem Blick ins Innere und drei Oberflächen zur Auswahl.",
+          "title": "Keramik-Wandleuchte"
+        },
         "creative-driftwall": {
           "prompt": "Erstelle eine Website für meine Fotoagentur mit einer bewegten Bilderwand, Fotografenporträts und ausgewählten Auftragsarbeiten.",
           "title": "Fotoagentur"
@@ -3350,6 +3358,10 @@
         "creative-tearline": {
           "prompt": "Stelle mein Designstudio mit einer zoombaren Projektwand, unserem Gestaltungsprozess und unseren Leistungspaketen vor.",
           "title": "Studio für Markendesign"
+        },
+        "creator-overprint": {
+          "prompt": "Gestalte eine Seite für meinen zweifarbigen Linolschnittkurs mit einer Übung zum Ausrichten der Druckplatten, Probelektionen und Anmeldung.",
+          "title": "Linolschnittkurs"
         },
         "creator-posterfield": {
           "prompt": "Erstelle eine Website für meinen Interview-Podcast mit verschiebbaren Episodenpostern, Gästeprofilen und einem Audioplayer.",
@@ -3403,6 +3415,10 @@
           "prompt": "Erstelle eine Produktseite mit Funktionsübersicht, Preisen und Antworten auf häufige Fragen.",
           "title": "Überblick und FAQ"
         },
+        "health-cadence": {
+          "prompt": "Hilf Läufern, Angebote zur Regeneration zu vergleichen, ein Studio zu wählen und einen Termin zu buchen.",
+          "title": "Regeneration nach dem Lauf"
+        },
         "health-monochrome": {
           "prompt": "Erstelle eine Website für eine kleine Zahnarztpraxis, die ihre Philosophie erzählt, Behandlungen und Behandler vorstellt und Terminanfragen entgegennimmt.",
           "title": "Zahnarztpraxis"
@@ -3418,6 +3434,10 @@
         "hotel-daylight": {
           "prompt": "Erstelle eine Website für sechs gastgebergeführte Design-Apartments in Gent, auf der Gäste die Zimmer entdecken, den Gastgeber kennenlernen und direkt eine Buchung anfragen können.",
           "title": "Design-Apartments buchen"
+        },
+        "hotel-nocturne": {
+          "prompt": "Führe Gäste mit Tierstimmen und einer Wegbeschreibung vom Waldboden bis in die Baumkronen und zeige buchbare Termine.",
+          "title": "Nachtwanderung im Regenwald"
         },
         "professional-casefile": {
           "prompt": "Stelle unsere Steuerrechtskanzlei mit Tätigkeitsfeldern, Anwaltsprofilen und ausgewählten Fachartikeln vor.",
@@ -3435,6 +3455,14 @@
           "prompt": "Erstelle eine Website für ein Wohnprojekt am Wasser, auf der Käufer das Gebäude Etage für Etage erkunden, freie Wohnungen vergleichen und eine Besichtigung anfragen können.",
           "title": "Wohnprojekt am Wasser"
         },
+        "realestate-loomlight": {
+          "prompt": "Stelle die Wohnungen in unserer umgebauten Weberei mit historischen Materialien, Grundrissen und privaten Besichtigungsterminen vor.",
+          "title": "Wohnungen am Fluss"
+        },
+        "realestate-sunprint": {
+          "prompt": "Lass Kunstschaffende Ateliers nach Tageslicht, Deckenhöhe und Tagesmiete vergleichen und eine Besichtigung vereinbaren.",
+          "title": "Ateliervermietung"
+        },
         "restaurant-roundel": {
           "prompt": "Erstelle eine Website für ein familiengeführtes Restaurant im Viertel, auf der Gäste die Tagesgerichte ansehen, einen Tisch reservieren und Essen zum Mitnehmen bestellen können.",
           "title": "Tischreservierung"
@@ -3443,9 +3471,21 @@
           "prompt": "Gestalte eine Website für meine Bagel-Bar mit einer 3D-Animation der Zubereitung, unseren Spezialitäten, Öffnungszeiten und Hinweisen zur Abholung.",
           "title": "Bagel-Bar"
         },
+        "restaurant-tideglass": {
+          "prompt": "Erstelle eine Website für unser Inselrestaurant mit Geschichten vom Fischfang, saisonalen Gerichten und Tischreservierung.",
+          "title": "Inselrestaurant"
+        },
+        "saas-beamline": {
+          "prompt": "Zeige meine Lichtsoftware in einer interaktiven Bühnenprobe, bei der Gäste die Bühnenfigur bewegen und den Lichtkegel einstellen können.",
+          "title": "Software für Bühnenlicht"
+        },
         "saas-glassline": {
           "prompt": "Erstelle eine Website für einen KI-Meeting-Assistenten für kleine Teams, die zeigt, wie er Meetings aufzeichnet, transkribiert und zusammenfasst, und zu einer Testphase oder Demo einlädt.",
           "title": "KI-Meeting-Notizen"
+        },
+        "saas-sounding": {
+          "prompt": "Zeige, wie unser akustisches Messgerät abtaucht und wie Vermessungsteams aus Echos Karten des Meeresbodens erstellen.",
+          "title": "Kartierung des Meeresbodens"
         },
         "serif-stack": {
           "prompt": "Erstelle eine Produktseite mit ausgewählten Projekten als Fallstudien und einem Link zur Preisübersicht.",

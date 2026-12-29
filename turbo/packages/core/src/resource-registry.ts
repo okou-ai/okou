@@ -4152,6 +4152,26 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
     "071c9b9142b93e3d701d77d22431fa02d269df6a51f5ddf1780fc404998e3293",
   "saas-glassline":
     "e67b58084e421d369654303391bc2e6a59a51a67223fd6516f84ff8737391cec",
+  "beauty-pleat":
+    "9fd07e3274b314aa57abbef94913270f3fe4318a661e832ffb1c3aaf287419be",
+  "consumer-penumbra":
+    "ee2a631a75e7290a87bf19f2d65962a22492fd61c626980408eb04684f1fd7ee",
+  "creator-overprint":
+    "a732df72bdcea9f2a772278fee730df54499d4de684f114b33d5443b6936e208",
+  "health-cadence":
+    "a43170a857d27ac4371c973ff3cd58b1af736c0ebcd1bdde0aaa4b112b3ca81b",
+  "hotel-nocturne":
+    "09c372684a9086553d49e59771e642f31e6584979584c63e7baabe50f07d6c9d",
+  "realestate-loomlight":
+    "25d0435971f6c1e776b98d0e9b0ec4a9fd69a2b600809f2e81947869216ebf6b",
+  "realestate-sunprint":
+    "f024873182ea795f27908fb411c38137ce6f3d38496ce26afff20f207c184b44",
+  "restaurant-tideglass":
+    "b5f4a037cefdcf9ac35893014adccd77747ecd1daebeb8e9e8582b7fcbc33c1e",
+  "saas-beamline":
+    "da7ca45e8694e7b965519a7ad94315e5ab6c0fd52abbff18545546a9c915d6ac",
+  "saas-sounding":
+    "cc588679f93881bf8e7e525dda43ee0116b9cea19f94bf29dc779cc3f4ac4d97",
   "beauty-mistgallery":
     "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
   "consumer-limelight":

@@ -3295,6 +3295,10 @@
           "prompt": "Buat galeri interaktif untuk koleksi kosmetik saya dengan ruang bertema, cerita di balik setiap warna, dan detail produk.",
           "title": "Koleksi riasan"
         },
+        "beauty-pleat": {
+          "prompt": "Buat situs salon rambut ikal saya dengan panduan memilih potongan, tips perawatan, dan pemesanan jadwal.",
+          "title": "Salon rambut ikal"
+        },
         "beauty-riot": {
           "prompt": "Buat situs untuk label fesyen independen, tempat pengunjung menjelajahi koleksi musiman, mengenal cerita merek, dan membeli koleksi edisi terbatas.",
           "title": "Label fesyen independen"
@@ -3319,6 +3323,10 @@
           "prompt": "Perkenalkan minuman bersoda baru saya dengan deretan kaleng 3D yang bisa diputar, panduan rasa, dan bahan utama.",
           "title": "Minuman bersoda"
         },
+        "consumer-penumbra": {
+          "prompt": "Tampilkan lampu dinding keramik saya dengan kap yang bisa diputar, tampilan bagian dalam, dan tiga pilihan lapisan akhir.",
+          "title": "Lampu dinding keramik"
+        },
         "creative-driftwall": {
           "prompt": "Buat situs agensi fotografi saya dengan galeri foto yang bergerak, profil fotografer, dan pilihan proyek klien.",
           "title": "Agensi fotografi"
@@ -3330,6 +3338,10 @@
         "creative-tearline": {
           "prompt": "Tampilkan studio desain saya dengan galeri proyek yang bisa diperbesar, proses kreatif kami, dan paket layanan.",
           "title": "Studio desain merek"
+        },
+        "creator-overprint": {
+          "prompt": "Buat halaman kursus cukil lino dua warna saya dengan latihan menyelaraskan cetakan, contoh pelajaran, dan formulir pendaftaran.",
+          "title": "Kursus cukil lino"
         },
         "creator-posterfield": {
           "prompt": "Buat situs untuk podcast wawancara saya dengan poster episode yang bisa digeser, profil tamu, dan pemutar audio.",
@@ -3383,6 +3395,10 @@
           "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
           "title": "Ringkasan produk & FAQ"
         },
+        "health-cadence": {
+          "prompt": "Bantu pelari membandingkan sesi pemulihan, memilih studio, dan memesan jadwal setelah berlari.",
+          "title": "Studio pemulihan pelari"
+        },
         "health-monochrome": {
           "prompt": "Buat situs untuk klinik gigi butik yang menceritakan pendekatannya, memperkenalkan perawatan dan dokternya, serta menerima permintaan janji temu.",
           "title": "Klinik gigi butik"
@@ -3398,6 +3414,10 @@
         "hotel-daylight": {
           "prompt": "Buat situs untuk enam apartemen desain di Ghent yang dikelola langsung oleh tuan rumah, tempat tamu melihat kamar, mengenal tuan rumah, dan mengajukan pemesanan langsung.",
           "title": "Apartemen desain"
+        },
+        "hotel-nocturne": {
+          "prompt": "Ajak pengunjung menjelajah dari lantai hutan hingga kanopi pohon dengan suara satwa, panduan jalur, dan tanggal tur yang bisa dipesan.",
+          "title": "Tur malam di hutan hujan"
         },
         "professional-casefile": {
           "prompt": "Perkenalkan kantor hukum pajak kami dengan bidang layanan, profil pengacara, dan artikel pilihan.",
@@ -3415,6 +3435,14 @@
           "prompt": "Buat situs untuk proyek apartemen tepi air, tempat calon pembeli menjelajahi gedung lantai demi lantai, membandingkan unit yang tersedia, dan meminta jadwal kunjungan.",
           "title": "Apartemen tepi air"
         },
+        "realestate-loomlight": {
+          "prompt": "Perkenalkan apartemen bekas pabrik tenun kami dengan bahan bangunan asli, denah, dan pilihan jadwal kunjungan pribadi.",
+          "title": "Apartemen tepi sungai"
+        },
+        "realestate-sunprint": {
+          "prompt": "Bantu seniman membandingkan cahaya alami, tinggi plafon, dan tarif harian studio lalu menjadwalkan kunjungan.",
+          "title": "Sewa studio seni"
+        },
         "restaurant-roundel": {
           "prompt": "Buat situs untuk restoran keluarga di lingkungan sekitar, tempat tamu melihat menu spesial harian, memesan meja, dan memesan makanan untuk dibawa pulang.",
           "title": "Reservasi restoran"
@@ -3423,9 +3451,21 @@
           "prompt": "Buat situs kedai bagel saya dengan animasi 3D pembuatan bagel isi, menu andalan, jam buka, dan informasi pengambilan pesanan.",
           "title": "Kedai bagel"
         },
+        "restaurant-tideglass": {
+          "prompt": "Buat situs restoran kami di pulau dengan kisah hasil tangkapan, menu musiman, dan reservasi meja.",
+          "title": "Restoran di pulau"
+        },
+        "saas-beamline": {
+          "prompt": "Peragakan perangkat lunak tata cahaya panggung saya lewat simulasi latihan yang memungkinkan pengunjung memindahkan pemain dan mengatur lampu sorot.",
+          "title": "Perangkat lunak tata cahaya"
+        },
         "saas-glassline": {
           "prompt": "Buat situs untuk asisten rapat AI bagi tim kecil yang menunjukkan cara merekam, mentranskripsi, dan merangkum rapat, serta mengajak pengunjung mencoba gratis atau memesan demo.",
           "title": "Catatan rapat AI"
+        },
+        "saas-sounding": {
+          "prompt": "Tampilkan alat akustik kami saat menyelam dan jelaskan cara tim survei mengolah gema menjadi peta dasar laut.",
+          "title": "Pemetaan dasar laut"
         },
         "serif-stack": {
           "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",

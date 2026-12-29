@@ -3315,6 +3315,10 @@
           "prompt": "Create an interactive gallery for my makeup line with themed rooms, shade stories and product details.",
           "title": "Beauty collection"
         },
+        "beauty-pleat": {
+          "prompt": "Build a site for my curl salon with a cut finder, hair care tips and appointment booking.",
+          "title": "Curl salon"
+        },
         "beauty-riot": {
           "prompt": "Build a website for an independent fashion label where visitors can explore seasonal collections, discover the brand story and shop limited-edition pieces.",
           "title": "Independent fashion label"
@@ -3339,6 +3343,10 @@
           "prompt": "Launch my sparkling drinks with a rotating 3D lineup, a flavour guide and ingredient highlights.",
           "title": "Sparkling drinks"
         },
+        "consumer-penumbra": {
+          "prompt": "Show my ceramic wall light with a movable shade, a look inside the lamp and three finishes to choose from.",
+          "title": "Ceramic wall light"
+        },
         "creative-driftwall": {
           "prompt": "Build a website for my photography agency with a flowing image wall, artist profiles and selected commissions.",
           "title": "Photography agency"
@@ -3350,6 +3358,10 @@
         "creative-tearline": {
           "prompt": "Showcase my design studio with a zoomable project wall, our creative process and service packages.",
           "title": "Brand design studio"
+        },
+        "creator-overprint": {
+          "prompt": "Create a page for my two-colour linocut course with a print alignment exercise, sample lessons and a way to enrol.",
+          "title": "Linocut course"
         },
         "creator-posterfield": {
           "prompt": "Make a home for my interview podcast with draggable episode posters, guest profiles and a player.",
@@ -3403,6 +3415,10 @@
           "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
           "title": "Product intro and FAQ"
         },
+        "health-cadence": {
+          "prompt": "Help runners compare recovery sessions, pick a studio and book a time after their run.",
+          "title": "Runner recovery studio"
+        },
         "health-monochrome": {
           "prompt": "Build a website for a boutique dental practice that shares its approach, presents its treatments and practitioners, and takes appointment requests.",
           "title": "Boutique dental practice"
@@ -3418,6 +3434,10 @@
         "hotel-daylight": {
           "prompt": "Build a website for six host-run design apartments in Ghent where guests can explore the rooms, meet the host and request a direct booking.",
           "title": "Design apartment booking"
+        },
+        "hotel-nocturne": {
+          "prompt": "Take visitors from the forest floor to the canopy with wildlife sounds, a trail guide and dates they can book.",
+          "title": "Rainforest night walk"
         },
         "professional-casefile": {
           "prompt": "Introduce our tax law firm with practice areas, attorney profiles and featured insights.",
@@ -3435,6 +3455,14 @@
           "prompt": "Build a website for a waterfront apartment development where buyers can explore the building floor by floor, compare available homes and request a viewing.",
           "title": "Waterfront apartments"
         },
+        "realestate-loomlight": {
+          "prompt": "Introduce the apartments in our converted mill with original materials, floor plans and private viewings.",
+          "title": "Riverside apartments"
+        },
+        "realestate-sunprint": {
+          "prompt": "Let artists compare studios by daylight, ceiling height and day rate, then arrange a visit.",
+          "title": "Artist studio rentals"
+        },
         "restaurant-roundel": {
           "prompt": "Build a website for a neighborhood family restaurant where guests can browse daily specials, book a table and order takeout.",
           "title": "Family restaurant booking"
@@ -3443,9 +3471,21 @@
           "prompt": "Build a site for my bagel bar with a 3D sandwich assembly, signature flavours, opening hours and pickup details.",
           "title": "Bagel bar"
         },
+        "restaurant-tideglass": {
+          "prompt": "Build a site for our island restaurant with the story of our catch, seasonal dishes and table reservations.",
+          "title": "Island restaurant"
+        },
+        "saas-beamline": {
+          "prompt": "Show how my stage lighting tool works with an interactive rehearsal where visitors can move the performer and adjust the spotlight.",
+          "title": "Stage lighting software"
+        },
         "saas-glassline": {
           "prompt": "Build a website for an AI meeting assistant for small teams that shows how it records, transcribes and summarizes meetings, and invites visitors to start a trial or book a demo.",
           "title": "AI meeting notes"
+        },
+        "saas-sounding": {
+          "prompt": "Show our acoustic profiler diving underwater and explain how survey crews turn echoes into seafloor maps.",
+          "title": "Seafloor mapping"
         },
         "serif-stack": {
           "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",
