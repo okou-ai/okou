@@ -2589,12 +2589,10 @@
     },
     "taskChips": {
       "colorPlay": "隨心換色",
+      "imageModel": "圖片模型",
       "inMotion": "流動光影",
       "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
-      "taskSettings": "{{task}}設定",
-      "imageModel": "圖片模型",
-      "switchTask": "切換任務",
       "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文件模板",
@@ -2603,7 +2601,9 @@
         "previousPage": "上一頁",
         "website": "網站模板"
       },
+      "shortPresentation": "簡報",
       "signatureStyles": "風格精選",
+      "switchTask": "切換任務",
       "tasks": {
         "document": "文件",
         "image": "圖片生成",
@@ -2612,6 +2612,7 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "taskSettings": "{{task}}設定",
       "visualization": {
         "allCharts": "全部圖表",
         "back": "返回圖表選項",

@@ -2589,12 +2589,10 @@
     },
     "taskChips": {
       "colorPlay": "Permainan Warna",
+      "imageModel": "Model gambar",
       "inMotion": "Dalam Gerak",
       "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
-      "taskSettings": "Pengaturan {{task}}",
-      "imageModel": "Model gambar",
-      "switchTask": "Ganti tugas",
       "removeTask": "Hapus {{task}}",
       "shelf": {
         "document": "Templat dokumen",
@@ -2603,7 +2601,9 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "shortPresentation": "Slide",
       "signatureStyles": "Gaya Pilihan",
+      "switchTask": "Ganti tugas",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",
@@ -2612,6 +2612,7 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "taskSettings": "Pengaturan {{task}}",
       "visualization": {
         "allCharts": "Semua grafik",
         "back": "Kembali ke opsi grafik",

@@ -2609,12 +2609,10 @@
     },
     "taskChips": {
       "colorPlay": "रंगों का खेल",
+      "imageModel": "इमेज मॉडल",
       "inMotion": "गतिमान दृश्य",
       "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
-      "taskSettings": "{{task}} की सेटिंग",
-      "imageModel": "इमेज मॉडल",
-      "switchTask": "टास्क बदलें",
       "removeTask": "{{task}} हटाएँ",
       "shelf": {
         "document": "दस्तावेज़ टेम्पलेट",
@@ -2623,7 +2621,9 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "shortPresentation": "स्लाइड",
       "signatureStyles": "चुनिंदा शैलियाँ",
+      "switchTask": "टास्क बदलें",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",
@@ -2632,6 +2632,7 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "taskSettings": "{{task}} की सेटिंग",
       "visualization": {
         "allCharts": "सभी चार्ट",
         "back": "चार्ट के विकल्पों पर वापस जाएँ",

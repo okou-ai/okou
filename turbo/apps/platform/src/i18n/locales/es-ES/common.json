@@ -2648,12 +2648,10 @@
     },
     "taskChips": {
       "colorPlay": "Juego de colores",
+      "imageModel": "Modelo de imagen",
       "inMotion": "En movimiento",
       "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
-      "taskSettings": "Ajustes de {{task}}",
-      "imageModel": "Modelo de imagen",
-      "switchTask": "Cambiar tarea",
       "removeTask": "Quitar {{task}}",
       "shelf": {
         "document": "Plantillas de documentos",
@@ -2662,7 +2660,9 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "shortPresentation": "Diapos.",
       "signatureStyles": "Estilos de autor",
+      "switchTask": "Cambiar tarea",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",
@@ -2671,6 +2671,7 @@
         "website": "Web",
         "workflow": "Flujo de trabajo"
       },
+      "taskSettings": "Ajustes de {{task}}",
       "visualization": {
         "allCharts": "Todos los gráficos",
         "back": "Volver a las opciones de gráfico",

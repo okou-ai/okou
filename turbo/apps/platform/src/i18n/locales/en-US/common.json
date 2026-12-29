@@ -2609,12 +2609,10 @@
     },
     "taskChips": {
       "colorPlay": "Color Play",
+      "imageModel": "Image model",
       "inMotion": "In Motion",
       "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
-      "taskSettings": "{{task}} settings",
-      "imageModel": "Image model",
-      "switchTask": "Switch task",
       "removeTask": "Remove {{task}}",
       "shelf": {
         "document": "Document templates",
@@ -2623,7 +2621,9 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "shortPresentation": "Slides",
       "signatureStyles": "Signature Styles",
+      "switchTask": "Switch task",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2632,6 +2632,7 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "taskSettings": "{{task}} settings",
       "visualization": {
         "allCharts": "All charts",
         "back": "Back to chart options",

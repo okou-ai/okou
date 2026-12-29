@@ -2609,12 +2609,10 @@
     },
     "taskChips": {
       "colorPlay": "Farbenspiel",
+      "imageModel": "Bildmodell",
       "inMotion": "In Bewegung",
       "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
-      "taskSettings": "Einstellungen für {{task}}",
-      "imageModel": "Bildmodell",
-      "switchTask": "Aufgabe wechseln",
       "removeTask": "{{task}} entfernen",
       "shelf": {
         "document": "Dokumentvorlagen",
@@ -2623,7 +2621,9 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "shortPresentation": "Folien",
       "signatureStyles": "Stilauswahl",
+      "switchTask": "Aufgabe wechseln",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",
@@ -2632,6 +2632,7 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "taskSettings": "Einstellungen für {{task}}",
       "visualization": {
         "allCharts": "Alle Diagramme",
         "back": "Zurück zu den Diagrammoptionen",
