@@ -198,6 +198,12 @@ class ModelUsageSettingsTest {
             runStep { todayGate.release.complete(Unit) }
             assertEquals(Range.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
+
+            model.setForeground(false)
+            model.selectRange(Range.Today)
+            assertNull(model.state.value.data.value)
+            model.selectRange(Range.Last7Days)
+            assertEquals(sevenDay.data.value, model.state.value.data.value)
             assertEquals(listOf("7d" to "America/Los_Angeles"), fixture.modelUsageReads.toList())
         }
     }
@@ -210,6 +216,7 @@ class ModelUsageSettingsTest {
             assertEquals("Asia/Shanghai", shanghai.timezone)
 
             model.setTimezone("America/New_York")
+            assertNull(model.state.value.data.value)
             val ny = model.state.first { it.data.value?.timezone == "America/New_York" }
             assertEquals("America/New_York", ny.timezone)
             val expected = listOf("today" to "Asia/Shanghai", "today" to "America/New_York")
@@ -269,6 +276,10 @@ class ModelUsageSettingsTest {
             assertEquals(1, disabledCount)
             assertNull(model.state.value.data.value)
             assertEquals(Range.Today, model.state.value.selectedRange)
+
+            model.hide()
+            model.show("UTC", foreground = false)
+            assertNull(model.state.value.data.value)
         }
     }
 
@@ -294,21 +305,28 @@ class ModelUsageSettingsTest {
     fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() {
         val readGate = SuspendGate()
         var authorized = true
+        var reads = 0
         withModelUsage(
             readGate.release,
             isAuthorized = { authorized },
             onSessionFailure = {},
             intercept = { _, _, proceed ->
                 val response = proceed()
-                readGate.hold()
+                if (++reads == 2) withContext(NonCancellable) { readGate.hold() }
                 response
             },
         ) { _, model, _ ->
             model.show("UTC")
+            model.state.first { it.data.value != null }
+            model.refreshIfVisible()
             readGate.started.await()
             authorized = false
             model.synchronizeAfterSessionFailure()
             runStep { readGate.release.complete(Unit) }
+            assertNull(model.state.value.data.value)
+
+            authorized = true
+            model.show("UTC", foreground = false)
             assertNull(model.state.value.data.value)
         }
     }
@@ -389,12 +407,26 @@ class ModelUsageSettingsTest {
             assertNotNull(model.state.value.myData.value)
             assertFalse(model.state.value.myData.refreshing)
 
-            // Reopening after expiry requires a fresh read. A failure leaves no visible data.
-            clock += 11.minutes
+            // Pause reads so only cached snapshots can repopulate either tab.
+            model.setForeground(false)
+            model.selectRange(Range.Last7Days)
+            assertNull(model.state.value.myData.value)
+            assertEquals(Range.BillingPeriod, model.state.value.teamRange)
+            model.selectRange(Range.Today)
+            model.setTimezone("UTC")
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
+            clock += 9.minutes
+            model.setTimezone("Asia/Shanghai")
+            assertEquals(mine.myData.value, model.state.value.myData.value)
+            assertEquals(team.teamData.value, model.state.value.teamData.value)
+
+            // Reopening at the ten-minute boundary requires a fresh read.
+            clock += 1.minutes
             fixture.creditUsageRecordStatus = 500
             model.hide()
             model.show(timezone = "Asia/Shanghai", isAdmin = true)
             assertNull(model.state.first { it.myData.initialFailure }.myData.value)
+            assertNull(model.state.value.teamData.value)
 
             // Leaving Settings resets tab and ranges back to defaults.
             model.leaveSettings()
@@ -543,6 +575,9 @@ class ModelUsageSettingsTest {
         withCreditUsage(onAdminRevoked = { revokedCalls++ }) { fixture, model, _ ->
             model.show(timezone = "UTC", isAdmin = true)
             model.state.first { it.myData.value != null }
+            model.selectTab(CreditUsageTab.Team)
+            model.state.first { it.teamData.value != null }
+            model.selectTab(CreditUsageTab.Mine)
 
             fixture.creditUsageMembersStatus = 403
             model.selectTab(CreditUsageTab.Team)
@@ -551,6 +586,12 @@ class ModelUsageSettingsTest {
             assertNull(reverted.teamData.value)
             assertEquals(1, revokedCalls)
             assertNotNull(reverted.myData.value)
+
+            model.setForeground(false)
+            model.setAdmin(true)
+            model.selectTab(CreditUsageTab.Team)
+            assertEquals(CreditUsageTab.Team, model.state.value.selectedTab)
+            assertNull(model.state.value.teamData.value)
         }
     }
 
@@ -619,7 +660,11 @@ class ModelUsageSettingsTest {
             assertEquals(1, sessionFailures)
             assertEquals(0, revokedCalls)
             assertEquals(mineReadsBefore, fixture.creditUsageRecordReads.size)
-            assertNull(model.state.value.teamData.value)
+            assertAllNull(model.state.value.myData.value, model.state.value.teamData.value)
+
+            authorized = true
+            model.show("UTC", isAdmin = true, foreground = false)
+            assertNull(model.state.value.myData.value)
         }
     }
 
