@@ -30,30 +30,51 @@ use crate::node::{
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
-const BATCH_HEADER: HeaderName = HeaderName::from_static("okou-tree-batch");
+const WINDOW_HEADER: HeaderName = HeaderName::from_static("okou-tree-window");
 const LIMITED_ENTRIES: usize = 64;
 const MAX_ENTRIES: usize = 256;
+const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
+const WINDOWS: [usize; 4] = [LIMITED_ENTRIES, MAX_ENTRIES, 4 * MAX_ENTRIES, MAX_WINDOW];
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
-fn local_batch_limit() -> usize {
-    // The sender pins two batches at once. Keep at least half the descriptor
-    // limit for directories, the pending entry and other work in the process.
-    if crate::config::open_file_limit()
-        .is_some_and(|limit| limit.rlim_cur >= (4 * MAX_ENTRIES) as libc::rlim_t)
-    {
-        MAX_ENTRIES
-    } else {
-        LIMITED_ENTRIES
-    }
+fn window_for(soft_limit: libc::rlim_t) -> usize {
+    // A sender also pins a lookahead frame and open directories. Reserving at
+    // most a quarter for the window leaves room for simultaneous transfers.
+    WINDOWS
+        .into_iter()
+        .rev()
+        .find(|&n| (4 * n) as libc::rlim_t <= soft_limit)
+        .unwrap_or(LIMITED_ENTRIES)
 }
 
-fn batch_limit(headers: &HeaderMap) -> files::Result<usize> {
-    match headers.get(BATCH_HEADER) {
-        Some(value) if value == HeaderValue::from(LIMITED_ENTRIES) => Ok(LIMITED_ENTRIES),
-        Some(value) if value == HeaderValue::from(MAX_ENTRIES) => Ok(local_batch_limit()),
-        _ => Err(Error::BadRequest("Invalid tree batch limit")),
+fn local_window() -> usize {
+    window_for(crate::config::open_file_limit().map_or(0, |limit| limit.rlim_cur))
+}
+
+fn window_limit(headers: &HeaderMap) -> files::Result<usize> {
+    WINDOWS
+        .into_iter()
+        .find(|&n| headers.get(WINDOW_HEADER) == Some(&HeaderValue::from(n)))
+        .ok_or(Error::BadRequest("Invalid tree window limit"))
+}
+
+fn response_window(headers: &HeaderMap) -> files::Result<usize> {
+    let selected = window_limit(headers)?;
+    // Clamping here would make peers wait for the other side at different
+    // frame boundaries. Only the host may choose the smaller window.
+    if selected > local_window() {
+        return Err(Error::BadRequest(
+            "Tree window exceeds the advertised limit",
+        ));
     }
+    Ok(selected)
+}
+
+// A short array (including a split at 64 KiB), the end of the tree, or the
+// negotiated entry limit ends a window. No extra round trip or delimiter.
+fn more_frames(frame_len: usize, total: usize, limit: usize, open: bool) -> bool {
+    frame_len == MAX_ENTRIES && total < limit && open
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
@@ -74,6 +95,7 @@ struct Open {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
     File(String, #[serde(with = "attributes")] Offer),
+    SameAttrs(String, u64),
     Directory(String, #[serde(with = "attributes")] Offer),
     Link(String, String),
     Leave,
@@ -112,28 +134,39 @@ mod attributes {
     }
 }
 
-impl Entry {
-    fn bytes(&self) -> u64 {
-        match self {
-            Entry::File(_, file) => file.stamp.size,
-            _ => 0,
-        }
-    }
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Requests {
+    copy: Vec<usize>,
+    compare: Vec<usize>,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Decision {
-    Copy,
-    Skip,
-    Compare,
-}
-
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum ResponseFrame {
-    Decisions { decisions: Vec<Decision> },
+    Requests(Requests),
     Failure { failed: serde_json::Value },
+}
+
+// Both endpoints split the same ordered set of requested files. A single
+// large file can stream on its own. Even an all-skip window needs a commit.
+fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
+    let mut batches = Vec::new();
+    let mut current = Vec::new();
+    let mut bytes = 0u64;
+    for copy in copies {
+        let len = size(&copy);
+        if !current.is_empty()
+            && (current.len() == MAX_ENTRIES || bytes.saturating_add(len) > MAX_BYTES)
+        {
+            batches.push(std::mem::take(&mut current));
+            bytes = 0;
+        }
+        bytes += len;
+        current.push(copy);
+    }
+    batches.push(current);
+    batches
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -142,6 +175,8 @@ pub struct Stats {
     pub skipped: u64,
     pub bytes: u64,
     pub batches: u64,
+    pub manifest_frames: u64,
+    pub manifest_windows: u64,
     pub comparison_batches: u64,
     pub control_bytes: u64,
 }
@@ -194,15 +229,15 @@ impl Endpoint {
         self,
         io: http::UpgradedIo,
         caches: Option<&Caches>,
-        max_entries: usize,
+        window: usize,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path, max_entries).await,
-            Self::Receive(root) => receive::tree(io, root, caches, max_entries).await,
+            Self::Send(path) => send::tree(io, path, window).await,
+            Self::Receive(root) => receive::tree(io, root, caches, window).await,
         }?;
         stats.control_bytes = read + written - stats.bytes;
         Ok(stats)
@@ -249,7 +284,7 @@ pub(super) async fn accept(
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
-    let limit = batch_limit(headers)?;
+    let limit = window_limit(headers)?.min(local_window());
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -290,7 +325,7 @@ pub(super) async fn accept(
     });
     Ok(http::upgrade_response(
         PROTOCOL,
-        &[(BATCH_HEADER, HeaderValue::from(limit))],
+        &[(WINDOW_HEADER, HeaderValue::from(limit))],
     ))
 }
 
@@ -304,7 +339,7 @@ fn request(
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header(BATCH_HEADER, local_batch_limit())
+        .header(WINDOW_HEADER, local_window())
         .header("Content-Type", "application/json")
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
@@ -327,7 +362,7 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    let limit = batch_limit(response.headers())?;
+    let limit = response_window(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await

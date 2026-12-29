@@ -163,7 +163,8 @@ def benchmark(args, scratch):
                         tempfile.TemporaryDirectory(dir=scratch) as target:
                     src, dst = Path(source), Path(target) / "copy"
                     materialize(src, base, original, archive)
-                    for step in (["fresh", "repeat"] if archive else ["fresh", "update", "repeat"]):
+                    setup = ["fresh"] if archive else ["fresh", "update"]
+                    for step_index, step in enumerate(setup + ["repeat"] * args.repeats):
                         if step == "update":
                             materialize(src, UPDATE, changes, False)
                         expected = snapshot(src)
@@ -174,6 +175,7 @@ def benchmark(args, scratch):
                             raise RuntimeError("Unchanged files transferred")
                         size = sum(entry[0] for entry in expected.values() if entry)
                         emit(engine=engine, direction=direction, step=step, run=run,
+                             repeat=step_index - len(setup) + 1 if step == "repeat" else None,
                              treeBytes=size, **result)
                     if archive and engine == "native":
                         # The pinned archive's install.sh is 8,288 bytes.
@@ -195,11 +197,13 @@ if __name__ == "__main__":
     parser.add_argument("--cli", default="okou")
     parser.add_argument("--sample", choices=["small", "full", "archive"], required=True)
     parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--repeats", type=int, default=1,
+                        help="Unchanged transfers per destination after the initial copy and update")
     parser.add_argument("--directions", nargs="+", choices=["upload", "download"],
                         default=["upload", "download"])
     parser.add_argument("--source-dir", type=os.path.abspath)
     options = parser.parse_args()
-    if options.runs < 1:
-        parser.error("--runs must be positive")
+    if options.runs < 1 or options.repeats < 1:
+        parser.error("--runs and --repeats must be positive")
     with tempfile.TemporaryDirectory() as work:
         benchmark(options, Path(work))

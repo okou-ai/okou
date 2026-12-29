@@ -1,6 +1,6 @@
 use super::{
-    Conflict, Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, ResponseFrame, Stats, TransferError,
-    check_location, check_name, files, frame, native, stream,
+    Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, Requests, Stats, TransferError, check_location,
+    check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
@@ -91,11 +91,7 @@ impl Target {
 
     fn file(self, offer: Offer) -> files::Result<PreparedFile> {
         let dest = self.entry.regular_file()?;
-        let decision = match offer.stamp.plan(dest.existing.as_ref().map(Stamp::from)) {
-            Plan::Copy => Decision::Copy,
-            Plan::Skip => Decision::Skip,
-            Plan::Compare => Decision::Compare,
-        };
+        let decision = offer.stamp.plan(dest.existing.as_ref().map(Stamp::from));
         Ok(PreparedFile {
             dest,
             attrs: offer.attributes()?,
@@ -120,7 +116,6 @@ impl Target {
 }
 
 struct Tree {
-    max_entries: usize,
     root: Option<Target>,
     stack: Vec<Directory>,
     names_size: usize,
@@ -130,7 +125,7 @@ struct PreparedFile {
     dest: Destination,
     attrs: FileAttributes,
     size: u64,
-    decision: Decision,
+    decision: Plan,
 }
 
 struct Link {
@@ -199,19 +194,10 @@ impl Tree {
     fn prepare(
         &mut self,
         entries: Vec<Entry>,
+        batch: &mut Prepared,
         cancelled: &CancellationToken,
-    ) -> files::Result<Prepared> {
-        if entries.is_empty()
-            || entries.len() > self.max_entries
-            || (entries.len() > 1
-                && entries
-                    .iter()
-                    .fold(0u64, |sum, e| sum.saturating_add(e.bytes()))
-                    > MAX_BYTES)
-        {
-            return Err(Error::BadRequest("Invalid tree batch size"));
-        }
-        let mut batch = Prepared::default();
+    ) -> files::Result<()> {
+        let mut previous = None;
         for entry in entries {
             match entry {
                 Entry::Directory(name, directory) => {
@@ -233,20 +219,29 @@ impl Tree {
                     batch.finished.push(dir);
                 }
                 Entry::Link(name, target) => batch.links.push(self.target(name)?.link(target)?),
-                Entry::File(name, file) => batch.files.push(self.target(name)?.file(file)?),
+                Entry::File(name, file) => {
+                    previous = Some(file);
+                    batch.files.push(self.target(name)?.file(file)?);
+                }
+                Entry::SameAttrs(name, size) => {
+                    let mut file =
+                        previous.ok_or(Error::BadRequest("Missing tree file attributes"))?;
+                    file.stamp.size = size;
+                    batch.files.push(self.target(name)?.file(file)?);
+                }
             }
         }
-        Ok(batch)
+        Ok(())
     }
 }
 
 impl Prepared {
-    fn decisions(&self) -> files::Result<ResponseFrame> {
-        let mut decisions = Vec::with_capacity(self.files.len());
+    fn requests(&self) -> files::Result<Requests> {
+        let mut requests = Requests::default();
         let mut linked = HashSet::new();
-        for file in &self.files {
+        for (index, file) in self.files.iter().enumerate() {
             // A comparison may still turn into a skip. Check only confirmed copies.
-            if file.decision == Decision::Copy
+            if file.decision == Plan::Copy
                 && let Some(old) = &file.dest.existing
             {
                 if old.permissions().readonly() {
@@ -258,21 +253,26 @@ impl Prepared {
                     return Err(Error::Conflict(Conflict::InvalidReplacement));
                 }
             }
-            decisions.push(file.decision);
+            match file.decision {
+                Plan::Copy => requests.copy.push(index),
+                Plan::Compare => requests.compare.push(index),
+                Plan::Skip => {}
+            }
         }
-        Ok(ResponseFrame::Decisions { decisions })
+        Ok(requests)
     }
 
     async fn transfer(
         mut self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+        caches: Option<&super::Caches>,
         stats: &mut Stats,
-    ) -> Result<Commit, TransferError> {
-        frame::write_json(io, &self.decisions()?).await?;
+    ) -> Result<(), TransferError> {
+        frame::write_json(io, &self.requests()?).await?;
         // Read every digest before treating further input as a premature payload.
         let mut comparisons = Vec::new();
         for file in &mut self.files {
-            if file.decision == Decision::Compare {
+            if file.decision == Plan::Compare {
                 let mut hash = [0; 32];
                 io.read_exact(&mut hash).await?;
                 comparisons.push((file, hash));
@@ -286,37 +286,59 @@ impl Prepared {
                         .await?;
                 // A missing or unreadable basis requires a staged copy.
                 file.decision = if local == Some(hash) {
-                    Decision::Skip
+                    Plan::Skip
                 } else {
-                    Decision::Copy
+                    Plan::Copy
                 };
             }
-            frame::write_json(io, &self.decisions()?).await?;
+            frame::write_json(io, &self.requests()?).await?;
         }
 
-        let mut staged = Vec::new();
         let mut skipped = Vec::new();
+        let mut copies = Vec::new();
         for file in self.files {
-            if file.decision == Decision::Skip {
+            if file.decision == Plan::Skip {
                 skipped.push(file.dest);
             } else {
+                copies.push(file);
+            }
+        }
+
+        let mut batches = data_batches(copies, |file| file.size)
+            .into_iter()
+            .peekable();
+        while let Some(batch) = batches.next() {
+            let mut staged = Vec::with_capacity(batch.len());
+            for file in batch {
                 let mut stage = file.dest.stage(None).await?;
                 stream::read_data(io, &mut stage, file.size).await?;
                 staged.push((stage, file.attrs, file.size));
             }
+            if frame::read_json::<String>(io).await? != stream::COMMIT {
+                return Err(
+                    Error::BadRequest("Expected tree commit after source verification").into(),
+                );
+            }
+            let last = batches.peek().is_none();
+            let mut commit = Commit {
+                staged,
+                skipped: std::mem::take(&mut skipped),
+                ..Commit::default()
+            };
+            if last {
+                commit.links = std::mem::take(&mut self.links);
+                commit.finished = std::mem::take(&mut self.finished);
+            }
+            commit.publish(caches, stats).await?;
+            if !last {
+                frame::write_json(io, &stream::COMMITTED).await?;
+            }
         }
-        if frame::read_json::<String>(io).await? != stream::COMMIT {
-            return Err(Error::BadRequest("Expected tree commit after source verification").into());
-        }
-        Ok(Commit {
-            staged,
-            skipped,
-            links: self.links,
-            finished: self.finished,
-        })
+        Ok(())
     }
 }
 
+#[derive(Default)]
 struct Commit {
     staged: Vec<(Upload, FileAttributes, u64)>,
     skipped: Vec<Destination>,
@@ -390,28 +412,39 @@ async fn receive(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     root: Target,
     caches: Option<&super::Caches>,
-    max_entries: usize,
+    window: usize,
 ) -> Result<Stats, TransferError> {
     let mut tree = Tree {
-        max_entries,
         root: Some(root),
         stack: Vec::new(),
         names_size: 0,
     };
     let mut stats = Stats::default();
     loop {
-        let entries = match frame::read_json(io).await? {
-            Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
-            Batch::Entries(entries) => entries,
-        };
-        let (next, batch) = native::run_change(move |cancelled| {
-            let batch = tree.prepare(entries, cancelled)?;
-            Ok((tree, batch))
-        })
-        .await?;
-        tree = next;
-        let commit = batch.transfer(io, &mut stats).await?;
-        commit.publish(caches, &mut stats).await?;
+        let mut prepared = Prepared::default();
+        let mut total = 0;
+        loop {
+            let entries = match frame::read_json(io).await? {
+                Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
+                Batch::Entries(entries) => entries,
+            };
+            let len = entries.len();
+            if len == 0 || len > MAX_ENTRIES || total + len > window {
+                return Err(Error::BadRequest("Invalid tree batch size").into());
+            }
+            (tree, prepared) = native::run_change(move |cancelled| {
+                tree.prepare(entries, &mut prepared, cancelled)?;
+                Ok((tree, prepared))
+            })
+            .await?;
+            stats.manifest_frames += 1;
+            total += len;
+            if !more_frames(len, total, window, !tree.stack.is_empty()) {
+                break;
+            }
+        }
+        stats.manifest_windows += 1;
+        prepared.transfer(io, caches, &mut stats).await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
             return Ok(stats);
@@ -424,9 +457,9 @@ pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     root: Target,
     caches: Option<&super::Caches>,
-    max_entries: usize,
+    window: usize,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, max_entries).await;
+    let result = receive(&mut io, root, caches, window).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

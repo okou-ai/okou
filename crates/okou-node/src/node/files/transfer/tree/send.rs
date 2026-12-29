@@ -1,8 +1,8 @@
 use super::{
-    Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_HEADER_BYTES, Offer, ResponseFrame, Stats,
-    TransferError, check_name, files, frame, native, stream,
+    Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests, ResponseFrame, Stats,
+    TransferError, check_name, data_batches, files, frame, more_frames, native, stream,
 };
-use crate::node::files::transfer::{LocalFile, verify_version};
+use crate::node::files::transfer::{LocalFile, Plan, verify_version};
 use rustix::fs::{Dir, Mode, OFlags, openat, readlinkat};
 use std::{fs, io, os::fd::AsFd, path::PathBuf};
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -21,7 +21,7 @@ struct Item {
 }
 
 struct Walk {
-    max_entries: usize,
+    frame_limit: usize,
     root: Option<PathBuf>,
     stack: Vec<Directory>,
     pending: Option<Item>,
@@ -119,27 +119,32 @@ impl Walk {
         })
     }
 
-    // Keep at most one lookahead item. A single larger file is still streamed.
-    fn batch(&mut self) -> files::Result<Vec<Item>> {
+    fn frame(&mut self) -> files::Result<Vec<Item>> {
         let mut items = Vec::new();
-        let mut bytes = 0u64;
+        let mut previous = None;
         let mut control = 2;
-        while items.len() < self.max_entries && bytes < MAX_BYTES {
-            let Some(item) = self.next()? else { break };
+        while items.len() < self.frame_limit {
+            let Some(mut item) = self.next()? else { break };
+            // Size the full record first. A pending file starts a new frame
+            // and must carry its own attributes.
             let len = serde_json::to_vec(&item.entry)
                 .map_err(io::Error::other)?
                 .len();
             control += len + usize::from(!items.is_empty());
-            if control > MAX_HEADER_BYTES
-                || (!items.is_empty() && item.entry.bytes() > MAX_BYTES - bytes)
-            {
+            if control > MAX_HEADER_BYTES {
                 if items.is_empty() {
                     return Err(Error::BadRequest("Tree entry too large"));
                 }
                 self.pending = Some(item);
                 break;
             }
-            bytes += item.entry.bytes();
+            if let Entry::File(name, offer) = &mut item.entry {
+                let stamp = offer.stamp;
+                let attrs = (stamp.mtime, stamp.mtime_ns, offer.mode);
+                if previous.replace(attrs) == Some(attrs) {
+                    item.entry = Entry::SameAttrs(std::mem::take(name), stamp.size);
+                }
+            }
             items.push(item);
         }
         Ok(items)
@@ -147,47 +152,36 @@ impl Walk {
 
     async fn advance(mut self) -> Result<(Self, Vec<Item>), TransferError> {
         Ok(
-            tokio::task::spawn_blocking(move || self.batch().map(|items| (self, items)))
+            tokio::task::spawn_blocking(move || self.frame().map(|items| (self, items)))
                 .await
                 .map_err(io::Error::other)??,
         )
     }
 }
 
-async fn data(
-    writer: &mut (impl AsyncWrite + Unpin),
-    items: &mut [Item],
-    decisions: Vec<Decision>,
-    stats: &mut Stats,
-) -> Result<(), TransferError> {
-    let mut decisions = decisions.into_iter();
-    for item in items {
-        let Some(source) = &mut item.source else {
-            continue;
-        };
-        stats.files += 1;
-        let skip = match decisions.next() {
-            Some(Decision::Skip) => true,
-            Some(Decision::Copy) => false,
-            _ => return Err(Error::BadRequest("Invalid tree decision").into()),
-        };
-        if skip {
-            stats.skipped += 1;
-        } else {
-            stream::copy(source, writer).await?;
-            stats.bytes += item.meta.len();
+impl Requests {
+    pub(super) fn decisions(self, count: usize) -> files::Result<Vec<Plan>> {
+        let mut decisions = vec![Plan::Skip; count];
+        for (indices, plan) in [(self.copy, Plan::Copy), (self.compare, Plan::Compare)] {
+            let mut previous = None;
+            for index in indices {
+                let Some(slot) = decisions.get_mut(index) else {
+                    return Err(Error::BadRequest("Invalid tree file index"));
+                };
+                if *slot != Plan::Skip || previous.is_some_and(|last| last >= index) {
+                    return Err(Error::BadRequest("Overlapping or unordered tree requests"));
+                }
+                *slot = plan;
+                previous = Some(index);
+            }
         }
+        Ok(decisions)
     }
-    if decisions.next().is_some() {
-        return Err(Error::BadRequest("Unexpected tree decision").into());
-    }
-    writer.flush().await?;
-    Ok(())
 }
 
-async fn read_decisions(io: &mut (impl AsyncRead + Unpin)) -> Result<Vec<Decision>, TransferError> {
+async fn read_requests(io: &mut (impl AsyncRead + Unpin)) -> Result<Requests, TransferError> {
     match frame::read_json(io).await? {
-        ResponseFrame::Decisions { decisions } => Ok(decisions),
+        ResponseFrame::Requests(requests) => Ok(requests),
         ResponseFrame::Failure { failed } => Err(TransferError::Rejected(failed.to_string())),
     }
 }
@@ -196,17 +190,14 @@ fn entries(items: &[Item]) -> Vec<&Entry> {
     items.iter().map(|item| &item.entry).collect()
 }
 
-async fn send_batch(
+async fn compare(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    mut items: Vec<Item>,
-    mut decisions: Vec<Decision>,
-    next: &[Item],
+    items: &mut [Item],
+    requests: Requests,
     stats: &mut Stats,
-) -> Result<(), TransferError> {
-    let files = items.iter_mut().filter_map(|i| i.source.as_mut());
-    if decisions.len() != files.count() {
-        return Err(Error::BadRequest("Wrong tree decision count").into());
-    }
+) -> Result<Vec<Plan>, TransferError> {
+    let count = items.iter().filter(|i| i.source.is_some()).count();
+    let decisions = requests.decisions(count)?;
     let mut hashes = Vec::new();
     for (source, decision) in items
         .iter_mut()
@@ -215,9 +206,9 @@ async fn send_batch(
     {
         let plan = Offer::from(&source.meta).stamp.on_match();
         match decision {
-            Decision::Copy => {}
-            Decision::Skip if matches!(plan, super::super::Plan::Skip) => {}
-            Decision::Compare if matches!(plan, super::super::Plan::Compare) => {
+            Plan::Copy => {}
+            Plan::Skip if plan == Plan::Skip => {}
+            Plan::Compare if plan == Plan::Compare => {
                 let hash = stream::scan_while_connected(
                     io,
                     stream::digest(&mut source.file, source.meta.len()),
@@ -229,50 +220,101 @@ async fn send_batch(
             _ => return Err(Error::BadRequest("Invalid tree comparison").into()),
         }
     }
-    if !hashes.is_empty() {
-        stats.comparison_batches += 1;
-        io.write_all(&hashes).await?;
-        io.flush().await?;
-        let checked = read_decisions(io).await?;
-        if checked.len() != decisions.len()
-            || checked.iter().zip(&decisions).any(|(new, old)| {
-                *new == Decision::Compare || (*old != Decision::Compare && new != old)
-            })
-        {
-            return Err(Error::BadRequest("Invalid tree comparison response").into());
-        }
-        decisions = checked;
+    if hashes.is_empty() {
+        return Ok(decisions);
     }
-    let (reader, mut writer) = tokio::io::split(io);
-    stream::commit(
-        reader,
-        async {
-            data(&mut writer, &mut items, decisions, stats).await?;
-            // Recheck even metadata and digest skips before authorizing publication.
-            tokio::task::spawn_blocking(move || {
-                for item in items {
-                    verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
+    stats.comparison_batches += 1;
+    io.write_all(&hashes).await?;
+    io.flush().await?;
+    let checked = read_requests(io).await?.decisions(count)?;
+    if checked
+        .iter()
+        .zip(decisions)
+        .any(|(new, old)| *new == Plan::Compare || (old != Plan::Compare && *new != old))
+    {
+        return Err(Error::BadRequest("Invalid tree comparison response").into());
+    }
+    Ok(checked)
+}
+
+async fn send_window(
+    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    items: Vec<Item>,
+    decisions: Vec<Plan>,
+    next: &[Item],
+    stats: &mut Stats,
+) -> Result<(), TransferError> {
+    let mut copies = Vec::new();
+    let mut skipped = Vec::new();
+    let mut metadata = Vec::new();
+    let mut plans = decisions.into_iter();
+    for item in items {
+        if item.source.is_none() {
+            metadata.push(item);
+            continue;
+        }
+        stats.files += 1;
+        match plans.next() {
+            Some(Plan::Copy) => copies.push(item),
+            Some(Plan::Skip) => skipped.push(item),
+            _ => return Err(Error::BadRequest("Invalid tree decision").into()),
+        }
+    }
+    stats.skipped += skipped.len() as u64;
+    let mut batches = data_batches(copies, |item| item.meta.len())
+        .into_iter()
+        .peekable();
+    while let Some(mut batch) = batches.next() {
+        let last = batches.peek().is_none();
+        let (reader, mut writer) = tokio::io::split(&mut *io);
+        stream::commit(
+            reader,
+            async {
+                for source in batch.iter_mut().filter_map(|item| item.source.as_mut()) {
+                    stream::copy(source, &mut writer).await?;
+                    stats.bytes += source.meta.len();
                 }
-                Ok::<_, Error>(())
-            })
-            .await
-            .map_err(io::Error::other)??;
-            Ok(writer)
-        },
-        (!next.is_empty()).then(|| entries(next)),
-    )
-    .await?;
-    stats.batches += 1;
+                writer.flush().await?;
+                // Skips are checked before the first publication. Links and
+                // directory completion belong to the final commit only.
+                batch.append(&mut skipped);
+                if last {
+                    batch.append(&mut metadata);
+                }
+                tokio::task::spawn_blocking(move || {
+                    for item in batch {
+                        verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
+                    }
+                    Ok::<_, Error>(())
+                })
+                .await
+                .map_err(io::Error::other)??;
+                Ok(writer)
+            },
+            (last && !next.is_empty()).then(|| entries(next)),
+        )
+        .await?;
+        stats.batches += 1;
+    }
     Ok(())
+}
+
+type Scan = Result<(Walk, Vec<Item>), TransferError>;
+
+async fn scanned(scan: Scan, io: &mut (impl AsyncWrite + Unpin)) -> Scan {
+    if let Err(error) = &scan {
+        let _ = frame::write_json(io, &serde_json::json!({"scanError":error.to_string()})).await;
+    }
+    scan
 }
 
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
-    max_entries: usize,
+    window: usize,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
-        max_entries,
+        frame_limit: window.min(MAX_ENTRIES),
         root: Some(path),
         stack: Vec::new(),
         pending: None,
@@ -280,30 +322,36 @@ pub(super) async fn tree(
     let mut stats = Stats::default();
     let mut next = walk.advance().await;
     loop {
-        let (walk, batch) = match next {
-            Ok(next) => next,
-            Err(error) => {
-                // This is a control boundary, so the receiver can distinguish an
-                // incomplete scan from normal completion of the root.
-                let _ =
-                    frame::write_json(&mut io, &serde_json::json!({"scanError":error.to_string()}))
-                        .await;
-                return Err(error);
-            }
-        };
-        if batch.is_empty() {
+        let (mut walk, mut items) = scanned(next, &mut io).await?;
+        if items.is_empty() {
             return Ok(stats);
         }
-        if stats.batches == 0 {
-            frame::write_json(&mut io, &entries(&batch)).await?;
-        }
-        // Enumerate one batch ahead during the decision round trip. Send
-        // that offer while this batch is syncing at the receiver.
-        let (decisions, following) = tokio::join!(read_decisions(&mut io), walk.advance());
-        let ahead = following
-            .as_ref()
-            .map_or(&[][..], |(_, items)| items.as_slice());
-        send_batch(&mut io, batch, decisions?, ahead, &mut stats).await?;
-        next = following;
+        // Read failures throughout the window. A receiver can reject an early
+        // frame while a later one is blocked by transport flow control.
+        let (mut reader, mut writer) = tokio::io::split(&mut io);
+        let offer = async {
+            if stats.manifest_windows == 0 {
+                frame::write_json(&mut writer, &entries(&items)).await?;
+            }
+            stats.manifest_frames += 1;
+            let mut len = items.len();
+            while more_frames(len, items.len(), window, !walk.stack.is_empty()) {
+                let frame;
+                (walk, frame) = scanned(walk.advance().await, &mut writer).await?;
+                frame::write_json(&mut writer, &entries(&frame)).await?;
+                stats.manifest_frames += 1;
+                len = frame.len();
+                items.extend(frame);
+            }
+            // Only the first frame of the next window is sent alongside the
+            // final commit. An error in that scan belongs to the next window.
+            Ok::<_, TransferError>(walk.advance().await)
+        };
+        let requests;
+        (requests, next) = tokio::try_join!(read_requests(&mut reader), offer)?;
+        stats.manifest_windows += 1;
+        let decisions = compare(&mut io, &mut items, requests, &mut stats).await?;
+        let ahead = next.as_ref().map_or(&[][..], |(_, frame)| frame.as_slice());
+        send_window(&mut io, items, decisions, ahead, &mut stats).await?;
     }
 }

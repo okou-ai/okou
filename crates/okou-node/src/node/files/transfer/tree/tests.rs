@@ -51,7 +51,7 @@ async fn download_preserves_edits_while_waiting_for_the_first_offer() {
             });
             http::upgrade_response(
                 PROTOCOL,
-                &[(BATCH_HEADER, HeaderValue::from(LIMITED_ENTRIES))],
+                &[(WINDOW_HEADER, HeaderValue::from(LIMITED_ENTRIES))],
             )
         })
         .await
@@ -109,7 +109,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             .unwrap();
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"decisions":["copy"]})
+            json!({"copy":[0],"compare":[]})
         );
         peer.write_all(b"one").await.unwrap();
         frame::write_json(&mut peer, &"commit").await.unwrap();
@@ -152,7 +152,7 @@ async fn an_interrupted_batch_releases_temporary_directory_permissions() {
         assert!(receive::tree(io, dest, None, MAX_ENTRIES).await.is_err());
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"decisions":["copy"]})
+            json!({"copy":[0],"compare":[]})
         );
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
         assert!(fs::metadata(&path).unwrap().permissions().readonly());
@@ -313,13 +313,13 @@ async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
             frame::write_json(&mut peer, &entries).await.unwrap();
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"decisions":["copy","compare"]})
+                json!({"copy":[0],"compare":[1]})
             );
             let digest = Sha256::digest(if same { b"old" } else { b"new" });
             peer.write_all(&digest).await.unwrap();
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             if same {
-                assert_eq!(reply, json!({"decisions":["copy","skip"]}));
+                assert_eq!(reply, json!({"copy":[0],"compare":[]}));
                 peer.write_all(b"one").await.unwrap();
                 frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
                 assert_eq!(
@@ -394,7 +394,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
             .unwrap();
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
-            json!({"decisions":["copy"]})
+            json!({"copy":[0],"compare":[]})
         );
         fs::write(path.join("occupied"), b"keep").unwrap();
         peer.write_all(b"one").await.unwrap();
@@ -490,7 +490,7 @@ async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
                 .unwrap();
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
-                json!({"decisions":[]})
+                json!({"copy":[],"compare":[]})
             );
             if present_at_commit {
                 // A replacement with identical link text must still change the version.
@@ -544,6 +544,16 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
 }
 
 #[test]
+fn multi_frame_windows_allow_concurrent_senders_with_lookahead() {
+    assert_eq!(window_for(4095), MAX_ENTRIES);
+    for (limit, window) in [(4096, 1024), (8191, 1024), (8192, 2048)] {
+        assert_eq!(window_for(limit), window);
+        let sender = window + MAX_ENTRIES + 1 + MAX_DEPTH;
+        assert!(2 * sender < limit as usize);
+    }
+}
+
+#[test]
 fn limited_process_caps_batches_in_both_directions() {
     use nix::sys::resource::{Resource, setrlimit};
 
@@ -551,10 +561,11 @@ fn limited_process_caps_batches_in_both_directions() {
     if std::env::var_os(CHILD).is_some() {
         setrlimit(Resource::RLIMIT_NOFILE, 256, 256).unwrap();
         let open = request(Direction::Upload, "~/dest").unwrap();
-        assert_eq!(open.headers().get(BATCH_HEADER).unwrap(), "64");
+        assert_eq!(open.headers().get(WINDOW_HEADER).unwrap(), "64");
         let mut offer = HeaderMap::new();
-        offer.insert(BATCH_HEADER, HeaderValue::from(MAX_ENTRIES));
-        assert_eq!(batch_limit(&offer).unwrap(), LIMITED_ENTRIES);
+        offer.insert(WINDOW_HEADER, HeaderValue::from(MAX_ENTRIES));
+        assert!(response_window(&offer).is_err());
+        assert_eq!(response_window(open.headers()).unwrap(), LIMITED_ENTRIES);
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -572,12 +583,12 @@ async fn the_receiver_enforces_the_peer_limit_before_creating_the_root() {
     let mut entries = vec![dir()];
     entries.extend((0..LIMITED_ENTRIES).map(|i| file(&i.to_string())));
     let mut headers = HeaderMap::new();
-    headers.insert(BATCH_HEADER, HeaderValue::from(LIMITED_ENTRIES));
+    headers.insert(WINDOW_HEADER, HeaderValue::from(LIMITED_ENTRIES));
     let (mut peer, io) = duplex(MAX_HEADER_BYTES);
     frame::write_json(&mut peer, &entries).await.unwrap();
     peer.shutdown().await.unwrap();
     let dest = Target::pin(root.clone()).await.unwrap();
-    let result = receive::tree(io, dest, None, batch_limit(&headers).unwrap()).await;
+    let result = receive::tree(io, dest, None, window_limit(&headers).unwrap()).await;
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("Invalid tree batch size"))
     );
@@ -608,7 +619,6 @@ async fn long_link_targets_split_an_offer_at_the_frame_limit() {
 #[tokio::test]
 async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
     for entries in [
-        vec![dir(), stamped_file("large", MAX_BYTES + 1, 0, 0)],
         vec![json!({"file":["",[1,2,3]]})],
         vec![json!({"file":["",[1,2,3,420,5]]})],
         vec![stamped_file("", 0, 0, 1_000_000_000)],
@@ -686,7 +696,7 @@ async fn skip_checks_the_destination_again_at_commit() {
     let send = async {
         frame::write_json(&mut peer, &vec![file("")]).await.unwrap();
         let decisions: Value = frame::read_json(&mut peer).await.unwrap();
-        assert_eq!(decisions, json!({"decisions":["skip"]}));
+        assert_eq!(decisions, json!({"copy":[],"compare":[]}));
         fs::write(&target, b"other").unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         let receipt: Value = frame::read_json(&mut peer).await.unwrap();
@@ -710,10 +720,16 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
     let receive = async {
         let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(entries.len(), LIMITED_ENTRIES);
-        let decisions = vec![Decision::Copy; LIMITED_ENTRIES - 1];
-        frame::write_json(&mut peer, &ResponseFrame::Decisions { decisions })
-            .await
-            .unwrap();
+        let copy = (0..LIMITED_ENTRIES - 1).collect();
+        frame::write_json(
+            &mut peer,
+            &Requests {
+                copy,
+                compare: vec![],
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "commit"
@@ -750,7 +766,7 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
     let receive = async {
         use tokio::io::AsyncReadExt;
         let _: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
-        frame::write_json(&mut peer, &json!({"decisions":["compare"]}))
+        frame::write_json(&mut peer, &json!({"copy":[],"compare":[0]}))
             .await
             .unwrap();
         peer.read_exact(&mut [0; 32]).await.unwrap();
@@ -761,7 +777,7 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
             .set_modified(std::time::UNIX_EPOCH)
             .unwrap();
         fs::rename(new, &path).unwrap();
-        frame::write_json(&mut peer, &json!({"decisions":["skip"]}))
+        frame::write_json(&mut peer, &json!({"copy":[],"compare":[]}))
             .await
             .unwrap();
         assert!(frame::read_json::<String>(&mut peer).await.is_err());
@@ -770,4 +786,225 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
     assert!(
         matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
     );
+}
+
+#[tokio::test]
+async fn unchanged_large_files_share_a_window_across_frames() {
+    use std::os::unix::fs::symlink;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&dst).unwrap();
+    for tree in [&src, &dst] {
+        for i in 0..MAX_ENTRIES {
+            symlink("relative", tree.join(i.to_string())).unwrap();
+        }
+        for name in ["big", "larger"] {
+            let file = fs::File::create(tree.join(name)).unwrap();
+            file.set_len(MAX_BYTES + 1).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_nanos(123_456_789))
+                .unwrap();
+        }
+    }
+    let (sender, receiver) = duplex(128);
+    let dest = Target::pin(dst).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src, MAX_WINDOW),
+        receive::tree(receiver, dest, None, MAX_WINDOW)
+    );
+    for stats in [sent.unwrap(), received.unwrap()] {
+        assert_eq!(
+            (stats.manifest_frames, stats.manifest_windows, stats.batches),
+            (2, 1, 1)
+        );
+        assert_eq!((stats.skipped, stats.bytes), (2, 0));
+    }
+}
+
+#[test]
+fn empty_files_still_count_toward_the_staging_limit() {
+    let batches = data_batches(vec![0u64; MAX_ENTRIES + 1], |size| *size);
+    assert_eq!(batches.len(), 2);
+    assert_eq!(batches[0].len(), MAX_ENTRIES);
+    assert_eq!(batches[1].len(), 1);
+}
+
+#[tokio::test]
+async fn only_requested_data_splits_the_commit_and_directories_finish_last() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    fs::File::create(src.join("big"))
+        .unwrap()
+        .set_len(MAX_BYTES + 1)
+        .unwrap();
+    fs::write(src.join("small"), b"data").unwrap();
+    let (sender, receiver) = duplex(64 * 1024);
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src.clone(), MAX_WINDOW),
+        receive::tree(receiver, dest, None, MAX_WINDOW)
+    );
+    for stats in [sent.unwrap(), received.unwrap()] {
+        assert_eq!(
+            (stats.manifest_frames, stats.manifest_windows, stats.batches),
+            (1, 1, 2)
+        );
+        assert_eq!((stats.files, stats.bytes), (2, MAX_BYTES + 5));
+    }
+    assert_eq!(fs::metadata(dst.join("big")).unwrap().len(), MAX_BYTES + 1);
+    assert_eq!(fs::read(dst.join("small")).unwrap(), b"data");
+    assert_eq!(
+        fs::metadata(dst).unwrap().modified().unwrap(),
+        fs::metadata(src).unwrap().modified().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn interrupted_window_keeps_only_acknowledged_data_and_revokes_temporary_access() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("dst");
+    let dest = Target::pin(path.clone()).await.unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        let entries = [
+            directory("", 0o555),
+            file("first"),
+            stamped_file("second", MAX_BYTES, 0, 1),
+            json!("leave"),
+        ];
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"copy":[0,1],"compare":[]})
+        );
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "committed"
+        );
+        peer.write_all(b"partial").await.unwrap();
+        peer.shutdown().await.unwrap();
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_WINDOW), send);
+    assert!(result.is_err());
+    assert_eq!(fs::read(path.join("first")).unwrap(), b"one");
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o200, 0);
+}
+
+#[tokio::test]
+async fn rejection_stops_a_blocked_following_manifest_frame() {
+    let temp = tempfile::tempdir().unwrap();
+    for i in 0..MAX_ENTRIES + 32 {
+        std::os::unix::fs::symlink("target", temp.path().join(i.to_string())).unwrap();
+    }
+    let (mut peer, io) = duplex(32);
+    let receive = async {
+        let first: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(first.len(), MAX_ENTRIES);
+        frame::write_json(
+            &mut peer,
+            &json!({"failed":Error::PermissionDenied.details().1}),
+        )
+        .await
+        .unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(send::tree(io, temp.path().to_owned(), MAX_WINDOW), receive)
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("permission_denied"))
+    );
+}
+
+#[test]
+fn sparse_requests_must_be_ordered_disjoint_and_in_range() {
+    for (copy, compare) in [
+        (vec![1, 0], vec![]),
+        (vec![0], vec![0]),
+        (vec![], vec![0, 0]),
+        (vec![2], vec![]),
+    ] {
+        assert!(Requests { copy, compare }.decisions(2).is_err());
+    }
+}
+
+#[tokio::test]
+async fn an_invalid_second_frame_rejects_the_entire_window_before_requesting_data() {
+    for (next, reason) in [
+        (file("1"), "ambiguous_name"),
+        (
+            json!({"sameAttrs":["new",4]}),
+            "Missing tree file attributes",
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("dst");
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(128);
+        let send = async {
+            let mut first = vec![dir()];
+            first.extend((1..MAX_ENTRIES).map(|i| file(&i.to_string())));
+            frame::write_json(&mut peer, &first).await.unwrap();
+            frame::write_json(&mut peer, &[next, json!("leave")])
+                .await
+                .unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(reply["failed"]["code"], "transfer_failed");
+        };
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_WINDOW), send);
+        assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(reason)));
+        assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn shared_attributes_preserve_each_size_and_stop_at_mode_or_time_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    for i in 0..8 {
+        let path = src.join(i.to_string());
+        fs::write(&path, vec![42; i]).unwrap();
+        fs::set_permissions(
+            &path,
+            fs::Permissions::from_mode(if i == 3 { 0o755 } else { 0o644 }),
+        )
+        .unwrap();
+        let time = UNIX_EPOCH + Duration::from_nanos(if i == 5 { 789 } else { 123 });
+        fs::File::open(path).unwrap().set_modified(time).unwrap();
+    }
+    let (sender, receiver) = duplex(128);
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src.clone(), MAX_ENTRIES),
+        receive::tree(receiver, dest, None, MAX_ENTRIES)
+    );
+    assert_eq!(sent.unwrap().bytes, 28);
+    assert_eq!(received.unwrap().bytes, 28);
+    for i in 0..8 {
+        let name = i.to_string();
+        let original = fs::metadata(src.join(&name)).unwrap();
+        let copy = fs::metadata(dst.join(&name)).unwrap();
+        assert_eq!(original.len(), copy.len());
+        assert_eq!(original.modified().unwrap(), copy.modified().unwrap());
+        assert_eq!(
+            original.permissions().mode() & 0o100,
+            copy.permissions().mode() & 0o100
+        );
+    }
 }
