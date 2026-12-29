@@ -863,6 +863,40 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
 }
 
 #[tokio::test]
+async fn compared_files_copy_from_the_start_for_raw_and_packed_batches() {
+    for size in [3, stream::BUFFER + 1] {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("src");
+        let dst = temp.path().join("dst");
+        let original = vec![0; size];
+        let mut changed = original.clone();
+        changed[size - 1] = 1;
+        for (tree, contents) in [(&src, &changed), (&dst, &original)] {
+            fs::create_dir(tree).unwrap();
+            for (name, data) in [("same", &original), ("changed", contents)] {
+                let path = tree.join(name);
+                fs::write(&path, data).unwrap();
+                fs::File::open(path)
+                    .unwrap()
+                    .set_modified(std::time::UNIX_EPOCH)
+                    .unwrap();
+            }
+        }
+        let (sender, receiver) = duplex(1024);
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (sent, received) = tokio::join!(
+            send::tree(sender, src, MAX_WINDOW),
+            receive::tree(receiver, dest, None, MAX_WINDOW)
+        );
+        for stats in [sent.unwrap(), received.unwrap()] {
+            assert_eq!((stats.files, stats.comparison_batches), (2, 1));
+            assert_eq!((stats.skipped, stats.bytes), (1, size as u64));
+        }
+        assert_eq!(fs::read(dst.join("changed")).unwrap(), changed);
+    }
+}
+
+#[tokio::test]
 async fn unchanged_large_files_share_a_window_across_frames() {
     use std::os::unix::fs::symlink;
     use std::time::{Duration, UNIX_EPOCH};

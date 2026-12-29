@@ -18,7 +18,22 @@ struct Item {
     entry: Entry,
     path: PathBuf,
     meta: fs::Metadata,
-    source: Option<LocalFile>,
+    source: Option<fs::File>,
+}
+
+impl Item {
+    // Tokio keeps the read buffer even after rewind. Pin the descriptor for
+    // the window, but keep the Tokio adapter only while reading this file.
+    fn take_source(&mut self) -> files::Result<LocalFile> {
+        let file = self
+            .source
+            .take()
+            .ok_or(Error::BadRequest("Missing tree file source"))?;
+        Ok(LocalFile {
+            file: tokio::fs::File::from_std(file),
+            meta: self.meta.clone(),
+        })
+    }
 }
 
 struct Walk {
@@ -103,10 +118,7 @@ impl Walk {
                 if meta.len() == 0 && std::io::Read::read(&mut &opened, &mut [0])? != 0 {
                     return Err(Error::Unsupported);
                 }
-                source = Some(LocalFile {
-                    file: tokio::fs::File::from_std(opened),
-                    meta: meta.clone(),
-                });
+                source = Some(opened);
                 Entry::File(name, offer)
             }
         } else {
@@ -200,22 +212,24 @@ async fn compare(
     let count = items.iter().filter(|i| i.source.is_some()).count();
     let decisions = requests.decisions(count)?;
     let mut hashes = Vec::new();
-    for (source, decision) in items
+    for (item, decision) in items
         .iter_mut()
-        .filter_map(|i| i.source.as_mut())
+        .filter(|i| i.source.is_some())
         .zip(&decisions)
     {
-        let plan = Offer::from(&source.meta).stamp.on_match();
+        let plan = Offer::from(&item.meta).stamp.on_match();
         match decision {
             Plan::Copy => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
+                let mut source = item.take_source()?;
                 let hash = stream::scan_while_connected(
                     io,
                     stream::digest(&mut source.file, source.meta.len()),
                 )
                 .await?;
                 source.file.rewind().await?;
+                item.source = Some(source.file.into_std().await);
                 hashes.extend_from_slice(&hash);
             }
             _ => return Err(Error::BadRequest("Invalid tree comparison").into()),
@@ -256,28 +270,20 @@ impl Block {
                 encoded_len: size,
             });
         }
-        let mut files = Vec::with_capacity(batch.len());
-        for item in &mut batch {
-            let source = item
-                .source
-                .take()
-                .ok_or(Error::BadRequest("Missing tree file source"))?;
-            files.push(source.file.into_std().await);
-        }
         let (items, data) = tokio::task::spawn_blocking(move || {
             let mut data = vec![0u8; size as usize];
             let mut remaining = data.as_mut_slice();
-            for (item, mut file) in batch.iter_mut().zip(files) {
+            for item in &mut batch {
+                let file = item
+                    .source
+                    .as_mut()
+                    .ok_or(Error::BadRequest("Missing tree file source"))?;
                 let (chunk, rest) = remaining.split_at_mut(item.meta.len() as usize);
-                std::io::Read::read_exact(&mut file, chunk)?;
+                std::io::Read::read_exact(file, chunk)?;
                 remaining = rest;
-                item.source = Some(LocalFile {
-                    file: tokio::fs::File::from_std(file),
-                    meta: item.meta.clone(),
-                });
             }
             let encoded = zstd::bulk::compress(&data, -1)?;
-            Ok::<_, io::Error>((
+            Ok::<_, TransferError>((
                 batch,
                 if encoded.len() < data.len() {
                     encoded
@@ -309,12 +315,10 @@ impl Block {
         if let Some(mut data) = self.packed {
             writer.write_all_buf(&mut data).await?;
         } else {
-            for source in self
-                .items
-                .iter_mut()
-                .filter_map(|item| item.source.as_mut())
-            {
-                stream::copy(source, writer).await?;
+            for item in &mut self.items {
+                let mut source = item.take_source()?;
+                stream::copy(&mut source, writer).await?;
+                item.source = Some(source.file.into_std().await);
             }
         }
         Ok(self.items)
