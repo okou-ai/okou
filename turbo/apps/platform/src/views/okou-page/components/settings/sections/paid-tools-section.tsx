@@ -238,7 +238,7 @@ function ImageGenerationCard({
   const { t } = useTranslation();
   const features = useLastResolved(featureSwitches$);
   const showNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
+    features?.[FeatureSwitchKey.ImageModelGuidance] === true;
   const toggle = useToolToggle(tool);
   const picker = useImageModelPicker(imageModel, tool.enabled$);
   const hasToggleStatus = toggle.pending || toggle.failed;

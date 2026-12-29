@@ -103,14 +103,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show a short description of what each image model is suited for in the picker.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ImageGenerationNativeCopy]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Clarify native subscription fallback and off-state copy for built-in image generation in Settings and the composer picker.",
+      "Show what each image model is best for and explain when subscriptions can still generate images if Okou’s tool is off.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
