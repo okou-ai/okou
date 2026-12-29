@@ -1,4 +1,4 @@
-import { onRef } from "./utils.ts";
+import { resetSignal } from "./utils.ts";
 import { onExpiry } from "./wait-until-expiry.ts";
 import { now } from "../lib/time.ts";
 import { command, computed, state } from "ccstate";
@@ -42,17 +42,101 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
+interface DirectorySnapshot {
+  readonly session: string | null;
+  readonly revision: number;
+  readonly devices: RemoteDirectoryDevice[];
+}
+
+const inventory$ = computed(async (get): Promise<DirectorySnapshot> => {
   const session = get(authenticatedSessionKey$);
-  get(directoryRevision$);
+  const revision = get(directoryRevision$);
   if (!session) {
-    return [];
+    return { session, revision, devices: [] };
   }
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),
     [200],
   );
-  return body.devices.map(readDirectoryItem);
+  return { session, revision, devices: body.devices.map(readDirectoryItem) };
+});
+
+function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
+  const deadlines: number[] = [];
+  for (const device of devices) {
+    if (device.accessExpiresAt) {
+      deadlines.push(Date.parse(device.accessExpiresAt));
+    }
+    for (const service of device.services ?? []) {
+      if (service.expiresAt) {
+        deadlines.push(Date.parse(service.expiresAt));
+      }
+    }
+  }
+  return deadlines.sort((a, b) => {
+    return a - b;
+  });
+}
+
+// A directory read arms the authenticated session's clock. Neither installing
+// the clock nor reaching a deadline should start a list request.
+const clock$ = state<{
+  schedule: (snapshot: DirectorySnapshot) => void;
+} | null>(null);
+const replaceDeadline$ = resetSignal();
+const expiredAt$ = state(0);
+export const accessExpiry$ = computed((get) => {
+  return get(expiredAt$);
+});
+
+export const setupAccessExpiry$ = command(
+  ({ get, set }, owner: AbortSignal) => {
+    owner.throwIfAborted();
+    set(clock$, {
+      schedule({ session, revision, devices }) {
+        if (
+          owner.aborted ||
+          session !== get(authenticatedSessionKey$) ||
+          revision !== get(directoryRevision$)
+        ) {
+          return;
+        }
+        const signal = set(replaceDeadline$, owner);
+        const deadlines = accessDeadlines(devices);
+        function scheduleNext() {
+          const time = now();
+          const next = deadlines.find((at) => {
+            return at > time;
+          });
+          if (next !== undefined) {
+            onExpiry(
+              next,
+              () => {
+                set(expiredAt$, next);
+                scheduleNext();
+              },
+              signal,
+            );
+          }
+        }
+        scheduleNext();
+      },
+    });
+    owner.addEventListener(
+      "abort",
+      () => {
+        set(clock$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
+export const remoteDeviceDirectory$ = computed(async (get) => {
+  const clock = get(clock$);
+  const snapshot = await get(inventory$);
+  clock?.schedule(snapshot);
+  return snapshot.devices;
 });
 
 export function terminalDevice(
@@ -111,45 +195,3 @@ export const computerCatalog$ = computed(async (get) => {
     );
   });
 });
-
-// Time passing changes the interpretation of grants, not the inventory.
-// Wake visible consumers only at a deadline, without issuing another list GET.
-const expiredAt$ = state(0);
-export const accessExpiry$ = computed((get) => {
-  return get(expiredAt$);
-});
-export const nextAccessExpiry$ = computed(async (get) => {
-  get(accessExpiry$);
-  const devices = await get(remoteDeviceDirectory$);
-  const time = now();
-  let next = Infinity;
-  for (const device of devices) {
-    const deadlines = [
-      device.accessExpiresAt,
-      ...(device.services ?? []).map((service) => {
-        return service.expiresAt;
-      }),
-    ];
-    for (const deadline of deadlines) {
-      const at = deadline ? Date.parse(deadline) : Number.NaN;
-      if (at > time && at < next) {
-        next = at;
-      }
-    }
-  }
-  return Number.isFinite(next) ? next : null;
-});
-
-export const accessExpiryRef$ = onRef(
-  command(
-    ({ set }, _element: HTMLElement, deadline: number, signal: AbortSignal) => {
-      onExpiry(
-        deadline,
-        () => {
-          set(expiredAt$, deadline);
-        },
-        signal,
-      );
-    },
-  ),
-);

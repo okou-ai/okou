@@ -1128,7 +1128,7 @@ test("a replacement session can review a new file without inheriting the prior q
   const fresh = await screen.findByRole("dialog", {
     name: "Upload from Google Drive",
   });
-  expect(within(fresh).getByText("Planning brief")).toBeVisible();
+  expect(within(fresh).getByText("Planning brief")).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
 });
 

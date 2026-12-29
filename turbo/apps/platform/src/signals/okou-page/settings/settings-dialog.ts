@@ -147,9 +147,20 @@ export const myOkouTab$ = computed((get) => {
 });
 
 const resetSection$ = resetSignal();
+const activeSectionSignal$ = state<AbortSignal | null>(null);
+export { activeSectionSignal$ as settingsSectionSignal$ };
+
 const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const sectionSignal = set(resetSection$, signal);
+  set(activeSectionSignal$, sectionSignal);
+  sectionSignal.addEventListener(
+    "abort",
+    () => {
+      set(activeSectionSignal$, null);
+    },
+    { once: true },
+  );
   const section = get(internalActiveSection$);
   if (section === "access-history") {
     set(refreshAuditHistory$);

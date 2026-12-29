@@ -28,7 +28,6 @@ import {
   setupGitPanel$,
   folderKey,
 } from "../projects/project-git.ts";
-import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import {
@@ -136,9 +135,6 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind === "local" && folder) {
     await set(setupGitPanel$, folder, signal);
     return;
-  }
-  if (kind === "queue") {
-    set(resetQueueQuantity$);
   }
   if (get(threadMailLocation$)) {
     set(setupMailPanel$, signal);

@@ -80,7 +80,6 @@ function createMyOkouSignals(
   userId: string,
   clerk: Pick<BrowserClerk, "organization" | "user" | "session">,
   sessionId: string,
-  sectionSignal: AbortSignal,
 ) {
   const { markConflict$, ...draft } = createPersonalInstructionsDraft(
     orgId,
@@ -138,8 +137,7 @@ function createMyOkouSignals(
       signal,
     );
   });
-  const reloadLatest$ = command(async ({ get, set }, parent: AbortSignal) => {
-    const signal = AbortSignal.any([parent, sectionSignal]);
+  const reloadLatest$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const revision = get(draft.revision$);
     const response = await accept(
@@ -152,8 +150,7 @@ function createMyOkouSignals(
       set(draft.discard$);
     }
   });
-  const save$ = command(async ({ get, set }, parent: AbortSignal) => {
-    const signal = AbortSignal.any([parent, sectionSignal]);
+  const save$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const revision = get(draft.revision$);
     const edit = get(draft.draft$);
@@ -211,13 +208,7 @@ export const setupMyInstructions$ = command(
     if (!orgId || !userId || !sessionId) {
       throw new Error("Instructions require an active workspace and member");
     }
-    const signals = createMyOkouSignals(
-      orgId,
-      userId,
-      clerk,
-      sessionId,
-      signal,
-    );
+    const signals = createMyOkouSignals(orgId, userId, clerk, sessionId);
     set(instructions$, signals);
     signal.addEventListener(
       "abort",

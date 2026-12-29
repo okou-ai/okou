@@ -1,4 +1,3 @@
-import { DeviceAccessExpiry } from "./device-access-expiry.tsx";
 import {
   accessDurations,
   type ComputerAccessDuration,
@@ -339,23 +338,20 @@ export function RemoteDeviceApprovalCard({
     />
   );
   return (
-    <>
-      <DeviceAccessExpiry />
-      <RemoteDeviceApprovalLayout
-        presentation={presentation}
-        kind={approvalDeviceKind(device)}
-        title={title}
-        summaryTitle={summaryTitle}
-        reason={signals.action.reason}
-        scope={description}
-        refreshing={refreshing}
-        showSkeleton={loading && !device}
-        busy={refreshing || pending}
-        {...(cancelled
-          ? { granted: false, error: null, actions: <PermissionCancelled /> }
-          : { granted: allowed, error, actions })}
-      />
-    </>
+    <RemoteDeviceApprovalLayout
+      presentation={presentation}
+      kind={approvalDeviceKind(device)}
+      title={title}
+      summaryTitle={summaryTitle}
+      reason={signals.action.reason}
+      scope={description}
+      refreshing={refreshing}
+      showSkeleton={loading && !device}
+      busy={refreshing || pending}
+      {...(cancelled
+        ? { granted: false, error: null, actions: <PermissionCancelled /> }
+        : { granted: allowed, error, actions })}
+    />
   );
 }
 

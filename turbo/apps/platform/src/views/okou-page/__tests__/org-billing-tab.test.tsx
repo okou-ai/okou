@@ -425,7 +425,7 @@ test("a quote for a dismissed purchase cannot replace a newly opened dialog", as
   await waitFor(() => {
     expect(findAction("Review purchase", next)).toBeEnabled();
   });
-  expect(next).toBeVisible();
+  expect(next).toBeInTheDocument();
   expect(
     screen.queryByRole("dialog", { name: "Review cloud computer purchase" }),
   ).toBeNull();

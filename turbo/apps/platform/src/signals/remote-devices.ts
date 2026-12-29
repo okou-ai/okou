@@ -26,6 +26,7 @@ import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-u
 import {
   remoteDeviceDirectory$,
   directoryRevision$ as revision$,
+  setupAccessExpiry$,
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
 export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
@@ -199,6 +200,7 @@ const subscribeRemoteDevicesChanged$ = command(
 export const subscribeRemoteDeviceStatus$ = command(
   ({ set }, signal: AbortSignal) => {
     set(subscribeRemoteDevicesChanged$, signal);
+    set(setupAccessExpiry$, signal);
     set(
       setAblyInvalidationLoop$,
       {

@@ -541,15 +541,21 @@ test("approval card reflects live device access on load and reloads on remoteDev
   ).resolves.toBeEnabled();
   expect(within(card).queryByText("Allowed")).toBeNull();
 
-  // Re-granting elsewhere hides Allow again.
+  // The replacement grant has an earlier deadline than the original.
+  const replacementExpiry = start + 100;
   device = {
     ...device,
     accessAllowed: true,
-    accessExpiresAt: new Date(start + 3_600_000).toISOString(),
+    accessExpiresAt: new Date(replacementExpiry).toISOString(),
   };
   context.mocks.ably.trigger("remoteDevicesChanged");
   await within(card).findByText("Allowed");
   expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
+  mockNow(replacementExpiry, context.signal);
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 });
 
 test("approval card allows re-approving when an earlier temporary grant has expired on load", async () => {

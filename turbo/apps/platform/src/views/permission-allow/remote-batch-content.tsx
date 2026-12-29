@@ -1,4 +1,3 @@
-import { DeviceAccessExpiry } from "../okou-page/device-access-expiry.tsx";
 import type { ReactNode } from "react";
 import { useCardReceiptLabel } from "../okou-page/use-card-receipt.ts";
 import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
@@ -200,7 +199,6 @@ export function RemoteBatchContent({
   });
   const details = (
     <div className="flex min-w-0 w-full flex-col gap-4 text-sm">
-      <DeviceAccessExpiry />
       <DeviceList review={review} />
       <BatchDuration review={review} busy={busy} />
       {!receipt && submission.state === "hasError" && (

@@ -354,6 +354,62 @@ test("Workspace Computers omits the add-on and remaining count for unlimited cap
   await view.findByText(/No active chats/);
 });
 
+test("closing Add cloud computers cancels a pending quote before the next purchase", async () => {
+  const pending = context.mocks.deferred<Request>();
+  const release = context.mocks.deferred<void>();
+  installQueuePageFixture(context, {
+    billing: billingStatus({
+      concurrencyUnitAmountCents: 10_000,
+      concurrencyPurchaseReviewAvailable: true,
+    }),
+    queue: queueResponse(plan("team", 10, 4)),
+  });
+  context.mocks.api(
+    billingConcurrencyCheckoutContract.preview,
+    async ({ body, request, respond, withSignal }) => {
+      pending.resolve(request);
+      await withSignal(release.promise);
+      return respond(200, {
+        currentQuantity: 0,
+        targetQuantity: body.quantity,
+        immediateAmountCents: 5000,
+        nextRecurringAmountCents: body.quantity * 10_000,
+        currency: "usd",
+      });
+    },
+  );
+  await setupPage({ context, path: "/?settings=computers" });
+  const name = "Add cloud computers";
+  const add = await findFastControl("button", name);
+  click(add);
+  const first = await screen.findByRole("dialog", { name });
+  click(
+    await findFastControl("button", "Increase cloud computer count", first),
+  );
+  click(
+    await findFastControl(
+      "button",
+      "Increase active limit · $200/month",
+      first,
+    ),
+  );
+  const quote = await pending.promise;
+  click(await findFastControl("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  click(add);
+  const next = await screen.findByRole("dialog", { name });
+  release.resolve();
+  await expect(
+    within(next).findByRole("textbox", { name: "Quantity" }),
+  ).resolves.toHaveValue("1");
+  expect(quote.signal.aborted).toBeTruthy();
+  expect(
+    screen.queryByRole("dialog", { name: "Review cloud computer purchase" }),
+  ).toBeNull();
+});
+
 test("Workspace Computers reviews the selected add-on quantity", async () => {
   installQueuePageFixture(context, {
     billing: billingStatus({

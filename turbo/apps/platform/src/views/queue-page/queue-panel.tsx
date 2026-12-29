@@ -1,5 +1,8 @@
 import { CloudComputers } from "../okou-page/cloud-computers.tsx";
-import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import {
+  openSettingsDialogAt$,
+  settingsSectionSignal$,
+} from "../../signals/okou-page/settings/settings-dialog.ts";
 import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -25,9 +28,8 @@ import {
   concurrencyQuantity$,
   setConcurrencyQuantity$,
   closeComputerCapacityDialog$,
-  capacityTriggerRef$,
   closeQueuePanel$,
-  computerCapacityDialogOpen$,
+  computerCapacityDialog$,
   openComputerCapacityDialog$,
 } from "../../signals/queue-page/queue-panel-state.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
@@ -44,7 +46,10 @@ import { TEAM_CLOUD_COMPUTERS } from "../../signals/okou-page/settings/usage-pac
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import {
+  useViewSignal,
+  ViewLifetime,
+} from "@okouai/ui/components/ui/view-lifetime";
 import {
   usdFormat$,
   usdWholeFormat$,
@@ -615,19 +620,19 @@ export function ComputerCapacityDialog({
   readonly usage: ConcurrencyInfo | undefined;
 }) {
   const { t } = useTranslation();
-  const open = useGet(computerCapacityDialogOpen$);
+  const dialog = useGet(computerCapacityDialog$);
+  const section = useGet(settingsSectionSignal$);
   const show = useSet(openComputerCapacityDialog$);
-  const trigger = useSet(capacityTriggerRef$);
   const close = useSet(closeComputerCapacityDialog$);
   const title = t(($) => {
     return $.queue.purchase.title;
   });
   return (
     <Dialog
-      open={open}
+      open={dialog !== null}
       onOpenChange={(next) => {
-        if (next) {
-          show();
+        if (next && section) {
+          show(section);
         } else {
           close();
         }
@@ -636,7 +641,6 @@ export function ComputerCapacityDialog({
       <DialogTrigger
         render={
           <Button
-            ref={trigger}
             variant="neutral"
             disabled={!usage}
             className={!usage ? "invisible" : undefined}
@@ -661,7 +665,11 @@ export function ComputerCapacityDialog({
             })}
           </DialogDescription>
         </DialogHeader>
-        {usage && <QueueOffers tier={usage.tier} />}
+        {usage && dialog && (
+          <ViewLifetime value={dialog}>
+            <QueueOffers tier={usage.tier} />
+          </ViewLifetime>
+        )}
       </DialogContent>
     </Dialog>
   );

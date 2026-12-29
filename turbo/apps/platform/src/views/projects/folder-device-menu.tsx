@@ -1,7 +1,4 @@
-import {
-  DeviceAccessExpiry,
-  useDeviceAccessTime,
-} from "../okou-page/device-access-expiry.tsx";
+import { useDeviceAccessTime } from "../okou-page/device-access-expiry.tsx";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -120,7 +117,6 @@ function DeviceMenuContent({
   );
   return (
     <div ref={mount}>
-      <DeviceAccessExpiry />
       <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">

@@ -1,7 +1,4 @@
-import {
-  DeviceAccessExpiry,
-  useDeviceAccessTime,
-} from "./device-access-expiry.tsx";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -1031,7 +1028,6 @@ function RemoteDeviceDetails({
         }
       }}
     >
-      <DeviceAccessExpiry />
       <DialogHeader className="pr-8">
         <DialogTitle className="min-w-0 break-words mac-window:select-text">
           {device.displayName}
@@ -1647,7 +1643,6 @@ export function ComputerGroups({
           : "@container grid min-w-0 grid-cols-1 gap-3"
       }
     >
-      <DeviceAccessExpiry />
       <TabsList
         variant="plain"
         indicator

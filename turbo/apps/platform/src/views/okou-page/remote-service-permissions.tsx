@@ -1,7 +1,4 @@
-import {
-  DeviceAccessExpiry,
-  useDeviceAccessTime,
-} from "./device-access-expiry.tsx";
+import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type {
@@ -125,7 +122,6 @@ export function ServiceChoices({
   const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>
-      <DeviceAccessExpiry />
       {choices.map((value) => {
         const selected =
           value === "always"
@@ -235,11 +231,12 @@ export function ServiceMenu({
   device,
   trigger,
 }: DeviceProps & { readonly trigger: React.ReactElement }) {
+  const time = useDeviceAccessTime();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={trigger}
-        disabled={!controlPolicy(device.services ?? [], useDeviceAccessTime())}
+        disabled={!controlPolicy(device.services ?? [], time)}
       />
       <DropdownMenuContent align="end" className="w-64">
         <ServiceChoices device={device} />
@@ -297,6 +294,7 @@ export function ServicePolicyControl({
   device,
   fullWidth,
 }: DeviceProps & { readonly fullWidth: boolean }) {
+  const time = useDeviceAccessTime();
   return (
     <ServiceMenu
       device={device}
@@ -310,7 +308,7 @@ export function ServicePolicyControl({
               : "h-auto min-h-8 px-2 py-1 text-xs whitespace-normal wrap-anywhere"
           }
         >
-          {serviceSummary(device.services ?? [], useDeviceAccessTime())}
+          {serviceSummary(device.services ?? [], time)}
           <ChevronDown aria-hidden size={14} />
         </Button>
       }
