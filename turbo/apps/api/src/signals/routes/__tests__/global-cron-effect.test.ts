@@ -2520,30 +2520,57 @@ describe("Connector tool catalog promotion", () => {
       [mixedRun, true],
       [reviewed, false],
     ] as const) {
-      const matches = await directory.searchConnectors(run.actor, "gmail");
+      const [matches, hint] = await joinAll([
+        directory.searchConnectors(run.actor, "gmail"),
+        connectorWhisper(context, {
+          authorization: "Bearer " + run.execution.sandboxToken,
+        }),
+      ]);
       expect(matches.connectors).toContainEqual(
         expect.objectContaining({ slug: "gmail", skillAvailable }),
       );
-      const hint = await connectorWhisper(context, {
-        authorization: "Bearer " + run.execution.sandboxToken,
-      });
       expect(hint).toContain("okou mcp list --json");
       expect(hint?.includes("include gmail")).toBe(skillAvailable);
     }
-    await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + reviewed.execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+    // The same tool must request this member's approval. An unavailable
+    // account would also return 404 for every blocked operation below.
+    const callReviewed = (toolName: string) => {
+      return reviewed.api.tools({
+        headers: reviewed.agent,
+        body: {
+          ...reviewed.invoke,
+          action: "call",
+          toolName,
+          arguments: { draftId: "reviewed" },
         },
-        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
-      },
-      [424],
-    );
-    const secondPermissions = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
+      });
+    };
+    const [secondCall, secondPermissions] = await joinAll([
+      accept(callReviewed(invoke.toolName), [200]),
+      accept(
+        catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+      createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + reviewed.execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+        },
+        [424],
+      ),
+      ...[
+        "update_draft",
+        "send_message",
+        "forward_message",
+        "reply_to_message",
+      ].map((toolName) => {
+        return accept(callReviewed(toolName), [404]);
+      }),
+    ]);
+    expect(secondCall.body).toMatchObject({ kind: "approval", source: "okou" });
     expect(
       secondPermissions.body.permissions.permissions
         .map((tool) => {
@@ -2551,27 +2578,6 @@ describe("Connector tool catalog promotion", () => {
         })
         .sort(),
     ).toStrictEqual(["search_threads", "trash_message"]);
-    await joinAll(
-      [
-        "update_draft",
-        "send_message",
-        "forward_message",
-        "reply_to_message",
-      ].map((toolName) => {
-        return accept(
-          reviewed.api.tools({
-            headers: reviewed.agent,
-            body: {
-              ...reviewed.invoke,
-              action: "call",
-              toolName,
-              arguments: { draftId: "reviewed" },
-            },
-          }),
-          [404],
-        );
-      }),
-    );
   });
 
   it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
