@@ -4584,21 +4584,6 @@
     },
     "prefillSendFailed": "下書きを送信できませんでした。選択したファイルを確認して再試行してください。",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Okou でウェブを調べ、人を探し、画像を作れます。これらのツールは初期設定で有効になっており、今でも後からでも変更できます。",
-        "items": {
-          "image-generation": {
-            "description": "SNS 投稿、キャンペーン、スライド用の画像を作成。",
-            "name": "画像生成"
-          },
-          "web-search": {
-            "description": "最新のニュースや情報を、確認できる出典付きで検索。",
-            "name": "ウェブ検索"
-          }
-        },
-        "listLabel": "内蔵機能",
-        "title": "仕事を進める、もっと多くの方法"
-      },
       "chatChannels": {
         "connectedTitle": "チャットが接続されました",
         "copy": "いつものチャットで、個人でもチームでも Okou を使えます。ここで作業を続けて、チャットアプリは後から接続することもできます。",

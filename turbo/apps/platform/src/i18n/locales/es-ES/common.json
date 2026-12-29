@@ -4657,21 +4657,6 @@
     },
     "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Investiga en la web, encuentra personas y crea imágenes con Okou. Estas herramientas están activadas por defecto; puedes ajustarlas ahora o más adelante.",
-        "items": {
-          "image-generation": {
-            "description": "Crea imágenes originales para publicaciones, campañas y presentaciones.",
-            "name": "Generación de imágenes"
-          },
-          "web-search": {
-            "description": "Encuentra noticias y datos actuales con fuentes que puedas comprobar.",
-            "name": "Búsqueda web"
-          }
-        },
-        "listLabel": "Capacidades integradas",
-        "title": "Más formas de completar tu trabajo"
-      },
       "chatChannels": {
         "connectedTitle": "Tu chat está conectado",
         "copy": "Usa Okou en tus chats habituales, a solas o con tu equipo. Puedes seguir trabajando aquí y conectar una aplicación de chat más adelante.",

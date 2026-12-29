@@ -268,7 +268,7 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
   await expect(
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
-  expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("Step 1 of 5").length).toBeGreaterThan(0);
 });
 
 function directoryDevice(

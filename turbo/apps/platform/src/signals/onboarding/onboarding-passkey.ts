@@ -35,7 +35,7 @@ const finishPasskey$ = command(({ get, set }) => {
   });
 });
 
-// Check alongside the capabilities list. A failed optional check must not
+// Check while the member chooses a chat channel. A failed optional check must not
 // block the first task or participate in the protected-action preflight.
 const checkPasskey$ = command(async ({ get }, signal: AbortSignal) => {
   if (
@@ -122,7 +122,7 @@ export const startPasskeyCheck$ = command(
 );
 
 function createPasskeyStep() {
-  const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
+  const stage$ = state<"channels" | "offer" | "added">("channels");
   const eligibility$ = state<Promise<boolean>>(Promise.resolve(false));
   const startCheck$ = command(({ set }, signal: AbortSignal) => {
     set(eligibility$, set(checkPasskey$, signal));
@@ -146,11 +146,11 @@ function createPasskeyStep() {
     }),
     skip$: finishPasskey$,
     back$: command(({ set }) => {
-      set(stage$, "capabilities");
+      set(stage$, "channels");
       set(
         updateDocumentTitle$,
         i18n.t(($) => {
-          return $.onboarding.sourcesFirst.capabilities.title;
+          return $.onboarding.sourcesFirst.chatChannels.title;
         }),
       );
     }),

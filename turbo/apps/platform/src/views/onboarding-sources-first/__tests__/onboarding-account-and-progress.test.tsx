@@ -165,6 +165,17 @@ test("onboarding-progress-003 a clean browser restores the task saved on another
   expect(screen.getByLabelText("Your first task")).toHaveValue(text);
   expect(location.pathname).toBe("/onboarding/ready");
 });
+test("a saved tools step resumes at the first task with the member's edits", async () => {
+  newcomer();
+  const text = "Keep this draft after the tools step is retired";
+  savedProgress("capabilities", text);
+  await setupPage({ context, path: "/onboarding" });
+  await expect(screen.findByLabelText("Your first task")).resolves.toHaveValue(
+    text,
+  );
+  expect(location.pathname).toBe("/onboarding/ready");
+});
+
 test("onboarding-progress-006 an explicit work-tool URL overrides the saved ready step", async () => {
   newcomer();
   savedProgress("ready", "Draft my launch plan");

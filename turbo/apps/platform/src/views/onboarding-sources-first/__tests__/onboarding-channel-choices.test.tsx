@@ -82,7 +82,7 @@ test("onboarding-agentphone-tile-003 the mobile SMS invitation unlocks Continue 
   expect(next).toBeEnabled();
   click(next);
   await screen.findByRole("heading", {
-    name: "More ways to get your work done",
+    name: "Start your first task",
   });
 });
 test("onboarding-agentphone-tile-006 an unconfigured workspace can skip or add Slack without obtaining a phone code", async () => {
@@ -363,10 +363,6 @@ test("onboarding-chat-channels-009 resuming a pending Teams installation unlocks
   expect(next).toBeEnabled();
   expect(window.location.pathname).toBe(route);
   click(next);
-  await screen.findByRole("heading", {
-    name: "More ways to get your work done",
-  });
-  click(await findAction("button", "Continue"));
   await expect(screen.findByLabelText("Your first task")).resolves.toHaveValue(
     "Keep my launch plan.",
   );
@@ -417,10 +413,6 @@ test("onboarding-discord-001 an administrator can continue to the first task aft
   const added = await addedDiscord();
   expect(added).toBeDisabled();
   await expect(next()).resolves.toBeEnabled();
-  click(await next());
-  await waitFor(() => {
-    return expect(location.pathname).toBe("/onboarding/capabilities");
-  });
   click(await next());
   await screen.findByText("Let’s start your first task");
   expect(location.pathname).toBe("/onboarding/ready");

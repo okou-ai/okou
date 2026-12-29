@@ -19,14 +19,16 @@ interface SourcesFirstFlow {
   readonly isOwner: boolean;
   readonly developer: boolean;
 }
-export type SourcesFirstStep = NonNullable<OnboardingDraftPayload["step"]>;
+export type SourcesFirstStep = Exclude<
+  OnboardingDraftPayload["step"],
+  "capabilities" | null
+>;
 
 export const SOURCES_FIRST_STEP_ROUTES: Readonly<
   Record<SourcesFirstStep, RoutePath>
 > = {
   industry: ROUTES.onboarding,
   sources: ROUTES.onboardingSources,
-  capabilities: ROUTES.onboardingCapabilities,
   experience: ROUTES.onboardingExperience,
   skills: ROUTES.onboardingSkills,
   slack: ROUTES.onboardingSlack,
@@ -154,7 +156,9 @@ export const restoreSourcesFirstDraft$ = command(
         : null,
     );
 
-    const step = remote?.snapshot?.step ?? null;
+    // Older clients saved the built-in tools page just before the first task.
+    const savedStep = remote?.snapshot?.step ?? null;
+    const step = savedStep === "capabilities" ? "ready" : savedStep;
     set(internalDraftIdentity$, identity);
     set(internalDraft$, restoredDraft(remote?.snapshot?.answers ?? null));
     set(internalStep$, step);
@@ -334,6 +338,6 @@ export const sourcesFirstSteps$ = computed(
     const { provider } = get(sourcesFirstDraft$);
     const plan: SourcesFirstStep[] =
       provider === null ? ["experience"] : ["experience", "skills"];
-    return ["industry", "sources", ...plan, "slack", "capabilities", "ready"];
+    return ["industry", "sources", ...plan, "slack", "ready"];
   },
 );

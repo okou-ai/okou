@@ -4584,21 +4584,6 @@
     },
     "prefillSendFailed": "草稿傳送失敗。請檢查所選附件並重試。",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "用 Okou 查資料、找人、產生圖片。這些工具預設開啟，你可以現在調整，也可以稍後再改。",
-        "items": {
-          "image-generation": {
-            "description": "為社群貼文、行銷活動與簡報創作原創圖片。",
-            "name": "圖像生成"
-          },
-          "web-search": {
-            "description": "查找最新資訊與事實，並提供可查證的來源。",
-            "name": "網頁搜尋"
-          }
-        },
-        "listLabel": "內建能力",
-        "title": "把更多工作交給 Okou"
-      },
       "chatChannels": {
         "connectedTitle": "聊天管道已連接",
         "copy": "在常用聊天工具中使用 Okou，自己用或與團隊一起用都可以。你也可以繼續在這裡工作，稍後再連接。",

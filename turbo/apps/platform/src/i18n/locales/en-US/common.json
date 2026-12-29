@@ -4608,21 +4608,6 @@
     },
     "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Research the web, find people, and create images with Okou. These tools are on by default; you can adjust them now or later.",
-        "items": {
-          "image-generation": {
-            "description": "Create original visuals for social posts, campaigns, and slides.",
-            "name": "Image generation"
-          },
-          "web-search": {
-            "description": "Find up-to-date news and facts, with sources you can check.",
-            "name": "Web search"
-          }
-        },
-        "listLabel": "Built-in capabilities",
-        "title": "More ways to get your work done"
-      },
       "chatChannels": {
         "connectedTitle": "Your chat is connected",
         "copy": "Use Okou in your everyday chats, on your own or with your team. You can keep working here and connect a chat app later.",
