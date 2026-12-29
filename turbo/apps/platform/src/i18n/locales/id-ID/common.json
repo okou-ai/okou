@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
       "openDocs": "Buka di Google Docs",
+      "openDrive": "Buka di Google Drive",
       "openSheets": "Buka di Google Sheets",
       "openSlides": "Buka di Google Slides",
       "pickerAccess": "Hubungkan Google Drive untuk memilih file dari akun ini.",
@@ -1590,6 +1591,18 @@
       "uncertainDescription": "Browser mungkin telah menerima informasi. Minta agen untuk memeriksa hasilnya."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Siapa yang bisa mencoba versi beta saya?",
+          "creators": "Kreator mana yang menjangkau target audiens saya?",
+          "customers": "Siapa yang mau membeli produk saya?",
+          "launch": "Di mana saya bisa mengumumkan peluncuran produk?",
+          "pilots": "Tim mana yang tertarik ikut uji coba?",
+          "switching": "Siapa yang ingin beralih ke alat lain?"
+        },
+        "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
+        "title": "Cari pelanggan"
+      },
       "back": "Semua kemampuan",
       "build": {
         "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
@@ -1604,6 +1617,11 @@
       },
       "explore": "Lihat contoh",
       "research": {
+        "builder": {
+          "description": "Cari tahu dari mana trafik produk seperti milik Anda berasal.",
+          "traffic": "Bandingkan sumber trafik produk seperti milik saya",
+          "trafficLabel": "Bandingkan trafik kompetitor"
+        },
         "description": "Trafik web, iklan, produk, dan topik",
         "items": {
           "ads": "Jelajahi materi iklan",
@@ -4123,6 +4141,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Gagal memuat",
+      "refreshToContinue": "Periksa koneksi internet Anda, lalu muat ulang halaman.",
       "requestFailed": "Permintaan gagal"
     },
     "sessionChanged": {
@@ -4615,21 +4635,6 @@
     },
     "prefillSendFailed": "Draf gagal dikirim. Periksa file yang dipilih dan coba lagi.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Riset web, temukan orang, dan buat gambar dengan Okou. Alat-alat ini aktif secara default; Anda bisa menyesuaikannya sekarang atau nanti.",
-        "items": {
-          "image-generation": {
-            "description": "Buat visual orisinal untuk postingan, kampanye, dan presentasi.",
-            "name": "Pembuatan gambar"
-          },
-          "web-search": {
-            "description": "Temukan berita dan fakta terbaru dengan sumber yang dapat diperiksa.",
-            "name": "Pencarian web"
-          }
-        },
-        "listLabel": "Kemampuan bawaan",
-        "title": "Lebih banyak cara menyelesaikan pekerjaan"
-      },
       "chatChannels": {
         "connectedTitle": "Chat Anda terhubung",
         "copy": "Gunakan Okou di chat sehari-hari, sendiri atau bersama tim. Anda bisa tetap bekerja di sini dan menghubungkan aplikasi chat nanti.",

@@ -83,10 +83,8 @@ internal data class PriorityChatProjection(
 }
 
 /**
- * Projects eligible chats and status counts for home-screen surfaces in a single pass using the
- * shared cross-surface contract: active confirmed workspace flattened across non-archived Projects,
- * excluding archived, hidden, muted, and archived-Project chats, ordered unread -> working ->
- * pinned -> recent (`sortAt` descending within each group).
+ * Ranks eligible chats and collects status counts for both home-screen surfaces in one pass. Chats
+ * can restore before Projects, so a grouped chat needs a matching non-archived Project.
  */
 internal fun projectPriorityChats(
     threads: List<ConfirmedChat>,
@@ -102,8 +100,8 @@ internal fun projectPriorityChats(
             chats = emptyList(),
         )
     }
-    val archivedProjectIds =
-        projects.asSequence().filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
+    val activeProjectIds =
+        projects.asSequence().filter { it.archived != true }.mapTo(hashSetOf()) { it.id }
     val unreadThreadIds = linkedSetOf<String>()
     val workingThreadIds = linkedSetOf<String>()
     val selected = ArrayList<PriorityChat>(limit.coerceIn(0, threads.size))
@@ -112,7 +110,7 @@ internal fun projectPriorityChats(
             !thread.archived &&
                 thread.hidden != true &&
                 thread.muted != true &&
-                (thread.projectId == null || thread.projectId !in archivedProjectIds)
+                (thread.projectId == null || thread.projectId in activeProjectIds)
         if (!isEligible) continue
         val isActive = indicators[thread.id] == IndicatorsThreadsValue.ACTIVE
         val state =

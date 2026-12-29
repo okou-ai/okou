@@ -20,6 +20,7 @@ const TASK_LABELS = {
   presentation: "",
   visualization:
     "hidden @min-[7rem]/task:group-only:block @min-[14rem]/task:block",
+  audience: "hidden @min-[13rem]/task:block",
   search: "hidden @min-[13rem]/task:block",
   research: "hidden @min-[13rem]/task:block",
   document: "hidden @min-[7rem]/task:block",
@@ -30,6 +31,7 @@ const TASK_LABELS = {
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
   workflow: Route,
+  audience: UserRoundSearch,
   search: UserRoundSearch,
   research: Telescope,
 } as const;
@@ -101,6 +103,9 @@ function ComposerSelectedTask({
       },
       { returnObjects: true },
     ),
+    audience: t(($) => {
+      return $.chat.capabilityHome.audience.title;
+    }),
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
     }),

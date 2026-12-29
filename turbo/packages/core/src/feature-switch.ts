@@ -57,8 +57,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
     description:
-      "Show Build, Research and Create on every Home visit. Find people is in Research, and Workflow is in the Add menu.",
+      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -180,6 +181,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show estimated time and credits while an Okou Auto artifact task runs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open an uploaded original in Google Drive from the artifact download menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

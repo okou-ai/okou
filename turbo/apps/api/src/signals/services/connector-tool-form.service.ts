@@ -49,6 +49,10 @@ import {
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { publishConnectorPermissionChanges$ } from "./connector-permissions.service";
 import { connectorPermissionMutationSql } from "./connector-permissions-sql";
+import {
+  toolApprovalMatches$,
+  type ToolView,
+} from "./connector-tool-access.service";
 import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
 import { env } from "../../lib/env";
@@ -420,17 +424,18 @@ export const consumeToolForm$ = command(
   async (
     { set },
     owner: Owner,
-    request: Extract<ToolRequest, { action: "resume" }>,
+    request: Extract<ToolRequest, { action: "resume" }> & { view: ToolView },
     matchesRequest: ((continuation: ToolContinuation) => boolean) | undefined,
     signal: AbortSignal,
   ) => {
-    const { requestId } = request;
+    const { requestId, view } = request;
     const form = await set(loadToolForm$, owner, requestId, signal);
     if (
       form?.kind !== "tool-answered" ||
       form.state.connectionId !== request.connectionId ||
       form.state.slug !== request.slug ||
-      form.state.toolName !== request.toolName
+      form.state.toolName !== request.toolName ||
+      !(await set(toolApprovalMatches$, request.slug, form.state, view, signal))
     ) {
       return null;
     }

@@ -109,7 +109,7 @@ internal class GmailTriggerModel(
 
     fun deactivate(card: GmailTriggerRequest) {
         // Going to Google can pause the chat. The workspace still owns the approval.
-        if (jobs.deactivate(card)) reads.remove(card)?.cancel()
+        if (jobs.deactivate(card)) reads[card]?.cancel(keepScheduledRetry = true)
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -207,8 +207,15 @@ internal class GmailTriggerModel(
         }
     }
 
+    private fun canRead(card: GmailTriggerRequest) =
+        jobs.isVisible(card) &&
+            inConversation(card) &&
+            !jobs.hasJob(card) &&
+            current(card) !is Created &&
+            !reconcileReceipt(card)
+
     private fun read(card: GmailTriggerRequest) {
-        if (!inConversation(card) || jobs.hasJob(card) || reconcileReceipt(card)) return
+        if (!canRead(card)) return
         when (val state = current(card)) {
             is Review -> Unit
             is RefreshFailed -> set(card, state.copy(retrying = true))
@@ -218,9 +225,7 @@ internal class GmailTriggerModel(
             .getOrPut(card) {
                 CoalescedRead(
                     scope = scope,
-                    canRead = {
-                        inConversation(card) && current(card) !is Created && !reconcileReceipt(card)
-                    },
+                    canRead = { canRead(card) },
                     read = { service.review(card) },
                     onSuccess = { proposal -> set(card, refreshedState(card, proposal)) },
                     onFailure = { error, _ ->

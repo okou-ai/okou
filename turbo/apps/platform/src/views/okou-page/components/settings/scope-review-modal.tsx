@@ -91,7 +91,7 @@ export function ScopeReview({
         />
       ) : scopeDiff ? (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground mac-window:select-text">
             {t(($) => {
               return $.connectors.permissions.scopeReview.description;
             })}
@@ -100,7 +100,7 @@ export function ScopeReview({
           {children}
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.permissions.scopeReview.failed;
           })}

@@ -51,7 +51,12 @@ function Step({
         </span>
         {number < 3 && <span className="my-1.5 w-px flex-1 bg-border" />}
       </div>
-      <div className={cn("min-w-0 flex-1", number < 3 && "pb-5")}>
+      <div
+        className={cn(
+          "min-w-0 flex-1 mac-window:select-text",
+          number < 3 && "pb-5",
+        )}
+      >
         {children}
       </div>
     </li>
@@ -105,7 +110,7 @@ function CopyHelp() {
   const { t } = useTranslation();
   return (
     <details className="group mt-1.5 text-xs leading-5 text-muted-foreground">
-      <summary className="flex w-fit list-none items-center gap-1 rounded py-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <summary className="flex w-fit list-none items-center gap-1 rounded py-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden mac-window:select-none">
         <CircleHelp className="size-3.5" />
         {t(($) => {
           return $.settings.models.deviceAuth.antigravity.howToCopy;
@@ -326,7 +331,7 @@ export function GeminiSignInSteps({
         </Step>
       </ol>
       {!started && (
-        <p className="mt-5 flex items-start gap-2 border-t pt-3 text-xs leading-4 text-muted-foreground">
+        <p className="mt-5 flex items-start gap-2 border-t pt-3 text-xs leading-4 text-muted-foreground mac-window:select-text">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           {notice}
         </p>

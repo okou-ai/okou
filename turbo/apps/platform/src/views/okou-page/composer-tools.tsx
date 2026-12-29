@@ -22,6 +22,7 @@ import {
 } from "../../signals/okou-page/composer-tools.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import { isExploreTask } from "./composer-capabilities.ts";
 import { getToolCapabilityIcon } from "../components/tool-capability-icons.ts";
 
 function ToolsLoadStatus({ failed = false }: { readonly failed?: boolean }) {
@@ -226,7 +227,5 @@ export function ComposerTools({
 }) {
   const identity = useGet(authenticatedSessionKey$);
   const task = useGet(signals.taskChips.home.task$);
-  return task === "search" || task === "research" ? (
-    <ToolsPopover key={identity} />
-  ) : null;
+  return isExploreTask(task) ? <ToolsPopover key={identity} /> : null;
 }

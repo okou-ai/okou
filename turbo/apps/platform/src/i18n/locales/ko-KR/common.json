@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "Google 변환 결과를 확인할 수 없습니다. 다시 시도하기 전에 Drive를 확인하세요.",
       "largeFileAccess": "이 파일을 업로드하려면 위의 Google 계정으로 Google Drive에 별도로 연결하세요.",
       "openDocs": "Google Docs에서 열기",
+      "openDrive": "Google Drive에서 열기",
       "openSheets": "Google Sheets에서 열기",
       "openSlides": "Google Slides에서 열기",
       "pickerAccess": "이 계정에서 파일을 선택하려면 Google Drive에 연결하세요.",
@@ -1590,6 +1591,18 @@
       "uncertainDescription": "브라우저가 정보를 받았을 수 있습니다. 에이전트에게 결과를 확인해 달라고 요청하세요."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "누가 베타 버전을 써 볼까?",
+          "creators": "내 타깃 고객이 팔로우하는 크리에이터는 누구일까?",
+          "customers": "누가 내 제품을 구매할까?",
+          "launch": "어디에 출시 소식을 알리면 좋을까?",
+          "pilots": "어떤 팀이 시범 도입에 관심이 있을까?",
+          "switching": "누가 다른 도구로 바꾸고 싶어 할까?"
+        },
+        "prompt": "{{task}} 먼저 누구를 위해 무엇을 만들고 있는지 물어보세요. 그런 다음 후보를 추려 각각 추천 이유와 출처 링크를 알려 주세요.",
+        "title": "고객 찾기"
+      },
       "back": "모든 기능",
       "build": {
         "description": "컴퓨터에 있는 폴더에서 Okou와 함께 코딩하세요.",
@@ -1604,6 +1617,11 @@
       },
       "explore": "예시 보기",
       "research": {
+        "builder": {
+          "description": "비슷한 제품의 트래픽이 어디서 오는지 알아보세요.",
+          "traffic": "내 제품과 비슷한 제품의 트래픽 유입 경로 비교하기",
+          "trafficLabel": "경쟁사 트래픽 비교"
+        },
         "description": "웹 트래픽, 광고, 제품, 관심 주제를 조사하세요",
         "items": {
           "ads": "광고 소재 살펴보기",
@@ -4123,6 +4141,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "불러오지 못했습니다",
+      "refreshToContinue": "네트워크 연결을 확인한 후 페이지를 새로고침하세요.",
       "requestFailed": "요청 실패"
     },
     "sessionChanged": {
@@ -4615,21 +4635,6 @@
     },
     "prefillSendFailed": "초안을 보내지 못했습니다. 선택한 파일을 확인하고 다시 시도하세요.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Okou로 웹을 조사하고, 사람을 찾고, 이미지를 만드세요. 이 도구들은 기본으로 켜져 있으며, 지금이나 나중에 변경할 수 있습니다.",
-        "items": {
-          "image-generation": {
-            "description": "소셜 게시물, 캠페인, 슬라이드에 쓸 이미지를 만드세요.",
-            "name": "이미지 생성"
-          },
-          "web-search": {
-            "description": "최신 뉴스와 정보를 확인 가능한 출처와 함께 찾으세요.",
-            "name": "웹 검색"
-          }
-        },
-        "listLabel": "내장 기능",
-        "title": "업무를 끝내는 더 다양한 방법"
-      },
       "chatChannels": {
         "connectedTitle": "채팅이 연결되었어요",
         "copy": "평소 쓰는 채팅에서 혼자 또는 팀과 함께 Okou를 사용하세요. 여기서 계속 작업하고 채팅 앱은 나중에 연결해도 됩니다.",

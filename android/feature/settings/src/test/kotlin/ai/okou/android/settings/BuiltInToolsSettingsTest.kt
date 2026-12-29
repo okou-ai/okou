@@ -595,6 +595,81 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
     }
 }
 
+internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
+    @Test
+    fun resumingBeforeRetryAfterKeepsTheDeadlineAndBudgetForEveryRead() =
+        toolsTest(open = false) {
+            val attempts = showThrottled()
+            val started = checkNotNull(ui.catalog.initialReadStartedAt)
+            advance(500)
+            settings.setForeground(false)
+            advance(500)
+            showAndRun()
+            val resumed = ui.catalog.initialReadStartedAt
+
+            advance(24_000)
+            assertEquals(List(4) { listOf(0L, 8_000L, 16_000L) }, attempts)
+            assertSame(started, resumed)
+            assertTrue(ui.catalog.initialFailure)
+            assertTrue(ui.preferencesUnavailable)
+            assertTrue(ui.imageUnavailable)
+            assertTrue(ui.imagePlanUnavailable)
+        }
+
+    @Test
+    fun retriesDueWhilePausedWaitForForegroundRecovery() =
+        toolsTest(open = false) {
+            val attempts = showThrottled()
+            advance(500)
+            settings.setForeground(false)
+            advance(8_000)
+            assertEquals(List(4) { listOf(0L) }, attempts)
+            assertNull(ui.catalog.initialReadStartedAt)
+            showAfterRecovery()
+        }
+
+    @Test
+    fun leavingThePausedPageDiscardsItsScheduledRetries() =
+        toolsTest(open = false) {
+            showThrottled()
+            settings.setForeground(false)
+            settings.hidePage()
+            showAfterRecovery()
+        }
+
+    private fun ToolsEnv.showThrottled(): List<List<Long>> {
+        val catalog = mutableListOf<Long>()
+        val disabled = mutableListOf<Long>()
+        val image = mutableListOf<Long>()
+        val plan = mutableListOf<Long>()
+        fun reject(attempts: MutableList<Long>): Nothing {
+            attempts += testScheduler.currentTime
+            throw httpError(429, retryAfter = 8)
+        }
+        fixture.catalogOverride = {
+            catalog += testScheduler.currentTime
+            throw HttpRejection(429, "8", null)
+        }
+        fixture.disabledToolsOverride = { reject(disabled) }
+        fixture.imageModelOverride = { reject(image) }
+        fixture.paidModelsOverride = { reject(plan) }
+        showAndRun()
+        return listOf(catalog, disabled, image, plan)
+    }
+
+    private fun ToolsEnv.showAfterRecovery() {
+        fixture.catalogOverride = null
+        fixture.disabledToolsOverride = null
+        fixture.imageModelOverride = null
+        fixture.paidModelsOverride = null
+        showAndRun()
+        assertEquals(fixture.families, ui.catalog.value)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertEquals(initialImage, ui.confirmedImage)
+        assertEquals(true, ui.paidImageModelsAvailable)
+    }
+}
+
 internal class BuiltInToolsAccessTest : BuiltInToolsSettingsFixture() {
     @Test
     fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() =

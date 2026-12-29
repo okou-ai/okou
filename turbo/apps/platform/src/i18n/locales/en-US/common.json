@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "Google conversion could not be confirmed. Check Drive before retrying.",
       "largeFileAccess": "This file needs a separate Google Drive connection. Use the same Google account to upload it.",
       "openDocs": "Open in Google Docs",
+      "openDrive": "Open in Google Drive",
       "openSheets": "Open in Google Sheets",
       "openSlides": "Open in Google Slides",
       "pickerAccess": "Connect Google Drive to choose files from this account.",
@@ -1595,6 +1596,18 @@
       "uncertainDescription": "The browser may have received the information. Ask the agent to check the result."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Who could test my beta?",
+          "creators": "Which creators reach my audience?",
+          "customers": "Who would buy my product?",
+          "launch": "Where can I share my launch?",
+          "pilots": "Which teams might try a pilot?",
+          "switching": "Who’s looking to switch?"
+        },
+        "prompt": "{{task}} First ask what I’m building and who it’s for. Then share a shortlist with a link and a reason for each match.",
+        "title": "Find customers"
+      },
       "back": "All capabilities",
       "build": {
         "description": "Code with Okou in a folder on your computer.",
@@ -1609,6 +1622,11 @@
       },
       "explore": "Explore",
       "research": {
+        "builder": {
+          "description": "See what drives traffic to products like yours.",
+          "traffic": "Compare traffic sources for products like mine",
+          "trafficLabel": "Compare competitor traffic"
+        },
         "description": "Traffic, ads, products, topics",
         "items": {
           "ads": "Explore ad creatives",
@@ -4145,6 +4163,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "Loading failed",
+      "refreshToContinue": "Check your connection, then refresh the page.",
       "requestFailed": "Request failed"
     },
     "sessionChanged": {
@@ -4639,21 +4659,6 @@
     },
     "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Research the web, find people, and create images with Okou. These tools are on by default; you can adjust them now or later.",
-        "items": {
-          "image-generation": {
-            "description": "Create original visuals for social posts, campaigns, and slides.",
-            "name": "Image generation"
-          },
-          "web-search": {
-            "description": "Find up-to-date news and facts, with sources you can check.",
-            "name": "Web search"
-          }
-        },
-        "listLabel": "Built-in capabilities",
-        "title": "More ways to get your work done"
-      },
       "chatChannels": {
         "connectedTitle": "Your chat is connected",
         "copy": "Use Okou in your everyday chats, on your own or with your team. You can keep working here and connect a chat app later.",

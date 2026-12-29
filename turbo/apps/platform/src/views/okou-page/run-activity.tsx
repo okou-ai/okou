@@ -237,8 +237,10 @@ function ActivityTasks({
               )}
             >
               <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0 wrap-anywhere">
-                <span className="sr-only">{labels[status]} </span>
+              <span className="min-w-0 wrap-anywhere mac-window:select-text">
+                <span className="sr-only mac-window:select-none">
+                  {labels[status]}{" "}
+                </span>
                 {label}
               </span>
             </li>

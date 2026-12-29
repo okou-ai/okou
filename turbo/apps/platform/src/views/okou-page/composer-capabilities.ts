@@ -1,7 +1,13 @@
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Route, Shapes, Telescope, UserRoundSearch } from "lucide-react";
-import type { HomeCapability } from "../../signals/okou-page/composer-home.ts";
+import type {
+  HomeCapability,
+  HomeExploreKind,
+} from "../../signals/okou-page/composer-home.ts";
+import { unifiedBuildHome$ } from "../../signals/external/feature-switch.ts";
+import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
+import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -19,6 +25,20 @@ export const WORKFLOW_KINDS = [
   { kind: "triggers" },
   { kind: "advanced" },
 ] as const;
+
+export function useBuilderHome(signals: ComposerSignals) {
+  const unifiedHome = useGet(unifiedBuildHome$);
+  const developerGuide = useGet(developerGuideVisible$);
+  return (
+    signals.taskChips.home.surface === "home" && (unifiedHome || developerGuide)
+  );
+}
+
+export function isExploreTask(
+  task: ComposerTask | HomeExploreKind | null,
+): task is HomeExploreKind {
+  return task === "search" || task === "research" || task === "audience";
+}
 
 /** The same capabilities, labels and activation used by the home tray. */
 export function useComposerCapabilities(signals: ComposerSignals) {

@@ -581,14 +581,8 @@ class McpElicitationCodecTest {
         assertEquals(plain, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
 
-        suspend fun find(keyword: String) =
-            conversationFindResults(
-                messages = transcript.messages,
-                rows = listOf(row),
-                artifactCards = false,
-                imageNames = emptyMap(),
-                keyword = keyword,
-            )
+        val search = ConversationFindRows(transcript.messages, listOf(row))
+        suspend fun find(keyword: String) = search.results(false, emptyMap(), keyword)
 
         assertEquals(ElicitationTestId, find("Staging").single().id)
 

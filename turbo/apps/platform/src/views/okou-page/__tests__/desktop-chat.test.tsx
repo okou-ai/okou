@@ -671,6 +671,68 @@ test("Mac context menu targets the selected passage before the whole reply and p
   expect(show).toHaveBeenCalledTimes(2);
 });
 
+test("Mac keeps native copy inside selected diff lines and the reply menu outside them", async () => {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  const patch = [
+    "~~~diff",
+    "diff --git a/notes.txt b/notes.txt",
+    "--- a/notes.txt",
+    "+++ b/notes.txt",
+    "@@ -1 +1 @@",
+    "-before",
+    "+after",
+    "~~~",
+  ].join("\n");
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(patch),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const { root, code } = await waitFor(() => {
+    const root = document.querySelector("diffs-container")?.shadowRoot;
+    const code = root?.querySelector("pre");
+    expect(code).toHaveTextContent("after");
+    return { root: root!, code: code! };
+  });
+  const selection = window.getSelection()!;
+  // The document sees the caret at the host. Only the composed range
+  // exposes the selected text in the diff's open shadow tree.
+  selection.collapse(root.host.parentNode, 0);
+  const passage = document.createRange();
+  passage.selectNodeContents(code);
+  Object.defineProperty(selection, "getComposedRanges", {
+    configurable: true,
+    value: ({ shadowRoots }: GetComposedRangesOptions) => {
+      return shadowRoots?.includes(root) ? [passage] : [];
+    },
+  });
+  const rect = new DOMRect(20, 24, 160, 20);
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+    Object.assign([rect], {
+      item: (index: number) => {
+        return index === 0 ? rect : null;
+      },
+    }),
+  );
+  try {
+    const nativeMenu = fireEvent.contextMenu(root.host, {
+      clientX: 32,
+      clientY: 30,
+    });
+    expect(nativeMenu).toBeTruthy();
+    expect(show).not.toHaveBeenCalled();
+    fireEvent.contextMenu(root.host, { clientX: 32, clientY: 64 });
+    expect(show).toHaveBeenCalledWith(
+      expect.arrayContaining(["copyReply"]),
+      undefined,
+    );
+  } finally {
+    Reflect.deleteProperty(selection, "getComposedRanges");
+    selection.removeAllRanges();
+  }
+});
+
 test("Mac reuse appends a sent message without sending or replacing the current draft", async () => {
   const { show } = await menuConversation();
   const editor = await findComposerEditor();

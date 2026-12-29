@@ -12,6 +12,10 @@ import {
   isDeletedCustomConnector,
 } from "../../signals/audit-page/audit-page-model.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
+import {
+  selectsControlText,
+  startControlSelection,
+} from "../components/selects-control-text.ts";
 import { deviceLink } from "../okou-page/remote-device-directory.tsx";
 import { Link } from "../router/link.tsx";
 import type { AuditEventPresentation } from "./audit-event-row.tsx";
@@ -46,8 +50,10 @@ function CopyableIdValue({
   readonly copyLabel: string;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-      <span>{formatShortId(value)}</span>
+    <span className="inline-flex items-center gap-1 font-mono tabular-nums mac-window:max-w-full">
+      <span className="mac-window:break-all mac-window:select-text">
+        {window.okouDesktop ? value : formatShortId(value)}
+      </span>
       <CopyButton
         text={value}
         aria-label={copyLabel}
@@ -103,7 +109,9 @@ function PermissionList({
                 key={grant.permission}
                 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
               >
-                <span className="text-foreground">{grant.label}</span>
+                <span className="text-foreground mac-window:select-text">
+                  {grant.label}
+                </span>
                 {grant.label !== grant.permission && (
                   <code className="font-mono text-xs text-muted-foreground">
                     {grant.permission}
@@ -311,11 +319,12 @@ function TechnicalIdRows({
             return $.auditHistory.detail.run;
           })}
         >
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1 mac-window:max-w-full">
             <button
               type="button"
-              onClick={() => {
-                if (event.runId) {
+              onPointerDown={startControlSelection}
+              onClick={(click) => {
+                if (event.runId && !selectsControlText(click)) {
                   onFilterByRun(event.runId);
                 }
               }}
@@ -324,7 +333,11 @@ function TechnicalIdRows({
               })}
               className="-ml-1 rounded px-1 py-0.5 font-mono text-foreground transition-colors hover:bg-state-hover hover:underline"
             >
-              {formatShortId(event.runId, 4)}
+              <span className="mac-window:break-all mac-window:select-text">
+                {window.okouDesktop
+                  ? event.runId
+                  : formatShortId(event.runId, 4)}
+              </span>
             </button>
             <CopyButton
               text={event.runId}
@@ -386,7 +399,9 @@ function TechnicalDetails({
     .filter(Boolean)
     .join(" ");
   return (
-    <dl className={cn(DETAIL_GRID_CLASS, "pt-3 text-xs")}>
+    <dl
+      className={cn(DETAIL_GRID_CLASS, "pt-3 text-xs mac-window:select-text")}
+    >
       <DetailRow
         label={t(($) => {
           return $.auditHistory.detail.operation;
@@ -509,7 +524,7 @@ export function AuditEventDetail({
               return $.auditHistory.detail.account;
             })}
           >
-            {summary.account}
+            <span className="mac-window:select-text">{summary.account}</span>
           </DetailRow>
         )}
         <ConversationRow event={event} />

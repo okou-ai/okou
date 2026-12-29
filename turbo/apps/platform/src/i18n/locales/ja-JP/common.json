@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "Google での変換結果を確認できませんでした。再試行する前にドライブを確認してください。",
       "largeFileAccess": "このファイルのアップロードには、別途 Google ドライブへの接続が必要です。上記と同じ Google アカウントを使用してください。",
       "openDocs": "Google ドキュメントで開く",
+      "openDrive": "Google Drive で開く",
       "openSheets": "Google スプレッドシートで開く",
       "openSlides": "Google スライドで開く",
       "pickerAccess": "このアカウントのファイルを選ぶには Google ドライブに接続してください。",
@@ -1590,6 +1591,18 @@
       "uncertainDescription": "ブラウザが情報を受け取った可能性があります。エージェントに結果の確認を依頼してください。"
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "ベータ版を試してくれそうな人は？",
+          "creators": "ターゲット層がフォローしているクリエイターは？",
+          "customers": "自分の製品を買ってくれそうな人は？",
+          "launch": "リリースをどこで告知すればいい？",
+          "pilots": "試験導入に興味がありそうなチームは？",
+          "switching": "別のツールに乗り換えたい人は？"
+        },
+        "prompt": "{{task}}まず、何を誰のために作っているのかを聞いてください。その上で候補を絞り込み、それぞれに選んだ理由と出典のリンクを添えてください。",
+        "title": "顧客を探す"
+      },
       "back": "すべての機能",
       "build": {
         "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
@@ -1604,6 +1617,11 @@
       },
       "explore": "例を見る",
       "research": {
+        "builder": {
+          "description": "類似製品のサイトに人が集まる経路を調べましょう。",
+          "traffic": "類似製品のサイトへの流入元を比較する",
+          "trafficLabel": "競合のアクセス数を比較"
+        },
         "description": "サイトのアクセス数や広告、商品、話題を調査",
         "items": {
           "ads": "広告クリエイティブを調べる",
@@ -4123,6 +4141,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "読み込みに失敗しました",
+      "refreshToContinue": "ネットワーク接続を確認してから、ページを再読み込みしてください。",
       "requestFailed": "リクエストが失敗しました"
     },
     "sessionChanged": {
@@ -4615,21 +4635,6 @@
     },
     "prefillSendFailed": "下書きを送信できませんでした。選択したファイルを確認して再試行してください。",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Okou でウェブを調べ、人を探し、画像を作れます。これらのツールは初期設定で有効になっており、今でも後からでも変更できます。",
-        "items": {
-          "image-generation": {
-            "description": "SNS 投稿、キャンペーン、スライド用の画像を作成。",
-            "name": "画像生成"
-          },
-          "web-search": {
-            "description": "最新のニュースや情報を、確認できる出典付きで検索。",
-            "name": "ウェブ検索"
-          }
-        },
-        "listLabel": "内蔵機能",
-        "title": "仕事を進める、もっと多くの方法"
-      },
       "chatChannels": {
         "connectedTitle": "チャットが接続されました",
         "copy": "いつものチャットで、個人でもチームでも Okou を使えます。ここで作業を続けて、チャットアプリは後から接続することもできます。",

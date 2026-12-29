@@ -1,9 +1,4 @@
-package ai.okou.android.chat
-
-import ai.okou.android.settings.ModelAccountSubscriptions
-import ai.okou.android.settings.SubscriptionResetResult
-import ai.okou.android.settings.UserModelCatalog
-import ai.okou.android.settings.WorkspaceBillingSummary
+package ai.okou.android.settings
 
 interface AssistantRecoveryService {
     suspend fun userModels(): UserModelCatalog

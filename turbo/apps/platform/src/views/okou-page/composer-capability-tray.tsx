@@ -8,19 +8,23 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowRightLeft,
   BookOpenCheck,
   Building2,
   ChartNoAxesCombined,
   Clock,
+  FlaskConical,
   Handshake,
   Link2,
   Megaphone,
+  MessagesSquare,
   MicVocal,
   Network,
   Package,
   Podcast,
   Search,
   SlidersHorizontal,
+  Users,
   Workflow,
   X,
   Zap,
@@ -58,7 +62,12 @@ import {
   RAIL_ITEM_ENTER,
   railItemEnterDelay,
 } from "./composer-rail.tsx";
-import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
+import {
+  CREATE_TASKS,
+  isExploreTask,
+  useBuilderHome,
+  WORKFLOW_KINDS,
+} from "./composer-capabilities.ts";
 import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 
 const PEOPLE_SUGGESTIONS = [
@@ -68,6 +77,15 @@ const PEOPLE_SUGGESTIONS = [
   { id: "speakers", Icon: MicVocal },
   { id: "podcasts", Icon: Podcast },
   { id: "affiliates", Icon: Link2 },
+] as const;
+
+const AUDIENCE_SUGGESTIONS = [
+  { id: "customers", Icon: Users },
+  { id: "creators", Icon: Handshake },
+  { id: "beta", Icon: FlaskConical },
+  { id: "pilots", Icon: Building2 },
+  { id: "launch", Icon: MessagesSquare },
+  { id: "switching", Icon: ArrowRightLeft },
 ] as const;
 
 const RESEARCH_SUGGESTIONS = [
@@ -211,24 +229,23 @@ export function CapabilityTray({
       : "[--capability-tray-body:18.25rem]",
     className,
   );
-  const choices =
-    selected === "search" || selected === "research" ? (
-      <HomeExploreSuggestions signals={signals} kind={selected} />
-    ) : selected === "document" ? (
-      <ComposerDocumentTemplateCategories signals={signals} />
-    ) : selected === "presentation" ? (
-      <ComposerPresentationRecommendations signals={signals} />
-    ) : selected === "image" && imageCategories ? (
-      <ComposerImageTemplateCategories signals={signals} />
-    ) : selected === "website" && websiteCategories ? (
-      <ComposerWebsiteExamples signals={signals} />
-    ) : (
-      <CapabilityChoices
-        signals={signals}
-        selected={selected}
-        under={titled ? "title" : "edge"}
-      />
-    );
+  const choices = isExploreTask(selected) ? (
+    <HomeExploreSuggestions signals={signals} kind={selected} />
+  ) : selected === "document" ? (
+    <ComposerDocumentTemplateCategories signals={signals} />
+  ) : selected === "presentation" ? (
+    <ComposerPresentationRecommendations signals={signals} />
+  ) : selected === "image" && imageCategories ? (
+    <ComposerImageTemplateCategories signals={signals} />
+  ) : selected === "website" && websiteCategories ? (
+    <ComposerWebsiteExamples signals={signals} />
+  ) : (
+    <CapabilityChoices
+      signals={signals}
+      selected={selected}
+      under={titled ? "title" : "edge"}
+    />
+  );
   if (titled) {
     return (
       <section aria-label={kinds.label} className={trayClassName}>
@@ -343,7 +360,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const viewSignal = useViewSignal();
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
-  if (selected === "search" || selected === "research") {
+  if (isExploreTask(selected)) {
     return { label: undefined, title: copy[selected].title, tabs: null };
   }
   if (selected === "workflow") {
@@ -464,16 +481,32 @@ function HomeExploreSuggestions({
     },
     { returnObjects: true },
   );
+  const builderHome = useBuilderHome(signals);
   const prepare = useSet(signals.taskChips.home.prepareExplore$);
   const viewSignal = useViewSignal();
   const suggestions =
     kind === "search"
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
-          return { id, title: copy.search.items[id], Icon };
+          const title = copy.search.items[id];
+          return { id, title, task: title, Icon };
         })
-      : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
-          return { id, title: copy.research.items[id], Icon };
-        });
+      : kind === "audience"
+        ? AUDIENCE_SUGGESTIONS.map(({ id, Icon }) => {
+            const title = copy.audience.items[id];
+            return { id, title, task: title, Icon };
+          })
+        : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
+            if (builderHome && id === "traffic") {
+              return {
+                id,
+                title: copy.research.builder.trafficLabel,
+                task: copy.research.builder.traffic,
+                Icon,
+              };
+            }
+            const title = copy.research.items[id];
+            return { id, title, task: title, Icon };
+          });
   return (
     <section
       aria-label={copy[kind].title}
@@ -481,7 +514,7 @@ function HomeExploreSuggestions({
     >
       <CapabilityTrayBody key={kind} fit under="title">
         <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
-          {suggestions.map(({ id, title, Icon }, index) => {
+          {suggestions.map(({ id, title, task, Icon }, index) => {
             return (
               <HomeActionCard
                 key={id}
@@ -495,7 +528,7 @@ function HomeExploreSuggestions({
                         ($) => {
                           return $.chat.capabilityHome[kind].prompt;
                         },
-                        { task: title },
+                        { task },
                       ),
                       viewSignal,
                     ),

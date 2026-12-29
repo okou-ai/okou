@@ -1072,7 +1072,12 @@ fun ChatListScreen(
                                                         it,
                                                         threadIndex,
                                                     )
-                                                state.rowActions(it, actionGroup, actionIndex)
+                                                state.rowActions(
+                                                    it,
+                                                    actionGroup,
+                                                    actionIndex,
+                                                    includeProjectMove = false,
+                                                )
                                             }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],

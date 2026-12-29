@@ -304,6 +304,7 @@
       "conversionUnconfirmed": "无法确认 Google 转换结果，请检查云端硬盘后再重试。",
       "largeFileAccess": "上传此大文件需要单独连接 Google Drive。请使用上方的 Google 账号。",
       "openDocs": "在 Google 文档中打开",
+      "openDrive": "在 Google Drive 中打开",
       "openSheets": "在 Google 表格中打开",
       "openSlides": "在 Google 幻灯片中打开",
       "pickerAccess": "连接 Google Drive 后，即可选择此账号中的文件。",
@@ -1590,6 +1591,18 @@
       "uncertainDescription": "浏览器可能已收到这些信息。请让代理检查结果。"
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "谁愿意参加内测？",
+          "creators": "我的目标用户都关注哪些创作者？",
+          "customers": "谁会买我的产品？",
+          "launch": "新产品可以发到哪些社区？",
+          "pilots": "哪些团队适合先试用？",
+          "switching": "谁正想换掉手头的工具？"
+        },
+        "prompt": "{{task}}先问问我在做什么产品、给谁用，再列出合适的候选，逐一附上推荐理由和来源链接。",
+        "title": "找客户"
+      },
       "back": "返回全部功能",
       "build": {
         "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
@@ -1604,6 +1617,11 @@
       },
       "explore": "查看示例",
       "research": {
+        "builder": {
+          "description": "看看同类产品的流量都来自哪些渠道。",
+          "traffic": "对比同类产品的流量来源",
+          "trafficLabel": "对比竞品流量"
+        },
         "description": "分析流量和广告，调研产品和话题",
         "items": {
           "ads": "分析广告创意",
@@ -4123,6 +4141,8 @@
   "global": {
     "errors": {
       "httpStatus": "HTTP {{status}}",
+      "loadFailed": "加载失败",
+      "refreshToContinue": "请检查网络连接，然后刷新页面。",
       "requestFailed": "请求失败"
     },
     "sessionChanged": {
@@ -4615,21 +4635,6 @@
     },
     "prefillSendFailed": "草稿发送失败。请检查所选附件并重试。",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "用 Okou 查资料、找人、生成图片。这些工具默认开启，你可以现在调整，也可以稍后再改。",
-        "items": {
-          "image-generation": {
-            "description": "为社交帖子、营销活动和演示文稿创作原创图片。",
-            "name": "图像生成"
-          },
-          "web-search": {
-            "description": "查找最新资讯和事实，并提供可核查的来源。",
-            "name": "网页搜索"
-          }
-        },
-        "listLabel": "内置能力",
-        "title": "把更多工作交给 Okou"
-      },
       "chatChannels": {
         "connectedTitle": "聊天渠道已连接",
         "copy": "在常用聊天工具中使用 Okou，自己用或与团队一起用都可以。你也可以继续在这里工作，稍后再连接。",

@@ -226,13 +226,8 @@ class OptionsActionModelTest {
         assertEquals(visibleAnswer, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
         val hits =
-            conversationFindResults(
-                messages = transcript.messages,
-                rows = listOf(row),
-                artifactCards = false,
-                imageNames = emptyMap(),
-                keyword = "Warm intro",
-            )
+            ConversationFindRows(transcript.messages, listOf(row))
+                .results(false, emptyMap(), "Warm intro")
         assertEquals(row.id, hits.single().id)
     }
 
