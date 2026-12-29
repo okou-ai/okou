@@ -326,7 +326,6 @@ test("computer requests accept panel names or a single typed viewer target", () 
     "stopAllProfiles",
     "confirmSignOut",
     "confirmWorkspace",
-    "confirmSync",
     "keepAwake",
     "allowSleep",
     "enableAccessibility",

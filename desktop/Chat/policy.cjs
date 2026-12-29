@@ -326,7 +326,6 @@ function computerRequest(action, connectionId, sessionId) {
       "stopAllProfiles",
       "confirmWorkspace",
       "confirmSignOut",
-      "confirmSync",
     ].includes(action)
   )
     return null;

@@ -430,14 +430,12 @@ function macSettings() {
     screenRecording: true,
     accessUpdating: false,
     profiles: [],
-    antigravity: false,
-    syncing: false,
   };
 }
 
 test("Mac Settings opens General after Personal, and the account menu resumes the same page", async () => {
   const { open, showSettings } = computerWindow({
-    settings: { ...macSettings(), antigravity: true },
+    settings: macSettings(),
     permissionsReady: true,
     status: "online",
     access: "3h left",
@@ -465,19 +463,13 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
   expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
-  for (const label of [
-    "Go offline",
-    "Open logs",
-    "Sync subscription",
-    "Check for updates…",
-  ]) {
+  for (const label of ["Go offline", "Open logs", "Check for updates…"]) {
     click(await findFastControl("button", label, settings));
   }
   expect(open.mock.calls).toStrictEqual([
     ["keepAwake"],
     ["offline"],
     ["logs"],
-    ["confirmSync"],
     ["updates"],
   ]);
   click(await findFastControl("button", /Agent access.*3h left/u, settings));
@@ -505,11 +497,7 @@ test("a legacy This Mac link opens General and walks through the missing permiss
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   const view = within(settings);
   await view.findByRole("heading", { name: "General" });
-  for (const label of [
-    "Chrome extension",
-    "Sync subscription",
-    "Check for updates…",
-  ]) {
+  for (const label of ["Chrome extension", "Check for updates…"]) {
     expect(queryFastControl("button", label, settings)).toBeNull();
   }
   click(await findFastControl("button", "Set up computer use", settings));

@@ -14,10 +14,6 @@ export interface MacSettings {
     readonly compatible: boolean;
   }[];
   readonly chromeNotice?: string;
-  readonly antigravity: boolean;
-  readonly syncing: boolean;
-  readonly syncMessage?: string;
-  readonly syncError?: string;
 }
 
 export interface DesktopComputer {
@@ -56,8 +52,7 @@ export type MacPanel =
   | "accessibilitySettings"
   | "recordingSettings"
   | "installChrome"
-  | "stopAllProfiles"
-  | "confirmSync";
+  | "stopAllProfiles";
 
 export type MacConfirmation =
   | {

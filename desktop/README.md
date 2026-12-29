@@ -29,7 +29,7 @@ chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
 - **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, available subscription sync, version and updates.
+  keep-awake switch, command logs, version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
   registration. The access menu uses the same device policy and identity
   checks as Remote devices.

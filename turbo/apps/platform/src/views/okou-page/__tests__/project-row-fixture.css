@@ -1,0 +1,4 @@
+@reference "../../css/index.css";
+@tailwind utilities source(none);
+@source "../../projects/project-row.tsx";
+@source "../sidebar.tsx";

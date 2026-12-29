@@ -40,6 +40,8 @@ final class ForYouStore {
     let id = UUID().uuidString
   }
   private var feedbackID: ResponseID?
+  // A refresh begun before an event action can restore a dismissed card or clear a newer error.
+  private var eventRevision = 0
   private var reflectionRead = 0
   private let deckState = CCState.State(Deck())
   /// The visit's deck, kept in the workspace session's Store. Views resolve it; `deck` and its
@@ -65,19 +67,29 @@ final class ForYouStore {
     navigationState = Computed { try $0(deckState).navigationState }
   }
 
-  /// A visit starts without the previous one's confirmations.
+  /// Clear transient feedback on entry. Unsettled reminders keep their confirmations.
   func beginVisit() async {
     handled = []
     notice = nil
     await load()
   }
 
+  /// A required update can close the workspace before the page disappears.
+  func startAction(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+    guard let workspace, !workspace.isClosed, !busy else { return nil }
+    let task = Task { await operation() }
+    workspace.sessionLifecycleTasks.track(task)
+    return task
+  }
+
   func load() async {
     guard !busy else { return }
+    let revision = eventRevision
     let previous = current?.id
     do {
       let result = try await resources.loadForYou()
       try Task.checkCancellation()
+      guard revision == eventRevision else { return }
       if let direction, !result.contains(where: { $0.id == direction.cardID }) { closeDirection() }
       updateDeck {
         $0.cards = result
@@ -87,7 +99,11 @@ final class ForYouStore {
         $0.error = nil
       }
     } catch is CancellationError {
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      workspace?.reportWorkspaceFailure(error)
+      guard workspace?.isClosed == false, revision == eventRevision else { return }
+      self.error = error.localizedDescription
+    }
   }
 
   /// The optional letter belongs only to the completed visit. Its absence or a failed
@@ -143,18 +159,38 @@ final class ForYouStore {
   }
 
   func dismissEvent(_ card: ForYouCard) async {
-    await perform {
-      try await feed.dismissEvent(card.id)
-      record(card)
-      remove(card)
-    }
+    await resolveEvent(card, enabling: nil)
   }
 
-  func resolve(_ card: ForYouCard, event: ForYouAutomation, enable: Bool) async {
-    await perform {
-      try await feed.resolve(event, cardID: card.id, enable: enable)
-      // Enabling did something worth a word; dismissing an event, like a card, says nothing.
-      notice = enable ? Notice(text: String(localized: "Automation enabled")) : nil
+  func enableAutomation(_ card: ForYouCard) async {
+    guard !deck.isEnableConfirmed, case .automation(let event) = card.content else { return }
+    await resolveEvent(card, enabling: event)
+  }
+
+  private func resolveEvent(_ card: ForYouCard, enabling automation: ForYouAutomation?) async {
+    // A delayed consent callback must still refer to the front card.
+    guard current?.id == card.id else { return }
+    await perform(automation == nil ? .dismissEvent : .enableAutomation) {
+      eventRevision += 1
+      notice = nil
+      if let automation {
+        try await feed.enableAutomation(automation)
+        guard workspace?.isClosed == false else { return }
+      }
+      do {
+        try await feed.dismissEvent(card.id)
+      } catch {
+        guard automation != nil else { throw error }
+        workspace?.reportWorkspaceFailure(error)
+        guard workspace?.isClosed == false else { return }
+        // Leaving the page during dismissal cannot undo the confirmed activation.
+        updateDeck { $0.confirmedEnableEventIDs.insert(card.id) }
+        return
+      }
+      guard workspace?.isClosed == false else { return }
+      if automation != nil {
+        notice = Notice(text: String(localized: "Automation enabled", table: "ForYou"))
+      }
       record(card)
       remove(card)
     }
@@ -324,28 +360,35 @@ final class ForYouStore {
     if direction?.cardID == card.id { closeDirection() }
     updateDeck { deck in
       deck.cards.removeAll { $0.id == card.id }
+      deck.confirmedEnableEventIDs.remove(card.id)
       deck.position = min(deck.position, max(0, deck.cards.count - 1))
     }
     selections[card.id] = nil
     workspace?.requestRefresh(.forYou)
   }
 
-  private func perform(_ operation: () async throws -> Void) async {
+  private func perform(_ action: Action = .suggestion, _ operation: () async throws -> Void) async {
     guard !busy, workspace?.isClosed == false else { return }
     updateDeck {
-      $0.busy = true
+      $0.pendingAction = action
       $0.error = nil
     }
-    defer { busy = false }
+    defer { updateDeck { $0.pendingAction = nil } }
     do {
       try await operation()
     } catch is CancellationError {} catch {
+      workspace?.reportWorkspaceFailure(error)
+      guard workspace?.isClosed == false else { return }
       self.error = error.localizedDescription
     }
   }
 }
 
 extension ForYouStore {
+  enum Action: Equatable {
+    case suggestion, enableAutomation, dismissEvent
+  }
+
   enum NavigationState: Equatable {
     case empty, showingCard, busy
   }
@@ -357,13 +400,18 @@ extension ForYouStore {
     var position = 0
     var loaded = false
     var reflection: String?
-    var busy = false
+    var pendingAction: Action?
     var error: String?
     var notice: Notice?
+    // The feed only returns the highest-priority cards. Absence from a page cannot confirm
+    // dismissal. Keep the result by event ID until dismissal succeeds or the workspace ends.
+    var confirmedEnableEventIDs: Set<String> = []
     var handled: [Handled] = []
     var direction: ForYouDirection?
 
     var current: ForYouCard? { cards.indices.contains(position) ? cards[position] : nil }
+    var isEnableConfirmed: Bool { current.map { confirmedEnableEventIDs.contains($0.id) } ?? false }
+    var busy: Bool { pendingAction != nil }
 
     var navigationState: NavigationState {
       if busy { return .busy }
@@ -372,8 +420,9 @@ extension ForYouStore {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.cards == rhs.cards && lhs.position == rhs.position && lhs.loaded == rhs.loaded
-        && lhs.busy == rhs.busy && lhs.error == rhs.error && lhs.notice == rhs.notice
-        && lhs.reflection == rhs.reflection
+        && lhs.pendingAction == rhs.pendingAction && lhs.error == rhs.error
+        && lhs.notice == rhs.notice && lhs.reflection == rhs.reflection
+        && lhs.confirmedEnableEventIDs == rhs.confirmedEnableEventIDs
         && lhs.handled == rhs.handled && lhs.direction === rhs.direction
     }
   }
@@ -393,10 +442,7 @@ extension ForYouStore {
     get { deck.loaded }
     set { updateDeck { $0.loaded = newValue } }
   }
-  private(set) var busy: Bool {
-    get { deck.busy }
-    set { updateDeck { $0.busy = newValue } }
-  }
+  var busy: Bool { deck.busy }
   var error: String? {
     get { deck.error }
     set { updateDeck { $0.error = newValue } }

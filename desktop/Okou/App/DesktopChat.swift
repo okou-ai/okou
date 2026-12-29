@@ -78,10 +78,6 @@ final class DesktopChat {
     let chromeNotice: String?
     let email: String
     let workspace: String
-    let antigravity: Bool
-    let syncing: Bool
-    let syncMessage: String?
-    let syncError: String?
   }
 
   private var lastComputer: Computer?
