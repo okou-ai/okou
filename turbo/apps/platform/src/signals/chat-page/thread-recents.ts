@@ -111,9 +111,6 @@ export const recentsPanelRef$ = onRef(
   }),
 );
 
-export const recentsResizing$ = computed((get) => {
-  return get(dragRows$) !== null;
-});
 export const recentsLimit$ = computed((get) => {
   return Math.min(MAX_ROWS, get(availableRows$));
 });

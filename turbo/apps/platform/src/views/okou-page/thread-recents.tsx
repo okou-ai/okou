@@ -11,19 +11,17 @@ import {
   recentsCount$,
   recentsLimit$,
   recentsPanelRef$,
-  recentsResizing$,
   resetRecents$,
   resizeRecents$,
 } from "../../signals/chat-page/thread-recents.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { RecentChatThreadRows } from "./sidebar-threads.tsx";
 
-// Use the horizontal base-vega handle. The panel sizes in whole chat rows,
-// so the existing drag command owns the split instead of a percentage layout.
+// The separator paints one line. Its transparent hit area spans 12px so
+// dragging by whole chat rows doesn't require aiming at a single pixel.
 function RecentsDivider({ count, limit }: { count: number; limit: number }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const resizing = useGet(recentsResizing$);
   const resize = useSet(resizeRecents$);
   const reset = useSet(resetRecents$);
   return (
@@ -37,8 +35,7 @@ function RecentsDivider({ count, limit }: { count: number; limit: number }) {
       aria-valuemin={0}
       aria-valuemax={limit}
       aria-valuenow={count}
-      data-resizing={resizing ? "" : undefined}
-      className="group/resize relative z-10 my-1.5 flex h-px w-full cursor-row-resize touch-none items-center justify-center bg-divider after:absolute after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden mac-window:after:[app-region:no-drag]"
+      className="relative z-10 my-1.5 h-px w-full cursor-row-resize touch-none bg-divider after:absolute after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden mac-window:after:[app-region:no-drag]"
       onDoubleClick={reset}
       onPointerDown={(event) => {
         if (event.button === 0) {
@@ -55,9 +52,7 @@ function RecentsDivider({ count, limit }: { count: number; limit: number }) {
           );
         }
       }}
-    >
-      <span className="h-1 w-6 shrink-0 rounded-lg bg-border transition-colors group-hover/resize:bg-muted-foreground/50 group-data-[resizing]/resize:bg-muted-foreground" />
-    </Separator>
+    />
   );
 }
 
