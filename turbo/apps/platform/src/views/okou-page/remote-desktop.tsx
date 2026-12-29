@@ -224,6 +224,7 @@ function DisplayChoices({
         <DropdownMenuSubTrigger>
           <Monitor />
           {label}
+          <ChevronRight aria-hidden className="ml-auto text-muted-foreground" />
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -309,6 +310,7 @@ function CaptureResolution({
         <DropdownMenuSubTrigger>
           <Monitor />
           {label}
+          <ChevronRight aria-hidden className="ml-auto text-muted-foreground" />
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -334,7 +336,7 @@ function CaptureResolution({
   );
 }
 
-function DesktopMenu({
+export function DesktopMenu({
   signals,
   connectionId,
   active,
@@ -527,6 +529,7 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
+  const monitor = useSet(signals.monitor$);
   const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
@@ -552,7 +555,7 @@ export function RemoteDesktop({
           <RemotePanelActions onClose={onClose} />
         </PanelHeader>
       )}
-      {connected && (
+      {connected && !embedded && (
         <RemoteSessionBar
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
@@ -569,15 +572,7 @@ export function RemoteDesktop({
               onClose={onClose}
             />
           }
-        >
-          {embedded && (
-            <Button size="sm" variant="outline" onClick={onClose}>
-              {t(($) => {
-                return $.remoteDesktop.disconnect;
-              })}
-            </Button>
-          )}
-        </RemoteSessionBar>
+        />
       )}
       <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
@@ -602,6 +597,35 @@ export function RemoteDesktop({
                 ? $.remoteDesktop.displayRemoved
                 : $.remoteDesktop.waitingForDisplay;
             })}
+          </div>
+        )}
+        {embedded && connected && (
+          <div ref={monitor}>
+            {(!catalog?.privacy || catalog.privacy.current === "off") && (
+              <Collapsible.Root defaultOpen>
+                <Collapsible.Panel className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center">
+                  <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
+                    {t(($) => {
+                      return $.remoteDesktop.visibility;
+                    })}
+                    <Collapsible.Trigger
+                      render={
+                        <Button
+                          variant="quiet"
+                          size="icon-sm"
+                          className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
+                          aria-label={t(($) => {
+                            return $.browserViewer.dismiss;
+                          })}
+                        />
+                      }
+                    >
+                      <X />
+                    </Collapsible.Trigger>
+                  </div>
+                </Collapsible.Panel>
+              </Collapsible.Root>
+            )}
           </div>
         )}
         {phase === "controlling" && <ClipboardBar signals={signals} />}
@@ -686,7 +710,7 @@ export function RemotePanelActions({
       close={
         <PanelClose
           aria-label={t(($) => {
-            return $.remoteDesktop.disconnect;
+            return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
           })}
           onClick={onClose}
         />

@@ -4,7 +4,6 @@ import {
   PopoverClose,
   PopoverContent,
   PopoverHeader,
-  PopoverSeparator,
   PopoverTitle,
   PopoverTrigger,
 } from "@okouai/ui";
@@ -129,30 +128,6 @@ export function DesktopStatistics({
             </PopoverClose>
           </PopoverHeader>
           <DesktopMenuStats signals={signals} />
-          <PopoverSeparator className="m-0" />
-          <div className="font-mono text-xs tabular-nums text-muted-foreground">
-            {t(($) => {
-              return $.remoteDesktop.history;
-            })}
-            <DownloadChart history={stats?.history ?? []} />
-          </div>
-          <PopoverSeparator className="m-0" />
-          <StatList
-            rows={[
-              [
-                t(($) => {
-                  return $.remoteDesktop.received;
-                }),
-                total(stats?.received),
-              ],
-              [
-                t(($) => {
-                  return $.remoteDesktop.sent;
-                }),
-                total(stats?.sent),
-              ],
-            ]}
-          />
         </PopoverContent>
       </Popover>
     </div>
@@ -218,6 +193,30 @@ export function DesktopMenuStats({
     <div className="grid min-w-0 gap-3">
       <StatList rows={rows} />
       {stats && <NetworkRoute network={network} />}
+      <div className="border-t border-divider" />
+      <div className="font-mono text-xs tabular-nums text-muted-foreground">
+        {t(($) => {
+          return $.remoteDesktop.history;
+        })}
+        <DownloadChart history={stats?.history ?? []} />
+      </div>
+      <div className="border-t border-divider" />
+      <StatList
+        rows={[
+          [
+            t(($) => {
+              return $.remoteDesktop.received;
+            }),
+            total(stats?.received),
+          ],
+          [
+            t(($) => {
+              return $.remoteDesktop.sent;
+            }),
+            total(stats?.sent),
+          ],
+        ]}
+      />
     </div>
   );
 }
