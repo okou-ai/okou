@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use guest_contracts::active_input::{ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input};
 use raw_http_test_support::clock::advance_timer_phase;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::{sync::watch, time::Instant};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tracing::Level;
@@ -33,10 +33,8 @@ const READ_FAILED: &str = "active-input source read failed; waiting for the next
 const NO_WAKEUP_WINDOW: Duration = Duration::from_millis(300);
 
 fn input_response(input: Value) -> RawHttpAction {
-    RawHttpAction::Respond(json_response(
-        "200 OK",
-        &json!({ "input": input }).to_string(),
-    ))
+    let body = Value::Object(Map::from_iter([("input".into(), input)]));
+    RawHttpAction::Respond(json_response("200 OK", &body.to_string()))
 }
 
 fn next_input(prompt: &str) -> RawHttpAction {
@@ -131,13 +129,18 @@ impl ApiRun {
         );
     }
 
-    async fn expect_idle(&mut self) {
-        let count = self.overrides.process_control_calls().len();
-        tokio::time::sleep(NO_WAKEUP_WINDOW).await;
+    async fn expect_idle_after(&mut self, calls: usize) {
+        self.expect_control_calls(calls).await;
+        assert!(
+            !self
+                .overrides
+                .wait_for_process_control_calls(calls + 1, NO_WAKEUP_WINDOW)
+                .await,
+            "unexpected delivery without a wake"
+        );
         if let Ok(request) = self.server.try_next_request() {
             panic!("unexpected read without a wake: {request}");
         }
-        assert_eq!(self.overrides.process_control_calls().len(), count);
     }
 
     async fn finish(self) -> Vec<sandbox_mock::ProcessControlCall> {
@@ -431,7 +434,7 @@ async fn run_in_sandbox_does_not_reread_after_read_failure_until_a_wakeup() {
     .await;
     run.expect_read().await;
     run.wake().await;
-    run.expect_idle().await;
+    run.expect_idle_after(0).await;
     let failures = read_failures(&captured);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].level, Level::ERROR);
@@ -459,7 +462,7 @@ async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake()
 
     // Elapsed time alone must not trigger another read.
     advance_timer_phase(Duration::from_secs(10 * 60)).await;
-    run.expect_idle().await;
+    run.expect_idle_after(1).await;
 
     run.wake().await;
     run.expect_deliveries(&[
@@ -567,11 +570,10 @@ async fn run_in_sandbox_rereads_after_consecutive_failures_only_on_wakeup() {
     )
     .await;
     run.expect_read().await;
-    run.expect_idle().await;
+    run.expect_idle_after(0).await;
     run.wake().await;
     run.wake().await;
-    run.expect_idle().await;
-    assert!(run.overrides.process_control_calls().is_empty());
+    run.expect_idle_after(0).await;
 
     run.wake().await;
     run.expect_deliveries(&[(EVENT_ID, "next delivered")]).await;
@@ -590,7 +592,7 @@ async fn run_in_sandbox_logs_lost_next_response_and_rereads_on_wakeup() {
     .await;
     let api_url = run.server.url();
     run.expect_read().await;
-    run.expect_idle().await;
+    run.expect_idle_after(0).await;
     run.wake().await;
     run.expect_deliveries(&[(EVENT_ID, "retrieved delivery")])
         .await;
@@ -619,8 +621,7 @@ async fn run_in_sandbox_reforwards_not_written_delivery_only_after_a_wakeup() {
     )
     .await;
     run.expect_read().await;
-    run.expect_control_calls(1).await;
-    run.expect_idle().await;
+    run.expect_idle_after(1).await;
 
     // The unforwarded input is not recorded as forwarded, so the next read
     // offers it again with the same identity.
@@ -662,8 +663,7 @@ async fn run_in_sandbox_forwards_guest_backpressured_input_once_per_read() {
 
     run.expect_read().await;
     for attempt in 1..=2 {
-        run.expect_control_calls(attempt).await;
-        run.expect_idle().await;
+        run.expect_idle_after(attempt).await;
         run.wake().await;
     }
     run.expect_control_calls(3).await;
