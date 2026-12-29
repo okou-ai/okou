@@ -426,15 +426,15 @@ class RemoteDeviceActionModel(
                 }
             } catch (failure: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                val clearCached = failure.isAuthorizationLostFailure()
+                val denied = failure.isAuthorizationLostFailure()
                 val backgroundActive = directoryRead.running && hasVisibleRequest()
                 val olderBackgroundActive = activeDirectoryReadEpoch.let {
                     it != null && it < epoch
                 }
                 val updated = mutable.updateAndGet { snapshot ->
                     when {
-                        epoch < snapshot.lastPublishedEpoch -> snapshot
-                        clearCached ->
+                        epoch < snapshot.lastDirectoryEpoch -> snapshot
+                        denied && epoch >= snapshot.lastPublishedEpoch ->
                             snapshot.copy(
                                 devices = emptyMap(),
                                 connectionEpochs = emptyMap(),
@@ -449,16 +449,16 @@ class RemoteDeviceActionModel(
                             )
                     }
                 }
-                if (clearCached && updated.lastPublishedEpoch == epoch) {
+                if (denied && updated.lastPublishedEpoch == epoch) {
                     if (olderBackgroundActive) directoryRead.cancel()
                     syncHostPresence()
-                } else if (olderBackgroundActive && epoch >= updated.lastPublishedEpoch) {
+                } else if (olderBackgroundActive && epoch >= updated.lastDirectoryEpoch) {
                     directoryRead.refresh()
                 }
                 reportSessionFailure(failure)
                 val supersededReady =
-                    !clearCached &&
-                        epoch < updated.lastPublishedEpoch &&
+                    !denied &&
+                        epoch < updated.lastDirectoryEpoch &&
                         updated.directoryStatus != DirectoryStatus.Failed
                 return if (supersededReady) updated.devices else null
             }
@@ -524,6 +524,8 @@ class RemoteDeviceActionModel(
                         request.takeIf { it.batch != null },
                         ::requireCurrent,
                     )
+                    // A directory read started before this write cannot confirm its result.
+                    invalidatedThrough = directoryEpoch.get()
                     onDirectoryChanged()
                     val freshDevices = refreshDirectoryNow()
                     if (freshDevices != null && hasActiveGrant(request, freshDevices)) {

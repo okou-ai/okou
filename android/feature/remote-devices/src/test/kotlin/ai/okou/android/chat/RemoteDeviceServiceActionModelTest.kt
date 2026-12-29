@@ -673,6 +673,80 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun failedSecondReadbackStaysVisibleWhenTheLastBackgroundAttemptFails() =
+        runFixture { fixture ->
+            val grantA = SuspendGate()
+            val grantB = SuspendGate()
+            val last = SuspendGate()
+            // Hold the last background attempt while A confirms and B exhausts its readback.
+            fixture.readDirectory = {
+                when (fixture.directoryReads) {
+                    1 -> pendingDirectory()
+                    4 -> {
+                        last.hold()
+                        throw httpError(429, retryAfter = 0)
+                    }
+                    5 -> afterFirstApproval(WireAction.ASK)
+                    else -> throw httpError(429, retryAfter = 0)
+                }
+            }
+            completeOnExit(grantA.release, grantB.release, last.release) {
+                fixture.activate(cardA, cardB)
+                fixture.beforeServiceGrant = { grantA.hold() }
+                fixture.allow(cardA)
+                fixture.beforeServiceGrant = { grantB.hold() }
+                fixture.allow(cardB)
+                fixture.emitDirectoryChange()
+                assertTrue(last.started.isCompleted)
+                runStep { grantA.release.complete(Unit) }
+                assertEquals(Status.Allowed, fixture.status(cardA))
+                runStep { grantB.release.complete(Unit) }
+            }
+            runCurrent()
+
+            assertEquals(8, fixture.directoryReads)
+            assertTrue(fixture.state(cardB).directoryFailed)
+            assertFalse(fixture.state(cardB).canAllow)
+            fixture.allow(cardB)
+            assertEquals(2, fixture.serviceGrants.size)
+            assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
+
+            fixture.readDirectory = { afterFirstApproval(WireAction.ALLOW) }
+            fixture.emitDirectoryChange()
+            assertTrue(fixture.state(cardB).canContinue)
+        }
+
+    @Test
+    fun serviceReadbackStillFailsAfterGrantingAnotherConnection() = runFixture { fixture ->
+        val connection = noFollowupRequest("connection").copy(deviceId = deviceB)
+        val grant = SuspendGate()
+        val last = SuspendGate()
+        fixture.beforeGrant = grant::hold
+        fixture.readDirectory = {
+            directorySnapshot(
+                execDevice(cardA.deviceId, "Device A", WireAction.ASK),
+                RemoteDeviceDirectoryEntry(deviceB, "Device B", accessAllowed = false),
+            )
+        }
+        completeOnExit(grant.release, last.release) {
+            fixture.activate(cardA, connection)
+            fixture.readDirectory = {
+                if (fixture.directoryReads == 4) last.hold()
+                throw httpError(429, retryAfter = 0)
+            }
+            fixture.allow(connection, cardA)
+            assertTrue(last.started.isCompleted)
+            runStep { grant.release.complete(Unit) }
+        }
+        runCurrent()
+
+        assertEquals(Status.Allowed, fixture.status(connection))
+        assertTrue(fixture.state(cardA).directoryFailed)
+        assertFalse(fixture.state(cardA).canAllow)
+        assertTrue(fixture.sends.isEmpty())
+    }
+
+    @Test
     fun postGrantReadStartedAfterTheChangeCoversTheLastFailure() =
         checkPostGrantRead(changeFirst = true)
 
