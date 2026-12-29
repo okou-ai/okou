@@ -373,7 +373,7 @@ export function ComposerAddMenu({
           />
         }
       >
-        <Plus size={18} aria-hidden="true" />
+        <Plus aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

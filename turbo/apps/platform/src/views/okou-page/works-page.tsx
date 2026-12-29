@@ -171,7 +171,7 @@ function ProviderCardActions({
             return openFreshOAuth(connectionUrl);
           }}
         >
-          <Link2 size={16} aria-hidden="true" />
+          <Link2 aria-hidden="true" />
         </Button>
       ) : null}
       {isConnected && (
@@ -233,7 +233,7 @@ function PermissionWarning({
           return openFreshOAuth(reinstallUrl);
         }}
       >
-        <RefreshCw size={16} aria-hidden="true" />
+        <RefreshCw aria-hidden="true" />
       </Button>
     </div>
   );
@@ -830,7 +830,7 @@ function GithubCard() {
                   );
                 }}
               >
-                <Link2 size={16} aria-hidden="true" />
+                <Link2 aria-hidden="true" />
               </Button>
             ) : null}
           </>
@@ -945,7 +945,7 @@ function TelegramCard() {
                           return $.works.actions.moreOptions;
                         })}
                       >
-                        <Settings size={16} />
+                        <Settings />
                       </Button>
                     }
                   />
@@ -993,7 +993,7 @@ function TelegramCard() {
                   );
                 }}
               >
-                <Link2 size={16} aria-hidden="true" />
+                <Link2 aria-hidden="true" />
               </Button>
             )}
           </>

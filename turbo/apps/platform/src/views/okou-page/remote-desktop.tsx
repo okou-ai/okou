@@ -510,7 +510,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
               dismiss();
             }}
           >
-            <X size={14} />
+            <X />
           </Button>
         )}
       </Card>
