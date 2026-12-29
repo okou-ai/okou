@@ -910,8 +910,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(runContext).toContain(
         "up to ~900px wide on desktop, ~360px on mobile",
       );
-      expect(runContext).toContain("320px-wide container");
-      expect(runContext).toContain("without modifying `html` or `body`");
     },
   );
 

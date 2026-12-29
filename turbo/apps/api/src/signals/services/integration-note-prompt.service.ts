@@ -60,7 +60,6 @@ function integrationNoteLines(
         "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
         "- Consider using inline `html-preview` when a visual would make the answer significantly easier to understand. This is especially helpful for showing trends, proportions and distributions in data, or for explaining abstract concepts, how things work and spatial relationships.",
         "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Previews render inline in the message column (up to ~900px wide on desktop, ~360px on mobile), not a full webpage. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
-        "  Design for a 320px-wide container first, then adapt to wider screens. Size elements relative to their parent, accounting for padding and gaps. Let layouts shrink, wrap or stack as needed. Keep styles and spacing inside a wrapper without modifying `html` or `body`. Avoid horizontal scrolling and clipping.",
       ];
     }
     case "slack": {
