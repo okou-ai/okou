@@ -59,7 +59,7 @@ Use `8` between adjacent cards and `12` between cards and text, including
 [transcript corners](../shared/foundations.md#spacing-shape-and-accessibility)
 and flat surfaces. Fill the reply width for preview, action and
 [mail cards](mail-review.md#conversation-card-and-link-routing). See
-[Google approvals and Gmail requests](conversation-approvals.md#google-approvals-and-gmail-requests) for account and
+[Gmail requests](conversation-approvals.md#gmail-requests) for account and
 attachment consent.
 
 - **Android** uses borderless `CardFill`. Match ripple and focus to the open
@@ -69,13 +69,14 @@ attachment consent.
 - **iOS** uses `Card` with a `0.5pt` `Border` hairline. Pair a leading icon
   with title, supporting line and disclosure or external-link indicator.
 
-On Android make headers at least `48` high with `16 × 12` padding, `10` after a
-`16` glyph or `40` provider tile (`27%` corners on `FieldFill`), a wrapping
-Medium `Callout` title with `bodyMedium` supporting text `2` below, and `12`
-before a muted `16` `chevron-right` (in-app detail) or `arrow-up-right`
-(browser). Use `OnSurfaceVariant` for supporting text, temporary read failures,
-mail delivery summaries, and pending, stopped, or expired states; `Primary` for
-live status; and `Error` only for actionable account or authorization errors,
+On Android make headers at least `48dp` high with `16dp` horizontal and `12dp`
+vertical padding. Leave `10dp` after a `16dp` glyph or `40dp` provider tile
+(`27%` corners on `FieldFill`). Use a wrapping Medium `Callout` title and
+`bodyMedium` supporting text `2dp` below. Leave `12dp` before a muted `16dp`
+`chevron-right` for in-app detail or `arrow-up-right` for a browser.
+Use `OnSurfaceVariant` for supporting text, temporary read failures, mail
+delivery summaries, and pending, stopped, or expired states; `Primary` for live
+status; and `Error` only for actionable account or authorization errors,
 rejected writes, and confirmed bounces inside review per
 [shared error roles](../shared/foundations.md#theme-and-color).
 

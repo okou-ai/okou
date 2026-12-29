@@ -277,12 +277,12 @@ between them. Announce `Media thumbnails, 1 of 5` and each label and selection.
 Fade the strip with `press` timing and release focus on exit. Follow
 [reduced motion](../shared/motion.md#continuity-and-reduced-motion) for paging.
 
-For individual Android tiles use `10:9` up to `200` wide (`>= 144` in tables),
-start-aligned with `12` gaps, `16` corners, `SurfaceContainerHigh`, `0.5`
-`OutlineVariant` edge, `3` focus/Find outline offset, and a `24` external-link
-circle (`16` glyph) `8` from top-end. Fade newly loaded thumbnails with `press`
-motion, immediately showing reused images. Keep animated thumbnails still with
-the [animation badge](#sent-attachments).
+For individual Android tiles use `10:9` up to `200dp` wide, at least `144dp`
+in tables. Start-align with `12dp` gaps, `16dp` corners, `SurfaceContainerHigh`
+and a `0.5dp` `OutlineVariant` edge. Offset the `2dp` focus or Find outline
+by `3dp`. Inset a `24dp` external-link circle with `16dp` glyph `8dp` from
+top-end. Fade newly loaded thumbnails with `press` motion, immediately showing
+reused images. Keep animated thumbnails still with the [animation badge](#sent-attachments).
 
 On iOS use `60pt` buttons with `52pt` previews, a `link` border on selection
 and `Retry preview` on long press after failure.

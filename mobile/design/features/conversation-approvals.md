@@ -140,14 +140,7 @@ selection on revocation or expiry.
 read-only, hide the duration picker and offer destructive `Revoke` beside
 `Continue`.
 
-## Google approvals and Gmail requests
-
-For draft cards and sending email see
-[Mail review](mail-review.md#conversation-card-and-link-routing). For the
-non-approval Gmail file picker see
-[Gmail attachment picker](conversation-interactive-cards.md#gmail-attachment-picker).
-
-### Google approvals
+## Google approvals
 
 For enabled, verified Google Workspace requests show direct actions (keep
 ordinary questions as
@@ -171,14 +164,24 @@ elsewhere, replace the choices with `Tell Okou I approved` or `Tell Okou I
 declined`. Show `Sending…` on that action until delivery and then remove it.
 Keep internal commands hidden.
 
-### Gmail workflow triggers
+## Gmail requests
 
+For draft cards and sending email see
+[Mail review](mail-review.md#conversation-card-and-link-routing). Use
+[Google approvals](#google-approvals) for Gmail read or send permissions; for
+the non-approval file picker see
+[Gmail attachment picker](conversation-interactive-cards.md#gmail-attachment-picker).
 Trigger creation and one-run file access each require their own enabled review
-in a writable chat. Show the inline decision only for a single standalone
-request in a completed assistant reply in this chat, excluding examples in code,
-quotes, lists, and tables. Check the request before enabling approval, refresh
-on return, resync, and Gmail connection/access changes, keep controls disabled
-during sign-in/submission/continuation, and respect decisions made elsewhere.
+in a writable chat.
+
+Show the inline decision only for a single standalone request in a completed
+assistant reply in this chat, excluding examples in code, quotes, lists, and
+tables. Check the request before enabling approval; refresh on return, resync,
+and Gmail connection or access changes. Keep controls disabled during sign-in,
+submission, and continuation, including after dismissing an overlay. Leaving
+the chat ends pending sign-in. Respect decisions made elsewhere.
+
+### Gmail workflow triggers
 
 Omit repeated requests and replies also asking for one-run files. Show the saved
 workflow, incoming mail conditions or applied label and any required address.

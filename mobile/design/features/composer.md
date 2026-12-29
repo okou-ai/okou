@@ -213,8 +213,9 @@ icons and a trailing chevron. Show `No project` without an icon, `Send to
 
 1. Open `Send to` with `Outside projects`, `New project` and active Projects in
    order. Use the [Project form](projects.md#project-form) with its optional
-   computer folder (`1–120` trimmed characters; reject further input past the
-   editor limit without truncating existing text or splitting an emoji).
+   computer folder (`1–120` trimmed characters; reject edits past the
+   `256`-character input limit without truncating existing text or splitting an
+   emoji).
 2. Explain `The project will be created when you send your first message.` Use
    `Use this name` or `Use this project` with a folder. Save name and folder
    locally with the draft. Cancel preserves the previous target. Renaming a

@@ -8,8 +8,8 @@ return to Settings and focus `Account`.
 
 ## Diagnostics page
 
-Use five groups in order, without a footer. The first two have no leading icon
-slot.
+Use these groups in order (five on Android), without a footer. The first two
+have no leading icon slot.
 
 1. `Build commit` shows the full 40-character lowercase commit in monospace.
    Wrap it and use `arrow-up-right` to

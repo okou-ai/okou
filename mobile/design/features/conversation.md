@@ -74,11 +74,12 @@ Show a disclosure indicator only for reachable sources.
 | Unknown or unavailable | Use `Workflow trigger` with summary for a missing type. Leave unavailable sources static and report navigation failures in a Snackbar. |
 
 On Android, compact trigger source labels use `labelMedium` in
-`OnSurfaceVariant` with a `16` icon, `6` padding and gap (narrower than `8`
-inline text actions), and `16` `chevron-right`. Give title and summary one line
-each and announce both in full. Use the source brand mark, tint GitHub and Slack
-like the label and use `message-square` for WhatsApp or unknown apps. On iOS use
-a compact badge with a brand icon or glyph and a chevron or external-link arrow.
+`OnSurfaceVariant` with a `16dp` icon, `6dp` padding and gap (narrower than
+`8dp` inline text actions), and `16dp` `chevron-right`. Give title and summary
+one line each and announce both in full. Use the source brand mark, tint GitHub
+and Slack like the label and use `message-square` for WhatsApp or unknown apps.
+On iOS use a compact badge with a brand icon or glyph and a chevron or
+external-link arrow.
 
 ### Model changes
 

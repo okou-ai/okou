@@ -194,9 +194,9 @@ explanation scroll. Keep the actions in place and disabled while answering.
   a labeled menu. iOS uses outlined denial and a labeled `chevron-down`
   menu, capping prompt text at `160pt` and stacking actions in tight widths.
 - Declining leaves the draft editable and requires a fresh choice on retry.
-  Closing review stops further submissions; reopening in the same workspace
-  session restores only remaining eligible selections and requires fresh
-  confirmation.
+  Closing review stops further submissions; reopening within ten minutes in the
+  same workspace session restores only remaining eligible selections and
+  requires fresh confirmation.
 - Keep an approved message visible on return while access holds. On iOS,
   show a send failure reason once above the open sheet’s actions.
 
