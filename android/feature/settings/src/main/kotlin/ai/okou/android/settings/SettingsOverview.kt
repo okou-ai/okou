@@ -43,16 +43,12 @@ internal fun ColumnScope.SettingsOverview(
     defaultModel: DefaultModelSettings?,
     preferences: MemberPreferencesModel?,
     cachedPreferences: CachedMemberPreferences?,
-    emailSubscription: EmailSubscriptionSettings?,
-    actionsEnabled: Boolean,
-    startupReadFailed: Boolean,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
     modelAccountsFocus: FocusRequester,
     focusFor: (SettingsDestination) -> Modifier,
     openPage: (SettingsDestination) -> Unit,
-    emailModifier: Modifier,
-    openAccountFromEmail: () -> Unit,
+    emailUpdates: @Composable () -> Unit,
 ) {
     @Composable
     fun PageRow(
@@ -159,13 +155,7 @@ internal fun ColumnScope.SettingsOverview(
             slots.accountEmail,
         )
         SettingsDivider()
-        EmailSubscriptionSetting(
-            emailSubscription,
-            modifier = emailModifier,
-            actionsEnabled = actionsEnabled,
-            startupReadFailed = startupReadFailed,
-            openAccount = openAccountFromEmail,
-        )
+        emailUpdates()
     }
 }
 

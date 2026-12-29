@@ -282,22 +282,26 @@ fun ColumnScope.WorkspaceSettingsContent(
                     defaultModel = defaultModel,
                     preferences = preferences,
                     cachedPreferences = cachedPreferences,
-                    emailSubscription = settings?.emailSubscription,
-                    actionsEnabled = actionsEnabled,
-                    startupReadFailed = startupReadFailed,
                     snackbar = snackbar,
                     onFeedbackInOverlay = onFeedbackInOverlay,
                     modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
                     focusFor = ::focusFor,
                     openPage = ::openPage,
-                    emailModifier =
-                        Modifier.focusRequester(emailFocus).onFocusChanged {
-                            emailFocused = it.isFocused
-                        },
-                    openAccountFromEmail = {
-                        if (emailFocused) focusManager.clearFocus()
-                        returnFocus.openedAccountFromEmail()
-                        open(SettingsDestination.Account)
+                    emailUpdates = {
+                        EmailSubscriptionSetting(
+                            settings?.emailSubscription,
+                            modifier =
+                                Modifier.focusRequester(emailFocus).onFocusChanged {
+                                    emailFocused = it.isFocused
+                                },
+                            actionsEnabled = actionsEnabled,
+                            startupReadFailed = startupReadFailed,
+                            openAccount = {
+                                if (emailFocused) focusManager.clearFocus()
+                                returnFocus.openedAccountFromEmail()
+                                open(SettingsDestination.Account)
+                            },
+                        )
                     },
                 )
             }

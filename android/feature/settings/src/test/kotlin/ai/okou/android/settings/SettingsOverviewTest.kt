@@ -154,16 +154,12 @@ internal class SettingsOverviewTest : SettingsLayoutFixture() {
                             defaultModel = null,
                             preferences = null,
                             cachedPreferences = null,
-                            emailSubscription = null,
-                            actionsEnabled = true,
-                            startupReadFailed = false,
                             snackbar = remember { SnackbarHostState() },
                             onFeedbackInOverlay = {},
                             modelAccountsFocus = remember { FocusRequester() },
                             focusFor = { Modifier },
                             openPage = openPage,
-                            emailModifier = Modifier,
-                            openAccountFromEmail = {},
+                            emailUpdates = { EmailSubscriptionSetting(null, openAccount = {}) },
                         )
                     }
                 }
