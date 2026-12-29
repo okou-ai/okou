@@ -1,10 +1,11 @@
-import { Button, buttonVariants } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
-import { Loader2, Mail } from "lucide-react";
+import { Button, buttonVariants, cn } from "@okouai/ui";
+import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
+import { CircleCheck, Loader2, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { IntegrationChannel } from "@okouai/core/integration-routes";
 import type {
   IntegrationActionSignals,
+  IntegrationActionStatus,
   IntegrationPhoneCode,
 } from "../../signals/chat-page/integration-action-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -12,15 +13,15 @@ import { AgentPhoneConnectionCodeContent } from "./agentphone-connect-dialog.tsx
 import {
   ChatActionCard,
   ChatActionCardBody,
-  ChatActionCardIcon,
   ChatActionCardDetails,
 } from "./components/chat-action-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { DiscordMark } from "./components/discord-mark.tsx";
-import { PermissionResult } from "./components/permission-card.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { WhatsappMark } from "./components/whatsapp-mark.tsx";
+import { QuestFigure } from "./get-started-quest-shell.tsx";
 import { useCardReceipt } from "./use-card-receipt.ts";
 
 function ChannelIcon({ channel }: { readonly channel: IntegrationChannel }) {
@@ -47,13 +48,34 @@ export function IntegrationActionCard({
 }: {
   readonly signals: IntegrationActionSignals;
 }) {
-  const content = <IntegrationContent signals={signals} />;
-  return signals.descriptor.channel === "agentphone" ? (
+  const { channel } = signals.descriptor;
+  const receipt = useCardReceipt(signals.descriptor, true);
+  const loadable = useLoadable(signals.status$);
+  const complete = loadable.state === "hasData" && loadable.data === "complete";
+  const content =
+    receipt || complete ? (
+      <IntegrationResult channel={channel} receipt={receipt} />
+    ) : (
+      <IntegrationContent signals={signals} loadable={loadable} />
+    );
+  return channel === "agentphone" ? (
     <ChatCard
       data-testid="integration-phone-card"
-      className="flex h-[380px] w-full min-w-0 items-center overflow-y-auto @[420px]:h-[310px]"
+      className="flex h-[396px] w-full max-w-[680px] min-w-0 flex-col overflow-hidden @[320px]:h-[380px] @[422px]:h-[324px] @[672px]:flex-row"
     >
-      {content}
+      {/* Keep the Works illustration beside at least 420px of usable space.
+          A sidebar can make the transcript narrow even on a wide screen. */}
+      <div
+        className={cn(
+          "justify-center bg-illustration-canvas @[672px]:contents",
+          complete && !receipt ? "flex h-3/5" : "hidden",
+        )}
+      >
+        <QuestFigure art="slack" />
+      </div>
+      <div className="@container flex min-w-0 flex-1 flex-col overflow-y-auto">
+        {content}
+      </div>
     </ChatCard>
   ) : (
     <ChatActionCard data-testid="integration-action-card">
@@ -80,13 +102,13 @@ function useChannelName(channel: IntegrationChannel) {
 
 function IntegrationContent({
   signals,
+  loadable,
 }: {
   readonly signals: IntegrationActionSignals;
+  readonly loadable: Loadable<IntegrationActionStatus | null>;
 }) {
   const { t } = useTranslation();
   const { channel, callbackPrompt, originalUrl } = signals.descriptor;
-  const receipt = useCardReceipt(signals.descriptor, true);
-  const loadable = useLoadable(signals.status$);
   const start = useSet(signals.open$);
   const retry = useSet(signals.retry$);
   const resume = useSet(signals.continue$);
@@ -94,21 +116,12 @@ function IntegrationContent({
   const label = useChannelName(channel);
   const icon = <ChannelIcon channel={channel} />;
   const status = loadable.state === "hasData" ? loadable.data : null;
-  if (receipt || status === "complete") {
-    return (
-      <IntegrationResult
-        channel={channel}
-        receipt={receipt}
-        callbackPrompt={callbackPrompt}
-      />
-    );
-  }
   if (loadable.state === "hasError" || status === "expired") {
     return (
       <ChatActionCardBody
         icon={icon}
         title={label}
-        className="h-auto"
+        className="my-auto h-auto"
         error={t(($) => {
           return status === "expired"
             ? $.connectors.card.connectionExpired
@@ -142,7 +155,7 @@ function IntegrationContent({
   if (status === "unavailable") {
     return (
       <ChatActionCardBody
-        className="h-auto"
+        className="my-auto h-auto"
         icon={icon}
         title={label}
         description={t(($) => {
@@ -160,7 +173,7 @@ function IntegrationContent({
       title={label}
       description={callbackPrompt}
       details={callbackPrompt}
-      className={channel === "agentphone" ? "h-auto" : undefined}
+      className={channel === "agentphone" ? "my-auto h-auto" : undefined}
     >
       {status === "connected" ? (
         <Button
@@ -198,25 +211,19 @@ function PhoneSetup({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="my-auto flex w-full min-w-0 flex-col gap-3 p-4 @[420px]:gap-4">
-      <div className="flex items-center gap-3">
-        <ChatActionCardIcon>
-          <ChannelIcon channel="agentphone" />
-        </ChatActionCardIcon>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1 text-[0.9375rem] font-medium leading-5 text-foreground">
-            {t(($) => {
-              return $.connectors.providerConnect.agentphone.connectTitle;
-            })}
-            <ChatActionCardDetails>{prompt}</ChatActionCardDetails>
-          </div>
-          <p className="text-sm leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.connectors.providerSettings.agentphone
-                .connectDescription;
-            })}
-          </p>
+    <div className="my-auto flex w-full min-w-0 flex-col gap-3 p-4 @[420px]:p-6">
+      <div className="flex flex-col gap-2 text-center @[420px]:text-left">
+        <div className="flex items-center justify-center gap-1 text-lg font-semibold leading-tight tracking-tight @[420px]:justify-start">
+          {t(($) => {
+            return $.connectors.providerSettings.agentphone.connectTitle;
+          })}
+          <ChatActionCardDetails>{prompt}</ChatActionCardDetails>
         </div>
+        <p className="text-sm leading-5 text-muted-foreground">
+          {t(($) => {
+            return $.connectors.providerSettings.agentphone.connectDescription;
+          })}
+        </p>
       </div>
       <AgentPhoneConnectionCodeContent
         inline
@@ -230,39 +237,47 @@ function PhoneSetup({
 function IntegrationResult({
   channel,
   receipt,
-  callbackPrompt,
 }: {
   readonly channel: IntegrationChannel;
   readonly receipt: string | null;
-  readonly callbackPrompt: string;
 }) {
   const { t } = useTranslation();
   const label = useChannelName(channel);
-  const icon = <ChannelIcon channel={channel} />;
-  const result = receipt ? (
-    <span role="status">{receipt}</span>
-  ) : (
-    <PermissionResult allowed>
-      {t(($) => {
-        return $.connectors.card.connected;
-      })}
-    </PermissionResult>
-  );
+  // The sent prompt already appears in the following user message.
   if (channel === "agentphone") {
     return (
-      <div className="flex w-full flex-col items-center gap-3 p-4 text-center">
-        <ChatActionCardIcon>{icon}</ChatActionCardIcon>
-        <div className="text-base font-medium">{label}</div>
-        {result}
-        <p className="max-w-sm text-sm text-muted-foreground wrap-anywhere">
-          {callbackPrompt}
-        </p>
+      <div
+        role="status"
+        className="my-auto flex flex-col items-center gap-3 p-4 text-center"
+      >
+        {receipt ? (
+          <>
+            <ChannelIcon channel={channel} />
+            {receipt}
+          </>
+        ) : (
+          <>
+            <CircleCheck className="size-10 text-green-600" aria-hidden />
+            <span className="text-lg font-semibold tracking-tight">
+              {t(($) => {
+                return $.connectors.providerSettings.toasts.agentphoneConnected;
+              })}
+            </span>
+          </>
+        )}
       </div>
     );
   }
   return (
-    <ChatActionCardBody icon={icon} title={label} description={callbackPrompt}>
-      {result}
-    </ChatActionCardBody>
+    <ChatActionCardBody
+      icon={<ChannelIcon channel={channel} />}
+      title={label}
+      className="justify-center"
+      description={
+        <span role="status">
+          {receipt ?? <ConnectedIndicator variant="text" />}
+        </span>
+      }
+    />
   );
 }

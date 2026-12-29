@@ -100,6 +100,7 @@ test("shows a private phone QR inline and resumes exactly once after a verified 
   await expect(
     within(frame).findByTestId("agentphone-link-qr"),
   ).resolves.toHaveAttribute("data-sms-href", `sms:${phone}?body=12345678`);
+  expect(within(frame).getByText("Text Okou from your iPhone")).toBeVisible();
   expect(codes).toHaveLength(1);
   expect(input).toStrictEqual([]);
   context.mocks.data.agentPhoneIntegration({
@@ -118,7 +119,12 @@ test("shows a private phone QR inline and resumes exactly once after a verified 
     prompt,
     clientEventId: expect.any(String),
   });
-  await within(frame).findByText("Connected");
+  await within(frame).findByText("Phone number connected");
+  expect(within(frame).queryByText(prompt)).not.toBeInTheDocument();
+  expect(within(frame).queryByText("12345678")).not.toBeInTheDocument();
+  expect(
+    within(frame).queryByTestId("agentphone-open-messages"),
+  ).not.toBeInTheDocument();
   context.mocks.ably.trigger("agentphone:changed");
   expect(screen.queryByTestId("agentphone-link-qr")).not.toBeInTheDocument();
   expect(input).toHaveLength(1);
@@ -146,6 +152,7 @@ test("opens Slack settings, waits for the member connection, and keeps the resul
   linked = true;
   context.mocks.ably.trigger("slack:changed");
   await within(frame).findByText("Connected");
+  expect(within(frame).queryByText(prompt)).not.toBeInTheDocument();
   expect(input).toMatchObject([{ threadId: RUN_THREAD_ID, prompt }]);
 });
 

@@ -93,7 +93,7 @@ export type IntegrationPhoneCode = {
   readonly code: AgentPhoneLinkCodeResponse;
 };
 
-type Status =
+export type IntegrationActionStatus =
   | "connect"
   | "connected"
   | "complete"
@@ -112,7 +112,7 @@ function createPhoneSetup(active$: Computed<boolean>) {
       { get, set },
       renew: boolean,
       signal: AbortSignal,
-    ): Promise<Status> => {
+    ): Promise<IntegrationActionStatus> => {
       const owner = get(authenticatedSessionKey$);
       const status = await get(agentPhoneLinkStatus$);
       signal.throwIfAborted();
@@ -170,7 +170,7 @@ function createIntegrationSignals(
   const callback = withCardReceipt(descriptor, receipts$);
   const { finishConnection$, continued$ } =
     createConnectorContinuation(callback);
-  const request$ = state<Promise<Status> | null>(null);
+  const request$ = state<Promise<IntegrationActionStatus> | null>(null);
   const waiting$ = state(false);
   const active$ = computed((get) => {
     const event = get(latest$);
@@ -193,7 +193,7 @@ function createIntegrationSignals(
       { get, set },
       reason: "initial" | "change" | "retry" | "continue",
       signal: AbortSignal,
-    ): Promise<Status> => {
+    ): Promise<IntegrationActionStatus> => {
       const owner = get(authenticatedSessionKey$);
       if (!owner || !get(active$) || !(await get(enabled$))) {
         return "unavailable";
