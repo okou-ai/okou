@@ -2594,6 +2594,9 @@ describe("Connector tool catalog promotion", () => {
     if (local.body.kind !== "approval") {
       throw new Error("Expected member authorization");
     }
+    // A Datadog release must not invalidate an open Gmail permission form.
+    setup.publishWithout("datadog");
+    expect((await setup.sync()).body.outcome).toBe("accepted");
     const granted = await accept(
       mixedRun.answer(local.body.requestId, { duration: "1h" }),
       [200],
@@ -2603,6 +2606,28 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
+    const prompt = await accept(mixedRun.confirm(call.arguments), [200]);
+    if (prompt.body.kind !== "approval" || prompt.body.source !== "provider") {
+      throw new Error("Expected a Google confirmation");
+    }
+    const confirmationId = prompt.body.requestId;
+    const content = { approval_choice: "ALLOW_ONCE" };
+    await mixedRun.saveAnswer(confirmationId, content);
+    setup.restoreCandidate();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    const resumed = await accept(mixedRun.resume(confirmationId), [200]);
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      arguments: call.arguments,
+    });
+    const continuation = {
+      confirmationId,
+      arguments: call.arguments,
+      requestState: "provider-state",
+      inputResponses: { decision: { action: "accept", content } },
+    };
+    await mixedRun.firewallGmail(continuation, [200]);
+    await mixedRun.firewallGmail(continuation, [403]);
     const directory = createConnectorBddApi(context);
     await directory.updateFeatureSwitches(second.actor, {
       _googleOAuthRemediation: true,
@@ -2672,7 +2697,12 @@ describe("Connector tool catalog promotion", () => {
         return accept(callReviewed(toolName), [404]);
       }),
     ]);
-    expect(secondCall.body).toMatchObject({ kind: "approval", source: "okou" });
+    if (
+      secondCall.body.kind !== "approval" ||
+      secondCall.body.source !== "okou"
+    ) {
+      throw new Error("Expected a separate grant for the second workspace");
+    }
     expect(
       secondPermissions.body.permissions.permissions
         .map((tool) => {
@@ -2680,6 +2710,31 @@ describe("Connector tool catalog promotion", () => {
         })
         .sort(),
     ).toStrictEqual(["search_threads", "trash_message"]);
+
+    // The legacy catalog reuses create_filter for HTTP. An open MCP prompt
+    // cannot grant the same name after that change in access.
+    const query = {
+      threadId: reviewed.threadId,
+      requestId: secondCall.body.requestId,
+    };
+    const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Missing pending Gmail grant");
+    }
+    setup.restoreBaseline();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          ...query,
+          token: form.body.token,
+          grant: form.body.payload.grant,
+          answer: { action: "accept", content: { duration: "1h" } },
+        },
+      }),
+      [409],
+    );
   });
 
   it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
@@ -2789,7 +2844,7 @@ describe("Connector tool catalog promotion", () => {
       }
     }
     expect(calls).toHaveLength(1);
-    await checkGmailForwarding(context);
+    await checkGmailForwarding(context, catalog);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {

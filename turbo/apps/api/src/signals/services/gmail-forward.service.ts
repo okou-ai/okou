@@ -17,6 +17,7 @@ import { writeDb$ } from "../external/db";
 import { safeSync, settle } from "../utils";
 import {
   runningToolAccount$,
+  toolApprovalMatches$,
   type ToolRun,
   type ToolView,
 } from "./connector-tool-access.service";
@@ -210,15 +211,26 @@ const forwardAccount$ = command(
         grant ? { [grant.permission]: grant.action } : undefined,
       );
     });
-    if (
-      !target ||
-      (expected &&
-        (expected.chat.chatThreadId !== chatThreadId ||
-          expected.server !== target.id ||
-          expected.view.binding !== view.binding ||
-          expected.view.catalogHash !== view.catalogHash))
-    ) {
+    if (!target) {
       return null;
+    }
+    if (expected) {
+      if (
+        expected.chat.chatThreadId !== chatThreadId ||
+        expected.server !== target.id
+      ) {
+        return null;
+      }
+      const matches = await set(
+        toolApprovalMatches$,
+        slug,
+        expected.view,
+        view,
+        signal,
+      );
+      if (!matches) {
+        return null;
+      }
     }
     return { chat, view, server: target.id, email: run.email };
   },
@@ -252,12 +264,10 @@ export const runGmailForward$ = command(
       const prior = await set(
         consumeToolForm$,
         chat,
-        request,
+        { ...request, view },
         ({ state }) => {
           return (
             !!state.forwardRunId &&
-            state.binding === view.binding &&
-            state.catalogHash === view.catalogHash &&
             state.server === server &&
             state.prompt.kind === "provider" &&
             state.prompt.key === "approval_choice"

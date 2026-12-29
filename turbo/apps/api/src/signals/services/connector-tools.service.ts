@@ -66,11 +66,7 @@ function prepareCall(
 ) {
   const { slug, toolName } = request;
   if (request.action === "resume") {
-    if (
-      !previous ||
-      previous.state.binding !== view.binding ||
-      previous.state.catalogHash !== view.catalogHash
-    ) {
+    if (!previous) {
       return stale;
     }
     if (refused(previous.answer)) {
@@ -189,7 +185,13 @@ export const runConnectorTool$ = command(
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
     const previous =
       request.action === "resume" && chat
-        ? await set(consumeToolForm$, chat, request, undefined, signal)
+        ? await set(
+            consumeToolForm$,
+            chat,
+            { ...request, view },
+            undefined,
+            signal,
+          )
         : null;
     const call = prepareCall(request, view, grant, previous, remediation);
     if ("status" in call) {

@@ -6,9 +6,13 @@ import {
 } from "@okouai/connectors/firewall-types";
 import type { ConnectorRuntimeAuthSelection } from "./connector-catalog-slug-source.service";
 import { safeSync } from "../utils";
-import { connectorCatalogEntries as entries } from "@okouai/db/runtime/connector-catalog";
+import {
+  type connectorCatalog,
+  connectorCatalogEntries as entries,
+} from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 
 export interface ToolOwner {
@@ -38,6 +42,30 @@ export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
+
+// Immutable releases outlive the one-hour approval. Compare only the
+// connector's access configuration, and fail closed if either entry is gone.
+export function matchingToolPolicy(
+  slug: string,
+  approvedHash: string,
+  currentHash: string | typeof connectorCatalog.hash,
+) {
+  const approved = alias(entries, "approved_entry");
+  return new QueryBuilder()
+    .select({ slug: entries.slug })
+    .from(entries)
+    .innerJoin(approved, eq(approved.slug, entries.slug))
+    .where(
+      and(
+        eq(entries.slug, slug),
+        eq(entries.hash, currentHash),
+        eq(approved.hash, approvedHash),
+        eq(entries.authMethods, approved.authMethods),
+        eq(entries.mcp, approved.mcp),
+        eq(entries.firewall, approved.firewall),
+      ),
+    );
+}
 
 // Ordinary credential lookups cannot stand in for protected MCP admission.
 export function runnerCredentialsAllowed(
