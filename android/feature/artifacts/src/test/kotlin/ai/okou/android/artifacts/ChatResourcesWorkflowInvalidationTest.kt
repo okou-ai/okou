@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -606,6 +607,15 @@ class ChatResourcesWorkflowInvalidationTest {
             model.resume()
             val recovered = catalog.first { it.reading == null }
             assertEquals("fresh", recovered.page?.items?.single()?.id)
+
+            model.visitOtherChats()
+            assertNull(catalog.value.catalog)
+            assertEquals(recovered.catalog, cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+            api.onPath("/api/artifacts/catalog") { MockResponse().setResponseCode(503) }
+            model.query(chatA, debounce = false)
+            val offline = catalog.first { it.reading == null }
+            assertNotNull(offline.refreshFailure)
+            assertEquals(recovered.catalog, offline.catalog)
         }
     }
 
@@ -734,7 +744,95 @@ class ChatResourcesWorkflowInvalidationTest {
                 listOf("Fresh"),
                 recovered.relatedChats.confirmed?.rows()?.map { it.title },
             )
+
+            model.visitOtherChats()
+            assertNull(catalog.value.relatedChats.confirmed)
+            assertEquals(
+                recovered.relatedChats.confirmed,
+                cache.loadRelatedResources(TEST_CHAT_PERSONAL),
+            )
+            api.onPath("$path/children") { MockResponse().setResponseCode(503) }
+            api.onPath("$path/communications") { MockResponse().setResponseCode(503) }
+            model.query(chatA, debounce = false)
+            val offline = catalog.first {
+                it.relatedChats.failure != null || it.relatedChats.refreshFailure != null
+            }
+            assertEquals(recovered.relatedChats.confirmed, offline.relatedChats.confirmed)
         }
+    }
+
+    private suspend fun ArtifactCatalogModel.visitOtherChats() {
+        // Fill both in-memory caches so reopening the original chat requires a disk read.
+        repeat(8) { index ->
+            val other = ArtifactQuery(chatThreadId = "10000000-1000-4000-8000-00000000000$index")
+            query(other, debounce = false)
+            observeCatalog(other).first {
+                it.page != null && it.relatedChats.confirmed != null && !it.relatedChats.checking
+            }
+        }
+    }
+
+    @Test
+    fun failedWriteAndAppendCannotRestoreAWithdrawnChatPrefix() = runTest {
+        val failure = IOException("disk full")
+        var failWrite = false
+        val disk =
+            InMemoryResourcesCache(
+                onDeleteArtifactCatalog = { throw failure },
+                onSaveArtifactCatalog = { if (failWrite) throw failure },
+            )
+        val cache = SessionArtifactCache(disk)
+        val item = ArtifactItem("withdrawn", "Old", ArtifactKind.File, 1L)
+        val old = ConfirmedArtifactCatalog(ArtifactPage(listOf(item), "next"), 1L)
+        val fresh = ConfirmedArtifactCatalog(ArtifactPage(emptyList(), null), 2L)
+        disk.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+        assertSame(
+            failure,
+            runCatching { cache.deleteArtifactCatalog(TEST_CHAT_PERSONAL) }.exceptionOrNull(),
+        )
+        failWrite = true
+        assertSame(
+            failure,
+            runCatching { cache.saveArtifactCatalog(TEST_CHAT_PERSONAL, fresh, null) }
+                .exceptionOrNull(),
+        )
+        assertEquals(old, disk.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+        assertNull(cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+        failWrite = false
+        cache.saveArtifactCatalog(
+            TEST_CHAT_PERSONAL,
+            old.copy(page = old.page.copy(nextCursor = null)),
+            old,
+        )
+        assertNull(cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+        cache.saveArtifactCatalog(TEST_CHAT_PERSONAL, fresh, null)
+        assertEquals(fresh, cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+    }
+
+    @Test
+    fun aRewrittenCatalogRecoversOnlyItsChatUntilTheFileIsRevokedAgain() = runTest {
+        val failure = IOException("disk full")
+        val disk = InMemoryResourcesCache(onInvalidateArtifactCatalogs = { throw failure })
+        val cache = SessionArtifactCache(disk)
+        val item = ArtifactItem("file", "Old", ArtifactKind.File, 1L)
+        val old = ConfirmedArtifactCatalog(ArtifactPage(listOf(item), null), 1L)
+        val fresh =
+            ConfirmedArtifactCatalog(ArtifactPage(listOf(item.copy(title = "Fresh")), null), 2L)
+        disk.saveArtifactCatalog(TEST_CHAT_PERSONAL, old, null)
+        disk.saveArtifactCatalog(TEST_CHAT_IN_PROJECT, old, null)
+        suspend fun revoke(id: String) {
+            assertSame(
+                failure,
+                runCatching { cache.invalidateArtifactCatalogs(setOf(id)) }.exceptionOrNull(),
+            )
+        }
+        revoke(item.id)
+        cache.saveArtifactCatalog(TEST_CHAT_PERSONAL, fresh, null)
+        revoke("unrelated")
+        assertEquals(fresh, cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
+        assertNull(cache.loadArtifactCatalog(TEST_CHAT_IN_PROJECT))
+        revoke(item.id)
+        assertNull(cache.loadArtifactCatalog(TEST_CHAT_PERSONAL))
     }
 
     @Test
@@ -811,6 +909,7 @@ private class InMemoryResourcesCache(
     private val onLoadWorkflows: (suspend () -> ConfirmedWorkflowResources?)? = null,
     private val onSaveWorkflows: (suspend (ConfirmedWorkflowResources?) -> Unit)? = null,
     private val onDeleteArtifactCatalog: (suspend (String?) -> Unit)? = null,
+    private val onSaveArtifactCatalog: (() -> Unit)? = null,
     private val onDeleteRelatedResources: (suspend (String?) -> Unit)? = null,
     private val onInvalidateArtifactCatalogs: (suspend (Set<String>) -> Unit)? = null,
 ) : ArtifactCatalogCache {
@@ -828,6 +927,7 @@ private class InMemoryResourcesCache(
         snapshot: ConfirmedArtifactCatalog,
         appendedTo: ConfirmedArtifactCatalog?,
     ) {
+        onSaveArtifactCatalog?.invoke()
         catalogs[threadId] = snapshot
     }
 
