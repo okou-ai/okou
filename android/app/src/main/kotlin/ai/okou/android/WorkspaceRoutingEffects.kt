@@ -273,6 +273,26 @@ internal fun rememberWorkspaceConversationSession(
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
         }
+    if (
+        composer != null &&
+            targets.wideWelcome &&
+            targets.detailPaneVisible &&
+            !state.hasPendingNotification
+    ) {
+        // Widening the list opens New Message without going through the toolbar button.
+        LaunchedEffect(composer, draftsLoaded) {
+            if (state.navigation.target != WorkspaceTarget.List || !state.detailPaneVisible) {
+                return@LaunchedEffect
+            }
+            val home = WorkspaceTarget.NewChat(null)
+            val input = composer.uiState.value
+            val send = input.firstSendFor(home)
+            // A pending send still owns this editor. An accepted chat has its own draft.
+            // Queue beginNew before early edits if the journal is still loading.
+            if (input.journal == null || send?.accepted == true) composer.beginNew(null)
+            else if (send != null) state.navigation = state.navigation.copy(target = home)
+        }
+    }
     val firstSendFailure =
         if (composer != null && firstSendFeedbackTarget != null) {
             key(composer, firstSendFeedbackTarget) {

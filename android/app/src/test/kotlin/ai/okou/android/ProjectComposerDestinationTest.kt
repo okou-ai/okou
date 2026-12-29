@@ -42,6 +42,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private val input
         get() = tag("message_input")
 
+    private val back
+        get() = desc("Back")
+
     private val send
         get() = desc("Send")
 
@@ -113,6 +116,58 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertEquals(composerBounds.left, targetBounds.left)
         assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
         assertTrue(targetBounds.right <= composerBounds.right)
+    }
+
+    @Test
+    fun wideningTheListAfterAFirstSendKeepsTheWelcomeDraftSeparate() =
+        widenListDuringFirstSend(acceptedBeforeResize = true)
+
+    @Test
+    fun wideningTheListDuringAPendingFirstSendKeepsTheDraftWithItsTranscript() =
+        widenListDuringFirstSend(acceptedBeforeResize = false)
+
+    private fun widenListDuringFirstSend(acceptedBeforeResize: Boolean) {
+        val current = app
+        holdCreatedReceipts()
+        current.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
+        startComposer()
+        val chats = activeChats()
+        input.performTextInput("First conversation")
+        send.assertEnabledAndClick()
+        awaitConversation { current.fixture.inputs.size == 1 }
+        val threadId = current.fixture.created.single().str("clientThreadId")
+        val followUp = "Only for the first conversation"
+        input.performTextInput(followUp)
+        back.clickAndExpect { waitTag("chat_list") }
+        onIdle { chats.refreshList() }
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+        if (acceptedBeforeResize) {
+            current.sendGate.signalAndAwait {
+                awaitConversation {
+                    editor?.uiState?.value?.entry(Target(threadId))?.receipt != null
+                }
+            }
+        }
+
+        withQualifiers("en-rUS-w1200dp-h800dp", recreate = ::recreate) {
+            if (acceptedBeforeResize) {
+                waitTag("workspace_new_chat")
+                assertEquals(
+                    "",
+                    input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+                )
+                input.performTextInput("Start another conversation")
+                send.assertIsEnabled()
+                tag("chat_$threadId").clickAndExpect { waitTag("conversation") }
+            } else {
+                waitTag("conversation")
+                input.assertTextContains(followUp)
+                send.assertIsNotEnabled()
+                current.sendGate.countDown()
+            }
+            waitExists(hasContentDescription("Send") and isEnabled())
+            input.assertTextContains(followUp)
+        }
     }
 
     @Test
