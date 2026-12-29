@@ -16,6 +16,7 @@ import {
   gmailSendApproval,
 } from "./gmail-draft-fixture";
 import { createRunConnectorSelectionHelper } from "./run-connector-selection";
+import type { workspaceCatalog } from "./workspace-catalog";
 
 const slug = "google-gmail-mcp";
 const target = { kind: "builtin", connectorSlug: slug } as const;
@@ -204,7 +205,10 @@ async function checkImmediateForward(context: TestContext) {
   });
 }
 
-async function checkForwardConfirmation(context: TestContext) {
+async function checkForwardConfirmation(
+  context: TestContext,
+  catalog: ReturnType<typeof workspaceCatalog>,
+) {
   const {
     api,
     runs,
@@ -238,6 +242,8 @@ async function checkForwardConfirmation(context: TestContext) {
   await accept(answer(id, "ALLOW_TOOL_ALWAYS"), [400]);
   const choice = "ALLOW_AUDIENCE_ALWAYS";
   await accept(answer(id, choice), [200]);
+  catalog.publishWithout("notion");
+  expect((await catalog.sync()).body.outcome).toBe("accepted");
   await runs.withThreadRun(actor, threadId, async ({ headers }) => {
     const outcomes = await Promise.all(
       [1, 2].map(() => {
@@ -577,10 +583,13 @@ async function checkPendingDraftReview(context: TestContext) {
 
 // All cases share the same catalog promotion. Each creates an independent
 // member, Gmail credential and Chat through the normal public endpoints.
-export async function checkGmailForwarding(context: TestContext) {
+export async function checkGmailForwarding(
+  context: TestContext,
+  catalog: ReturnType<typeof workspaceCatalog>,
+) {
   await checkDisabledForward(context);
   await checkImmediateForward(context);
-  await checkForwardConfirmation(context);
+  await checkForwardConfirmation(context, catalog);
   await checkRequestBoundary(context);
   await checkStaleConfirmation(context);
   await checkTerminalDecisions(context);
