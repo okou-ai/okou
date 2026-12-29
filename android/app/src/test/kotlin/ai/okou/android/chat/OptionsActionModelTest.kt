@@ -233,27 +233,44 @@ class OptionsActionModelTest {
         }
     }
 
+    private suspend fun ActionCardModelEnv<OptionsActionModel>.reopenAfterReceipt(
+        event: HistoryEvent,
+        expected: FollowupState,
+    ): HistoryTranscript {
+        activateAndRun()
+        model.selectOption(request, "warm")
+        confirmAndRun()
+        assertEquals("Warm intro", card().confirmedLabel)
+
+        val transcript = recordTranscript(promptRow(parts = "$metadata,$answer"), event)
+        model.deactivate(request)
+        activateAndRun()
+        val reopened = card()
+        assertEquals(expected, reopened.followup)
+        assertEquals("direct", reopened.selectedOption.id)
+        assertNull(reopened.confirmedLabel)
+        assertTrue(reopened.controlsDisabled)
+
+        val fresh = OptionsActionModel(api, history, {}, { throw it }, scope)
+        assertEquals(fresh.currentCard(request), reopened)
+        assertEquals(fresh.textSnapshot(request.threadId), model.textSnapshot(request.threadId))
+        return transcript
+    }
+
     @Test
     fun revokedTranscriptEventClearsSelectionAndShowsRevokedReceipt() = runWithModel {
         val transcript =
-            recordTranscript(
-                promptRow(parts = "$metadata,$answer"),
+            reopenAfterReceipt(
                 revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
+                FollowupState.Revoked,
             )
         assertAllTrue(transcript.optionsSelections.isEmpty(), transcript.messages.isEmpty())
-
-        activateAndRun()
-        val revoked = card()
-        assertEquals(FollowupState.Revoked, revoked.followup)
-        assertNull(revoked.confirmedLabel)
-        assertTrue(revoked.controlsDisabled)
     }
 
     @Test
     fun rejectionReplacesStructuredConfirmationWithoutKeepingTheSelection() = runWithModel {
         val transcript =
-            recordTranscript(
-                promptRow(parts = "$metadata,$answer"),
+            reopenAfterReceipt(
                 promptRow(
                     id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
                     seq = 2L,
@@ -261,15 +278,12 @@ class OptionsActionModelTest {
                     type = "input.rejected",
                     parts = "$metadata,$answer",
                 ),
+                FollowupState.Rejected,
             )
-        activateAndRun()
         assertTrue(transcript.optionsSelections.isEmpty())
         val rejected = transcript.messages.single()
         assertTrue(rejected.rejected)
         assertEquals(visibleAnswer, rejected.blocks.userSummaryText())
-        assertEquals(FollowupState.Rejected, card().followup)
-        assertNull(card().confirmedLabel)
-        assertTrue(card().controlsDisabled)
     }
 
     @Test
@@ -293,11 +307,21 @@ class OptionsActionModelTest {
         }
 
     @Test
-    fun inlineOptionsCopyMatchesTheCardWhenRevocationArrivesBeforeThePrompt() = runWithModel {
+    fun revocationBeforeThePromptClearsTheChoiceForTheCardCopyAndFind() = runWithModel {
         val thread = request.threadId
-        val inline = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 0))
-        api.observe = { chat, event -> InputObservation(chat, event, TextDisposition.Revoked) }
+        val row = testHistoryEvent(thread = thread)
+        val reply = testReply("Before\n\n$PlanOptionsFence\n\nAfter", id = row.id)
+        val messages = listOf(reply)
+        val inline = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "${row.id}/0", 0))
         activateAndRun(inline)
+        model.selectOption(inline, "two")
+        val search = ConversationFindRows(messages, listOf(row))
+        suspend fun find(query: String) =
+            search.results(false, emptyMap(), query, optionsText = model.textSnapshot(thread))
+        assertEquals("Plan Long Hidden detail", find("Hidden detail").single().text)
+
+        api.observe = { chat, event -> InputObservation(chat, event, TextDisposition.Revoked) }
+        resyncAndRun()
 
         // The transcript has received the prompt, but not yet its revocation.
         val selection = formatChatOptionsSelectionMessage(inline.requestId, "Plan", "two", "Long")
@@ -306,14 +330,12 @@ class OptionsActionModelTest {
         val visible = card(inline)
         assertEquals(FollowupState.Revoked, visible.followup)
         assertEquals("Brief", visible.selectedOption.label)
-        val actual =
-            conversationMarkdownForCopy(
-                PlanOptionsFence,
-                "Image",
-                messageKey = "reply/0",
-                optionsText = model.textSnapshot(thread),
-            )
-        assertEquals("Plan\nBrief\nFirst preview", actual)
+        assertNull(visible.confirmedLabel)
+        assertTrue(visible.controlsDisabled)
+        val copy = messages.copyText("Image", null, null, model.textSnapshot(thread))
+        assertEquals("Before\n\nPlan\nBrief\nFirst preview\n\nAfter", copy)
+        assertEquals("Plan Brief First preview", find("First preview").single().text)
+        assertTrue(find("Hidden detail").isEmpty())
     }
 
     @Test
