@@ -4064,8 +4064,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       provisionOrg(actor),
     ]);
     await startChat(actor, { threadId });
-    const execution = await runs.nextReceivedExecution(group);
-    return { actor, params, threadId, execution };
+    await runs.nextReceivedExecution(group);
+    return { actor, params, threadId };
   }
 
   function cronHeaders() {
@@ -4174,11 +4174,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const {
-        params: oneTime,
-        threadId,
-        execution,
-      } = await scheduleInActiveChat(once);
+      const { params: oneTime, threadId } = await scheduleInActiveChat(once);
       atMinute(3);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
@@ -4205,17 +4201,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce.id,
         }),
       );
-      const completion = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(execution.sandboxToken),
-          body: { runId: execution.runId, exitCode: 0, completion: {} },
-        }),
-        [200],
-      );
-      expect(completion.body).toMatchObject({
-        success: true,
-        status: "completed",
-      });
+      // The chat only holds the queue. Re-enable while it is still busy.
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],
