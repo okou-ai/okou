@@ -16,7 +16,7 @@ import {
 } from "../external/fcm";
 import type { DeliveryTokens } from "../external/provider-response-cache";
 import {
-  isActiveNativePushSession$,
+  activeNativePushSession$,
   isPushOrgMember$,
   isClerkSessionCheckUnavailable,
 } from "./native-push-session.service";
@@ -35,6 +35,7 @@ import {
 } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
+import { now } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
 import { awaitWithSignal, joinAll, settle } from "../utils";
@@ -484,16 +485,12 @@ type NativePushProviderDelivery =
       readonly fields: Record<string, unknown>;
     };
 
-const resolveNativePushPayload$ = command(
-  async (
-    { get, set },
-    target: NativePushTarget,
-    signal: AbortSignal,
-  ): Promise<string | undefined> => {
+const deliverySession$ = command(
+  async ({ set }, target: NativePushTarget, signal: AbortSignal) => {
     const { platform, run, subscription } = target;
     const activeSession = await settle(
       set(
-        isActiveNativePushSession$,
+        activeNativePushSession$,
         {
           userId: subscription.userId,
           sessionId: subscription.sessionId,
@@ -509,14 +506,21 @@ const resolveNativePushPayload$ = command(
           `Skipping ${platform} push while Clerk session verification is unavailable`,
           { runId: run?.runId, error: activeSession.error },
         );
-        return undefined;
+        return null;
       }
       throw activeSession.error;
     }
-    if (!activeSession.value) {
-      return undefined;
-    }
+    return activeSession.value;
+  },
+);
 
+const resolveNativePushPayload$ = command(
+  async (
+    { get },
+    target: NativePushTarget,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const { platform, run, subscription } = target;
     // Badge-only updates span all threads and must still clear a muted chat.
     const eligible = run && threadAllowsPush(run);
     if (platform === "iOS") {
@@ -668,8 +672,13 @@ const deliverNativePushRegistration$ = command(
     let durationMs = performance.now() - started;
     let result;
     if (prepared.ok) {
+      const session = await set(deliverySession$, target, signal);
+      if (!session) {
+        return;
+      }
       const payload = await set(resolveNativePushPayload$, target, signal);
-      if (payload === undefined) {
+      // Membership and registration reads can outlast the verified session.
+      if (payload === undefined || session.expireAt <= now()) {
         return;
       }
       const sending = performance.now();

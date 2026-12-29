@@ -13,7 +13,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
@@ -487,6 +487,41 @@ describe("Android FCM push delivery", () => {
           okou: { runId: run.runId },
         },
       },
+    ]);
+  });
+
+  it("skips only the device whose session expires during the membership check", async () => {
+    const fcm = setupGoogleFcmMocks();
+    const { actor, launchRun, requestCompletion, deliver } = setupActor(
+      member,
+      fcm.host,
+    );
+    const expiring = `sess_expiring_${actor.userId}`;
+    await registerAndroidDevice(actor, { sessionId: expiring });
+    const current = await registerAndroidDevice(actor);
+    const run = await launchRun("Notify active devices");
+    await requestCompletion(run, { exitCode: 0 });
+
+    mockNow(now());
+    context.mocks.clerk.sessions.getSession.mockImplementation((id) => {
+      return Promise.resolve({
+        id,
+        userId: actor.userId,
+        status: "active",
+        expireAt: now() + (id === expiring ? 1000 : 86_400_000),
+      });
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
+      () => {
+        mockNow(now() + 1000);
+        return Promise.resolve({
+          data: [{ publicUserData: { userId: actor.userId } }],
+        });
+      },
+    );
+    await deliver();
+    expect(fcm.fcmRequests).toMatchObject([
+      { body: { message: { token: current.fcmToken } } },
     ]);
   });
 

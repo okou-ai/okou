@@ -25,7 +25,7 @@ async function readPushIdentity<T>(request: Promise<T>, signal: AbortSignal) {
   throw result.error;
 }
 
-export const isActiveNativePushSession$ = command(
+export const activeNativePushSession$ = command(
   async (
     { get, set },
     identity: {
@@ -34,7 +34,7 @@ export const isActiveNativePushSession$ = command(
       readonly orgId?: string;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ) => {
     const session = await readPushIdentity(
       get(clerk$).sessions.getSession(
         identity.sessionId,
@@ -49,14 +49,20 @@ export const isActiveNativePushSession$ = command(
       session.userId === identity.userId &&
       session.status === "active" &&
       session.expireAt > now();
-    if (!active || !identity.orgId) {
-      return active;
+    if (!active) {
+      return null;
     }
-    return set(
-      isPushOrgMember$,
-      { userId: identity.userId, orgId: identity.orgId },
-      signal,
-    );
+    if (
+      identity.orgId &&
+      !(await set(
+        isPushOrgMember$,
+        { userId: identity.userId, orgId: identity.orgId },
+        signal,
+      ))
+    ) {
+      return null;
+    }
+    return session;
   },
 );
 
