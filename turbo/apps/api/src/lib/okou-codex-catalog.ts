@@ -3,7 +3,7 @@ import {
   OKOU_RUN_MODELS,
 } from "@okouai/api-contracts/contracts/okou-model-metadata";
 
-// Codex 0.156.1 catalog snapshot for the exact GPT-6 backing model.
+// Codex 0.156.1 snapshot without skill announcements, which Okou's shared prompt governs.
 import OKOU_CODEX_MODEL_MESSAGES from "./okou-codex-model-messages.json";
 
 const CODEX_REASONING_DESCRIPTIONS = {
