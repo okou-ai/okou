@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse, passthrough } from "msw";
 import { channel } from "node:diagnostics_channel";
 import { expect, onTestFinished, test } from "vitest";
 
@@ -205,8 +205,43 @@ test("admits only the owner's capable computers to the Agent directory with the 
   expect(unavailable.status).toBe(503);
   const result = await subscribe([legacy, capable, other]);
   expect(result.status).toBe(200);
-  const body: unknown = await result.json();
-  expect(body).toMatchObject({ connections: [capable] });
+  const body = route.responses[200].parse(await result.json());
+  expect(body.connections).toStrictEqual([capable]);
+  // Miniflare upgrades sockets through its local platform proxy.
+  server.use(
+    http.get(
+      /^http:\/\/127\.0\.0\.1:\d+\/cdn-cgi\/local\/platform-proxy$/u,
+      () => {
+        return passthrough();
+      },
+    ),
+  );
+  const id = agentCatalog.idFromString(
+    body.url.slice(body.url.lastIndexOf("/") + 1),
+  );
+  const response = await agentCatalog
+    .get(id)
+    .fetch("https://catalog.internal/live", {
+      headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": body.key },
+    });
+  const socket = response.webSocket;
+  if (!socket) {
+    throw new Error("Expected a directory subscription");
+  }
+  const messages = new ReadableStream<unknown>({
+    start(controller) {
+      socket.addEventListener("message", ({ data }) => {
+        controller.enqueue(JSON.parse(String(data)));
+      });
+    },
+  }).getReader();
+  socket.accept();
+  const offline = { from: capable, online: false };
+  expect((await messages.read()).value).toMatchObject(offline);
+  // A manual retry must settle even when there is no host to reply.
+  socket.send(JSON.stringify({ to: capable, box: "subscription" }));
+  expect((await messages.read()).value).toMatchObject(offline);
+  socket.close(1000);
   const rejected = await subscribe([legacy, other]);
   expect(rejected.status).toBe(400);
 });

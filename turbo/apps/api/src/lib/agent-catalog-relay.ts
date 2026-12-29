@@ -142,6 +142,14 @@ export class AgentCatalogRelay {
       const destination = this.peers.get(to);
       if (destination && this.allowed(peer, destination)) {
         this.send(to, { from: id, box });
+      } else if (
+        access.role === "viewer" &&
+        access.hosts.some((host) => {
+          return host.id === to;
+        })
+      ) {
+        // A retry for an absent computer has no host to answer it.
+        this.send(id, { from: to, online: false });
       }
     });
     if (access.role === "viewer") {

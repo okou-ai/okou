@@ -83,7 +83,7 @@ async fn connected(node: &NodeContext, client: &Client) {
             result=listen(node,&tools,host,grant,&mut seen)=>{
                 match result {
                     Ok(())=>retry=Duration::from_secs(1),
-                    Err(error) if matches!(error.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::Other | io::ErrorKind::BrokenPipe)=>{
+                    Err(error) if matches!(error.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::Other | io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset)=>{
                         tracing::warn!("Agent directory disconnected");
                         tokio::time::sleep(retry).await;
                         retry=(retry*2).min(Duration::from_secs(30));
@@ -254,6 +254,17 @@ async fn wait_change(source: &mut Option<Directory>) -> Event {
     }
 }
 
+// A service restart can close the relay while device presence stays online.
+// Only transient closes use the existing backoff. In particular, a replaced
+// host (1000) must never reconnect and evict its successor.
+fn relay_closed(code: Option<u16>) -> io::Result<()> {
+    match code {
+        Some(4001) => Ok(()),
+        None | Some(1001 | 1011..=1014) => Err(io::ErrorKind::ConnectionReset.into()),
+        _ => Err(io::ErrorKind::ConnectionAborted.into()),
+    }
+}
+
 async fn listen(
     node: &NodeContext,
     tools: &Tools,
@@ -280,7 +291,7 @@ async fn listen(
             input=ws.next()=>{
                 let msg=input.ok_or(io::ErrorKind::UnexpectedEof)?.map_err(io::Error::other)?;
                 if let Message::Close(close)=msg{
-                    return if close.is_some_and(|frame|u16::from(frame.code)==4001){Ok(())}else{Err(io::ErrorKind::ConnectionAborted.into())}
+                    return relay_closed(close.map(|frame| u16::from(frame.code)));
                 }
                 let Message::Text(text)=msg else{continue};
                 let packet:Packet=serde_json::from_str(&text)?;
