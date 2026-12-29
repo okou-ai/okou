@@ -15,6 +15,24 @@ import org.junit.Assert.*
 internal val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
 
+internal class CountingThreads(private val rows: List<ConfirmedChat>) :
+    AbstractList<ConfirmedChat>() {
+    var reads = 0
+        private set
+
+    override val size: Int
+        get() = rows.size
+
+    override fun get(index: Int): ConfirmedChat {
+        reads++
+        return rows[index]
+    }
+
+    fun reset() {
+        reads = 0
+    }
+}
+
 internal fun confirmedChat(
     id: String = CHAT_PERSONAL,
     title: String = "Personal",
