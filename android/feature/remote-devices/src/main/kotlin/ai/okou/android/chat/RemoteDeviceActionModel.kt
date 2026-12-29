@@ -552,9 +552,17 @@ class RemoteDeviceActionModel(
                 throw cancelled
             } catch (failure: ApiFailure) {
                 if (!publishRecorded(request)) {
-                    val httpStatus = (failure as? ApiFailure.Http)?.status
+                    val http = failure as? ApiFailure.Http
+                    val staleDirectory =
+                        when {
+                            target == null -> false
+                            request.batch != null -> http?.status == 409
+                            else -> http?.status == 403 && http.code == "COMPUTER_ACCESS_LIMIT"
+                        }
+                    // Revoke stale choices before leaving Submitting, even if the read fails.
+                    if (staleDirectory) onDirectoryInvalidated()
                     updateEntry(request) {
-                        if (httpStatus == 400 || httpStatus == 403 || httpStatus == 404) {
+                        if (!staleDirectory && http?.status in setOf(400, 403, 404)) {
                             it.finishReview(ApprovalState.Unavailable)
                         } else {
                             it.copy(approval = ApprovalState.Failed)
