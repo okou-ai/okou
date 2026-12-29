@@ -49,7 +49,8 @@ internal fun WorkspaceDirectWorkflowHost(
     state: WorkspaceState,
     startupRecovery: (@Composable () -> Unit)?,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val actions = state.actions
     val input = models.workflows?.state?.collectAsStateWithLifecycle()?.value
@@ -91,14 +92,14 @@ internal fun WorkspaceDirectWorkflowHost(
                 onTab = { actions.changeWorkflowDetailTab(route, it) },
                 positions = chrome.workflowPositions,
                 wide = false,
-                timezone = models.workflowTimezone,
+                timezone = inputs.workflowTimezone,
                 handoffPending = state.handoffPending,
                 useError = state.workflowDraftError?.takeIf { it.workflowId == id }?.message,
                 detailReadAnnouncements = chrome.detailReadAnnouncements,
                 detailPaneFeedback = { readErrors, detailSnackbar ->
                     WorkspaceWorkflowFeedback(
                         models.chats,
-                        models.listState,
+                        inputs.listState,
                         id,
                         readErrors,
                         detailSnackbar,
@@ -132,7 +133,8 @@ internal fun WorkspaceHubDetailHost(
     frame: WorkspaceFrameSnapshot,
     startupRecovery: (@Composable () -> Unit)?,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val actions = state.actions
     val hubActions = state.hubActions
@@ -157,7 +159,7 @@ internal fun WorkspaceHubDetailHost(
                     onTab = { actions.changeWorkflowDetailTab(route, it) },
                     positions = frame.workflowPositions,
                     wide = frame.listWidth != null,
-                    timezone = models.workflowTimezone,
+                    timezone = inputs.workflowTimezone,
                     handoffPending = frame.handoffPending,
                     useError =
                         frame.workflowDraftError?.takeIf { it.workflowId == workflowId }?.message,
@@ -165,7 +167,7 @@ internal fun WorkspaceHubDetailHost(
                     detailPaneFeedback = { readErrors, detailSnackbar ->
                         WorkspaceWorkflowFeedback(
                             models.chats,
-                            models.listState,
+                            inputs.listState,
                             workflowId,
                             readErrors,
                             detailSnackbar,
@@ -236,7 +238,7 @@ internal fun WorkspaceHubDetailHost(
                     models.computers?.uiState?.collectAsStateWithLifecycle()?.value
                         ?: remember { RemoteDeviceDirectoryUiState() },
                 selectedId = selectedComputerId,
-                currentUserId = models.actionUserId,
+                currentUserId = inputs.actionUserId,
                 wide = frame.listWidth != null,
                 detailAnnouncements = chrome.computersDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
@@ -259,8 +261,8 @@ internal fun WorkspaceHubDetailHost(
                     models.artifacts?.let { artifactsModel ->
                         rememberHubArtifactQuoteHandler(
                             composer = models.composer,
-                            composerInput = models.composerInput,
-                            threadsState = models.threadsState,
+                            composerInput = inputs.composerInput,
+                            threadsState = inputs.threadsState,
                             parseArtifact = artifactsModel::parseArtifact,
                             onQuoteAccepted = { request ->
                                 state.platform.cancelNotificationRouting()
@@ -278,7 +280,7 @@ internal fun WorkspaceHubDetailHost(
                     saveLauncher = frame.artifactSaveLauncher,
                     actions =
                         rememberArtifactPreviewActions(
-                            threads = models.threadsState.value,
+                            threads = inputs.threadsState.value,
                             onSource = conversationActions::openArtifactSourceFromHub,
                             chatReturn = chrome.hubChatReturn,
                             quoteHandler = hubQuoteHandler,

@@ -92,7 +92,10 @@ internal data class OkouAppModels(
     val memberPreferences: MemberPreferencesModel? = null,
     val forYou: ForYouModel? = null,
     val namePresentation: WorkspaceNamePresentation? = null,
-)
+) {
+    val listOwner: ChatListModel?
+        get() = chats ?: cachedStartupChats
+}
 
 @Stable
 internal data class OkouAppConfig(
@@ -143,9 +146,8 @@ internal fun OkouApp(
 ) {
     val startupPhase =
         if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
-    val listOwner = models.chats ?: models.cachedStartupChats
     val listState =
-        listOwner?.uiState?.collectAsStateWithLifecycle()
+        models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
                 remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
             )
@@ -194,10 +196,9 @@ internal fun OkouApp(
     val workflowTimezone =
         config.workflowTimezone
             ?: remember(timeFormatRevision.intValue) { TimeZone.getDefault().id }
-    val workspaceModels =
-        WorkspaceModels(
-            dependencies = models,
-            listOwner = listOwner,
+    val inputs =
+        WorkspaceInputs(
+            models = models,
             listState = listState,
             threadsState = threadsState,
             projectsState = projectsState,
@@ -220,7 +221,7 @@ internal fun OkouApp(
         )
     val state =
         rememberWorkspaceState(
-            models = workspaceModels,
+            inputs = inputs,
             attachmentPicker = attachmentPicker,
             updateAvailable = config.updateAvailable,
             initialTarget =
@@ -315,13 +316,13 @@ private fun WorkspaceContentHost(
     val backNavigation = rememberWorkspaceBackNavigation(state, session)
     LocalWorkspaceFeedbackRequest.current?.Present(
         conversation = session.conversationSnackbar,
-        workspace = state.models.snackbar,
+        workspace = state.inputs.snackbar,
     ) { snackbar ->
         // Both shared hosts can outlive their originating page.
         when (snackbar) {
             session.conversationSnackbar ->
                 session.firstSendFeedbackTarget ?: session.visibleConversationId
-            state.models.snackbar ->
+            state.inputs.snackbar ->
                 if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
             else -> snackbar
         }

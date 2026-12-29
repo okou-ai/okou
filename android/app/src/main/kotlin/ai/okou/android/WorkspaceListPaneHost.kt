@@ -46,13 +46,14 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val namePresentation = models.namePresentation
     key(chrome.shareEpoch) {
         WorkspaceToolbarActions(
             showFilter = true,
-            listState = models.listState,
+            listState = inputs.listState,
             selectFilter = models.listOwner?.let { it::selectFilter },
             markAllRead = models.chats?.let { it::markAllRead },
             filterFocus = chrome.chatFilterFocus,
@@ -175,7 +176,8 @@ internal fun WorkspaceListPaneHost(
     startupRecovery: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
     val backNavigation = frame.backNavigation
@@ -282,7 +284,7 @@ internal fun WorkspaceListPaneHost(
     ) { search ->
         if (search) {
             WorkspaceHubPane(
-                listState = models.listState,
+                listState = inputs.listState,
                 listOwner = models.listOwner,
                 chats = models.chats,
                 searchState = retainLivePageContent(listSearch, activeHubSearch),
@@ -312,9 +314,9 @@ internal fun WorkspaceListPaneHost(
                 computersReturnFocus = frame.computersReturnFocus,
                 computersAnnouncements = chrome.computersDirectoryAnnouncements,
                 computerSelectedId = hub.hubSelectedComputerId,
-                currentUserId = models.actionUserId,
-                computerLimit = models.computerLimit,
-                isWorkspaceAdmin = models.isWorkspaceAdmin,
+                currentUserId = inputs.actionUserId,
+                computerLimit = inputs.computerLimit,
+                isWorkspaceAdmin = inputs.isWorkspaceAdmin,
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,
                 workspaceReady = frame.workspaceReady,
@@ -341,7 +343,7 @@ internal fun WorkspaceListPaneHost(
                                 }
                             },
                         models.chats?.let {
-                            chatSearchRowFailureError(it, models.listState.value, searchSnackbar)
+                            chatSearchRowFailureError(it, inputs.listState.value, searchSnackbar)
                         },
                     )
                 },
@@ -370,15 +372,15 @@ internal fun WorkspaceListPaneHost(
             )
         } else {
             WorkspaceChatListPane(
-                listState = models.listState,
+                listState = inputs.listState,
                 listOwner = models.listOwner,
                 chats = models.chats,
                 cachedStartupChats = models.cachedStartupChats,
                 composer = models.composer,
-                composerInput = models.composerInput,
+                composerInput = inputs.composerInput,
                 projectExpansion = models.projectExpansion,
                 namePresentation = models.namePresentation,
-                forYouState = models.forYouState,
+                forYouState = inputs.forYouState,
                 awaitingProjectChildren = session.awaitingProjectChildrenState.value,
                 listPositions = chrome.listPositions,
                 listUndoFocus = frame.listUndoFocus,
@@ -390,7 +392,7 @@ internal fun WorkspaceListPaneHost(
                 shareEpoch = chrome.shareEpoch,
                 startupRecovery = startupRecovery,
                 ground = ground,
-                snackbar = models.snackbar,
+                snackbar = inputs.snackbar,
                 onOpenChat = conversationActions::openListChat,
                 onOpenProvisionalChat = conversationActions::openProvisionalChat,
                 onRowAction = { id, action -> actions.rowAction(id, action) },

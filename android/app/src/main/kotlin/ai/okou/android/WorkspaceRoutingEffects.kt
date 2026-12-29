@@ -177,12 +177,13 @@ internal fun WorkspaceState.isInputVisible(
 internal fun rememberWorkspaceConversationSession(
     state: WorkspaceState,
 ): WorkspaceConversationSession {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chats = models.chats
     val history = models.history
-    val threadsState = models.threadsState
+    val threadsState = inputs.threadsState
     val composer = models.composer
-    val composerInput = models.composerInput
+    val composerInput = inputs.composerInput
     val controls = models.controls
     val chatArtifacts = models.chatArtifacts
     val navigation = state.navigation
@@ -295,7 +296,7 @@ internal fun rememberWorkspaceConversationSession(
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
     // The workspace outlives the startup chat and composer models that authorization replaces.
     val conversationSnackbar =
-        remember(models.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
+        remember(inputs.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
     val draftsLoaded by
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
@@ -318,8 +319,8 @@ internal fun rememberWorkspaceConversationSession(
                 history,
                 read,
                 chatArtifacts,
-                models.actionOrgId,
-                models.actionUserId,
+                inputs.actionOrgId,
+                inputs.actionUserId,
             )
             read
         } else null
@@ -547,7 +548,8 @@ internal fun WorkspaceNavigationEffects(
     pendingNotification: WorkspaceNotificationTap?,
     pendingAppEntry: WorkspaceAppEntry? = null,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
@@ -579,9 +581,9 @@ internal fun WorkspaceNavigationEffects(
     val visibleThread = state.visibleThread
     val settings = state.navigation.settings
     val selectedForYouCard by
-        remember(models.forYouState) { derivedStateOf { models.forYouState?.value?.selectedId } }
+        remember(inputs.forYouState) { derivedStateOf { inputs.forYouState?.value?.selectedId } }
     val forYouChat by
-        remember(models.forYouState) { derivedStateOf { models.forYouState?.value?.openChat } }
+        remember(inputs.forYouState) { derivedStateOf { inputs.forYouState?.value?.openChat } }
 
     if (
         settings == SettingsDestination.OpenSourceLicenseDetail &&
@@ -686,7 +688,7 @@ internal fun WorkspaceNavigationEffects(
         val requestedChat = forYouChat
         if (forYou != null && requestedChat != null && forYouVisible) {
             forYou.takeOpenChat(requestedChat)
-            val destination = models.threadsState.value.visibleChat(requestedChat)
+            val destination = inputs.threadsState.value.visibleChat(requestedChat)
             if (destination != null) {
                 conversationActions.openChat(destination)
                 state.navigation = state.navigation.copy(forYouReturnThread = destination.id)
@@ -1095,7 +1097,8 @@ internal fun rememberWorkspaceBackNavigation(
     state: WorkspaceState,
     session: WorkspaceConversationSession,
 ): WorkspaceBackNavigation {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
@@ -1267,7 +1270,7 @@ internal fun rememberWorkspaceBackNavigation(
             resolvePage = { entry ->
                 resolveLinkReturnPage(
                     entry = entry,
-                    hasVisibleChat = { models.threadsState.value.visibleChat(it) != null },
+                    hasVisibleChat = { inputs.threadsState.value.visibleChat(it) != null },
                     unavailableHistoryThreads = unavailableHistoryThreads,
                     hasChatArtifacts = chatArtifacts != null,
                     hasChats = chats != null,
