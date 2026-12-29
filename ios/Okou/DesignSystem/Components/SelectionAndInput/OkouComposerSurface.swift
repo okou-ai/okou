@@ -64,6 +64,10 @@ struct OkouComposerSurface<
     }
     .padding(.leading, isExpanded ? textInset : actionSize + OkouSpace.sm)
     .padding(.trailing, isExpanded ? textInset : compactTrailingInset)
+    // Lay out the suggestion and Use together at their destination width. Animate
+    // the group with the surface without wrapping the text at intermediate widths.
+    .animation(nil, value: hasInlineTarget)
+    .geometryGroup()
     .padding(.top, isExpanded ? 17 : 0)
     .padding(.bottom, isExpanded ? openBottom : 0)
     .frame(
