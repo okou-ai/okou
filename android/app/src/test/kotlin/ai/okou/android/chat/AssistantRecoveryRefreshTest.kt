@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.httpError
+import ai.okou.android.settings.AssistantRecoveryService
 import ai.okou.android.settings.UserModelCatalog
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -71,9 +72,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     antigravitySubscription("google-b", resetAt = resetB, isActive = false),
                 )
         }) { f ->
-            val actualAccountEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            val actualAccountEmail = f.recovery.uiState.value.data?.usage?.account?.accountEmail
             assertEquals("google-a@example.test", actualAccountEmail)
-            assertEquals(listOf(resetA), f.recovery.uiState.value.data?.resetTimes)
+            assertEquals(listOf(resetA), f.recovery.uiState.value.data?.usage?.resetTimes)
 
             val observed = mutableListOf<FailureRecoveryState>()
             val collector = backgroundScope.launch { f.recovery.uiState.collect { observed += it } }
@@ -88,12 +89,12 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.recovery.showConversation(true)
             val updated =
                 f.recovery.uiState.first {
-                    it.data?.account?.accountEmail == "google-b@example.test"
+                    it.data?.usage?.account?.accountEmail == "google-b@example.test"
                 }
             collector.cancel()
 
             assertEquals(ChatReadPhase.Ready, updated.phase)
-            assertEquals(listOf(resetB), updated.data?.resetTimes)
+            assertEquals(listOf(resetB), updated.data?.usage?.resetTimes)
             assertTrue(observed.all { it.phase == ChatReadPhase.Ready && it.data != null })
         }
     }
@@ -119,14 +120,15 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     )
             },
         ) { f ->
-            assertNull(f.recovery.uiState.value.data?.account)
+            assertNull(f.recovery.uiState.value.data?.usage?.account)
 
             runStep { foreground.value = false }
             f.remote.subscriptions =
                 subscriptionsBody(antigravitySubscription("google-a", email, resetAt))
             foreground.value = true
-            val reconnected = f.recovery.uiState.first { it.data?.account?.accountEmail == email }
-            assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
+            val reconnected =
+                f.recovery.uiState.first { it.data?.usage?.account?.accountEmail == email }
+            assertEquals(listOf(resetAt), reconnected.data?.usage?.resetTimes)
 
             // A transient 503 during in-place refresh exhausts three reads and preserves the
             // previously displayed data.
@@ -151,7 +153,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             transientJob.join()
             assertEquals(3, transientReads.get())
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
-            assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
+            assertEquals(email, f.recovery.uiState.value.data?.usage?.account?.accountEmail)
 
             // A 403 during in-place refresh clears stale details without retrying or retiring the
             // session, and a later 200 restores them.
@@ -174,8 +176,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.remote.readStatus = 200
             foreground.value = true
             val restored = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            assertEquals(email, restored.data?.account?.accountEmail)
-            assertEquals(listOf(resetAt), restored.data?.resetTimes)
+            assertEquals(email, restored.data?.usage?.account?.accountEmail)
+            assertEquals(listOf(resetAt), restored.data?.usage?.resetTimes)
 
             // A 401 during in-place refresh still retires the workspace session.
             f.remote.readStatus = 401
@@ -249,7 +251,10 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 }
             },
         ) { entered, release ->
-            assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
+            assertEquals(
+                2L,
+                f.recovery.uiState.value.data?.usage?.account?.subscriptionResetCredits,
+            )
             val initialGeneration = f.recovery.generation
             f.composer.recover(target, RecoveryApi.FAILURE)
             entered.await()
@@ -257,14 +262,17 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.remote.credits = 1
             revisitConversation(f.recovery)
             val refreshedMidRecover =
-                f.recovery.uiState.first { it.data?.account?.subscriptionResetCredits == 1L }
+                f.recovery.uiState.first { it.data?.usage?.account?.subscriptionResetCredits == 1L }
             assertEquals(ChatReadPhase.Ready, refreshedMidRecover.phase)
             assertEquals(initialGeneration, f.recovery.generation)
 
             release.countDown()
             f.idle()
             assertEquals(1, f.remote.inputs.size)
-            assertEquals(1L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
+            assertEquals(
+                1L,
+                f.recovery.uiState.value.data?.usage?.account?.subscriptionResetCredits,
+            )
         }
     }
 
@@ -327,7 +335,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
-            val actualAccountEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            val actualAccountEmail = f.recovery.uiState.value.data?.usage?.account?.accountEmail
             assertEquals("google-a@example.test", actualAccountEmail)
             val initialReads = recoveryReads.get()
 
@@ -380,7 +388,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 runStep { foreground.value = false }
                 settleAfter { release.countDown() }
                 // Cancelled refresh must not publish google-b while backgrounded.
-                val actual = f.recovery.uiState.value.data?.account?.accountEmail
+                val actual = f.recovery.uiState.value.data?.usage?.account?.accountEmail
                 assertEquals("google-a@example.test", actual)
 
                 // Returning to foreground refreshes cleanly.
@@ -388,7 +396,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 foreground.value = true
                 val updated =
                     f.recovery.uiState.first {
-                        it.data?.account?.accountEmail == "google-b@example.test"
+                        it.data?.usage?.account?.accountEmail == "google-b@example.test"
                     }
                 assertEquals(ChatReadPhase.Ready, updated.phase)
             }
@@ -524,7 +532,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             }
         runCurrent()
         val initial = recovery.uiState.value
-        assertNotNull(initial.data?.resetAccount)
+        assertNotNull(initial.data?.usage?.resetAccount)
         limited = true
         runStep { recovery.onChatChanges(ChatChanges(billing = true)) }
         advanceAndRun(1_000)
@@ -575,7 +583,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 }
             }
         runCurrent()
-        assertNotNull(recovery.uiState.value.data?.resetAccount)
+        assertNotNull(recovery.uiState.value.data?.usage?.resetAccount)
         runStep { recovery.onChatChanges(ChatChanges(resync = true)) }
         recovery.onChatChanges(ChatChanges(runModels = true))
         runStep { held.complete(Unit) }
@@ -664,12 +672,17 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         }
 
         recoveryTest { f ->
-            assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
+            assertEquals(
+                2L,
+                f.recovery.uiState.value.data?.usage?.account?.subscriptionResetCredits,
+            )
             withRecoveryCards(f.recovery) { cards ->
                 f.remote.credits = 1
                 cards.onChatChanges(ChatChanges(runModels = true))
                 val refreshed =
-                    f.recovery.uiState.first { it.data?.account?.subscriptionResetCredits == 1L }
+                    f.recovery.uiState.first {
+                        it.data?.usage?.account?.subscriptionResetCredits == 1L
+                    }
                 assertEquals(ChatReadPhase.Ready, refreshed.phase)
             }
         }
@@ -741,9 +754,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 } else null
             }
         }) { f ->
-            val initialEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            val initialEmail = f.recovery.uiState.value.data?.usage?.account?.accountEmail
             assertEquals("fixture@example.test", initialEmail)
-            assertNotNull(f.recovery.uiState.value.data?.resetAccount)
+            assertNotNull(f.recovery.uiState.value.data?.usage?.resetAccount)
             f.composer.edit(target, "Keep usage draft")
 
             withRecoveryCards(f.recovery) { cards ->
@@ -763,8 +776,11 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 denyModels.set(false)
                 cards.onChatChanges(ChatChanges(runModels = true))
                 val restoredModels = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-                assertEquals("fixture@example.test", restoredModels.data?.account?.accountEmail)
-                assertNotNull(restoredModels.data?.resetAccount)
+                assertEquals(
+                    "fixture@example.test",
+                    restoredModels.data?.usage?.account?.accountEmail,
+                )
+                assertNotNull(restoredModels.data?.usage?.resetAccount)
             }
 
             denySubscriptions.set(true)
@@ -783,8 +799,11 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             denySubscriptions.set(false)
             revisitConversation(f.recovery)
             val restoredSubscriptions = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            assertEquals("fixture@example.test", restoredSubscriptions.data?.account?.accountEmail)
-            assertNotNull(restoredSubscriptions.data?.resetAccount)
+            assertEquals(
+                "fixture@example.test",
+                restoredSubscriptions.data?.usage?.account?.accountEmail,
+            )
+            assertNotNull(restoredSubscriptions.data?.usage?.resetAccount)
         }
     }
 
@@ -847,8 +866,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 advanceUntilIdle()
                 collector.cancel()
 
-                assertEquals("fixture@example.test", replaced.data?.account?.accountEmail)
-                assertNotNull(replaced.data?.resetAccount)
+                assertEquals("fixture@example.test", replaced.data?.usage?.account?.accountEmail)
+                assertNotNull(replaced.data?.usage?.resetAccount)
                 assertEquals(replaced, f.recovery.uiState.value)
                 assertTrue(observed.none { it.phase == ChatReadPhase.Failed })
                 assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
