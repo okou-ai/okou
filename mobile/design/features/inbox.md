@@ -79,7 +79,7 @@ Projects, end the default list at the last group.
 
 | State | Presentation |
 | --- | --- |
-| First read | Spinner beside `Loading chats…`, delayed on Android and immediate on iOS |
+| First read | Inline spinner row beside `Loading chats…` below `For you` (not a full-page skeleton; delayed on Android, immediate on iOS) |
 | First read failed | `Your chats could not be loaded. Try updating again.` with inline `Retry` on Android and floating retry on iOS |
 | No chats | `Your chats will appear here.` |
 | Only archived chats | `Your inbox is empty` followed by `Show archived chats` |
@@ -120,11 +120,12 @@ mark fits). Untitled and provisional rows read `New chat`. Split the
   after For you. Inset the focus outline `3dp`. Live marks scale and fade
   in place. Keep focus on the header during disclosure. Announce counts of
   unmuted unread and running children in the active filter when collapsed.
-  Chat announcements include `Active`,
-  `Unread`, `Muted`, `Has draft` and `Pinned` as applicable.
+  Chat announcements list active states in trailing-mark order: `Active`,
+  `Muted`, `Unread`, `Has draft`, and `Pinned` as applicable.
 - **iOS** keeps an opaque sidebar ground under the rounded `14pt` selection
   so departing rows stay readable. VoiceOver announces `Expanded` or
-  `Collapsed` for Projects and `Unread`, `Working`, `Draft` and `Pinned` for chats.
+  `Collapsed` for Projects and active chat states in trailing-mark order:
+  `Working`, `Muted`, `Unread`, `Draft`, and `Pinned` as applicable.
 
 ### Row gestures and menu
 

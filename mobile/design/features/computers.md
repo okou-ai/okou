@@ -194,8 +194,9 @@ search and detail with `Saved, syncing…` or, if the refresh fails,
 `Saved, access unconfirmed`. Keep revocation available in both states.
 Show the effective policy and any expiry once the directory confirms them.
 
-On iOS, keep errors inline in red, dismiss only after success and count
-remaining time down in seconds.
+On iOS, keep errors inline in red, dismiss only after success, show temporary
+expiry as `Until <time>`, and switch back to `Ask every time` promptly on
+expiration.
 
 ### Software updates
 

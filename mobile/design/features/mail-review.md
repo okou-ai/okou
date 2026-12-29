@@ -85,7 +85,7 @@ from no files and direct users to `Open Gmail to check or download attachments.`
 
 On Android open supported files above the panel using the
 [media](media-viewers.md) and [document](document-viewers.md) viewers.
-Apply their preview limits. Images offer [Image details](artifacts.md#details).
+Apply their preview limits. Images offer [Image details](media-viewers.md#image-details).
 
 - Above `512 MiB`, show `File exceeds 512 MiB` in the panel without download,
   save or open actions.
@@ -94,9 +94,9 @@ Apply their preview limits. Images offer [Image details](artifacts.md#details).
   formats stay in the panel with `No preview is available for this file`,
   `Save` and `Open with`. An unavailable file shows `Preview unavailable`
   without either action.
-- Leaving cancels preparation. Save only the unchanged attachment once to
-  the chosen destination. Cancellation, loss of access, failure or a changed
-  message or file leaves that destination untouched.
+- Leaving cancels preparation. Save only the unchanged attachment to the chosen
+  destination; cancellation, access loss, failure, or a changed draft/file
+  leaves the destination untouched.
 
 ### Send, discard and reconnect
 
@@ -193,10 +193,10 @@ explanation scroll. Keep the actions in place and disabled while answering.
   scopes under `More actions`. Android uses tonal destructive denial and
   a labeled menu. iOS uses outlined denial and a labeled `chevron-down`
   menu, capping prompt text at `160pt` and stacking actions in tight widths.
-- Declining leaves the draft editable. A new request needs a fresh choice.
-  Closing review stops further submissions. Reopening within ten minutes in
-  the same workspace session restores only remaining eligible selections
-  and requires confirmation again.
+- Declining leaves the draft editable and requires a fresh choice on retry.
+  Closing review stops further submissions; reopening in the same workspace
+  session restores only remaining eligible selections and requires fresh
+  confirmation.
 - Keep an approved message visible on return while access holds. On iOS,
   show a send failure reason once above the open sheet’s actions.
 
@@ -223,10 +223,9 @@ to individual and batch actions.
   was deleted. Check status before taking further action.` A confirmed send
   replaces queued progress. Restore actions only after
   confirming an editable draft with current recipients and access.
-- For Outlook, verify deletion before showing `Discarded`. Allow retry if
-  Outlook acknowledged the action and a fresh check shows the draft remains.
-  Seeing it again after an unconfirmed request is insufficient. For an
-  uncertain Gmail trash action, direct the user to check Gmail without retrying.
+- For Outlook, confirm deletion before showing `Discarded` (allowing retry only
+  after an acknowledged delete still shows the draft). For an uncertain Gmail
+  trash action, direct the user to check Gmail without retrying.
 
 ## Delivery failures
 

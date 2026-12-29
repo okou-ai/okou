@@ -14,9 +14,12 @@ same speaker.
   [framed content](conversation-content.md) on the page margin.
 - End-align user bubbles in `gray-200` with [shared corners](../shared/foundations.md#spacing-shape-and-accessibility),
   `14` padding and a maximum width of `85%`. Open bare web addresses as
-  [reply links](conversation-cards.md#links-and-trusted-actions).
-  Follow [delivery status](drafts-and-delivery.md#delivery-status) for pending
-  and failed messages.
+  [reply links](conversation-cards.md#links-and-trusted-actions). Follow
+  [Conversation content](conversation-content.md#structured-feedback-and-inline-references)
+  for inline references, quotes, voice messages, and
+  [sent attachments](conversation-content.md#sent-attachments), and
+  [delivery status](drafts-and-delivery.md#delivery-status) for pending and
+  failed messages.
 - Center a serif italic day label between rules above the day's first message.
   Use `Today` only after a visible `Yesterday`. Omit dates for a chat begun today.
 
@@ -39,11 +42,11 @@ Start the single-line title `12dp` after Back. Show an ellipsized Project
 subtitle in `bodySmall` `OnSurfaceVariant` outside Share and For You. Keep the
 [model](composer-tools.md#per-chat-settings) in the composer.
 
-Place [Queue](conversation-tools.md#automation-queue) before `⋮`
+Place [Queue](workflows.md#automation-queue) before `⋮`
 (`ellipsis-vertical`). Align Back and More to the page margin. Offer `Share
 chat` for shareable content and [Manage chat](inbox.md#manage-chat) for chat
-actions, then a separator and [Find messages](conversation-tools.md#find-messages),
-[Chat resources](conversation-tools.md#conversation-resources),
+actions, then a separator and [Find messages](#find-messages),
+[Chat resources](#conversation-resources),
 [Automations](workflows.md#chat-automations) and `Open browser`. Open the chat's
 Cloud Browser with the [in-app browser](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview).
 
@@ -70,11 +73,12 @@ Show a disclosure indicator only for reachable sources.
 | External message or MCP | Name the integration or client and conversation. Open a permitted link when available. |
 | Unknown or unavailable | Use `Workflow trigger` with summary for a missing type. Leave unavailable sources static and report navigation failures in a Snackbar. |
 
-On Android use `labelMedium` in `OnSurfaceVariant` with a `16dp` icon, `6dp`
-gap and `16dp` `chevron-right`. Give title and summary one line each and
-announce both in full. Use the source brand mark, tint GitHub and Slack like
-the label and use `message-square` for WhatsApp or unknown apps. On iOS use a
-compact badge with a brand icon or glyph and a chevron or external-link arrow.
+On Android, compact trigger source labels use `labelMedium` in
+`OnSurfaceVariant` with a `16` icon, `6` padding and gap (narrower than `8`
+inline text actions), and `16` `chevron-right`. Give title and summary one line
+each and announce both in full. Use the source brand mark, tint GitHub and Slack
+like the label and use `message-square` for WhatsApp or unknown apps. On iOS use
+a compact badge with a brand icon or glyph and a chevron or external-link arrow.
 
 ### Model changes
 
@@ -89,133 +93,6 @@ changes. Use the catalog name or identifier and group built-in defaults as `Okou
 | Model | `Model: <model>` with `· Fast` or `· Ultrafast` when applicable |
 | Same model entering or leaving Ultrafast | `Speed: <speed>` with `Ultrafast`, `Fast` or `Standard` |
 | Other Fast mode change | `Fast mode on` or `Fast mode off` |
-
-## Structured feedback and inline references
-
-Keep saved names literal and selectable in prose and quote notes. Follow
-[Inline references](#inline-references) below for appearance, wrapping, and tap
-targets. Preserve identity even for identical names or offline
-computers. Reading a snapshot never starts a session, runs a workflow or
-requests access. Unavailable snapshots stay readable. Leave templates,
-paths, skills and unbound lookalikes as text. Return from a linked item to
-the same position and draft.
-
-- Android distinguishes `Chat` (`message-square`), `Project` (`folder`),
-  `Computer` (`monitor`), `Artifact` and `File` (`file-text`), `Folder`
-  (`folder-open`), `Template` (`presentation`) and `Skill` (`puzzle`). Show the
-  full Project-relative path or slash name.
-  Use muted `bodySmall` placeholders for unsupported content.
-- Keep the submitted [template](composer-tools.md#templates) title visible
-  through retries and catalog changes without exposing settings or preview
-  addresses. Wrap explicit [visualization](composer-tools.md#visualization)
-  labels in selection order below the message in muted `bodySmall`. Omit
-  unknown or implicit choices and private instructions. Changes to the next
-  draft leave the submitted message intact.
-
-Group consecutive quotes from one source under a muted heading in the bubble.
-Use a `2`-unit leading rule, `12` start padding, selectable muted excerpt and
-the user's note with references.
-
-| Source | Heading |
-| --- | --- |
-| For You | `Suggestion` with literal title and optional rationale |
-| Forwarded chat | `Forwarded from “<title>”` |
-| Artifact | `Quoted from <filename>` |
-| Mail | `Quoted from an email draft` or `Quoted from a sent email` |
-| Reply | `Quoted from your reply` with count variants |
-
-On Android separate quotes with a `1dp` `OutlineVariant` line. Support math
-outside suggestions. Use `OnSecondaryContainer` for borders, headings and
-text under Find highlights. On iOS use `Quoted from <title>` for forwarded
-chats, `Feedback on email draft` or `Feedback on sent email` for mail and
-`Quoted passage` / `Quoted passages` for replies and artifacts.
-
-### Inline references
-
-In [composer text](composer-tools.md#at-sign-mention-suggestions) and user
-messages, inline references stay inline on the surrounding paragraph baseline
-without breaking selection or Find, and never trigger network calls or
-navigation until tapped. In drafts on both platforms and sent messages on
-Android, join the computer name and saved Chrome profile names with `" · "` in
-selection order.
-
-- **Android (composer and sent messages):** Keep the localized type and name on
-  the surrounding baseline in Medium weight, using a dedicated `16/24sp`
-  user-message body role (`0` tracking, distinct from `17sp` `bodyLarge`)
-  throughout the message editor, send transition, and ordinary user bubble
-  (including comments on quotes) so inserting or removing a reference never
-  resizes the line (preserving smaller roles in compact previews). Center a
-  decorative outlined symbol at `1.125×` the actual scaled local font size
-  (`18dp` at default `16sp`) within the existing line. At default size leave
-  about `3dp` on each side of the symbol and `6dp` on each side of the short
-  `1dp` vertical rule (`32%` `Primary`) between type and name, centered in their
-  respective gaps. Above `1.3×` font scale, use the natural width of the
-  enlarged spaces without extra padding so short labels still fit with
-  punctuation. Keep a thin space after the name in the editor and before
-  following content, omitting it when the reference ends a paragraph in a sent
-  message so it cannot wrap onto an empty colored line (all spacing is visual
-  only). Draw a rounded accent wash behind the occupied text on each line
-  (`PrimaryContainer` with `OnPrimaryContainer` for the symbol, type, and name)
-  with no outer stroke—at default size a `21dp` band within the `24dp` line and
-  `4dp` corners, scaling with text while keeping space between lines clear and
-  drawing native text selection above it. Decorations never increase line height
-  or add an accessibility stop. Move short references to a fresh line together
-  when possible; start a leading reference on the first line even at `200%`;
-  keep the type with the start of a longer name while letting the full name or
-  path wrap; allow a break after the reference; announce type and name once; and
-  keep copy, selection, and Find free of decorative marks. In a sent message or
-  note, taps open addresses and available chats, projects, artifacts, and
-  computers by their bound identity.
-- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
-  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
-  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
-  label or vertical rule). Show workspace files and folders by path without a
-  leading `@`. In sent messages and quote notes, use Medium text on a `muted`
-  fill without an icon, type label, vertical rule, or Chrome profiles. Prefix
-  workspace files and computers with `@` and skills with `/`. Taps open
-  `http`/`https` links, chats, and projects by their bound identity. Display
-  other saved snapshots inline.
-
-### Voice messages
-
-Play [voice clips](composer.md#voice-clips) in document order. Load private
-audio only on play, follow the [buffering delay](media-viewers.md#video-and-audio-playback)
-and pause on background, departure or recording. Keep private identifiers and
-addresses hidden. Leave mixed text independently selectable.
-
-- **Android** places full players on `CardFill` inside the bubble. Remember
-  recent durations for the workspace session. Shorten the waveform before
-  letting text grow the row. Show `hourglass` while buffering. On failure
-  replace the disc icon with `circle-alert`, announce `Can’t play audio` with
-  clip position and count for multiple recordings, and let the same control retry.
-- **iOS** places one sequential player outside the bubble, full for voice
-  alone and compact with files or text.
-
-## Sent attachments
-
-End-align files in authored order above the bubble, without fill, `8` apart.
-Use [Result cards and stacks](conversation-cards.md#result-cards). Keep
-[one-run Gmail files](conversation-approvals.md#one-run-gmail-attachments)
-separate from ordinary uploads.
-
-Show only the marked PNG for annotated images, including older messages.
-Keep the same marked filename through summaries, previews, image details,
-copy, export, sharing, loading and retry. Never expose the original. If the
-marked copy cannot be identified, show the filename alone without actions
-and exclude the message from link sharing. On access loss hide staged images
-in both message and viewer until access returns.
-
-- **Android** places a `GIF` badge (`92%` `SecondaryContainer` /
-  `OnSecondaryContainer`, `4`-unit corners) `8dp` from bottom-start on
-  animations and announces `Animated image` with the image. Keep a failed
-  standalone tile
-  with a centered `refresh-cw` labelled `Try again`. The rest still opens the
-  [viewer](media-viewers.md#image-viewer). Stacks remain one control. Viewing
-  an image, even by swiping, restores its thumbnail on return. Keep healthy
-  tiles steady. Return keyboard or D-pad focus to the retried tile or, if no
-  longer actionable, its message. Touch restores position alone.
-- **iOS** opens files directly in the shared viewers and Quick Look. Recover
-  thumbnails through the viewer.
 
 ## Reading and live history
 
@@ -376,7 +253,7 @@ trigger or new turn.
 Offer [follow-ups](composer.md#recommended-follow-up) in the empty composer.
 Reuse [saved suggestions](../shared/state-and-feedback.md#data-patterns) on
 return without shifting history. Keep the footer but suppress suggestions
-when the latest completed turn contains an [Options card](conversation-approvals.md#options-preview-and-confirmation),
+when the latest completed turn contains an [Options card](conversation-interactive-cards.md#options-preview-and-confirmation),
 even inside a collapsed step. Plain text and code examples leave suggestions
 available. Resume on the next eligible turn.
 
@@ -396,7 +273,7 @@ without replacing the draft.
 | Sandbox DNS unavailable or Codex temporarily unavailable | Explain the temporary problem and offer `Try again` in the same chat with the same model. |
 | Model rate limit, timeout, provider error or interruption | Explain the condition. Offer `Try again` or `Switch model`. |
 | Model restricted or unavailable | Offer `Switch model` and enable `Try again` after saving an eligible replacement. |
-| Model account limit | Show the account, known renewal times and eligible reset count. Offer `Switch model`, an eligible [Codex reset](conversation-approvals.md#codex-usage-resets) or `Continue` for Google AI without a paid reset. |
+| Model account limit | Show the account, known renewal times and eligible reset count. Offer `Switch model`, an eligible [Codex reset](models.md#usage-resets) or `Continue` for Google AI without a paid reset. |
 | Provider quota exhausted or credentials expired | Explain why. Offer `Open Subscriptions` (`Open model settings` on iOS). Back restores chat and draft. |
 | Insufficient Okou credits | Show the known balance and `Open Credit balance`. On iOS use `Out of credits` with `Check credits` to refresh. Follow [billing restrictions](conversation-approvals.md#billing-and-link-wallet-handoffs). |
 | Claude terms required | Offer [`Open Claude`](../shared/layout-and-navigation.md#external-links). |
@@ -405,14 +282,13 @@ without replacing the draft.
 | Claude or Google verification | Explain provider verification. For Google open Antigravity with the same account. Avoid automatic retry. |
 | Other failures including internal sign-in errors | `This run couldn’t finish` and `Send “continue” here to ask Okou to pick up where it left off.` Omit recovery buttons. |
 
-Use a borderless `CardFill` on Android with `16dp` horizontal and `12dp` vertical
-padding. Align the muted `16dp` glyph to the Medium `Callout` title's first
-line with a `10dp` gap. Place muted `bodyMedium` detail `2dp` below. Use the
+Use the [conversation resource card](conversation-cards.md#conversation-resource-cards)
+surface and header geometry (`16 × 12` padding, `16` muted glyph `10` before the
+Medium `Callout` title, muted `bodyMedium` detail `2` below) with a
 [delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
-with `Loading recovery options…` on first read. Refresh in place.
-Order tonal actions as model switch, retry or continuation, then reset, with
-`12dp` horizontal or `8dp` stacked gaps. On iOS use `Card` and a `0.5pt`
-`Border` hairline.
+(`Loading recovery options…`) on first read, refreshing in place. Order tonal
+actions as model switch, retry or continuation, then reset (`12` horizontal or
+`8` stacked gaps).
 
 ## Reply actions
 
@@ -441,13 +317,13 @@ focus to the initiating action.
 
 - `Copy reply` copies the [rendered text](conversation-content.md#selection-and-copy),
   including tables, image descriptions, permitted links and
-  [Options text](conversation-approvals.md#options-preview-and-confirmation).
+  [Options text](conversation-interactive-cards.md#options-preview-and-confirmation).
   Honor the latest copy action. Use `Reply copied` through Android 12L, system
   feedback from Android 13 and `Couldn’t copy reply.` on failure.
 - `Share reply` opens the fixed-selection preview.
 - Offer [Fork from here](#fork-from-here) and `View run logs` in More when
   eligible. Hide an empty menu. Open [logs externally](../shared/layout-and-navigation.md#external-links)
-  only for a known run with [debug access](../platform/android/developer-options.md) enabled.
+  only for a known run with [debug access](developer-options.md) enabled.
 
 **iOS** presents `Copy response`, `Share response` and Credit usage.
 `Copy response` copies the original reply text, including Markdown syntax.
@@ -517,23 +393,80 @@ Combine built-in defaults and presets under `Okou`.
 - **iOS** hides the count while loading or absent. On error offer `Usage
   unavailable` beside the icon and open the sheet with the error and `Try again`.
 
+## Find messages
+
+Open `Find messages` from the conversation app bar using
+[detail navigation](../shared/motion.md#page-transitions-and-predictive-back)
+and the [Find width cap](../shared/layout-and-navigation.md#window-and-pane-rules)
+(Android limits transitions to the detail pane on wide screens, gives open
+Workspace Search priority on Back, and keeps the chat and draft in place on
+return).
+
+Place the integrated [Find field](../shared/components.md#search-bars-and-filters)
+(on Android: minimum height `56dp` or scaled `bodyLarge` line height + `16dp`,
+`16dp` outer horizontal margin, `4dp` leading padding around the `48 × 48dp`
+Back `IconButton` with `4dp` gap to text, and `4dp` trailing padding with Clear
+visible or `16dp` without) above
+[segmented rows](../shared/components.md#list-rows-and-segmented-lists) inset
+`16`. Reserve the first date heading while history loads.
+
+- With an empty field, browse sent requests. Label file-only and reference-only
+  prompts by type. Search loaded history without regard to case after text
+  composition finishes. Include user and Okou text, displayed quotes, suggestion
+  summaries, notes, reference titles, earlier replies, alt text, and filenames.
+- Group by local day, newest first. Use `Today`, `Yesterday`, localized month
+  and day with year if different, then `Date unavailable`. Show local time in
+  `bodySmall` and bold matching text (`labelLarge` Bold `700` on Android).
+  Distinguish `No messages to search` from `No matching messages`.
+- Open the [highlighted target](#reading-and-live-history) over results,
+  expanding its turn if necessary. Back restores query, scroll, and focus, then
+  returns to chat. A missing hit leaves results in place with
+  `This message is unavailable.`
+
+## Conversation resources
+
+Open `Chat resources` from the conversation app bar with
+[detail navigation](../shared/motion.md#page-transitions-and-predictive-back),
+the [Resources width cap](../shared/layout-and-navigation.md#window-and-pane-rules),
+[segmented groups](../shared/components.md#list-rows-and-segmented-lists), and
+[directory tiles and chevrons](../shared/components.md#tool-directories-and-actions).
+Show saved resources on entry and refresh in place.
+
+| Section | Contents in display order |
+| --- | --- |
+| `Artifacts` | Newest first, loading more at the end. Follow [live updates](artifacts.md#artifact-catalog) and [artifact actions](artifacts.md#favorites-and-deletion). |
+| `Origin` | External sources of this chat. |
+| `Previously triggered workflows` | Workflows that triggered this chat, even after automation removal. Creating a workflow here refreshes those references alone. |
+| `Related chats` | Visible chats created from or exchanging messages with this one. Show an accessible forwarding or fork source first with `Origin`. List each chat once, using its latest creation or exchange for title and newest-first order. |
+
+Return from preview to the opening artifact. Restore keyboard focus to it or, if
+gone, the nearest surviving row or Back. Show `No artifacts yet` when only
+Artifacts is empty. Wait until all sections are known empty before replacing the
+page with an empty state.
+
+Keep accessible rows and report temporary failures in the Resources Snackbar.
+For related chats, combine updated rows with still-visible saved ones, omitting
+a chat if either source marks it unavailable. After unsuccessful recovery show
+`Couldn’t load related chats` once. On confirmed
+[loss of access](../shared/state-and-feedback.md#data-patterns) to either list,
+replace all related rows with `Related chats are no longer available` and keep
+them cleared on reopening.
+
 ## Verification
 
 - Check greeting, title, Project and trigger labels in narrow and wide layouts,
   with large text and RTL.
-- Compare a saved position, a search hit and a live reply. Check jump labels
-  and access loss. After `Mark as unread`, view a newer reply before leaving
-  the chat and check the unread dot on each platform.
+- Compare a saved position, a Find hit, and a live reply; check jump labels,
+  unavailable hits, access loss, and `Mark as unread` behavior across platforms.
 - In a non-English chat, compare the visible and spoken status from queueing
   through the first summary. Follow another instruction through completion,
   failure or pause. Check avatar visibility settings and reduced motion.
-- Check same-name references, annotated files and voice playback through
-  interruption and return. Verify original images stay private.
-- Compare a historical failure with the latest one. Keep the user's draft
-  when continuing or changing models.
-- Copy a reply with a Markdown link. Compare it with copying, quoting or
-  forking a selection. On iOS check what `Share text…` and a share link
-  include. Check focus on return.
-- Check feedback cancellation and failed saves, private ratings and a zero
-  credit total in light and dark themes. On Android, check the alignment of
-  `⋮` as the credit total loads, clears or wraps.
+- Compare a historical failure with the latest one. Keep the user's draft when
+  continuing or changing models.
+- Copy a reply with a Markdown link. Compare it with copying, quoting or forking
+  a selection. On iOS check what `Share text…` and a share link include. Check
+  focus on return from Find, Resources, and reply actions.
+- Check feedback cancellation and failed saves, private ratings, zero credit
+  totals, and `⋮` alignment in light and dark themes.
+- Check Chat resources for repeated sources, temporary failures, lost access,
+  and focus return when a previewed row disappears.

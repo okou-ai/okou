@@ -1,11 +1,138 @@
 # Conversation content
 
-Apply these reading rules to replies and [Markdown previews](document-viewers.md#markdown-documents).
+Apply these rendering and reading rules to user messages, assistant replies, and
+[Markdown previews](document-viewers.md#markdown-documents).
 Keep source editable in user input, [Personal Instructions](settings.md#personal-instructions)
 and workflow editors. Preserve explicit text, including JSON. Keep quota and
 model status in their own controls.
 For whole replies, the copy formatting below applies to Android's
 [`Copy reply`](conversation.md#reply-actions).
+
+## Structured feedback and inline references
+
+Keep saved names literal and selectable in prose and quote notes. Follow
+[Inline references](#inline-references) below for appearance, wrapping, and tap
+targets. Preserve identity even for identical names or offline
+computers. Reading a snapshot never starts a session, runs a workflow, or
+requests access. Unavailable snapshots stay readable. Keep templates, workspace
+paths, skills, and unbound lookalikes non-navigable. Return from a linked item
+to the same position and draft.
+
+- Android distinguishes `Chat` (`message-square`), `Project` (`folder`),
+  `Computer` (`monitor`), `Artifact` and `File` (`file-text`), `Folder`
+  (`folder-open`), `Template` (`presentation`), and `Skill` (`puzzle`). Show
+  the full Project-relative path or slash name. Use muted `bodySmall`
+  placeholders for unsupported content.
+- Keep the submitted [template](composer-tools.md#templates) title visible
+  through retries and catalog changes without exposing settings or preview
+  addresses. Wrap explicit [visualization](composer-tools.md#visualization)
+  labels in selection order below the message in muted `bodySmall`. Omit
+  unknown or implicit choices and private instructions. Changes to the next
+  draft leave the submitted message intact.
+
+Group consecutive quotes from one source under a muted heading in the bubble.
+Use a `2`-unit leading rule, `12` start padding, selectable muted excerpt, and
+the user's note with references.
+
+| Source | Heading |
+| --- | --- |
+| For You | `Suggestion` with literal title and optional rationale |
+| Forwarded chat | `Forwarded from “<title>”` |
+| Artifact | `Quoted from <filename>` |
+| Mail | `Quoted from an email draft` or `Quoted from a sent email` |
+| Reply | `Quoted from your reply` with count variants |
+
+On Android separate quotes with a `1dp` `OutlineVariant` line. Support math
+outside suggestions. Use `OnSecondaryContainer` for borders, headings, and text
+under Find highlights. On iOS use `Quoted from <title>` for forwarded chats,
+`Feedback on email draft` or `Feedback on sent email` for mail, and `Quoted
+passage` / `Quoted passages` for replies and artifacts.
+
+### Inline references
+
+In [composer text](composer-tools.md#at-sign-mention-suggestions) and user
+messages, inline references stay inline on the surrounding paragraph baseline
+without breaking selection or Find, and never trigger network calls or
+navigation until tapped. In drafts on both platforms and sent messages on
+Android, join the computer name and saved Chrome profile names with `" · "` in
+selection order.
+
+- **Android (composer and sent messages):** Keep the localized type and name on
+  the surrounding baseline in Medium weight, using a dedicated `16/24sp`
+  user-message body role (`0` tracking, distinct from `17sp` `bodyLarge`)
+  throughout the message editor, send transition, and ordinary user bubble
+  (including comments on quotes) so inserting or removing a reference never
+  resizes the line (preserving smaller roles in compact previews). Center a
+  decorative outlined symbol at `1.125×` the actual scaled local font size
+  (`18dp` at default `16sp`) within the existing line. At default size leave
+  about `3dp` on each side of the symbol and `6dp` on each side of the short
+  `1dp` vertical rule (`32%` `Primary`) between type and name, centered in their
+  respective gaps. Above `1.3×` font scale, use the natural width of the
+  enlarged spaces without extra padding so short labels still fit with
+  punctuation. Keep a thin space after the name in the editor and before
+  following content, omitting it when the reference ends a paragraph in a sent
+  message so it cannot wrap onto an empty colored line (all spacing is visual
+  only). Draw a rounded accent wash behind the occupied text on each line
+  (`PrimaryContainer` with `OnPrimaryContainer` for the symbol, type, and name)
+  with no outer stroke—at default size a `21dp` band within the `24dp` line and
+  `4dp` corners, scaling with text while keeping space between lines clear and
+  drawing native text selection above it. Decorations never increase line height
+  or add an accessibility stop. Move short references to a fresh line together
+  when possible; start a leading reference on the first line even at `200%`;
+  keep the type with the start of a longer name while letting the full name or
+  path wrap; allow a break after the reference; announce type and name once; and
+  keep copy, selection, and Find free of decorative marks. In a sent message or
+  note, taps open addresses and available chats, projects, artifacts, and
+  computers by their bound identity.
+- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
+  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
+  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
+  label or vertical rule). Show workspace files and folders by path without a
+  leading `@`. In sent messages and quote notes, use Medium text on a `muted`
+  fill without an icon, type label, vertical rule, or Chrome profiles. Prefix
+  workspace files and computers with `@` and skills with `/`. Taps open
+  `http`/`https` links, chats, and projects by their bound identity. Display
+  other saved snapshots inline.
+
+### Voice messages
+
+Play [voice clips](composer.md#voice-clips) in document order. Load private
+audio only on play, follow the [buffering delay](media-viewers.md#video-and-audio-playback)
+and pause on background, departure, or recording. Keep private identifiers and
+addresses hidden. Leave mixed text independently selectable.
+
+- **Android** places full players on `CardFill` inside the bubble. Remember
+  recent durations for the workspace session. Shorten the waveform before
+  letting text grow the row. Show `hourglass` while buffering. On failure
+  replace the disc icon with `circle-alert`, announce `Can’t play audio` with
+  clip position and count for multiple recordings, and let the same control retry.
+- **iOS** places one sequential player outside the bubble, full for voice
+  alone and compact with files or text.
+
+## Sent attachments
+
+End-align files in authored order above the bubble, without fill, `8` apart.
+Use [Result cards and stacks](conversation-cards.md#result-cards). Keep
+[one-run Gmail files](conversation-approvals.md#one-run-gmail-attachments)
+separate from ordinary uploads.
+
+Show only the marked PNG for annotated images, including older messages. Keep
+the same marked filename through summaries, previews, image details, copy,
+export, sharing, loading, and retry. Never expose the original. If the marked
+copy cannot be identified, show the filename alone without actions and exclude
+the message from link sharing. On access loss hide staged images in both
+message and viewer until access returns.
+
+- **Android** places a `GIF` badge (`92%` `SecondaryContainer` /
+  `OnSecondaryContainer`, `4`-unit corners) `8` from bottom-start on animations
+  and announces `Animated image` with the image. Keep a failed standalone tile
+  with a centered `refresh-cw` labelled `Try again`. The rest still opens the
+  [viewer](media-viewers.md#image-viewer). Stacks remain one control. Viewing an
+  image, even by swiping, restores its thumbnail on return. Keep healthy tiles
+  steady. Return keyboard or D-pad focus to the retried tile or, if no longer
+  actionable, its message. Touch restores position alone.
+- **iOS** opens files directly in the shared viewers and Quick Look. Recover
+  thumbnails through the viewer.
 
 ## Markdown formatting
 
@@ -150,12 +277,12 @@ between them. Announce `Media thumbnails, 1 of 5` and each label and selection.
 Fade the strip with `press` timing and release focus on exit. Follow
 [reduced motion](../shared/motion.md#continuity-and-reduced-motion) for paging.
 
-For individual Android tiles use `10:9` up to `200dp` wide, at least `144dp`
-in tables. Start-align with `12dp` gaps, `16dp` corners, `SurfaceContainerHigh`
-and a `0.5dp` `OutlineVariant` edge. Offset the `2dp` focus or Find outline
-by `3dp`. Inset a `24dp` external-link circle with `16dp` glyph `8dp` from
-top-end. Fade newly loaded thumbnails with `press` motion, immediately showing
-reused images. Keep animated thumbnails still with the [animation badge](conversation.md#sent-attachments).
+For individual Android tiles use `10:9` up to `200` wide (`>= 144` in tables),
+start-aligned with `12` gaps, `16` corners, `SurfaceContainerHigh`, `0.5`
+`OutlineVariant` edge, `3` focus/Find outline offset, and a `24` external-link
+circle (`16` glyph) `8` from top-end. Fade newly loaded thumbnails with `press`
+motion, immediately showing reused images. Keep animated thumbnails still with
+the [animation badge](#sent-attachments).
 
 On iOS use `60pt` buttons with `52pt` previews, a `link` border on selection
 and `Retry preview` on long press after failure.
@@ -224,7 +351,7 @@ color values free of decoration and expose LaTeX source to assistive reading,
 Copy and search.
 
 On Android, [Copy reply](conversation.md#reply-actions) and
-[Find messages](conversation-tools.md#find-messages) use the text visible by
+[Find messages](conversation.md#find-messages) use the text visible by
 default in an HTML preview, even offscreen. Follow reading order, including
 chart labels in place and only the summary of a closed disclosure.
 Separate blocks and keep amounts with units. Omit markup, hidden
@@ -234,6 +361,8 @@ disabled previews and interrupted or rejected content keep their source.
 
 ## Verification
 
+- Check same-name inline references, quotes, annotated files, and voice playback
+  through interruption and return; verify original annotated images stay private.
 - Read mixed scripts, wrapped code, tasks, math and quotes in RTL, large type
   and both themes. Check links and selection beside punctuation.
 - Follow repeated footnotes and return with keyboard focus. Check Find and

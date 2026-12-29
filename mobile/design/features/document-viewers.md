@@ -47,13 +47,14 @@ files.
   Office and other system-supported formats. Use the standard unavailable state
   if the system cannot open the file.
 
-### Code and JSON cards
+### Code and JSON cards (Android)
 
-Use the [code presentation](conversation-content.md) with a fixed language
-label, `Copy code` and `Wrap lines` (`wrap-text`). Start with horizontal
-scrolling. Wrapping keeps the active match visible and leaves selection,
-[Quote](artifacts.md#text-selection-quoting-into-chat) and copied content
-unchanged. Use a neutral selected toggle. Plain text and logs wrap by default.
+On Android, use the [code presentation](conversation-content.md) with a fixed
+language label, `Copy code`, and `Wrap lines` (`wrap-text`). Start with
+horizontal scrolling. Wrapping keeps the active match visible and leaves
+selection, [Quote](artifacts.md#text-selection-quoting-into-chat), and copied
+content unchanged. Use a neutral selected toggle. Plain text and logs wrap by
+default.
 
 - Highlight recognized code and configuration in left-to-right order. Display
   tabs as four spaces and preserve original text on copy. Omit a partial final
@@ -94,13 +95,13 @@ sorting and filtering. Use tabular figures and reserve `20` for the sort mark.
   records only. Fall back to selectable text for malformed, empty, uneven or
   overly wide data, or a partial preview with fewer than two complete rows.
 
-## Document structure
+## Document structure (Android)
 
-Offer `Source` and `Structure` tabs for complete supported JSON, HAR, GeoJSON,
-YAML, XML and TOML documents with navigable content. Start on Source. Leave
-partial, invalid or unsupported documents in their regular preview. Keep
-language and full-code copy in both tabs. Keep wrapping, selection and Quote in
-Source.
+On Android, offer `Source` and `Structure` tabs for complete supported JSON,
+HAR, GeoJSON, YAML, XML, and TOML documents with navigable content (iOS uses the
+two-way reader or Quick Look above). Start on Source. Leave partial, invalid or
+unsupported documents in their regular preview. Keep language and full-code copy
+in both tabs. Keep wrapping, selection and Quote in Source.
 
 - Show ordered, left-to-right monospace keys, values and child counts. Cap
   indentation on phones. Give each branch a disclosure chevron and accessible
@@ -166,7 +167,7 @@ Android app packages, office documents and ebooks in their own file flows.
   through refresh.
 - Open the exact entry in a
   [nested sequence](artifacts.md#continuous-browsing). Use standard viewers,
-  [Image details](artifacts.md#details), Find and copy where applicable. Offer
+  [Image details](media-viewers.md#image-details), Find and copy where applicable. Offer
   share, save and external opening only for eligible unlocked entries. Omit
   parent link and source actions. Partial text uses the regular ceiling.
   Authorized export saves the complete entry up to 64 MiB.

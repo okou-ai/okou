@@ -43,8 +43,9 @@ read state separate for each workspace.
   below the header, clear of the actions.
 
 **Android** opens full screen or in the detail pane. Keep the stack flat
-`16dp` below the app bar. Use a Snackbar for failures and confirmations.
-An error replaces an interrupted confirmation.
+`16dp` below the app bar, and host its Snackbar below the header at card width
+so feedback never covers directions (an error replaces an interrupted
+confirmation).
 
 **iOS** uses hairlines on cards, layers and buttons and one shadow under the
 whole stack (`6%` black, radius `10`, y `4`) so the layers separate from the
@@ -93,27 +94,19 @@ Back, VoiceOver escape or a tap outside closes an empty editor. With text
 present an outside tap preserves the note and on iOS lowers the keyboard.
 
 - **Android** shows a read-only `Send to` destination chip (`FloatingControl`
-  with an `OnSurface` label) for an existing chat. Preserve the
-  note and attachments on refresh. If a refresh changes the destination or
-  the suggestion’s context before submission, require a new tap on `Send`.
-  Dismiss any open confirmation to skip failed uploads and ask again before
-  sending without those files.
-  Allow editing but disable `Send` until a changed destination is verified.
-  If the check fails, show `Couldn’t open this chat.` Keep the draft,
-  refreshed cards and unread count. Retry when the cards refresh or the
-  editor reopens. Check the chat again on first send. If the chat is
-  hidden or access is denied at either check, hide its title, show the
-  same error and keep `Send` disabled. Only confirmed deletion redirects
-  the tap to a new chat.
-  [Project targets](composer.md#project-target) require reselection.
-- **Android** requires a note or mention even with uploads. Collapsing keeps
-  the draft. `Add to chat` offers camera, photos, files and `Clear draft`.
-  Holding voice shows `Release to transcribe` without slide targets.
-  While a send is pending or unconfirmed, keep its card, destination, text
-  and attachments visible and locked. Acceptance clears the draft and
-  advances. If the final check of a verified chat fails temporarily or
-  the send is rejected, restore editing and `Send` with
-  `Couldn’t send. Your draft is kept.`
+  with an `OnSurface` label) for an existing chat and requires a note or mention
+  even with uploads (collapsing keeps the draft; `Add to chat` offers camera,
+  photos, files, and `Clear draft`; holding voice shows `Release to transcribe`
+  without slide targets). Preserve the note and attachments on refresh. If a
+  refresh changes the destination or suggestion context before submission,
+  require a fresh `Send` tap (and fresh skip-failed-upload confirmation when
+  applicable) and keep `Send` disabled until the destination is verified; if the
+  chat is unavailable or access is denied, hide its title, show `Couldn’t open
+  this chat.`, and redirect to a new chat only on confirmed deletion (or
+  reselect a [Project target](composer.md#project-target) when required). While
+  a send is unconfirmed, keep the card, destination, text, and attachments
+  visible and locked; acceptance clears the draft and advances, while failure
+  restores editing with `Couldn’t send. Your draft is kept.`
 - **iOS** includes workspace model and connector choices in the composer.
   Omit a separate destination chip. Leaving For You discards the unfinished
   custom direction.

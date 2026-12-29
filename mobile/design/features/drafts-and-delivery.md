@@ -43,7 +43,7 @@ editor contains text.
 
 ### References from another device
 
-Restore [inline references](conversation.md#inline-references) in place
+Restore [inline references](conversation-content.md#inline-references) in place
 in text and quote notes. Keep the original item, saved title, skill scope and
 `/name`, profile choices and template settings through editing, reopening and
 retry. Use [mention editing](composer-tools.md#at-sign-mention-suggestions)
@@ -125,7 +125,7 @@ items in selection order. A wholly invalid selection leaves the draft and any
 file being replaced untouched.
 
 Use `FloatingControl` chips with [control corners](../shared/foundations.md#spacing-shape-and-accessibility).
-Show the [`GIF` badge](conversation.md#sent-attachments) at bottom-start for
+Show the [`GIF` badge](conversation-content.md#sent-attachments) at bottom-start for
 uploaded animations only when clear of progress or errors.
 
 - Open images, videos, PDFs and audio in their [viewers](media-viewers.md).
@@ -170,7 +170,7 @@ Follow [Sending a message](#sending-a-message) below for send motion and
 indicator timing.
 Let an already submitted message finish for its original destination even after
 navigation. Show the next draft immediately, even if the user retypes the
-departing message. Keep [sent attachments](conversation.md#sent-attachments)
+departing message. Keep [sent attachments](conversation-content.md#sent-attachments)
 visible. On acceptance remove progress immediately and show one history entry.
 
 ### Sending a message
@@ -231,17 +231,12 @@ below the affected message.
 
 ### Protecting the next draft
 
-On Android acceptance clears only the draft that was sent. A quick send before
-restoration uses local input alone and leaves unseen content intact. Protect
-newer edits here and on other devices, even with identical wording. Keep
-quotes, notes, references, files and For You context with their message.
-
-After sending, save follow-up edits on their own if the original is unchanged.
-If a replacement draft arrives, show it first, then the new input after a blank
-line. Preserve that order on reopening after interruption, even if the original
-is still saved. Keep local input on an uncertain save. A later send uses the
-full visible draft. Unfinished or failed files delay saving the next draft
-without preventing the previous one from clearing on acceptance.
+On Android, sending clears only the sent draft while preserving unseen remote
+content, newer local or cross-device edits (even with identical wording), and
+each message's quotes, notes, references, files, and For You context. If a
+replacement draft arrives while follow-up input is present, show the remote
+draft first followed by the new input after a blank line, and keep local edits
+intact on uncertain saves or pending uploads.
 
 ### First-send confirmation
 
@@ -280,7 +275,7 @@ stop is confirmed or the affected work ends.
   and at least one stop was rejected. In that case, `Stop again` retries only
   the rejected stops, leaving newer work untouched.
 
-For queued triggers see [Automation Queue](conversation-tools.md#automation-queue).
+For queued triggers see [Automation Queue](workflows.md#automation-queue).
 
 ## Verification
 
