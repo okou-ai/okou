@@ -275,6 +275,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                         "files": result.files,
                         "skipped": result.skipped,
                         "batches": result.batches,
+                        "payloadBytes": result.payload_bytes,
                         "manifestFrames": result.manifest_frames,
                         "manifestWindows": result.manifest_windows,
                         "comparisonBatches": result.comparison_batches,

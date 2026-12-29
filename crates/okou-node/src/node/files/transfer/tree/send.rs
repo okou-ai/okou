@@ -3,6 +3,7 @@ use super::{
     TransferError, check_name, data_batches, files, frame, more_frames, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, verify_version};
+use bytes::{Buf, Bytes};
 use rustix::fs::{Dir, Mode, OFlags, openat, readlinkat};
 use std::{fs, io, os::fd::AsFd, path::PathBuf};
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -237,18 +238,147 @@ async fn compare(
     Ok(checked)
 }
 
+struct Block {
+    items: Vec<Item>,
+    size: u64,
+    packed: Option<bytes::buf::Chain<Bytes, Bytes>>,
+    encoded_len: u64,
+}
+
+impl Block {
+    async fn prepare(mut batch: Vec<Item>) -> Result<Self, TransferError> {
+        let size: u64 = batch.iter().map(|item| item.meta.len()).sum();
+        if !super::packed(size) {
+            return Ok(Self {
+                items: batch,
+                size,
+                packed: None,
+                encoded_len: size,
+            });
+        }
+        let mut files = Vec::with_capacity(batch.len());
+        for item in &mut batch {
+            let source = item
+                .source
+                .take()
+                .ok_or(Error::BadRequest("Missing tree file source"))?;
+            files.push(source.file.into_std().await);
+        }
+        let (items, data) = tokio::task::spawn_blocking(move || {
+            let mut data = vec![0u8; size as usize];
+            let mut remaining = data.as_mut_slice();
+            for (item, mut file) in batch.iter_mut().zip(files) {
+                let (chunk, rest) = remaining.split_at_mut(item.meta.len() as usize);
+                std::io::Read::read_exact(&mut file, chunk)?;
+                remaining = rest;
+                item.source = Some(LocalFile {
+                    file: tokio::fs::File::from_std(file),
+                    meta: item.meta.clone(),
+                });
+            }
+            let encoded = zstd::bulk::compress(&data, -1)?;
+            Ok::<_, io::Error>((
+                batch,
+                if encoded.len() < data.len() {
+                    encoded
+                } else {
+                    data
+                },
+            ))
+        })
+        .await
+        .map_err(io::Error::other)??;
+
+        Ok(Self {
+            items,
+            size,
+            encoded_len: data.len() as u64,
+            packed: Some(
+                Bytes::copy_from_slice(&(data.len() as u32).to_be_bytes()).chain(Bytes::from(data)),
+            ),
+        })
+    }
+
+    async fn send(
+        mut self,
+        writer: &mut (impl AsyncWrite + Unpin),
+        stats: &mut Stats,
+    ) -> Result<Vec<Item>, TransferError> {
+        stats.bytes += self.size;
+        stats.payload_bytes += self.encoded_len;
+        if let Some(mut data) = self.packed {
+            writer.write_all_buf(&mut data).await?;
+        } else {
+            for source in self
+                .items
+                .iter_mut()
+                .filter_map(|item| item.source.as_mut())
+            {
+                stream::copy(source, writer).await?;
+            }
+        }
+        Ok(self.items)
+    }
+}
+
+type Scan = Result<(Walk, Vec<Item>), TransferError>;
+
+struct Window {
+    items: Vec<Item>,
+    frames: u64,
+    next: Option<Scan>,
+}
+
+async fn scanned(scan: Scan, io: &mut (impl AsyncWrite + Unpin)) -> Scan {
+    if let Err(error) = &scan {
+        let _ = frame::write_json(io, &serde_json::json!({"scanError":error.to_string()})).await;
+    }
+    scan
+}
+
+async fn offer(
+    mut writer: impl AsyncWrite + Unpin,
+    scan: Scan,
+    window: usize,
+) -> Result<Window, TransferError> {
+    let (mut walk, mut items) = scanned(scan, &mut writer).await?;
+    frame::write_json(&mut writer, &entries(&items)).await?;
+    let mut frames = 1;
+    let mut len = items.len();
+    while more_frames(len, items.len(), window, !walk.stack.is_empty()) {
+        let frame;
+        (walk, frame) = scanned(walk.advance().await, &mut writer).await?;
+        frame::write_json(&mut writer, &entries(&frame)).await?;
+        frames += 1;
+        len = frame.len();
+        items.extend(frame);
+    }
+    // Only pin the first frame of the next window before the current files
+    // are released. The rest can be sent while awaiting the last receipt.
+    let next = if walk.stack.is_empty() && walk.pending.is_none() {
+        None
+    } else {
+        Some(walk.advance().await)
+    };
+    Ok(Window {
+        items,
+        frames,
+        next,
+    })
+}
+
 async fn send_window(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    items: Vec<Item>,
+    manifest: Window,
     decisions: Vec<Plan>,
-    next: &[Item],
+    window: usize,
     stats: &mut Stats,
-) -> Result<(), TransferError> {
+) -> Result<Option<(Window, Requests)>, TransferError> {
     let mut copies = Vec::new();
     let mut skipped = Vec::new();
     let mut metadata = Vec::new();
     let mut plans = decisions.into_iter();
-    for item in items {
+    for item in manifest.items {
         if item.source.is_none() {
             metadata.push(item);
             continue;
@@ -261,51 +391,72 @@ async fn send_window(
         }
     }
     stats.skipped += skipped.len() as u64;
-    let mut batches = data_batches(copies, |item| item.meta.len())
-        .into_iter()
-        .peekable();
-    while let Some(mut batch) = batches.next() {
-        let last = batches.peek().is_none();
+    let mut batches = data_batches(copies, |item| item.meta.len()).into_iter();
+    let mut block = Block::prepare(batches.next().unwrap_or_default()).await?;
+    loop {
+        let following = batches.next();
+        let last = following.is_none();
         let (reader, mut writer) = tokio::io::split(&mut *io);
-        stream::commit(
+        stats.batches += 1;
+        let payload = async {
+            let mut batch = block.send(&mut writer, stats).await?;
+            writer.flush().await?;
+            // Skips are checked before the first publication. Links and
+            // directory completion belong to the final commit only.
+            batch.append(&mut skipped);
+            if last {
+                batch.append(&mut metadata);
+            }
+            tokio::task::spawn_blocking(move || {
+                for item in batch {
+                    verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
+                }
+                Ok::<_, Error>(())
+            })
+            .await
+            .map_err(io::Error::other)??;
+            Ok(writer)
+        };
+        if last && let Some(next) = manifest.next {
+            return stream::commit_then(
+                reader,
+                payload,
+                |writer| offer(writer, next, window),
+                |mut reader| async move { read_requests(&mut reader).await },
+            )
+            .await
+            .map(Some);
+        }
+        let Some(following) = following else {
+            stream::commit(reader, payload).await?;
+            return Ok(None);
+        };
+        // Write ahead until the receipt arrives. write_all_buf advances
+        // the cursor even if interrupted, so the next commit resumes at
+        // the exact byte while monitoring its own receipt.
+        let acknowledged = tokio::sync::Notify::new();
+        let stop = acknowledged.notified();
+        (block, ()) = stream::commit_then(
             reader,
-            async {
-                for source in batch.iter_mut().filter_map(|item| item.source.as_mut()) {
-                    stream::copy(source, &mut writer).await?;
-                    stats.bytes += source.meta.len();
-                }
-                writer.flush().await?;
-                // Skips are checked before the first publication. Links and
-                // directory completion belong to the final commit only.
-                batch.append(&mut skipped);
-                if last {
-                    batch.append(&mut metadata);
-                }
-                tokio::task::spawn_blocking(move || {
-                    for item in batch {
-                        verify_version(&item.meta, &fs::symlink_metadata(item.path)?)?;
+            payload,
+            |mut writer| async move {
+                let mut ready = Block::prepare(following).await?;
+                if let Some(data) = &mut ready.packed {
+                    tokio::select! {
+                        biased;
+                        _ = stop => {}
+                        result = writer.write_all_buf(data) => result?,
                     }
-                    Ok::<_, Error>(())
-                })
-                .await
-                .map_err(io::Error::other)??;
-                Ok(writer)
+                }
+                Ok(ready)
             },
-            (last && !next.is_empty()).then(|| entries(next)),
+            |_| async {
+                acknowledged.notify_one();
+                Ok(())
+            },
         )
         .await?;
-        stats.batches += 1;
     }
-    Ok(())
-}
-
-type Scan = Result<(Walk, Vec<Item>), TransferError>;
-
-async fn scanned(scan: Scan, io: &mut (impl AsyncWrite + Unpin)) -> Scan {
-    if let Err(error) = &scan {
-        let _ = frame::write_json(io, &serde_json::json!({"scanError":error.to_string()})).await;
-    }
-    scan
 }
 
 pub(super) async fn tree(
@@ -320,38 +471,17 @@ pub(super) async fn tree(
         pending: None,
     };
     let mut stats = Stats::default();
-    let mut next = walk.advance().await;
-    loop {
-        let (mut walk, mut items) = scanned(next, &mut io).await?;
-        if items.is_empty() {
-            return Ok(stats);
-        }
-        // Read failures throughout the window. A receiver can reject an early
-        // frame while a later one is blocked by transport flow control.
-        let (mut reader, mut writer) = tokio::io::split(&mut io);
-        let offer = async {
-            if stats.manifest_windows == 0 {
-                frame::write_json(&mut writer, &entries(&items)).await?;
-            }
-            stats.manifest_frames += 1;
-            let mut len = items.len();
-            while more_frames(len, items.len(), window, !walk.stack.is_empty()) {
-                let frame;
-                (walk, frame) = scanned(walk.advance().await, &mut writer).await?;
-                frame::write_json(&mut writer, &entries(&frame)).await?;
-                stats.manifest_frames += 1;
-                len = frame.len();
-                items.extend(frame);
-            }
-            // Only the first frame of the next window is sent alongside the
-            // final commit. An error in that scan belongs to the next window.
-            Ok::<_, TransferError>(walk.advance().await)
-        };
-        let requests;
-        (requests, next) = tokio::try_join!(read_requests(&mut reader), offer)?;
+    let (mut reader, writer) = tokio::io::split(&mut io);
+    let first = walk.advance().await;
+    let mut exchange = Some(tokio::try_join!(
+        offer(writer, first, window),
+        read_requests(&mut reader)
+    )?);
+    while let Some((mut manifest, requests)) = exchange {
+        stats.manifest_frames += manifest.frames;
         stats.manifest_windows += 1;
-        let decisions = compare(&mut io, &mut items, requests, &mut stats).await?;
-        let ahead = next.as_ref().map_or(&[][..], |(_, frame)| frame.as_slice());
-        send_window(&mut io, items, decisions, ahead, &mut stats).await?;
+        let decisions = compare(&mut io, &mut manifest.items, requests, &mut stats).await?;
+        exchange = send_window(&mut io, manifest, decisions, window, &mut stats).await?;
     }
+    Ok(stats)
 }

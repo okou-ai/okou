@@ -6,10 +6,17 @@ use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
     Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
 };
-use futures_util::{StreamExt, stream::FuturesUnordered};
+use bytes::Bytes;
+use futures_util::future::join_all;
 use rustix::fs::{readlinkat, symlinkat};
 use serde::Deserialize;
-use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::PathBuf, sync::Arc};
+use std::{
+    collections::{HashSet, VecDeque},
+    fs, io,
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
@@ -307,51 +314,160 @@ impl Prepared {
         let mut batches = data_batches(copies, |file| file.size)
             .into_iter()
             .peekable();
+        let mut prefetched = None;
         while let Some(batch) = batches.next() {
-            let mut staged = Vec::with_capacity(batch.len());
-            for file in batch {
+            let size: u64 = batch.iter().map(|file| file.size).sum();
+            let count = batch.len();
+            let pending = if count == 1 && !super::packed(size) {
+                let file = batch
+                    .into_iter()
+                    .next()
+                    .ok_or(Error::BadRequest("Missing tree file"))?;
                 let mut stage = file.dest.stage(None).await?;
                 stream::read_data(io, &mut stage, file.size).await?;
-                staged.push((stage, file.attrs, file.size));
-            }
+                stats.payload_bytes += size;
+                Pending::Single(Box::new(stage), file.attrs)
+            } else {
+                let (mut data, encoded_len) = match prefetched.take() {
+                    Some(block) => block,
+                    None => read_block(io, size as usize).await?,
+                };
+                stats.payload_bytes += encoded_len;
+                let files = batch
+                    .into_iter()
+                    .map(|file| {
+                        let bytes = data.split_to(file.size as usize);
+                        (file.dest, file.attrs, bytes)
+                    })
+                    .collect();
+                Pending::Buffered(files)
+            };
             if frame::read_json::<String>(io).await? != stream::COMMIT {
                 return Err(
                     Error::BadRequest("Expected tree commit after source verification").into(),
                 );
             }
             let last = batches.peek().is_none();
-            let mut commit = Commit {
-                staged,
+            let commit = Commit {
+                pending,
                 skipped: std::mem::take(&mut skipped),
-                ..Commit::default()
+                links: if last {
+                    std::mem::take(&mut self.links)
+                } else {
+                    Vec::new()
+                },
+                finished: if last {
+                    std::mem::take(&mut self.finished)
+                } else {
+                    Vec::new()
+                },
             };
-            if last {
-                commit.links = std::mem::take(&mut self.links);
-                commit.finished = std::mem::take(&mut self.finished);
-            }
-            commit.publish(caches, stats).await?;
-            if !last {
-                frame::write_json(io, &stream::COMMITTED).await?;
+            stats.files += count as u64;
+            stats.bytes += size;
+            if let Some(following) = batches.peek() {
+                let next_size = following.iter().map(|file| file.size).sum();
+                let (mut reader, mut writer) = tokio::io::split(&mut *io);
+                // Receiving a block never authorizes its publication. Finish
+                // and acknowledge this commit even if reading ahead fails.
+                let ((), received) = tokio::try_join!(
+                    async {
+                        commit.publish(caches, stats).await?;
+                        frame::write_json(&mut writer, &stream::COMMITTED).await?;
+                        Ok::<_, TransferError>(())
+                    },
+                    async {
+                        Ok::<_, TransferError>(if super::packed(next_size) {
+                            Some(read_block(&mut reader, next_size as usize).await)
+                        } else {
+                            None
+                        })
+                    }
+                )?;
+                prefetched = received.transpose()?;
+            } else {
+                commit.publish(caches, stats).await?;
             }
         }
         Ok(())
     }
 }
 
-#[derive(Default)]
+async fn read_block(
+    io: &mut (impl AsyncRead + Unpin),
+    expected: usize,
+) -> Result<(Bytes, u64), TransferError> {
+    let size = if super::packed(expected as u64) {
+        io.read_u32().await? as usize
+    } else {
+        expected
+    };
+    if (size == 0 && expected != 0) || size > expected {
+        return Err(Error::BadRequest("Invalid tree block size").into());
+    }
+    let mut wire = vec![0; size];
+    io.read_exact(&mut wire).await?;
+    if size == expected {
+        return Ok((wire.into(), size as u64));
+    }
+    let bytes = tokio::task::spawn_blocking(move || zstd::bulk::decompress(&wire, expected))
+        .await
+        .map_err(io::Error::other)??;
+    if bytes.len() != expected {
+        return Err(Error::BadRequest("Incorrect tree block length").into());
+    }
+    Ok((bytes.into(), size as u64))
+}
+
+enum Pending {
+    Single(Box<Upload>, FileAttributes),
+    Buffered(Vec<(Destination, FileAttributes, Bytes)>),
+}
+
+impl Pending {
+    async fn publish(self) -> files::Result<()> {
+        let files = match self {
+            Self::Single(stage, attrs) => return stage.finish(Some(attrs)).await.map(|_| ()),
+            Self::Buffered(files) => files,
+        };
+        // Each blocking job drains files from this batch. Stop assigning
+        // work on the first failure and settle every active rename.
+        let workers = files.len().min(PUBLICATIONS);
+        let queue = Arc::new(Mutex::new(VecDeque::from(files)));
+        let jobs = (0..workers).map(|_| {
+            let queue = queue.clone();
+            native::run_change(move |cancelled| {
+                loop {
+                    let next = queue
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner())
+                        .pop_front();
+                    let Some((dest, attrs, bytes)) = next else {
+                        return Ok(());
+                    };
+                    if let Err(error) = dest.publish_bytes(&bytes, attrs, cancelled) {
+                        queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
+                        return Err(error);
+                    }
+                }
+            })
+        });
+        join_all(jobs).await.into_iter().collect()
+    }
+}
+
 struct Commit {
-    staged: Vec<(Upload, FileAttributes, u64)>,
+    pending: Pending,
     skipped: Vec<Destination>,
     links: Vec<Link>,
     finished: Vec<Directory>,
 }
 
-const PUBLICATIONS: usize = 4;
+const PUBLICATIONS: usize = 48;
 
 impl Commit {
     async fn publish(self, caches: Option<&super::Caches>, stats: &mut Stats) -> files::Result<()> {
         stats.skipped += self.skipped.len() as u64;
-        stats.files += (self.skipped.len() + self.staged.len()) as u64;
+        stats.files += self.skipped.len() as u64;
         if !self.skipped.is_empty() {
             tokio::task::spawn_blocking(move || {
                 for dest in self.skipped {
@@ -365,28 +481,7 @@ impl Commit {
             .await
             .map_err(io::Error::other)??;
         }
-        let mut files = self
-            .staged
-            .into_iter()
-            .map(|(stage, attrs, size)| async move {
-                stage.finish(Some(attrs)).await?;
-                Ok::<_, Error>(size)
-            });
-        let mut commits: FuturesUnordered<_> = files.by_ref().take(PUBLICATIONS).collect();
-        while let Some(result) = commits.next().await {
-            match result {
-                Ok(bytes) => stats.bytes += bytes,
-                Err(error) => {
-                    // A blocking rename can outlive its future. Stop scheduling new
-                    // files and settle in-flight writes before reporting partial success.
-                    while commits.next().await.is_some() {}
-                    return Err(error);
-                }
-            }
-            if let Some(next) = files.next() {
-                commits.push(next);
-            }
-        }
+        self.pending.publish().await?;
         let caches = caches.cloned();
         native::run_change(move |cancelled| {
             for link in self.links {

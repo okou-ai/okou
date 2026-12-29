@@ -169,11 +169,18 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     batches
 }
 
+// Group ordinary files into one bounded block. A very large file streams
+// directly, and short writes avoid compression setup and length framing.
+fn packed(size: u64) -> bool {
+    (4096..=MAX_BYTES).contains(&size)
+}
+
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,
     pub skipped: u64,
     pub bytes: u64,
+    pub payload_bytes: u64,
     pub batches: u64,
     pub manifest_frames: u64,
     pub manifest_windows: u64,
@@ -239,7 +246,7 @@ impl Endpoint {
             Self::Send(path) => send::tree(io, path, window).await,
             Self::Receive(root) => receive::tree(io, root, caches, window).await,
         }?;
-        stats.control_bytes = read + written - stats.bytes;
+        stats.control_bytes = read + written - stats.payload_bytes;
         Ok(stats)
     }
 }

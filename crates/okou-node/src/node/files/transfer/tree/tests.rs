@@ -372,6 +372,47 @@ async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
 }
 
 #[tokio::test]
+async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (existing, edit) in [(true, true), (false, true), (true, false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("target");
+        if existing {
+            fs::write(&path, b"before").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(8192);
+        let send = async {
+            frame::write_json(&mut peer, &[stamped_file("", 4096, 2, 3)])
+                .await
+                .unwrap();
+            let _: Requests = frame::read_json(&mut peer).await.unwrap();
+            peer.write_u32(4096).await.unwrap();
+            peer.write_all(&[7; 4096]).await.unwrap();
+            if edit {
+                fs::write(&path, b"concurrent").unwrap();
+            }
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_ENTRIES), send);
+        if edit {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"concurrent");
+        } else {
+            result.unwrap();
+            assert_eq!(fs::read(&path).unwrap(), [7; 4096]);
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
@@ -1006,5 +1047,144 @@ async fn shared_attributes_preserve_each_size_and_stop_at_mode_or_time_changes()
             original.permissions().mode() & 0o100,
             copy.permissions().mode() & 0o100
         );
+    }
+}
+
+#[tokio::test]
+async fn the_entire_next_manifest_can_arrive_before_the_previous_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let window = MAX_ENTRIES * 2;
+    for n in 0..2 * window - 2 {
+        std::os::unix::fs::symlink("target", temp.path().join(n.to_string())).unwrap();
+    }
+    let (mut peer, io) = duplex(128);
+    let receive = async {
+        for round in 0..2 {
+            for _ in 0..2 {
+                let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+                assert_eq!(entries.len(), MAX_ENTRIES);
+            }
+            if round == 0 {
+                frame::write_json(&mut peer, &Requests::default())
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    stream::COMMIT
+                );
+            }
+        }
+        frame::write_json(
+            &mut peer,
+            &json!({"failed":Error::InsufficientSpace.details().1}),
+        )
+        .await
+        .unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(send::tree(io, temp.path().to_owned(), window), receive)
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(result,Err(TransferError::Rejected(msg)) if msg.contains("insufficient_space"))
+    );
+}
+
+#[tokio::test]
+async fn consecutive_packed_blocks_resume_partial_writes_without_repeating_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    let size = (MAX_BYTES / 2 + 1) as usize;
+    fs::write(src.join("one"), vec![31; size]).unwrap();
+    fs::write(src.join("two"), vec![47; size]).unwrap();
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sender, receiver) = duplex(8);
+    let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(
+            send::tree(sender, src.clone(), MAX_ENTRIES),
+            receive::tree(receiver, dest, None, MAX_ENTRIES)
+        )
+    })
+    .await
+    .unwrap();
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!(sent.batches, 2);
+    assert_eq!(sent.bytes, MAX_BYTES + 2);
+    assert_eq!(sent.payload_bytes, received.payload_bytes);
+    assert_eq!(sent.control_bytes, received.control_bytes);
+    for name in ["one", "two"] {
+        assert_eq!(
+            fs::read(src.join(name)).unwrap(),
+            fs::read(dst.join(name)).unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+async fn packed_files_preserve_boundaries_and_count_encoded_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&src).unwrap();
+    for n in [0usize, 1, 4095, 65536] {
+        fs::write(src.join(n.to_string()), vec![n as u8; n]).unwrap();
+    }
+    let (sender, receiver) = duplex(128);
+    let dest = Target::pin(dst.clone()).await.unwrap();
+    let (sent, received) = tokio::join!(
+        send::tree(sender, src.clone(), MAX_ENTRIES),
+        receive::tree(receiver, dest, None, MAX_ENTRIES)
+    );
+    let sent = sent.unwrap();
+    let received = received.unwrap();
+    assert_eq!(sent.bytes, 69632);
+    assert!(sent.payload_bytes < 1024);
+    assert_eq!(
+        (sent.payload_bytes, sent.bytes),
+        (received.payload_bytes, received.bytes)
+    );
+    for child in fs::read_dir(src).unwrap() {
+        let child = child.unwrap();
+        assert_eq!(
+            fs::read(dst.join(child.file_name())).unwrap(),
+            fs::read(child.path()).unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+async fn raw_and_invalid_packed_blocks_respect_the_declared_file_length() {
+    let wrong_length = zstd::bulk::compress(&[1; 4095], 1).unwrap();
+    for (length, data) in [
+        (0, vec![]),
+        (4097, vec![]),
+        (wrong_length.len(), wrong_length),
+        (4096, vec![7; 4096]),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("file");
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(8192);
+        let send = async {
+            frame::write_json(&mut peer, &[stamped_file("", 4096, 2, 3)])
+                .await
+                .unwrap();
+            let _: Requests = frame::read_json(&mut peer).await.unwrap();
+            peer.write_u32(length as u32).await.unwrap();
+            peer.write_all(&data).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_ENTRIES), send);
+        if length == 4096 {
+            assert_eq!(result.unwrap().payload_bytes, 4096);
+            assert_eq!(fs::read(&path).unwrap(), data);
+        } else {
+            assert!(result.is_err());
+            assert!(!path.exists());
+        }
     }
 }

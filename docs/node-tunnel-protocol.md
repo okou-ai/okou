@@ -1161,15 +1161,28 @@ An all-skip window uses `{"copy":[],"compare":[]}`.
 Both endpoints partition only the final `copy` list, in order. Start a new
 data batch before adding a file that would exceed 256 files or 8 MiB.
 Stream a larger file alone. An empty list still requires one commit.
-Each requested file consumes exactly its offered byte count. Recheck those
-source versions, then send `"commit"` to authorize publication. Wait for
-`"committed"` before sending the next data batch. The sender can offer
-the first array of the next window while waiting for the last receipt of
-the current window. It must read failures during writes.
+The peers know the batch size from the requested file sizes. For batches
+from 4 KiB through 8 MiB concatenate the file contents in order. Send a
+four-byte big-endian encoded length followed by the block. If compression
+reduces its size, send a Zstandard frame. Otherwise send the original block.
+A length equal to the expected size means raw bytes. A smaller length means
+Zstandard. Reject zero, larger lengths and decoded sizes that do not match
+exactly. Limit decoding to the expected size. Other batches use the original
+file bytes with no length prefix, including single files over 8 MiB.
+
+Recheck source versions, then send `"commit"` to authorize publication.
+Wait for `"committed"` before sending the next commit. While waiting, the
+sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
+previous one. Neither endpoint may discard the earlier outcome because the
+next block failed. At the last commit the sender can instead stream the
+entire following manifest window. Keep reading failures during writes.
 
 Check skipped versions on both ends at the first commit of a window, before
-any replacements. Publish at most four staged files concurrently with the
-single-file sync and replacement guarantees. Recheck source link and
+any replacements. The receiver holds a decoded block in memory until commit.
+Publish up to 48 files concurrently, keeping the single-file sync and
+replacement guarantees. Where available on Linux, create new buffered files
+as unnamed inodes in the destination directory and link them exclusively
+after sync. Other files use private named stages. Recheck source link and
 directory versions and finish links and directory times at the last commit,
 after the files. Keep existing directory modes and apply ordinary creation
 permissions to new directories. Invalidate host caches before each receipt.
@@ -1197,8 +1210,10 @@ and skip counts, batches, copied file bytes and bytes per second.
 `manifestFrames` counts arrays and `manifestWindows` counts groups awaiting
 a reply. `comparisonBatches` counts windows requiring an extra digest round
 trip. `batches` counts confirmed commits, including windows with no payload.
-`controlBytes` counts both directions after the HTTP upgrade, including
-framing, digests and receipts, excluding copied file data and tunnel overhead.
+`bytes` counts the logical file bytes copied. `payloadBytes` counts the file
+content sent after compression. `controlBytes` counts all remaining bytes in
+both directions after the HTTP upgrade, including lengths, digests and
+receipts. These counters exclude tunnel overhead.
 Helper time excludes CLI startup and device discovery. Public `remote upload`
 and `remote download` continue to use rsync.
 

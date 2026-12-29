@@ -416,6 +416,8 @@ peak RSS from Linux `wait4` (excluding the separate daemon and host).
 Native counts use [tree stats](../../docs/node-tunnel-protocol.md#native-tree-transfer).
 Compare `manifestFrames` with `manifestWindows` to see how many arrays
 shared a decision round trip. The `batches` counter tracks commits.
+Native `bytes` counts logical file data and `payloadBytes` measures file
+content on the wire after compression.
 For rsync, payload is literal data and control is total bytes sent and
 received minus literal data. Both exclude transport framing.
 
