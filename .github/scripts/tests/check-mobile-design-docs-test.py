@@ -15,10 +15,20 @@ spec.loader.exec_module(audit)
 
 
 class DesignDocsAuditTest(unittest.TestCase):
-    def make_repo(self, files: dict[str, str]):
+    def make_repo(self, files: dict[str, str], *, include_switch_keys: bool = True):
         temp = tempfile.TemporaryDirectory()
         root = Path(temp.name)
-        for relative, content in files.items():
+        all_files = dict(files)
+        switch_rel = "turbo/packages/core/src/feature-switch-key.ts"
+        if (
+            include_switch_keys
+            and switch_rel not in all_files
+            and any(path.startswith("mobile/design/") for path in all_files)
+        ):
+            all_files[switch_rel] = (
+                'export enum FeatureSwitchKey { Internal = "_internalGate" }\n'
+            )
+        for relative, content in all_files.items():
             path = root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
@@ -431,16 +441,21 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("example.com", joined)
         self.assertNotIn("real-section", joined)
 
-    def test_rejects_raw_api_fields_http_verbs_and_feature_debug_catalog_refs(self):
+    def test_rejects_raw_api_fields_http_verbs_and_debug_catalog_refs(self):
         root = self.make_repo(
             {
                 "mobile/design/README.md": (
                     "# Mobile design\n\n"
                     "Debug Catalogs live in `docs/`.\n"
+                    "- [Principles](principles.md)\n"
                     "- [Shared](shared/components.md)\n"
                     "- [Developer options](features/developer-options.md)\n"
                     "- [Feature](features/f.md)\n"
                     "- [Android](platform/android/u.md)\n"
+                ),
+                "mobile/design/principles.md": (
+                    "# Principles\n\n"
+                    "Verify specimens in the Debug Catalog.\n"
                 ),
                 "mobile/design/shared/components.md": (
                     "# Components\n\n"
@@ -472,17 +487,31 @@ class DesignDocsAuditTest(unittest.TestCase):
             "raw HTTP protocol verb `POST`",
             "raw HTTP protocol verb `HTTP GET`",
             "raw HTTP protocol verb `PATCH`",
+            "mobile/design/principles.md:3: disallowed Debug Catalog reference `Debug Catalog`",
+            "mobile/design/shared/components.md:3: disallowed Debug Catalog reference `Debug Catalog`",
+            "mobile/design/features/developer-options.md:3: disallowed Debug Catalog reference `Design System Catalog`",
             "Debug Catalog reference `Chat catalog`",
-            "Debug Catalog reference `Debug Catalog`",
             "Debug Catalog reference `Catalog<Page>`",
-            "Debug Catalog reference `Design System Catalog`",
         ):
             self.assertIn(forbidden, joined)
         self.assertNotIn("mobile/design/README.md", joined)
-        self.assertNotIn("mobile/design/shared/components.md", joined)
-        self.assertNotIn("mobile/design/features/developer-options.md", joined)
         self.assertNotIn("Ordinary prose words", joined)
-        self.assertEqual(11, len(errors), errors)
+        self.assertEqual(14, len(errors), errors)
+
+    def test_reports_missing_feature_switch_key_file(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [P](principles.md)\n",
+                "mobile/design/principles.md": "# Principles\n",
+            },
+            include_switch_keys=False,
+        )
+        errors = audit.violations(root)
+        self.assertEqual(1, len(errors), errors)
+        self.assertIn(
+            "turbo/packages/core/src/feature-switch-key.ts:1: missing feature switch key source",
+            errors[0],
+        )
 
     def test_main_accepts_explicit_root(self):
         root = self.make_repo(

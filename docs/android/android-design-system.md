@@ -150,38 +150,41 @@ roles and constructs the Material `ColorScheme`:
 
 ### Typography, layout and motion
 
-Geometry is in `dp` and text in `sp`, aligned with shared mobile scales while keeping
-Android platform baselines (48 dp targets, 16 dp compact page inset, 56 dp one-line list
-rows):
+Geometry is in `dp` and text in `sp`. Shared mobile scales, platform baselines,
+and motion rules live in
+[Foundations](../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility)
+and [Motion](../../mobile/design/shared/motion.md); the table below maps those
+rules to Android executable tokens in `designsystem/foundations/`:
 
-| Foundation   | Implementation tokens & rules                                                                                                                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Typeface     | `GeistFontFamily` (variable `wght`) and `OkouMonoFontFamily` (`OkouTextStyles.code`, `bodyMono`, `captionMono`), OFL-1.1. API 29+ attaches the system `sans-serif` fallback chain for CJK and missing glyphs; API 28 loads weighted typefaces                            |
-| Spacing      | `OkouSpace`: `hairline` 0.5, `one` 1, `two` 2, `three` 3, `xs` 4, `six` 6, `sm` 8, `ten` 10, `md` 12, `lg` 16, `xl` 20, `xxl` 24, `xxxl` 32, `section` 40, `hero` 48                                                                                                     |
-| Radius       | `OkouRadius`: `inline` 4, `thumbnail` 6, `small` 8, `control` 14, `chat` 16, `card` 20, `groupedCard` 26, `sheet` 28. `OkouShapes` maps extraSmall 14, small 8, medium 16, large 20, extraLarge 28; capsules use `CircleShape`                                           |
-| Controls     | `OkouControl`: `minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, status column 22, row leading slot 28, `chipHeight` 36, segment 48, logo tile 44/64 (32 add control), unread dot 8, media tile 200 × 180, result width 400 (16:9) |
-| Layout       | `pageInset` 16 (`pageInsetWide` 24 at `>= 600dp`), readable width 440; pane and cap rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md)                                                                                                |
-| Motion       | `OkouMotion`: `press` 150 ms, `transition` 250 ms, `disclosure()` no-bounce spring, `dock()` spring (0.38 s / 0.86), `composer()` 220 ms, `send()` 200 ms, `page()` 360 ms, `chromeMillis` 200 ms, `pressedScale` 95 %, `runningSpinMillis` 1000 ms, shimmer 1.6 s; reduced motion via `rememberReducedMotion()` |
-| Elevation    | Controls, cards, chips, fields, composer, and floating controls draw zero elevation. Only floating layers (menus, sheets, dialogs) use Material elevation. `OkouElevation` holds reference constants; nothing draws control shadows                                      |
-| Haptics      | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions (send, stop, selection, success, error, record start); long press and swipe thresholds stay Android's                                                                                                   |
+| Foundation | Android implementation tokens & Compose bindings |
+| --- | --- |
+| Typeface | `GeistFontFamily` (variable `wght`) and `OkouMonoFontFamily` (`OkouTextStyles.code`, `bodyMono`, `captionMono`), OFL-1.1. API 29+ attaches the system `sans-serif` fallback chain for CJK and missing glyphs; API 28 loads weighted typefaces |
+| Spacing | `OkouSpace` (`hairline` through `hero`) implementing the shared mobile spacing scale in `dp` |
+| Radius | `OkouRadius` (`inline` through `sheet`) and `OkouShapes` (`extraSmall` 14, `small` 8, `medium` 16, `large` 20, `extraLarge` 28; capsules use `CircleShape`) |
+| Controls | `OkouControl` (`minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, `chipHeight` 36, segment 48, logo tiles 44 / 64) |
+| Layout | `OkouSpace` / `pageInset` (`16dp`, `pageInsetWide` `24dp` at `>= 600dp`); pane and width rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md) |
+| Motion | `OkouMotion`: shared tokens (`press`, `transition`, `disclosure()`, `dock()`, `composer()`, `send()`) plus Android-only `page()` (`360ms`), `chromeMillis` (`200ms`, titles and sheet levels), `holdRevealMillis` (`400ms`), and `pressedScale` (`95%`); honor reduced motion via `rememberReducedMotion()` |
+| Elevation | Zero elevation on controls, cards, chips, fields, composer, and floating controls; Material elevation only on floating layers (menus, sheets, dialogs). `OkouElevation` holds reference constants; nothing draws control shadows |
+| Haptics | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions; long press and swipe thresholds stay Android's |
 
 #### Type roles
 
-Shared mobile text roles map onto Material 3 slots at Geist's `1.3` line height and `0sp`
-letter spacing (`OkouType.kt`):
+Shared mobile text roles ([Foundations — Typography](../../mobile/design/shared/foundations.md#shared-mobile-type-scale))
+map onto Material 3 slots at Geist's `1.3` line height and `0sp` letter spacing
+in `OkouType.kt`:
 
-| Shared mobile role | Size    | Android slot                                     | Primary use                                                                           |
-| ------------------ | ------- | ------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| Large title        | 34      | `okouLargeTitle` (extra)                         | Reserved (unused)                                                                     |
-| Title              | 28      | `headlineMedium`                                 | Entry and new-chat welcome titles                                                     |
-| Title 2            | 22      | `titleLarge`                                     | Compact dialog, entry, and welcome titles                                             |
-| Title 3            | 20      | `okouTitle3` (extra)                             | Subject card or detail titles                                                         |
-| Headline           | 17      | `titleMedium` (SemiBold)                         | `TopAppBar` and sheet titles, workspace name                                          |
-| Body               | 17      | `bodyLarge` (Normal / Medium)                    | Replies, list titles (Normal); empty-state and unread Inbox titles (Medium); composer/user messages use `userMessageBody` `16/24sp` for inline references |
-| Callout            | 16      | `okouCallout` (extra)                            | Transcript card titles                                                                |
-| Subheadline        | 15      | `bodyMedium`; `titleSmall` / `labelLarge` Medium | Supporting copy, feedback; section headers, buttons, chips, menus                     |
-| Footnote           | 13      | `bodySmall`                                      | Metadata, timestamps, status lines, section notes                                     |
-| Caption            | 12 / 11 | `labelMedium` / `labelSmall`                     | Badges, counts                                                                        |
+| Shared mobile role | Android Compose slot | Android notes |
+| --- | --- | --- |
+| Large title | `okouLargeTitle` (extra) | Reserved (unused) |
+| Title | `headlineMedium` | Entry, sign-in, and subscription headers |
+| Title 2 | `titleLarge` | Page headings, new-chat greeting (`ConversationGreeting`), compact dialog/entry titles |
+| Title 3 | `okouTitle3` (extra) | Subject card or detail titles |
+| Headline | `titleMedium` (SemiBold) | `TopAppBar` and sheet titles, workspace name |
+| Body | `bodyLarge` (Normal / Medium) | Replies, list titles; composer/user messages use `userMessageBody` (`16/24sp`) for inline references |
+| Callout | `okouCallout` (extra) | Transcript card titles |
+| Subheadline | `bodyMedium`; `titleSmall` / `labelLarge` Medium | Supporting copy, feedback; section headers, buttons, chips, menus |
+| Footnote | `bodySmall` | Metadata, timestamps, status lines, section notes |
+| Caption / Caption 2 | `labelMedium` / `labelSmall` | Badges, counts |
 
 Display, `headlineLarge` (`32/40sp`), and `headlineSmall` (`24/32sp`) keep Material sizes
 at SemiBold weight. For normative typography rules and exceptions, see
@@ -190,7 +193,8 @@ at SemiBold weight. For normative typography rules and exceptions, see
 ### Iconography
 
 Product interface icons are [Lucide](https://lucide.dev), shared across Web, iOS, and
-Android:
+Android (normative sizes and symbol ownership live in
+[Foundations — Icons](../../mobile/design/shared/foundations.md#icons)):
 
 - `sync-design-assets.py` reads `foundations/icons.json`, mapping each module's drawable
   resource names to Lucide names across `core/ui`, `core/media`, `core/markdown`, `app`,
@@ -204,17 +208,14 @@ Android:
   `okou_ic_more_vert` → `ellipsis-vertical`). The specification names icons by Lucide name.
 - Transformed SVG groups fail the script; per-glyph optical scales from iOS are not ported.
 
-| Role                                 | Token (`OkouIconSize`)                                        | Use                                                    |
-| ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------ |
-| Menu item                            | `menu` 20 dp                                                  | Anchored menu leading icons                            |
-| Icon-only toolbar or floating action | `toolbar` 20 dp                                               | Inside a separate 48 dp target                         |
-| Labeled row                          | `standard` 20 dp                                              | Settings rows, chat-row marks, status column glyph     |
-| Supporting inline / reference        | `inline`, `reference` 16 dp                                   | Status lines, reference chips                          |
-| Disclosure / accessory               | `accessory` 16 dp                                             | Trailing chevrons and hints beside labeled actions     |
-| Badge                                | `badge` 14 dp; `runningIndicator` 14, `runningBadge` 10       | Overlays and the working spinner                       |
-| Feature artwork / media overlay      | `large` 24 / `mediaOverlay` 32 dp                             | Card or media artwork                                  |
-| Empty state / file preview           | `emptyState` 24 (on a 52 dp circle) / `filePreview` 48 dp     | Placeholder artwork                                    |
-| Marks                                | `toolbarMark` 18, `providerMark` 20, `partnerLogo` 24 / 36 dp | Model and partner marks                                |
+| Role | Token (`OkouIconSize`) |
+| --- | --- |
+| Menu, toolbar, floating control, labeled row | `menu`, `toolbar`, `standard` (`20dp`) |
+| Supporting inline, reference, disclosure / accessory | `inline`, `reference`, `accessory` (`16dp`) |
+| Badge / working spinner | `badge`, `runningIndicator` (`14dp`); `runningBadge` (`10dp`) |
+| Feature artwork / media overlay | `large` (`24dp`) / `mediaOverlay` (`32dp`) |
+| Empty state / file preview | `emptyState` (`24dp`) / `filePreview` (`48dp`) |
+| Model and partner marks | `toolbarMark` (`18dp`), `providerMark` (`20dp`), `partnerLogo` (`24` / `36dp`) |
 
 Running the script and naming new drawables are documented in
 [Android development — Interface Icons](android-development.md#interface-icons).
@@ -457,8 +458,9 @@ adb shell am start -n ai.okou.android.debug/ai.okou.android.MainActivity --ez ok
    `sync-design-assets.py` (keeping version, integrity, stroke, and intrinsic size aligned
    with Web and iOS).
 5. Update the normative specification chapter and its `## Verification` list in
-   [the mobile design specification](../../mobile/design/README.md) (and register any visual override in
-   [Foundations](../../mobile/design/shared/foundations.md)) in the same PR.
+   [the mobile design specification](../../mobile/design/README.md) in the same
+   PR (keeping cross-surface rules in `mobile/design/shared/` and feature-scoped
+   exceptions in the owning chapter).
 6. Verify light/dark, 200 % font scale, RTL, reduced motion, and TalkBack per
    [Android testing](android-testing.md).
 

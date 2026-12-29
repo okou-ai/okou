@@ -8,6 +8,7 @@ from pathlib import Path
 
 MOBILE_DESIGN_REL = Path("mobile/design")
 RETIRED_ANDROID_DESIGN_REL = Path("android/design")
+FEATURE_SWITCH_KEY_REL = Path("turbo/packages/core/src/feature-switch-key.ts")
 
 
 LINK_RE = re.compile(
@@ -204,11 +205,11 @@ def _strip_link_destinations(text: str) -> str:
     return "".join(parts)
 
 
-def load_internal_switch_keys(repo_root: Path) -> set[str]:
-    """Read camelCase or underscore-prefixed FeatureSwitchKey values when present."""
-    key_file = repo_root / "turbo/packages/core/src/feature-switch-key.ts"
+def load_internal_switch_keys(repo_root: Path) -> set[str] | None:
+    """Read camelCase or underscore-prefixed FeatureSwitchKey values, or None if missing."""
+    key_file = repo_root / FEATURE_SWITCH_KEY_REL
     if not key_file.is_file():
-        return set()
+        return None
     keys: set[str] = set()
     for key in SWITCH_VALUE_RE.findall(key_file.read_text(encoding="utf-8")):
         if key.startswith("_") or any(ch.isupper() for ch in key):
@@ -345,6 +346,11 @@ def violations(repo_root: Path) -> list[str]:
 
     # 5. Reject explicit Android/SDK plumbing, raw routes, and internal feature-switch keys
     switch_keys = load_internal_switch_keys(repo_root)
+    if design_files and switch_keys is None:
+        errors.append(
+            f"{FEATURE_SWITCH_KEY_REL}:1: missing feature switch key source "
+            "required for mobile design boundary checks"
+        )
     switch_re = (
         re.compile(r"\b(" + "|".join(sorted(map(re.escape, switch_keys))) + r")\b")
         if switch_keys
@@ -356,12 +362,7 @@ def violations(repo_root: Path) -> list[str]:
         text = doc.read_text(encoding="utf-8")
         # Strip real Markdown link destinations (including wrapped links) before plumbing scans.
         prose_text = _strip_link_destinations(_mask_fences(text))
-        # developer-options.md legitimately owns the iOS Settings -> Developer entry for the Design System Catalog.
-        check_debug_catalog = (
-            len(rel.parts) >= 3
-            and rel.parts[2] in ("features", "platform")
-            and rel.parts[2:] != ("features", "developer-options.md")
-        )
+        check_debug_catalog = doc.resolve() != master_resolved
         for lineno, prose in enumerate(prose_text.splitlines(), 1):
             heading_match = HEADING_RE.match(prose)
             if heading_match:

@@ -26,9 +26,8 @@ is recorded here or in
   close button—paired with native **Liquid Glass** for floating bar controls
   and subtle `0.5pt` hairlines on cards, resting fields, and outline buttons.
   In-flow content draws no shadows; only floating suggestion panels and raised
-  selected segments carry soft elevation. For the SwiftUI/UIKit component map
-  and Debug Catalog, see the
-  [Mobile Design System](../../../docs/ios/mobile-design-system.md#component-index).
+  selected segments carry soft elevation. For the SwiftUI/UIKit component map,
+  see the [Mobile Design System](../../../docs/ios/mobile-design-system.md#component-index).
 
 ## Press, hover, focus, and selection
 
@@ -486,9 +485,10 @@ or text aligned to the surrounding prose edge.
     label across resting, pending, and verification states so buttons stay
     fixed in place.
 - **iOS:**
-  - Standalone first-party fields use `52pt` minimum height on `input` fill
-    with a `0.5pt` `control-border` hairline that strengthens to `primary` with
-    a `10%` `3pt` focus ring when focused (`50%` opacity when disabled).
+  - Standalone first-party fields (currently native sign-in) use `52pt`
+    minimum height on `input` fill with a `0.5pt` `control-border` hairline
+    that strengthens to `primary` with a `10%` `3pt` focus ring when focused
+    (`50%` opacity when disabled).
   - Grouped form sheets use native inset-grouped `Form`/`List` fields and menu
     value pickers, while single-field renames use the native name alert above.
 
