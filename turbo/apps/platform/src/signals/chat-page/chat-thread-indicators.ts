@@ -244,7 +244,10 @@ export const handleChatThreadReadCursorUpdated$ = command(
       } else if (typeof payload.lastReadAt === "string") {
         const parsed = Date.parse(payload.lastReadAt);
         if (!Number.isNaN(parsed)) {
-          set(recordOptimisticReadMark$, payload.threadId, parsed);
+          set(recordOptimisticReadMark$, payload.threadId, {
+            at: parsed,
+            confirmed: true,
+          });
         }
       }
     }
