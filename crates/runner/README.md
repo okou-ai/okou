@@ -191,11 +191,12 @@ HTTP admission does not confirm execution.
 
 Rollback requires a [Runner using only HTTP for control](../../.github/rollback-floors/runner-batched-control)
 and an [API that sends all four actions over HTTP](../../.github/rollback-floors/runner-http-control-api).
-Production rollback starts the Runner first. Before lowering the Runner floor
-to start any group subscriber, restore and verify the group token issuer on
-the serving HTTP API. Before restoring an older API publisher, verify every
-running and draining owner can receive its messages and all HTTP-only owners
-have exited.
+The [production rollback workflow](../../.github/workflows/rollback-production.yml)
+can roll back Runner and API in parallel. Either can switch first.
+Before lowering the Runner floor to start a group subscriber, restore and
+verify the group token issuer on the serving HTTP API. Before restoring an
+older API publisher, verify that all HTTP-only owners have exited and every
+running and draining owner can receive its messages.
 
 ## Recover an incomplete mount in a retained Home
 
