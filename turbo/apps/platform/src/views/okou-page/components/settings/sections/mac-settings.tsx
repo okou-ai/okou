@@ -100,12 +100,19 @@ function DeviceRow({ mac }: { readonly mac: DesktopComputer }) {
           <span className={cn("size-1.5 rounded-full", macStatusDot(mac))} />
           {status}
           {mac.access && (
-            <Button variant="quiet" size="xs" onClick={show}>
+            <Button
+              variant="quiet"
+              size="xs"
+              className="h-auto min-h-7 max-w-full whitespace-normal text-left"
+              onClick={show}
+            >
               <LockKeyhole />
-              {t(($) => {
-                return $.remoteDevices.quickAccess;
-              })}{" "}
-              · {mac.access}
+              <span>
+                {t(($) => {
+                  return $.remoteDevices.quickAccess;
+                })}{" "}
+                · {mac.access}
+              </span>
               <ChevronRight />
             </Button>
           )}
@@ -195,7 +202,7 @@ function MacAccount({ settings, busy }: MacAccountProps) {
           </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:max-w-1/2 sm:justify-end">
           <Button
             variant="neutral"
             size="sm"
@@ -349,7 +356,7 @@ function PermissionRow({
       })}
     >
       <div
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-2 sm:max-w-1/2 sm:justify-end"
         role="group"
         aria-label={title}
       >

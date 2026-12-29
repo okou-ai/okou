@@ -548,6 +548,7 @@ function SettingsDialogNavigation({
                 {group.sections.map((section) => {
                   const Icon = SECTION_CONFIG[section].icon;
                   const isActive = resolvedSection === section;
+                  const wrapTitle = section === "computer-use";
                   return (
                     <button
                       key={section}
@@ -558,6 +559,7 @@ function SettingsDialogNavigation({
                       }}
                       className={cn(
                         "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
+                        wrapTitle && "h-auto min-h-8 py-1",
                         isActive
                           ? "bg-state-selected text-foreground font-medium"
                           : "text-sidebar-foreground hover:bg-state-hover",
@@ -570,7 +572,11 @@ function SettingsDialogNavigation({
                           isActive ? "opacity-100" : "opacity-50",
                         )}
                       />
-                      <span className="truncate">
+                      <span
+                        className={
+                          wrapTitle ? "min-w-0 wrap-anywhere" : "truncate"
+                        }
+                      >
                         {sectionMetaFor(section, showUsageDashboard).title}
                       </span>
                     </button>
