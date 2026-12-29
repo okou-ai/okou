@@ -141,6 +141,8 @@ internal fun BrowserUserActionControl.browserDateTimeWireValue(value: String): S
 
 // Blink rounds fractional range values to 15 significant digits, with ties away from zero.
 private val rangePrecision = MathContext(15, RoundingMode.HALF_UP)
+private val rangeStepToleranceScale = BigDecimal(1 shl 24)
+private val maxCheckedRangeSteps = BigDecimal(1L shl 53)
 
 internal class BrowserRange(control: BrowserUserActionControl) {
     private val minimum = decimal(control.min) ?: BigDecimal.ZERO
@@ -160,7 +162,17 @@ internal class BrowserRange(control: BrowserUserActionControl) {
         // A typed value must name the exact stop or its browser representation.
         if (parsed.compareTo(stop) != 0 && parsed.compareTo(rounded) != 0) return null
         if (rounded < minimum || rounded > maximum) return null
+        if (rounded.compareTo(stop) != 0 && !validRoundedStep(rounded)) return null
         return format(rounded)
+    }
+
+    // Blink checks the serialized value within step / 2^24, up to 2^53 steps from the base.
+    private fun validRoundedStep(value: BigDecimal): Boolean {
+        if (step == null) return true
+        val offset = (value - base).abs()
+        if (offset > step * maxCheckedRangeSteps) return true
+        val remainder = offset.remainder(step)
+        return remainder.min(step - remainder) * rangeStepToleranceScale <= step
     }
 
     fun fraction(value: String): Float {
