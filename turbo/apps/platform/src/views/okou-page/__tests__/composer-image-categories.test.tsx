@@ -535,9 +535,12 @@ test("switching Image categories resets scroll position and returning to Image s
   await within(reopened).findByRole("tabpanel", { name: "All" });
 });
 
-test("Illustration cards and preview dialogs use full-resolution previewImage transforms", async () => {
+test("Illustration cards and preview dialogs use full-resolution primary reference transforms", async () => {
   const crowdInk = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
     return item.slug === "crowd-ink";
+  })!;
+  const looseContour = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "loose-contour";
   })!;
   await setupImagePage();
   const panel = await openCreateTab("Image");
@@ -548,7 +551,15 @@ test("Illustration cards and preview dialogs use full-resolution previewImage tr
   );
   const card = await illustrations.findByLabelText("Crowd Ink");
   expect(card.querySelector("img")?.src).toBe(
-    r2ImageTransformUrl(crowdInk.previewImage, {
+    r2ImageTransformUrl(crowdInk.previewImages[0], {
+      width: 600,
+      height: 750,
+      fit: "cover",
+    }),
+  );
+  const looseContourCard = await illustrations.findByLabelText("Loose Contour");
+  expect(looseContourCard.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(looseContour.previewImages[0], {
       width: 600,
       height: 750,
       fit: "cover",
@@ -558,6 +569,6 @@ test("Illustration cards and preview dialogs use full-resolution previewImage tr
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByAltText("Crowd Ink")).toHaveAttribute(
     "src",
-    r2ImageTransformUrl(crowdInk.previewImage, { width: 1600 }),
+    r2ImageTransformUrl(crowdInk.previewImages[0], { width: 1600 }),
   );
 });

@@ -125,7 +125,7 @@ const ILLUSTRATION_STYLES: readonly IllustrationStyle[] = [
     slug: "cozy-parlor",
     title: "Cozy Parlor",
     image: "cozy-parlor.jpg",
-    cover: "refs/cozy-parlor/ref-frog-letters.jpg",
+    cover: "refs/cozy-parlor/ref-otter-painter.jpg",
     width: 512,
     height: 768,
     refs: [
@@ -153,7 +153,7 @@ const ILLUSTRATION_STYLES: readonly IllustrationStyle[] = [
     slug: "shadow-pop",
     title: "Shadow Pop",
     image: "shadow-pop.png",
-    cover: "refs/shadow-pop/ref-berry-record-l1.png",
+    cover: "refs/shadow-pop/ref-default-mail-l2.png",
     width: 1024,
     height: 1024,
     refs: [
@@ -168,7 +168,7 @@ const ILLUSTRATION_STYLES: readonly IllustrationStyle[] = [
     slug: "jade-blockprint",
     title: "Jade Blockprint",
     image: "jade-blockprint.png",
-    cover: "refs/jade-blockprint/ref-cobalt-ship-l2.png",
+    cover: "refs/jade-blockprint/ref-sage-sprout-l1.png",
     width: 1024,
     height: 1024,
     refs: [

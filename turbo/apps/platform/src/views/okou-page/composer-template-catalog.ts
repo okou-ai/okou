@@ -199,15 +199,16 @@ export function illustrationPreview(
   item: Pick<
     BuiltinIllustrationTemplateItem,
     "slug" | "title" | "illustrationStyleId" | "previewImage"
-  >,
+  > & { readonly previewImages?: readonly string[] },
   size: R2ImageTransformOptions = IMAGE_CARD_PREVIEW_SIZE,
 ): ComposerTemplatePreview {
-  const cover = r2ImageTransformUrl(item.previewImage, size);
+  const source = item.previewImages?.[0] ?? item.previewImage;
+  const cover = r2ImageTransformUrl(source, size);
   return {
     slug: item.slug,
     title: item.title,
     coverUrl: cover,
-    imageUrl: r2ImageTransformUrl(item.previewImage, IMAGE_DETAIL_PREVIEW_SIZE),
+    imageUrl: r2ImageTransformUrl(source, IMAGE_DETAIL_PREVIEW_SIZE),
     template: toIllustrationGenerationTemplate(item),
     attachment: {
       type: "illustration",
