@@ -743,8 +743,14 @@ impl CgroupGuard {
         let task_cancel = Arc::clone(&cancel);
         let task_worker = match thread::Builder::new()
             .name("gctl-task-place".to_owned())
-            .spawn(move || tasks.serve(task_listener, worker_active_task_placement, task_cancel))
-        {
+            .spawn(move || {
+                tasks.serve(
+                    task_listener,
+                    &worker_active_task_placement,
+                    &task_cancel,
+                    cancel_reader.as_raw_fd(),
+                );
+            }) {
             Ok(worker) => worker,
             Err(error) => {
                 cancel.store(true, Ordering::Release);
