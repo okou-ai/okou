@@ -28,6 +28,7 @@ import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -191,7 +192,7 @@ async function installFeishuBot(): Promise<InstalledFeishuBot> {
     ),
   );
 
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
+  installWorkflowStorageHttp(context);
   await updateFeatureSwitchesForUser(context, admin, {
     [FeatureSwitchKey.FeishuIntegration]: true,
   });
