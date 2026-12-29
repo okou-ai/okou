@@ -37,6 +37,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import terminalStyles from "./terminal-stream-fixture.css?inline";
@@ -86,6 +87,9 @@ async function quicPeer(stream: Pick<TestStream, "accept" | "body">) {
   const reader = body.readable.getReader();
   const writer = body.writable.getWriter();
   return {
+    finish() {
+      return writer.close();
+    },
     async receive() {
       const { value } = await reader.read();
       return value && Buffer.from(value);
@@ -504,11 +508,12 @@ async function switchingDesktop(
     context,
     path: `/connectors?scope=remote-control&desktop=${connectionId}`,
   });
-  const { send, receive } = await connection.promise;
+  const peer = await connection.promise;
+  const { send, receive } = peer;
   await send(Buffer.from("OKS2"));
   const flags = handoff ? Buffer.of(169, 4) : Buffer.of(renderer ? 105 : 41);
   await expect(receive()).resolves.toStrictEqual(flags);
-  await handoff?.({ send, receive });
+  await handoff?.(peer);
   await send(Buffer.of(0, 8, 0, 8, 1, 0));
   await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
   async function catalog(
@@ -3784,6 +3789,8 @@ test("desktop drop stages one named file and paste requires confirmation", async
 
 test("An authenticated desktop survives a token refresh but closes on session replacement", async () => {
   context.mocks.browser.secureContext();
+  const sentry = context.mocks.sentry();
+  initSentry();
   const { ready, disconnected } = arrangeDesktop();
   const user = { id: "desktop-owner", fullName: "Desktop owner" };
   await setupPage({
@@ -3791,7 +3798,10 @@ test("An authenticated desktop survives a token refresh but closes on session re
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
     auth: { user, session: { id: "desktop-session", token: "original" } },
   });
-  await ready;
+  await (
+    await ready
+  )();
+  const desktop = await screen.findByRole("application");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "desktop-session", token: "renewed" });
@@ -3805,4 +3815,63 @@ test("An authenticated desktop survives a token refresh but closes on session re
   await waitFor(() => {
     expect(disconnected.size).toBe(1);
   });
+  await waitFor(() => {
+    expect(desktop).not.toBeInTheDocument();
+  });
+  expect(sentry.reports).toStrictEqual([]);
 });
+
+test.each(["Interactive stream closed", "Invalid desktop packet"])(
+  "a live frame reader reports %s once and reconnects to a fresh desktop",
+  async (message) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    context.mocks.browser.secureContext();
+    const first =
+      context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+    const reopened = context.mocks.deferred<() => Promise<void>>();
+    const { ready, disconnected } = arrangeDesktop(
+      undefined,
+      async (stream, kind) => {
+        if (kind === "clipboard") {
+          return;
+        }
+        const peer = await quicPeer(stream);
+        const draw = await serveScreen(peer);
+        if (!first.settled()) {
+          first.resolve(peer);
+        } else if (draw) {
+          reopened.resolve(draw);
+        }
+        return draw;
+      },
+    );
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    });
+    await (
+      await ready
+    )();
+    const desktop = await screen.findByRole("application");
+    const peer = await first.promise;
+    if (message === "Interactive stream closed") {
+      await peer.finish();
+    } else {
+      await peer.send(Buffer.of(255, 0, 0, 0, 0));
+    }
+    const reconnect = await screen.findByText("Reconnect");
+    expect(disconnected.size).toBe(1);
+    expect(desktop).not.toBeInTheDocument();
+    expect(sentry.reports).toMatchObject([
+      { type: "exception", error: { message } },
+    ]);
+    click(reconnect);
+    await (
+      await reopened.promise
+    )();
+    await expect(screen.findByRole("application")).resolves.toBeInTheDocument();
+    expect(disconnected.size).toBe(1);
+    expect(sentry.reports).toHaveLength(1);
+  },
+);
