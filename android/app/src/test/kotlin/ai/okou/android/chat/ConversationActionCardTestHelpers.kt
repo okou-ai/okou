@@ -188,8 +188,14 @@ internal fun testRemoteDeviceService(
 
         override suspend fun hostPresence(hostId: String) = presence(hostId)
 
-        override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
-            approveConnection(threadId, deviceId)
+        override suspend fun approveRemoteConnection(
+            threadId: String,
+            deviceId: String,
+            requireCurrent: () -> Unit,
+        ): ApprovedRemoteDevice {
+            requireCurrent()
+            return approveConnection(threadId, deviceId)
+        }
 
         override suspend fun approveRemoteDeviceService(
             deviceId: String,
@@ -197,7 +203,11 @@ internal fun testRemoteDeviceService(
             threadId: String,
             duration: RemoteDeviceDuration,
             batch: RemoteDeviceRequest?,
-        ) = approveService(deviceId, target, threadId, duration, batch)
+            requireCurrent: () -> Unit,
+        ) {
+            requireCurrent()
+            approveService(deviceId, target, threadId, duration, batch)
+        }
     }
 
 @OptIn(ExperimentalCoroutinesApi::class)

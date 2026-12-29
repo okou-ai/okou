@@ -10,7 +10,7 @@ const electron = require("electron");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
 const { installContextMenu } = require(path.join(bundle, "context-menu.cjs"));
-const { configureNavigation, canNavigate } = require(
+const { configureNavigation, canNavigate, settingsMenuItem } = require(
   path.join(bundle, "policy.cjs"),
 );
 const origin = "https://chat.example.test";
@@ -60,6 +60,71 @@ async function checkNavigation(win) {
   assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
   assert.deepEqual(opened, links);
   console.log("Separate links preserved the original page and draft");
+}
+
+async function checkSettings(wc) {
+  const menu = Menu.buildFromTemplate([
+    settingsMenuItem(() => wc.send("chat:settings")),
+  ]);
+  const item = menu.items[0];
+  assert.equal(item.label, "Settings…");
+  assert.equal(item.accelerator, "Command+,");
+  // executeJavaScript can run before pending webContents.send messages.
+  // Capture each result at a marker on the same IPC stream as the menu.
+  const actions = [];
+  const clicked = Promise.withResolvers();
+  const record = (_event, action) => {
+    actions.push(action);
+    if (action === "logs") clicked.resolve();
+  };
+  electron.ipcMain.on("chat:open", record);
+  item.click();
+  item.click();
+  await wc.executeJavaScript(`
+    const computer = window.okouDesktop.computer;
+    const events = [];
+    const snapshots = { cold: Promise.withResolvers(), warm: Promise.withResolvers() };
+    const unsubscribe = computer.subscribe(
+      state => events.push(state.name),
+      phase => snapshots[phase].resolve(events.slice()),
+      () => events.push("settings")
+    );
+    computer.open("keepAwake");
+  `);
+  wc.send("chat:computer", { name: "Mac" });
+  wc.send("chat:thread", "cold");
+  assert.deepEqual(await wc.executeJavaScript("snapshots.cold.promise"), [
+    "Mac",
+    "settings",
+  ]);
+  item.click();
+  wc.send("chat:thread", "warm");
+  assert.deepEqual(await wc.executeJavaScript("snapshots.warm.promise"), [
+    "Mac",
+    "settings",
+    "settings",
+  ]);
+  assert.equal(await wc.executeJavaScript("draft.value"), "unsent");
+  await wc.executeJavaScript(`
+    unsubscribe();
+    computer.open("keepAwake");
+    document.addEventListener("click", () => {
+      computer.open("allowSleep");
+      computer.open("keepAwake");
+      computer.open("logs");
+    }, {once: true});
+  `);
+  const click = { x: 50, y: 90, button: "left", clickCount: 1 };
+  wc.sendInputEvent({ ...click, type: "mouseDown" });
+  wc.sendInputEvent({ ...click, type: "mouseUp" });
+  // The final non-mutating request delimits the entire click, including
+  // any extra preference changes accidentally sent by the renderer.
+  await clicked.promise;
+  electron.ipcMain.removeListener("chat:open", record);
+  assert.deepEqual(actions, ["allowSleep", "logs"]);
+  console.log(
+    "Settings handles cold and warm opens, preserves the draft and requires a click for local changes",
+  );
 }
 
 async function checkVideoFullscreen(win) {
@@ -155,6 +220,7 @@ async function run() {
   await wc.loadURL(origin);
   win.focus();
   await checkNavigation(win);
+  await checkSettings(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);
   await js(
@@ -227,7 +293,9 @@ async function run() {
 }
 app.enableSandbox();
 setTimeout(() => {
-  console.error("Chat navigation, fullscreen or context menu check timed out");
+  console.error(
+    "Chat navigation, settings, fullscreen or context menu check timed out",
+  );
   app.exit(1);
 }, 20000);
 run().catch((error) => {

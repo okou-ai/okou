@@ -1358,14 +1358,13 @@ const ensurePaidInvitationCreated$ = command(
     const expired = nowDate() >= purchase.currentPeriodEnd;
     const policy =
       !existing && !expired
-        ? await set(syncOrgMemberLimit$, purchase.orgId, signal, {
-            invite: "paid",
-          })
+        ? await set(syncOrgMemberLimit$, purchase.orgId, signal, "paid")
         : null;
     signal.throwIfAborted();
     if (
       expired ||
-      (!existing && (policy?.status !== "active" || policy.limit !== null))
+      (!existing &&
+        (policy?.status !== "active" || policy.planKey === "limited-free-1"))
     ) {
       await set(
         refundUndeliveredInvitation$,

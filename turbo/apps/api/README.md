@@ -61,14 +61,15 @@ redirect itself.
 
 ## APNs delivery on Workers
 
-Production signs in the API Worker and calls the private `APNS` service.
+In production the API Worker and its private chat tail sign notifications and
+call the private `APNS` service.
 Only that service constructs Apple's device URL. Keep its public endpoints,
 logs and traces disabled because automatic HTTP spans include the token path.
 The service has no signing keys. The API never falls back to direct delivery
 in production. Preview deployments omit the service and APNs credentials.
 
 The API build emits the transport alongside the API. Production deploys the transport before
-binding the API. Keep the v1 RPC contract compatible with earlier API releases.
+binding the API and its tail. Keep the v1 RPC contract compatible with earlier API releases.
 Use a new service name for a breaking change so the prior API can roll back.
 
 After release, check `apns_accepted` for alerts and badge updates and inspect
@@ -148,6 +149,27 @@ Deploy the private consumer first with the same bundle and Hyperdrive as the
 producer. It has no public URLs, schedules or tail consumers. Keep the channel
 and launch snapshot compatible with serving and rollback API versions.
 Rolling back to a producer without the binding stops delivery.
+
+## Completed chat notifications
+
+For eligible successful Runs the API Worker awaits a pending `background_jobs`
+insert and publishes only the terminal event ID on `okou.chat.completion-push.v1`.
+The private chat tail takes that job and skips summary generation if no
+configured transport has a subscription. After generating one shared summary,
+it checks all configured transports again. A browser or phone can register
+on a previously unused platform while the model runs and receive the alert.
+Each sender rechecks the recipient before delivery. Give the tail the same
+target-specific `GCP_MTLS` and production `APNS` bindings as the API.
+Failed Runs and standalone Node delivery stay inline.
+
+The minute background-job cron picks up at most four missed wake-ups per pass.
+It takes the oldest unexpired notifications first and uses any remaining slots
+to discard expired jobs.
+Both consumers atomically remove a pending job and read the original events.
+They discard jobs older than one hour and recheck ownership and notification
+settings. Delivery is best effort. A crash after removal can lose an alert.
+Never replay an uncertain send. A rollback to an older handler leaves pending
+jobs untouched until a compatible consumer runs again.
 
 ## Video posters
 

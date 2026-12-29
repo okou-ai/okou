@@ -3,6 +3,10 @@ import {
   readClipboardItemText,
   parseChatClipboardPayload,
 } from "./chat-clipboard-test-helpers.ts";
+import {
+  openAccountMenu,
+  setupAddAccountPage,
+} from "./sidebar-account-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -17,8 +21,17 @@ import {
   selectPassage,
   feedbackItems,
 } from "./chat-capability-test-helpers.ts";
+import {
+  chatThreadMarkReadContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { chatListThread } from "./chat-list-test-helpers.ts";
-import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import {
+  mockSidebarThreadStory,
+  openThreadMenu,
+  threadLinkByTitle,
+} from "./sidebar-test-helpers.tsx";
+import { membershipPage } from "./project-chat-membership-fixtures.ts";
 import {
   ATTACHMENT_THREAD_ID,
   ATTACHMENT_RUN_ID,
@@ -262,7 +275,7 @@ function computerWindow(initial: Partial<DesktopComputer> = {}) {
   return bridge;
 }
 
-test("Mac chat opens local controls in personal settings before registration", async () => {
+test("older Mac chat opens local controls in personal settings before registration", async () => {
   const { open, update } = computerWindow();
   context.mocks.data.org({ role: "member" });
   await setupPage({ context, path: "/?settings=preference" });
@@ -304,10 +317,163 @@ test("Mac chat opens local controls in personal settings before registration", a
   expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
 });
 
+function macSettings() {
+  return {
+    keepAwake: false,
+    accessibility: true,
+    screenRecording: true,
+    accessUpdating: false,
+    profiles: [],
+    email: "alex@example.test",
+    workspace: "Acme",
+    antigravity: false,
+    syncing: false,
+  };
+}
+
+test("Mac Settings opens General after Personal, and the account menu resumes the same page", async () => {
+  const { open, showSettings } = computerWindow({
+    settings: { ...macSettings(), antigravity: true },
+    permissionsReady: true,
+    status: "online",
+    access: "3h left",
+  });
+  context.mocks.data.org({ role: "admin" });
+  showSettings();
+  await setupAddAccountPage(context);
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const view = within(settings);
+  const groups = view.getAllByRole("group", {
+    name: /^(Personal|App|Workspace)$/u,
+  });
+  expect(
+    groups.map((group) => {
+      return group.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Personal", "App", "Workspace"]);
+  const app = view.getByRole("group", { name: "App" });
+  await expect(
+    findFastControl("button", "General", app),
+  ).resolves.toHaveAttribute("aria-current", "page");
+  expect(queryFastControl("button", "This Mac", settings)).toBeNull();
+  await view.findByText("Local Mac");
+  expect(view.getByText("alex@example.test")).toBeInTheDocument();
+  click(view.getByRole("switch", { name: "Keep this Mac awake" }));
+  for (const label of [
+    "Go offline",
+    "Open logs",
+    "Sync subscription",
+    "Switch workspace",
+    "Sign out",
+    "Check for updates…",
+  ]) {
+    click(await findFastControl("button", label, settings));
+  }
+  expect(open.mock.calls).toStrictEqual([
+    ["keepAwake"],
+    ["offline"],
+    ["logs"],
+    ["confirmSync"],
+    ["confirmWorkspace"],
+    ["confirmSignOut"],
+    ["updates"],
+  ]);
+  click(await findFastControl("button", /Agent access.*3h left/u, settings));
+  await view.findByRole("heading", { name: "Computer use" });
+  showSettings();
+  click(await findFastControl("button", "Agent access", settings));
+  expect(open).toHaveBeenLastCalledWith("accessMenu");
+  click(await findFastControl("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
+  const menu = await openAccountMenu();
+  click(within(menu).getByText("Settings"));
+  const reopened = await screen.findByRole("dialog", { name: "Settings" });
+  await within(reopened).findByRole("heading", { name: "Computer use" });
+});
+
+test("a legacy This Mac link opens General and walks through the missing permission", async () => {
+  const { open, update } = computerWindow({
+    settings: { ...macSettings(), screenRecording: false },
+    chromeAvailable: false,
+    canCheckForUpdates: false,
+  });
+  await setupPage({ context, path: "/?settings=this-mac" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const view = within(settings);
+  await view.findByRole("heading", { name: "General" });
+  for (const label of [
+    "Chrome extension",
+    "Sync subscription",
+    "Check for updates…",
+  ]) {
+    expect(queryFastControl("button", label, settings)).toBeNull();
+  }
+  click(await findFastControl("button", "Set up computer use", settings));
+  const accessibility = await view.findByRole("group", {
+    name: "Accessibility",
+  });
+  expect(within(accessibility).getByText("Enabled")).toBeInTheDocument();
+  const recording = view.getByRole("group", { name: "Screen Recording" });
+  click(await findFastControl("button", "Enable", recording));
+  click(await findFastControl("button", "System Settings", recording));
+  update({ settings: macSettings(), permissionsReady: true });
+  click(await findFastControl("button", "Go online", settings));
+  expect(open.mock.calls).toStrictEqual([
+    ["enableScreenRecording"],
+    ["recordingSettings"],
+    ["online"],
+  ]);
+});
+
+test("Chrome extension follows online state and scopes native actions to the chosen profile", async () => {
+  const { open, update } = computerWindow({
+    settings: macSettings(),
+    permissionsReady: true,
+  });
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Go online", settings));
+  update({ status: "online" });
+  click(await findFastControl("button", "Install…", settings));
+  const profile = {
+    profileId: localId,
+    name: "Work",
+    version: "1.2",
+    active: 2,
+    compatible: true,
+  };
+  update({
+    status: "online",
+    settings: {
+      ...macSettings(),
+      profiles: [
+        profile,
+        { ...profile, profileId: deviceId, name: "Personal" },
+      ],
+    },
+  });
+  const work = await within(settings).findByRole("group", { name: "Work" });
+  click(await findFastControl("button", "Rename Work", settings));
+  click(await findFastControl("button", "Stop", work));
+  click(await findFastControl("button", "Stop all", settings));
+  expect(open.mock.calls).toStrictEqual([
+    ["online"],
+    ["installChrome"],
+    ["renameProfile", localId],
+    ["stopProfile", localId],
+    ["stopAllProfiles"],
+  ]);
+  update({ chromeAvailable: false });
+  await within(settings).findByRole("heading", { name: "General" });
+});
+
 test("a browser opening a local Mac settings link stays in personal preferences", async () => {
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
+  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 
@@ -522,43 +688,90 @@ test("Mac reuse appends a sent message without sending or replacing the current 
   expect(show).toHaveBeenCalledTimes(1);
 });
 
-test("Mac sidebar context actions pin the targeted chat while the current composer stays put", async () => {
-  const show = vi
-    .fn<DesktopMenu>()
-    .mockResolvedValueOnce({ action: "pin" })
-    .mockResolvedValue(undefined);
-  desktop(undefined, show);
+test("Mac right-click and the chat menu button share pin state without disturbing the draft", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
   const other = chatListThread(14, "Another project");
   mockSidebarThreadStory(context, [other]);
   await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
   await fill(editor, "Keep this outline");
-  fireEvent.contextMenu(await screen.findByText("Another project"));
-  expect(show).toHaveBeenCalledWith(
-    [
-      "side",
-      "-",
-      "pin",
-      "markUnread",
-      "mute",
-      "-",
-      "fork",
-      "rename",
-      "move",
-      "-",
-      "archive",
-      "delete",
-    ],
-    undefined,
-  );
+
+  fireEvent.contextMenu(await screen.findByText("Another project"), {
+    button: 2,
+    clientX: 48,
+    clientY: 122,
+  });
+  const menu = await screen.findByRole("menu");
+  click(await findFastControl("menuitem", "Pin", menu));
   await waitFor(() => {
-    fireEvent.contextMenu(screen.getByText("Another project"));
-    expect(show).toHaveBeenLastCalledWith(
-      expect.arrayContaining(["unpin"]),
-      undefined,
+    expect(threadLinkByTitle("Another project")).toHaveAccessibleName(
+      "Another project Pinned",
     );
   });
+  openThreadMenu("Another project");
+  await expect(findFastControl("menuitem", "Unpin")).resolves.toBeEnabled();
   expect(editor).toHaveTextContent("Keep this outline");
+  expect(location.pathname).toBe("/");
+});
+
+test("Mac Control-click lets a project chat open beside the current chat", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const { path, member } = await membershipPage(context);
+  fireEvent.contextMenu(threadLinkByTitle("Campaign planning"), {
+    ctrlKey: true,
+  });
+  click(await findFastControl("menuitem", "Open in side panel"));
+  await screen.findByText("Campaign planning", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(location.pathname).toBe(path);
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+    member.id,
+  );
+});
+
+test("Mac right-click hands the selected chat to the project picker", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const ws = await membershipPage(context);
+  fireEvent.contextMenu(threadLinkByTitle("Campaign planning"), { button: 2 });
+  click(await findFastControl("menuitem", "Move to Project"));
+  const picker = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Research", picker));
+  await ws.received;
+  ws.save.resolve();
+  expect(ws.requests).toStrictEqual([
+    { chat: ws.member.id, project: ws.research.id },
+  ]);
+  expect(location.pathname).toBe(ws.path);
+});
+
+test("Mac chat menus can mark an unread chat read without opening it", async () => {
+  desktop(undefined, vi.fn<DesktopMenu>());
+  const other = chatListThread(15, "Release plans");
+  mockSidebarThreadStory(context, [other]);
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    return respond(200, {
+      threads: { [other.id]: "unread" },
+      unreadAt: { [other.id]: other.updatedAt },
+    });
+  });
+  context.mocks.api(chatThreadMarkReadContract.markRead, ({ respond }) => {
+    return respond(200, { lastReadAt: other.updatedAt });
+  });
+  await setupPage({ context, path: "/" });
+  const link = await findFastControl("link", /Release plans.*Unread/);
+  fireEvent.contextMenu(link, { button: 2 });
+  click(await findFastControl("menuitem", "Mark read"));
+  await waitFor(() => {
+    expect(threadLinkByTitle("Release plans")).toHaveAccessibleName(
+      "Release plans",
+    );
+  });
+  openThreadMenu("Release plans");
+  await expect(
+    findFastControl("menuitem", "Mark unread"),
+  ).resolves.toBeEnabled();
+  expect(location.pathname).toBe("/");
 });
 
 async function openMacImagePreview(show: DesktopMenu) {

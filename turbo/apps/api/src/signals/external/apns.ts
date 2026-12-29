@@ -151,7 +151,7 @@ interface ApnsTiming {
 }
 
 function recordAttempt(
-  started: number,
+  durationMs: number,
   timing: ApnsTiming,
   outcome: ApnsRequestError | number,
 ) {
@@ -159,7 +159,7 @@ function recordAttempt(
     recordApiOperationTimings([
       {
         actionType: "apns_delivery",
-        durationMs: monotonicNow() - started,
+        durationMs,
         success: outcome === 200,
         dimensions: {
           ...timing,
@@ -172,40 +172,61 @@ function recordAttempt(
   });
 }
 
-/** One attempt per registration. A transport failure must never retire a token. */
-export const sendApnsNotification$ = command(
+export const authorizeApns$ = command(
   async (
     { set },
-    args: {
-      readonly environment: ApnsEnvironment;
-      readonly deviceToken: string;
-      readonly notificationId: string;
-      readonly payload: string;
-      readonly tokens: DeliveryTokens;
-    },
+    environment: ApnsEnvironment,
+    tokens: DeliveryTokens,
     signal: AbortSignal,
-  ): Promise<{ readonly status: number; readonly reason?: string }> => {
-    const { tokens, ...device } = args;
+  ) => {
     const started = monotonicNow();
     const signed = await settleIncludingAbort(
-      deliveryToken(tokens, `apns:${args.environment}`, () => {
-        return set(providerToken$, args.environment, signal);
+      deliveryToken(tokens, `apns:${environment}`, () => {
+        return set(providerToken$, environment, signal);
       }),
     );
     signal.throwIfAborted();
-    const timing: ApnsTiming = { token_ms: monotonicNow() - started };
+    const tokenMs = monotonicNow() - started;
+    if (!signed.ok) {
+      const error = new ApnsRequestError(
+        "sign",
+        classifyApnsError(signed.error),
+      );
+      recordAttempt(tokenMs, { token_ms: tokenMs }, error);
+      throw error;
+    }
+    return { environment, jwt: signed.value, tokenMs };
+  },
+);
+
+export interface ApnsNotification {
+  readonly environment: ApnsEnvironment;
+  readonly deviceToken: string;
+  readonly notificationId: string;
+  readonly payload: string;
+  readonly jwt: string;
+  readonly tokenMs: number;
+}
+
+/** One attempt per registration. A transport failure must never retire a token. */
+export const sendApnsNotification$ = command(
+  async (
+    _,
+    args: ApnsNotification,
+    signal: AbortSignal,
+  ): Promise<{ readonly status: number; readonly reason?: string }> => {
+    const { tokenMs, ...device } = args;
+    const started = monotonicNow();
+    const timing: ApnsTiming = { token_ms: tokenMs };
     function failure(
-      phase: ApnsRequestError["phase"],
+      phase: "send" | "response",
       type: ApnsRequestError["errorType"],
     ) {
       const error = new ApnsRequestError(phase, type);
-      recordAttempt(started, timing, error);
+      recordAttempt(tokenMs + monotonicNow() - started, timing, error);
       return error;
     }
 
-    if (!signed.ok) {
-      throw failure("sign", classifyApnsError(signed.error));
-    }
     const runtime = currentRequestRuntime();
     const transport = runtime?.apns;
     if (!transport && (runtime || env("ENV") === "production")) {
@@ -218,7 +239,6 @@ export const sendApnsNotification$ = command(
     ]);
     const notification = {
       ...device,
-      jwt: signed.value,
       id,
       expiration: String(Math.floor(now() / 1000) + 3600),
     };
@@ -257,7 +277,7 @@ export const sendApnsNotification$ = command(
     if (response.status === 200 && body.value.text !== "") {
       throw failure("response", "InvalidResponse");
     }
-    recordAttempt(started, timing, response.status);
+    recordAttempt(tokenMs + monotonicNow() - started, timing, response.status);
     if (response.status === 200) {
       return { status: 200 };
     }

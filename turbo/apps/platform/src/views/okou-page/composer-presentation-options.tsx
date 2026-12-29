@@ -30,7 +30,7 @@ interface PresentationOptionsProps {
 function triggerClass(inMenu: boolean) {
   return inMenu
     ? "h-auto min-h-11 min-w-0 gap-3 border-transparent bg-transparent px-2 hover:bg-state-hover disabled:hover:bg-transparent"
-    : "h-8 w-auto min-w-8 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent [&>[data-slot=select-icon]>svg]:size-3";
+    : "h-8 w-auto min-w-8 gap-1.5 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent";
 }
 
 export function ComposerPresentationOptions({
@@ -92,6 +92,7 @@ function PresentationFormatSelect({
   });
   const selectTrigger = (
     <SelectTrigger
+      compactIcon={!inMenu}
       disabled={lockedToHtml}
       aria-label={label}
       aria-description={lockedToHtml ? htmlOnlyHint : undefined}
@@ -210,7 +211,11 @@ function PresentationSlideCountSelect({
         detach(selectSlideCount(value, viewSignal), Reason.DomCallback);
       }}
     >
-      <SelectTrigger aria-label={label} className={triggerClass(inMenu)}>
+      <SelectTrigger
+        compactIcon={!inMenu}
+        aria-label={label}
+        className={triggerClass(inMenu)}
+      >
         {inMenu && (
           <>
             <GalleryHorizontalEnd

@@ -25,7 +25,9 @@ import {
   Share2,
 } from "lucide-react";
 import {
+  PanelAction,
   Button,
+  type ButtonProps,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -156,16 +158,6 @@ async function shareArtifactUrl(url: string): Promise<void> {
   await copyAttachmentLinkToClipboard(url);
 }
 
-export function ArtifactActionSeparator() {
-  return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      className="mx-0.5 h-5 w-px shrink-0 bg-divider/70"
-    />
-  );
-}
-
 export function ArtifactActionTooltip({
   children,
   label,
@@ -190,7 +182,6 @@ export function ArtifactShareButton({
   surface,
   ariaLabel,
   className,
-  iconSize = 16,
   onOpenChange,
   url,
 }: {
@@ -198,7 +189,6 @@ export function ArtifactShareButton({
   surface: "dialog" | "sidebar" | "hover-card";
   ariaLabel?: string;
   className?: string;
-  iconSize?: number;
   onOpenChange?: (open: boolean) => void;
   url: string;
 }) {
@@ -215,7 +205,6 @@ export function ArtifactShareButton({
         surface={surface}
         ariaLabel={label}
         className={className}
-        iconSize={iconSize}
         onOpenChange={onOpenChange}
       />
     );
@@ -232,19 +221,12 @@ export function ArtifactShareButton({
         surface={surface}
         ariaLabel={label}
         className={className}
-        iconSize={iconSize}
         onOpenChange={onOpenChange}
       />
     );
   }
   return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      variant="quiet"
-      size="icon-sm"
-      iconSize={iconSize === 18 ? "md" : iconSize === 20 ? "lg" : "sm"}
-      type="button"
+    <PanelAction
       onClick={() => {
         detach(
           shareArtifactUrl(shareUrl),
@@ -255,8 +237,8 @@ export function ArtifactShareButton({
       aria-label={label}
       className={cn("shrink-0", className)}
     >
-      <Share2 size={iconSize} />
-    </Button>
+      <Share2 />
+    </PanelAction>
   );
 }
 
@@ -699,7 +681,7 @@ type ArtifactDownloadMenuProps = {
   contentType?: string | undefined;
   previewKind?: ArtifactKind | undefined;
   filename: string;
-  iconSize?: number;
+  iconSize?: ButtonProps["iconSize"];
   onOpenChange?: (open: boolean) => void;
   showGoogleDriveAction?: boolean;
   syncTarget?: ArtifactDownloadSyncTarget;
@@ -914,7 +896,7 @@ export function ArtifactDownloadMenu({
   contentType,
   previewKind,
   filename,
-  iconSize = 16,
+  iconSize,
   onOpenChange,
   showGoogleDriveAction = true,
   syncTarget,
@@ -989,8 +971,9 @@ export function ArtifactDownloadMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
+              iconSize={iconSize}
               highlightWhenOpen
-              className={cn("disabled:opacity-70", className)}
+              className={className}
             />
           }
         >
@@ -998,12 +981,12 @@ export function ArtifactDownloadMenu({
             <AttachmentDownloadProgress
               label={label}
               url={url}
-              className={iconSize === 18 ? "size-4.5" : undefined}
+              className={iconSize === "md" ? "size-4.5" : undefined}
             />
           ) : menuBusy ? (
-            <Loader2 size={iconSize} className="animate-spin" />
+            <Loader2 className="animate-spin" />
           ) : (
-            <Download size={iconSize} />
+            <Download />
           )}
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>

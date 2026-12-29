@@ -136,6 +136,62 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertEqual(service.state.value.withLock { $0.accepted.count }, 1)
   }
 
+  private func completedForYou(
+    responses: [ChatHTTPResponse], holdingFirst: DraftRequest? = nil
+  ) async -> ForYouStore {
+    let responses = Mutex(responses)
+    let service = AttachmentFlowFixture(
+      feed: { request in
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
+        {
+          return .init(body: #"{"items":[]}"#)
+        }
+        guard matchesChatRequest(request, method: "GET", path: "/api/feed/reflection"),
+          let response = responses.withLock({ values -> ChatHTTPResponse? in
+            values.isEmpty ? nil : values.removeFirst()
+          })
+        else { throw URLError(.unsupportedURL) }
+        await holdingFirst?.intercept()
+        return response
+      })
+    let app = await open(service)
+    await app.forYou.beginVisit()
+    return app.forYou
+  }
+
+  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
+    let feed = await completedForYou(responses: [
+      .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
+      .init(body: "null"),
+      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
+    ])
+    await feed.loadReflection()
+    XCTAssertEqual(feed.deck.reflection, "First line\nSecond line")
+    await feed.loadReflection()
+    XCTAssertNil(feed.deck.reflection)
+    await feed.loadReflection()
+    XCTAssertNil(feed.error)
+    XCTAssertTrue(feed.deck.loaded)
+  }
+
+  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async {
+    let initial = DraftRequest(expectation(description: "Initial letter request"))
+    let feed = await completedForYou(
+      responses: [
+        .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable"),
+        .init(body: #"{"content":"Fresh letter","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#)
+      ], holdingFirst: initial)
+    async let first: Void = feed.loadReflection()
+    await fulfillment(of: [initial.sent], timeout: 3)
+    await feed.load()
+    await feed.loadReflection()
+    XCTAssertEqual(feed.deck.reflection, "Fresh letter")
+    initial.release()
+    await first
+    XCTAssertEqual(feed.deck.reflection, "Fresh letter")
+  }
+
   func testForYouDirectionRetriesTheSameMessageWithoutBrowserOverrides() async throws {
     let service = AttachmentFlowFixture(
       failSend: true,

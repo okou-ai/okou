@@ -26,7 +26,6 @@
     <string name="computers_scope_mine">I miei computer</string>
     <string name="computers_connect">Collega</string>
     <string name="computers_setup_title">Collega un computer</string>
-    <string name="computers_setup_limit">Hai raggiunto il limite di computer per quest’area di lavoro. Rimuovi un computer prima di collegarne un altro.</string>
     <string name="computers_setup_install_mac">Su un Mac con chip Apple e macOS 14 o versioni successive, apri %1$s e scarica Okou Desktop da Computer.</string>
     <string name="computers_setup_copy_link">Copia link di download per Mac</string>
     <string name="computers_setup_sign_in_mac">Apri Okou Desktop e usa lo stesso account e la stessa area di lavoro del telefono. Mantieni il Mac online e non lasciarlo andare in stop.</string>

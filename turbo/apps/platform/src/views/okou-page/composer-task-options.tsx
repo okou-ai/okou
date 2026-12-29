@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useSet } from "ccstate-react";
-import { ChevronDown, Shapes, X } from "lucide-react";
+import { Shapes, X } from "lucide-react";
 import {
   Button,
   Popover,
@@ -12,6 +12,7 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import {
+  DropdownChevron,
   Select,
   SelectContent,
   SelectItem,
@@ -137,7 +138,7 @@ export function ComposerTaskOptions({
     >
       <Icon aria-hidden />
       <span className="truncate @max-[5.5rem]/task:sr-only">{label}</span>
-      <ChevronDown aria-hidden className="size-3.5 opacity-70" />
+      <DropdownChevron />
     </Button>
   );
   const content = (

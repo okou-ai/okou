@@ -97,6 +97,11 @@ interface CanonicalApi {
         @Body body: ConditionalThreadDraft,
     ): Response<DraftReceipt>
 
+    @GET("/api/feed/reflection")
+    suspend fun `forYouReflection`(
+        @Header("Authorization") token: String,
+    ): Response<ForYouReflection>
+
     @GET("/api/feed/summary")
     suspend fun `forYouSummary`(@Header("Authorization") token: String): Response<ForYouSummary>
 

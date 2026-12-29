@@ -13,7 +13,8 @@ use runner_host::lock::{TryLock, try_acquire_or_busy};
 use runner_provider::{SessionBackupWriter, SessionGrantError, SessionPutError, SessionUpload};
 use runner_storage::session_archive::{
     MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, SessionExtractionError,
-    create_scratch_dir, extract_ext4_session_files, pack_extracted_session_archive,
+    SessionOpenFailure, SessionOpenReason, create_scratch_dir, extract_ext4_session_files,
+    pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -22,7 +23,7 @@ use uuid::Uuid;
 
 use super::fs::{PinnedImage, remove_home_cache_path_if_exists};
 use super::gc::GcCandidate;
-use super::metadata::{HomeCacheMetadata, MetadataReader};
+use super::metadata::{HomeCacheMetadata, HomeImageFileIdentity, MetadataReader};
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleError;
 
@@ -33,9 +34,17 @@ const BACKUP_BUDGET: Duration = Duration::from_secs(45);
 const SLOT_BYTES: u64 = 128 * 1024 * 1024;
 const STAGING_SLOTS: usize = 64;
 
+enum RetryAfter {
+    Backoff(Instant),
+    SourceChange {
+        image: HomeImageFileIdentity,
+        source: SessionSource,
+    },
+}
+
 pub(super) struct BackupPolicy {
     writer: SessionBackupWriter,
-    failed: Mutex<VecDeque<(RunId, Instant)>>,
+    failed: Mutex<VecDeque<(RunId, RetryAfter)>>,
     // Only extraction takes this guard. Publishers keep the host flock
     // alive until the last private directory has been dropped.
     staging: tokio::sync::Mutex<Weak<Flock<File>>>,
@@ -63,16 +72,42 @@ impl BackupPolicy {
         self.slots.available_permits() as u64 * SLOT_BYTES
     }
 
-    pub(super) fn recent_failure(&self, producer: RunId) -> bool {
+    pub(super) fn retry_blocked(&self, job: &BackupJob) -> bool {
         self.failed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .rev()
-            .any(|(id, at)| *id == producer && at.elapsed() < BACKOFF)
+            .any(|(producer, retry)| {
+                *producer == job.producer
+                    && match retry {
+                        RetryAfter::Backoff(at) => at.elapsed() < BACKOFF,
+                        RetryAfter::SourceChange { image, source } => {
+                            *image == job.metadata.current_image
+                                && job.metadata.business.session_source.as_ref() == Some(source)
+                        }
+                    }
+            })
     }
 
-    fn failed(&self, producer: RunId) {
+    fn failed(&self, job: &BackupJob, open: Option<SessionOpenFailure>) {
+        // A lookup or open error can be transient even when reported as InvalidData.
+        let retry = if let Some(source) = &job.metadata.business.session_source
+            && matches!(
+                open.map(|f| f.reason),
+                Some(
+                    SessionOpenReason::Missing
+                        | SessionOpenReason::Empty
+                        | SessionOpenReason::NotRegular
+                )
+            ) {
+            RetryAfter::SourceChange {
+                image: job.metadata.current_image,
+                source: source.clone(),
+            }
+        } else {
+            RetryAfter::Backoff(Instant::now())
+        };
         let mut failed = self
             .failed
             .lock()
@@ -80,7 +115,7 @@ impl BackupPolicy {
         if failed.len() == 128 {
             failed.pop_front();
         }
-        failed.push_back((producer, Instant::now()));
+        failed.push_back((job.producer, retry));
     }
 }
 
@@ -88,7 +123,7 @@ pub(super) struct BackupJob {
     key: String,
     metadata: HomeCacheMetadata,
     thread_id: Uuid,
-    pub(super) producer: RunId,
+    producer: RunId,
 }
 
 pub(super) struct StagedSession {
@@ -101,17 +136,26 @@ pub(super) struct StagedSession {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum StageError {
-    Failed { step: &'static str, kind: ErrorKind },
+    Failed {
+        step: &'static str,
+        kind: ErrorKind,
+        open_failure: Option<SessionOpenFailure>,
+    },
     Busy,
     Skipped,
 }
 
 impl StageError {
-    fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> Self {
-        move |error| Self::Failed {
+    fn failed(step: &'static str, kind: ErrorKind) -> Self {
+        Self::Failed {
             step,
-            kind: error.kind(),
+            kind,
+            open_failure: None,
         }
+    }
+
+    fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> Self {
+        move |error| Self::failed(step, error.kind())
     }
 
     fn local(step: &'static str, error: LifecycleError) -> Self {
@@ -119,7 +163,7 @@ impl StageError {
             LifecycleError::Io(error) => error.kind(),
             _ => ErrorKind::Other,
         };
-        Self::Failed { step, kind }
+        Self::failed(step, kind)
     }
 }
 
@@ -134,6 +178,7 @@ impl From<SessionExtractionError> for StageError {
         Self::Failed {
             step: failure.step,
             kind,
+            open_failure: failure.open_failure,
         }
     }
 }
@@ -193,7 +238,7 @@ impl BackupJob {
 
     pub(super) async fn stage(&self, cache: &HomeImageCache) -> Result<StagedSession, StageError> {
         let policy = cache.session_backup.as_ref().ok_or(StageError::Skipped)?;
-        if !cache.background_gc.is_active() || policy.recent_failure(self.producer) {
+        if !cache.background_gc.is_active() || policy.retry_blocked(self) {
             return Err(StageError::Skipped);
         }
         let result = self.extract(cache, policy).await;
@@ -201,13 +246,21 @@ impl BackupJob {
         if let Some(gate) = &cache.backup_staged_test_gate {
             gate.enter_and_wait().await;
         }
-        if let Err(StageError::Failed { step, kind }) = &result {
-            policy.failed(self.producer);
+        if let Err(StageError::Failed {
+            step,
+            kind,
+            open_failure,
+        }) = &result
+        {
+            policy.failed(self, *open_failure);
             tracing::warn!(
                 reason = "Failed",
                 cache_key = self.key,
                 step,
                 error_kind = ?kind,
+                framework = self.metadata.business.session_source.as_ref().map(SessionSource::framework_name),
+                file_role = open_failure.map(|f| f.file_role),
+                open_reason = open_failure.map(|f| tracing::field::debug(f.reason)),
                 "home cache session staging skipped"
             );
         }
@@ -260,10 +313,10 @@ impl BackupJob {
             .await
             .map_err(|error| StageError::local("measure_space", error))?;
         if stats.available_bytes < scratch {
-            return Err(StageError::Failed {
-                step: "reserve_scratch",
-                kind: ErrorKind::StorageFull,
-            });
+            return Err(StageError::failed(
+                "reserve_scratch",
+                ErrorKind::StorageFull,
+            ));
         }
         let image = cache
             .entry_paths(&self.key)
@@ -272,10 +325,9 @@ impl BackupJob {
         let pin = PinnedImage::open_for_backup(&image, self.metadata.current_image.len).map_err(
             |error| match error {
                 LifecycleError::Io(e) if e.kind() == ErrorKind::NotFound => StageError::Skipped,
-                LifecycleError::Internal(_) => StageError::Failed {
-                    step: "open_image",
-                    kind: ErrorKind::InvalidData,
-                },
+                LifecycleError::Internal(_) => {
+                    StageError::failed("open_image", ErrorKind::InvalidData)
+                }
                 error => StageError::local("open_image", error),
             },
         )?;
@@ -322,10 +374,7 @@ impl BackupJob {
             })
         })
         .await
-        .map_err(|_| StageError::Failed {
-            step: "extract_task",
-            kind: ErrorKind::Other,
-        })?
+        .map_err(|_| StageError::failed("extract_task", ErrorKind::Other))?
     }
 
     // No Home lookup after eviction. The API checks the exact producer on

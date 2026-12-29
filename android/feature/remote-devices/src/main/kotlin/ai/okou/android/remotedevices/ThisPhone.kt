@@ -41,8 +41,8 @@ class ThisPhone(
         val previous = link.value
         val confirmed = previous.confirmedBy(devices)
         mutableLink.value = confirmed
-        // Retire only the session that used the removed slot. A later start from Removed
-        // already has consent for a new slot, even if the directory is still empty.
+        // Retire only the session for the removed link. A later start from Removed
+        // already has consent to reconnect, even if the directory is still empty.
         if (
             previous is PhoneLink.Linked &&
                 confirmed is PhoneLink.Removed &&
@@ -99,7 +99,7 @@ class ThisPhone(
             try {
                 state.collect { current ->
                     if (current != state.value) return@collect
-                    // A stopped or failed session still owns a slot once registration succeeded.
+                    // A registered phone stays linked after a session stops or fails.
                     val id = current.hostId
                     if (id != null && id != link.value.savedId)
                         mutableLink.value = PhoneLink.Linked(id)

@@ -63,6 +63,7 @@ internal constructor(
     val unreadCount: Long = 0,
     internal val cards: List<ForYouCard>? = null,
     val selectedId: String? = null,
+    internal val reflection: String? = null,
     internal val readFailed: Boolean = false,
     internal val initialReadStartedAt: TimeMark? = null,
     private val pendingAction: ForYouAction? = null,
@@ -173,7 +174,13 @@ class ForYouModel(
             load()
         } else {
             mutable.update {
-                it.copy(feedbackOpen = false, notice = null, refreshFailure = null, openChat = null)
+                it.copy(
+                    feedbackOpen = false,
+                    notice = null,
+                    refreshFailure = null,
+                    openChat = null,
+                    reflection = null,
+                )
             }
         }
     }
@@ -371,6 +378,29 @@ class ForYouModel(
             unavailableSources = state.unavailableSources.intersect(sources),
             sourceTitles = state.sourceTitles.filterKeys { it in sources },
         )
+    }
+
+    // The completed screen owns this read. Leaving it cancels the request without delaying cards.
+    internal suspend fun loadReflection() {
+        requireCurrent()
+        if (mutable.value.cards?.isEmpty() != true) return
+        val text =
+            try {
+                service.reflection()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                requireCurrent()
+                if (error.isAuthorizationLostFailure()) {
+                    evictAuthorizationLost(error, currentCoroutineContext()[Job])
+                    return
+                }
+                null
+            }
+        requireCurrent()
+        mutable.update { state ->
+            if (state.cards?.isEmpty() == true) state.copy(reflection = text) else state
+        }
     }
 
     internal fun shown(id: String) {
@@ -852,6 +882,7 @@ class ForYouModel(
             pruneForDeck(emptyList())
                 .copy(
                     cards = null,
+                    reflection = null,
                     readFailed = true,
                     unreadCount = 0,
                     pendingAction = null,
@@ -885,6 +916,7 @@ internal fun ForYouState.withCards(next: List<ForYouCard>): ForYouState {
             ?: next.getOrNull(position.coerceIn(0, (next.size - 1).coerceAtLeast(0)))?.id
     return copy(
         cards = next,
+        reflection = reflection?.takeIf { next.isEmpty() },
         selectedId = nextId,
         readFailed = false,
         initialReadStartedAt = null,

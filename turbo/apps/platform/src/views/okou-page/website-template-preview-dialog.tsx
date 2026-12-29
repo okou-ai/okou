@@ -10,7 +10,10 @@ import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { Button } from "@okouai/ui";
 import { ArrowUpRight } from "lucide-react";
 import type { ComposerWebsitePreview } from "../../signals/okou-page/chat-composer.ts";
-import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  WEBSITE_PREVIEW_PLACEHOLDER_SIZE,
+  websitePreview,
+} from "./composer-template-catalog.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -61,10 +64,10 @@ function WebsiteTemplatePreviewDialog({
   const lifetime = useViewSignal();
   const isReference = "referencePrompt" in item;
   const { examplePrompt } = item;
-  const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
-    width: 480,
-    height: 270,
-  });
+  const placeholderUrl = r2ImageTransformUrl(
+    item.previewImageUrl,
+    WEBSITE_PREVIEW_PLACEHOLDER_SIZE,
+  );
 
   return (
     <Dialog

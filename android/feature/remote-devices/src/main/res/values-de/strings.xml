@@ -24,7 +24,6 @@
     <string name="computers_scope_mine">Meine Computer</string>
     <string name="computers_connect">Verbinden</string>
     <string name="computers_setup_title">Computer verbinden</string>
-    <string name="computers_setup_limit">Du hast das Computerlimit für diesen Arbeitsbereich erreicht. Entferne zuerst einen Computer.</string>
     <string name="computers_setup_install_mac">Öffne auf einem Mac mit Apple-Chip und macOS 14 oder neuer %1$s und lade unter „Computer“ Okou Desktop herunter.</string>
     <string name="computers_setup_copy_link">Downloadlink für Mac kopieren</string>
     <string name="computers_setup_sign_in_mac">Öffne Okou Desktop und nutze dasselbe Konto und denselben Arbeitsbereich wie auf deinem Smartphone. Lass den Mac wach und online.</string>

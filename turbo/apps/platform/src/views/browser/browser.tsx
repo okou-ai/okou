@@ -17,7 +17,9 @@ import {
   X,
 } from "lucide-react";
 import {
-  panelHeaderClassName,
+  PanelHeader,
+  PanelActions,
+  PanelSeparator,
   Button,
   cn,
   IconButton,
@@ -1153,10 +1155,11 @@ function BrowserTabs({
           });
   };
   return (
-    <div
+    <PanelHeader
+      render={<div />}
       ref={toolbarRef}
       data-browser-toolbar
-      className={cn(panelHeaderClassName, "gap-1 px-2")}
+      className="gap-1 px-2"
     >
       <div
         data-browser-tab-budget
@@ -1201,11 +1204,12 @@ function BrowserTabs({
         onCreate={onCreate}
       />
       {actions && (
-        <div ref={actionsRef} className="flex shrink-0 items-center gap-1">
+        <PanelActions ref={actionsRef}>
+          <PanelSeparator />
           {actions}
-        </div>
+        </PanelActions>
       )}
-    </div>
+    </PanelHeader>
   );
 }
 

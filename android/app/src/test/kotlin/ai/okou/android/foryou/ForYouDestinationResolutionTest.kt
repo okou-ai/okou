@@ -28,6 +28,8 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
 
         override suspend fun unreadCount(): Long = 0L
 
+        override suspend fun reflection(): String? = null
+
         override suspend fun cards(): ForYouCards = cardsRead()
 
         override suspend fun markRead(id: String) = Unit

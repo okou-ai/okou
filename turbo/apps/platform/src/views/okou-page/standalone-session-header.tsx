@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import {
+  PanelHeader,
+  PanelTitle,
   Button,
   ToggleButton,
   DropdownMenu,
@@ -7,7 +9,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   cn,
-  panelHeaderClassName,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
@@ -188,7 +189,7 @@ function SessionTabs({
         disabled={!create}
         onClick={create}
       >
-        <Plus size={16} />
+        <Plus />
       </Button>
       {tabs.length > 1 && (
         <DropdownMenu defaultOpen={!current}>
@@ -227,17 +228,15 @@ export function StandaloneSessionHeader(props: SessionHeaderProps) {
   const { device } = terminalDevice(devices, props.connectionId);
   const name = device?.displayName ?? props.label;
   return (
-    <header
-      className={cn(panelHeaderClassName, "relative z-20 gap-1 px-2 @md:px-3")}
-    >
+    <PanelHeader className="relative z-20 gap-1 px-2 @md:px-3">
       <div
         title={name}
         className="mr-1 flex max-w-[23%] shrink-0 items-center gap-2 text-sm font-medium @md:mr-3 @sm:@max-md:[&>svg]:hidden"
       >
         {props.icon}
-        <span className="truncate @max-sm:sr-only" dir="auto">
+        <PanelTitle className="@max-sm:sr-only" dir="auto">
           {name}
-        </span>
+        </PanelTitle>
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {props.online && <SessionTabs {...props} />}
@@ -262,6 +261,6 @@ export function StandaloneSessionHeader(props: SessionHeaderProps) {
         </DropdownMenu>
       )}
       <RemotePanelActions onClose={props.onClose} />
-    </header>
+    </PanelHeader>
   );
 }

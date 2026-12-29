@@ -22,7 +22,6 @@
     <string name="computers_scope_mine">自分のコンピュータ</string>
     <string name="computers_connect">接続</string>
     <string name="computers_setup_title">コンピュータを接続</string>
-    <string name="computers_setup_limit">このワークスペースで接続できるコンピュータの上限に達しました。先に 1 台削除してください。</string>
     <string name="computers_setup_install_mac">macOS 14 以降を搭載した Apple シリコンの Mac で %1$s を開き、「コンピュータ」から Okou Desktop をダウンロードします。</string>
     <string name="computers_setup_copy_link">Mac のダウンロードリンクをコピー</string>
     <string name="computers_setup_sign_in_mac">Okou Desktop を開き、スマートフォンと同じアカウントでサインインし、同じワークスペースを選びます。Mac をスリープさせず、オンラインに保ちます。</string>

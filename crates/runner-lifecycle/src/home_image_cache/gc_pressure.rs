@@ -269,7 +269,7 @@ impl HomeImageCache {
                     continue;
                 };
                 if let Some(job) = BackupJob::select(self, &candidate, &metadata) {
-                    if policy.recent_failure(job.producer) {
+                    if policy.retry_blocked(&job) {
                         if available >= reserve {
                             continue;
                         }

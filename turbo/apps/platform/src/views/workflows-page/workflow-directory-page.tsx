@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import type { WorkflowSummary } from "@okouai/api-contracts/contracts/workflows";
-import { ArrowUpDown, Download, Filter, Search, X } from "lucide-react";
+import { ArrowUpDown, Download, Filter } from "lucide-react";
 import {
   surfaceVariants,
   Badge,
@@ -16,9 +16,9 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Input,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { SearchField } from "../okou-page/search-field.tsx";
 
 import { i18n } from "../../i18n/index.ts";
 import { brandName$ } from "../../signals/branding.ts";
@@ -500,48 +500,16 @@ function WorkflowFilterBar({
       })}
       className="@container flex items-center gap-2"
     >
-      <div
-        data-workflow-search
-        className="relative min-w-0 flex-1 @[520px]:max-w-sm"
-      >
-        <Search
-          size={15}
-          aria-hidden
-          className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          value={searchQuery}
-          onChange={(event) => {
-            setSearchQuery(event.target.value);
-          }}
-          placeholder={searchLabel}
-          aria-label={searchLabel}
-          className="pl-9 pr-9"
-        />
-        {searchQuery && (
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-            aria-label={t(($) => {
-              return $.workflows.list.clearSearch;
-            })}
-            onClick={(event) => {
-              // The button unmounts once the query is empty, so hand focus
-              // back to the field instead of letting it fall to the body.
-              event.currentTarget
-                .closest("[data-workflow-search]")
-                ?.querySelector("input")
-                ?.focus();
-              setSearchQuery("");
-            }}
-          >
-            <X size={14} />
-          </Button>
-        )}
-      </div>
+      <SearchField
+        type="search"
+        className="flex-1 @[520px]:max-w-sm"
+        value={searchQuery}
+        label={searchLabel}
+        clearLabel={t(($) => {
+          return $.workflows.list.clearSearch;
+        })}
+        onChange={setSearchQuery}
+      />
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <FilterDropdown />
         <SortDropdown value={sortMode} onChange={setSortMode} />

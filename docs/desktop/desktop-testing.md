@@ -37,6 +37,12 @@ These checks do not prove interactive login, permissions, or remote commands.
 Use the actual packaged app for these cases:
 
 - Signed-out users complete native sign-in and workspace selection.
+- With Safari and Chrome each set as the default browser, sign in to the Web
+  app in a normal window first. Start Desktop sign-in from a signed-out profile
+  and verify that the browser prompts for a separate sign-in. With
+  `desktopWebChat` enabled, confirm that chat opens for the same account
+  without another prompt. Reload the original tab after Desktop sign-in and
+  again after Desktop sign-out. The Web account must remain signed in both times.
 - Electron upgrade users start signed out and retain their installation ID.
 - Subsequent native launches and updates retain the new native session.
 - Accessibility, Screen Recording, and browser Automation display their actual
@@ -75,8 +81,11 @@ production feed and installation while using the isolated updater harness.
 Exercise native updates with complete signed/notarized apps, an
 isolated bundle/profile, and an HTTPS appcast using an already trusted
 certificate. Pinned Sparkle's code-signing-only validation rejects HTTP feeds.
-With a higher optional release and automatic checks previously enabled,
-verify the app stays on the installed version with no scheduled checks.
+With a higher optional release and automatic checks previously enabled, verify
+that chat shows the release in the sidebar without opening a window or downloading
+the package. Check at startup, after six hours, and once on wake after a missed
+interval. Open the reminder, verify that deferring keeps it and skipping the
+release clears it. Verify that a current install has no reminder.
 Exercise a local check and a remote request separately. Verify the remote
 install waits for active sessions. With a minimum version above the installed
 version, verify automatic download, replacement, and relaunch after draining

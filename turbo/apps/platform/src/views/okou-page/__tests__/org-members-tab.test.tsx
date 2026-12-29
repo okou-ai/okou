@@ -189,7 +189,7 @@ test.each([
     "031",
     403,
     "INVITATION_LIMIT_REACHED",
-    "This free workspace has room for 3 people, including the owner. Revoke a pending invitation or remove a member to make room.",
+    "The identity provider could not add another workspace member.",
     "new@foundry.org",
   ],
   [

@@ -1,3 +1,4 @@
+import { processPendingCompletionPushes$ } from "../services/completion-push.service";
 import { processHostedDomainChecks$ } from "../services/hosted-domain-verification-jobs.service";
 import { recoverLinkApprovalWorkflows$ } from "../services/link-approval-workflow.service";
 import { command } from "ccstate";
@@ -10,7 +11,9 @@ const process$ = cronBoundedRoute(
     const approvals = await set(recoverLinkApprovalWorkflows$, workSignal);
     workSignal.throwIfAborted();
     const domainChecks = await set(processHostedDomainChecks$, workSignal);
-    return { processed: approvals + domainChecks, cleaned: 0 };
+    workSignal.throwIfAborted();
+    const pushes = await set(processPendingCompletionPushes$, workSignal);
+    return { processed: approvals + domainChecks + pushes, cleaned: 0 };
   }),
 );
 

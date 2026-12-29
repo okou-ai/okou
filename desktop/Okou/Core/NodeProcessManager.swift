@@ -120,7 +120,7 @@ public typealias NodeLauncher =
     _ onExit: @escaping @Sendable () -> Void
   ) throws -> any NodeProcessHandle
 
-public struct ChromeProfile: Decodable, Sendable, Identifiable, Equatable {
+public struct ChromeProfile: Codable, Sendable, Identifiable, Equatable {
   public let profileId: String
   public var id: String { profileId }
   public let name: String

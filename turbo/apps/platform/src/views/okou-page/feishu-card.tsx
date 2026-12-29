@@ -1306,7 +1306,7 @@ function FeishuBotMenu({
               { bot: title },
             )}
           >
-            <EllipsisVertical size={16} />
+            <EllipsisVertical />
           </Button>
         }
       />

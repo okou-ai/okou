@@ -44,7 +44,12 @@ import {
 } from "../../signals/chat-page/browser-user-action-block.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+} from "./components/chat-action-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 export type BrowserUserActionCardVariant = "inline" | "standalone";
 
@@ -56,23 +61,19 @@ function BrowserActionSurface({
   readonly variant: BrowserUserActionCardVariant;
 }) {
   return (
-    <div
-      className={
-        variant === "standalone"
-          ? "@container w-full"
-          : "@container w-full max-w-xl"
-      }
-    >
-      <ChatCard
-        data-testid="browser-user-action-card"
-        className={
-          variant === "standalone"
-            ? "w-full p-5 sm:p-6"
-            : "h-[160px] w-full p-2 @[320px]:h-[136px] @[380px]:h-[112px] @[380px]:p-2.5 @[520px]:h-[80px]"
-        }
-      >
-        {children}
-      </ChatCard>
+    <div className="@container w-full">
+      {variant === "inline" ? (
+        <ChatActionCard data-testid="browser-user-action-card">
+          {children}
+        </ChatActionCard>
+      ) : (
+        <ChatCard
+          data-testid="browser-user-action-card"
+          className="w-full p-5 sm:p-6"
+        >
+          {children}
+        </ChatCard>
+      )}
     </div>
   );
 }
@@ -88,14 +89,19 @@ function ActionState({
   readonly title: string;
   readonly variant: BrowserUserActionCardVariant;
 }) {
+  if (variant === "inline") {
+    return (
+      <ChatActionCardBody
+        role="status"
+        icon={icon}
+        title={title}
+        description={description}
+      />
+    );
+  }
   return (
     <div
-      className={cn(
-        "flex w-full flex-col justify-center gap-2",
-        variant === "inline"
-          ? "h-full @[520px]:flex-row @[520px]:items-center @[520px]:justify-between @[520px]:gap-3"
-          : "min-h-20 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
-      )}
+      className="flex min-h-20 w-full flex-col justify-center gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
       role="status"
     >
       <div className="flex min-w-0 max-w-full items-start gap-2.5 @[520px]:flex-1">
@@ -103,21 +109,11 @@ function ActionState({
           {icon}
         </span>
         <div className="min-w-0 max-w-sm">
-          <div
-            className={cn(
-              "text-[0.9375rem] font-medium text-foreground",
-              variant === "inline" && "line-clamp-2",
-            )}
-          >
+          <div className="text-[0.9375rem] font-medium text-foreground">
             {title}
           </div>
           {description && (
-            <p
-              className={cn(
-                "mt-0.5 text-sm leading-5 text-muted-foreground",
-                variant === "inline" && "line-clamp-2",
-              )}
-            >
+            <p className="mt-0.5 text-sm leading-5 text-muted-foreground">
               {description}
             </p>
           )}
@@ -127,16 +123,68 @@ function ActionState({
   );
 }
 
+function useBrowserInputTitle(action: BrowserUserActionResponse) {
+  const { t } = useTranslation();
+  return (
+    action.title ??
+    t(($) => {
+      return $.chat.browserInput.title;
+    })
+  );
+}
+
+function InlineBrowserInput({
+  action,
+  children,
+}: {
+  readonly action: BrowserUserActionResponse;
+  readonly children: ReactNode;
+}) {
+  const title = useBrowserInputTitle(action);
+  return (
+    <ChatActionCardBody
+      icon={<Globe size={22} aria-hidden />}
+      title={title}
+      description={action.siteOrigin}
+    >
+      {children}
+    </ChatActionCardBody>
+  );
+}
+
 function TerminalActionState({
-  callbackDelivered,
-  cancelled,
+  action,
   variant,
 }: {
-  readonly callbackDelivered: boolean;
-  readonly cancelled: boolean;
+  readonly action: BrowserUserActionResponse;
   readonly variant: BrowserUserActionCardVariant;
 }) {
   const { t } = useTranslation();
+  const cancelled = action.state === "cancelled";
+  const outcome = t(($) => {
+    return cancelled
+      ? $.chat.browserInput.cancelled
+      : $.chat.browserInput.completed;
+  });
+  const delivered =
+    action.callbackDelivered &&
+    t(($) => {
+      return $.chat.browserInput.delivered;
+    });
+  if (variant === "inline") {
+    return (
+      <InlineBrowserInput action={action}>
+        <div className="flex min-w-0 flex-col items-end">
+          <PermissionResult allowed={!cancelled}>{outcome}</PermissionResult>
+          {delivered && (
+            <span className="text-xs leading-4 text-muted-foreground">
+              {delivered}
+            </span>
+          )}
+        </div>
+      </InlineBrowserInput>
+    );
+  }
   return (
     <ActionState
       icon={
@@ -146,13 +194,7 @@ function TerminalActionState({
           <CheckCircle2 size={20} className="text-emerald-600" />
         )
       }
-      title={t(($) => {
-        return callbackDelivered
-          ? $.chat.browserInput.delivered
-          : cancelled
-            ? $.chat.browserInput.cancelled
-            : $.chat.browserInput.completed;
-      })}
+      title={delivered || outcome}
       variant={variant}
     />
   );
@@ -169,7 +211,7 @@ function StateFromRequest({
   if (request.kind === "expired") {
     return (
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.expired;
         })}
@@ -183,7 +225,7 @@ function StateFromRequest({
   if (request.kind === "unavailable") {
     return (
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.unavailable;
         })}
@@ -199,7 +241,7 @@ function StateFromRequest({
   if (action.state === "stale") {
     return (
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.stale;
         })}
@@ -213,7 +255,7 @@ function StateFromRequest({
   if (action.state === "uncertain") {
     return (
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.uncertain;
         })}
@@ -225,13 +267,7 @@ function StateFromRequest({
     );
   }
   if (action.state === "succeeded" || action.state === "cancelled") {
-    return (
-      <TerminalActionState
-        callbackDelivered={action.callbackDelivered === true}
-        cancelled={action.state === "cancelled"}
-        variant={variant}
-      />
-    );
+    return <TerminalActionState action={action} variant={variant} />;
   }
   return null;
 }
@@ -248,53 +284,30 @@ interface PendingBrowserInputRequest {
 
 function PendingFormHeader({
   action,
-  compact = false,
 }: {
   readonly action: PendingBrowserInputAction;
-  readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const title =
-    action.title ??
-    t(($) => {
-      return $.chat.browserInput.title;
-    });
+  const title = useBrowserInputTitle(action);
   return (
-    <div
-      className={cn(
-        "flex min-w-0 max-w-full items-center",
-        compact ? "gap-2.5 @[520px]:flex-1" : "gap-3",
-      )}
-    >
+    <div className="flex min-w-0 max-w-full items-center gap-3">
       <Globe size={16} className="mt-1 shrink-0 self-start text-brand-text" />
       <div className="min-w-0 max-w-sm">
-        <h2
-          className={cn(
-            "break-words text-[0.9375rem] font-medium text-foreground",
-            compact && "line-clamp-2 @[380px]:truncate",
-          )}
-        >
+        <h2 className="break-words text-[0.9375rem] font-medium text-foreground">
           {title}
         </h2>
-        {!compact && action.reason !== undefined && (
+        {action.reason !== undefined && (
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
             {action.reason}
           </p>
         )}
-        <div
-          className={cn(
-            "flex items-start gap-1.5 text-xs text-muted-foreground",
-            compact ? "mt-1" : "mt-2",
-          )}
-        >
+        <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
           <span className="shrink-0 font-medium text-foreground">
             {t(($) => {
               return $.chat.browserInput.site;
             })}
           </span>
-          <span className={cn("min-w-0", compact ? "truncate" : "break-all")}>
-            {action.siteOrigin}
-          </span>
+          <span className="min-w-0 break-all">{action.siteOrigin}</span>
         </div>
       </div>
     </div>
@@ -1217,75 +1230,68 @@ function PendingInlineAction({
 }) {
   const refreshEntry = useSet(signals.refreshEntry$);
   const { t } = useTranslation();
-  const title =
-    request.action.title ??
-    t(($) => {
-      return $.chat.browserInput.title;
-    });
+  const title = useBrowserInputTitle(request.action);
   return (
-    <div className="flex h-full w-full flex-col justify-center gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between @[520px]:gap-3">
-      <PendingFormHeader action={request.action} compact />
-      <div className="shrink-0 self-start pl-[26px] @[520px]:ml-auto @[520px]:self-auto @[520px]:pl-0">
-        <Dialog
-          onOpenChange={(nextOpen) => {
-            // Opening the form checks the website again.
-            if (nextOpen) {
-              refreshEntry();
-            }
-          }}
+    <InlineBrowserInput action={request.action}>
+      <Dialog
+        onOpenChange={(nextOpen) => {
+          // Opening the form checks the website again.
+          if (nextOpen) {
+            refreshEntry();
+          }
+        }}
+      >
+        <DialogTrigger
+          render={
+            <Button type="button" variant="neutral" className="shrink-0 px-3">
+              {t(($) => {
+                return $.chat.browserInput.open;
+              })}
+            </Button>
+          }
+        />
+        <DialogContent
+          position="top"
+          showCloseButton={false}
+          contentClassName="flex flex-col gap-0 p-0"
         >
-          <DialogTrigger
-            render={
-              <Button type="button" variant="outline" size="sm">
-                {t(($) => {
-                  return $.chat.browserInput.open;
-                })}
-              </Button>
-            }
-          />
-          <DialogContent
-            position="top"
-            showCloseButton={false}
-            contentClassName="flex flex-col gap-0 p-0"
-          >
-            <div className="flex items-center gap-2 border-b border-border bg-gray-50 px-4 py-2.5">
-              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-medium text-foreground">
-                <Globe size={14} className="shrink-0 text-muted-foreground" />
-                <span className="min-w-0 wrap-anywhere">
-                  {request.action.siteOrigin}
-                </span>
-              </div>
-              <DialogClose
-                render={
-                  <IconButton
-                    aria-label={t(($) => {
-                      return $.workflows.common.close;
-                    })}
-                  />
-                }
-              >
-                <X size={18} className="text-muted-foreground" />
-              </DialogClose>
+          <div className="flex items-center gap-2 border-b border-border bg-gray-50 px-4 py-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-medium text-foreground">
+              <Globe size={14} className="shrink-0 text-muted-foreground" />
+              <span className="min-w-0 wrap-anywhere">
+                {request.action.siteOrigin}
+              </span>
             </div>
-            <div className="flex flex-col gap-5 p-6">
-              <DialogHeader className="text-left">
-                <DialogTitle className="break-words">{title}</DialogTitle>
-                {request.action.reason !== undefined && (
-                  <DialogDescription className="whitespace-pre-wrap break-words">
-                    {request.action.reason}
-                  </DialogDescription>
-                )}
-              </DialogHeader>
-              <PendingForm
-                signals={signals}
-                request={request}
-                showTitle={false}
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
+            <DialogClose
+              render={
+                <IconButton
+                  aria-label={t(($) => {
+                    return $.workflows.common.close;
+                  })}
+                />
+              }
+            >
+              <X size={18} className="text-muted-foreground" />
+            </DialogClose>
+          </div>
+          <div className="flex flex-col gap-5 p-6">
+            <DialogHeader className="text-left">
+              <DialogTitle className="break-words">{title}</DialogTitle>
+              {request.action.reason !== undefined && (
+                <DialogDescription className="whitespace-pre-wrap break-words">
+                  {request.action.reason}
+                </DialogDescription>
+              )}
+            </DialogHeader>
+            <PendingForm
+              signals={signals}
+              request={request}
+              showTitle={false}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </InlineBrowserInput>
   );
 }
 
@@ -1297,7 +1303,7 @@ function ApplyingState({
   const { t } = useTranslation();
   return (
     <ActionState
-      icon={<Loader2 size={20} className="animate-spin" />}
+      icon={<Loader2 size={22} className="animate-spin" aria-hidden />}
       title={t(($) => {
         return $.chat.browserInput.checkingOutcome;
       })}
@@ -1332,7 +1338,7 @@ function BrowserUserActionCardContent({
         variant={variant === "inline" ? "rows" : "fields"}
         count={variant === "inline" ? 1 : 2}
         className={
-          variant === "inline" ? "grid h-full content-center" : "w-full p-4"
+          variant === "inline" ? "grid h-full content-center p-4" : "w-full p-4"
         }
         label={t(($) => {
           return $.chat.browserAction.loading;
@@ -1342,7 +1348,7 @@ function BrowserUserActionCardContent({
   } else if (requestLoadable.state === "hasError") {
     content = (
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.loadFailed;
         })}
@@ -1403,7 +1409,7 @@ export function BrowserUserActionUnavailableCard() {
   return (
     <BrowserActionSurface variant="standalone">
       <ActionState
-        icon={<AlertCircle size={20} />}
+        icon={<AlertCircle size={22} aria-hidden />}
         title={t(($) => {
           return $.chat.browserInput.unavailable;
         })}

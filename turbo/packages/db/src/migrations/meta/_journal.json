@@ -5335,6 +5335,13 @@
       "when": 1798453292415,
       "tag": "1840_remote_approval_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 1841,
+      "version": "7",
+      "when": 1798519223992,
+      "tag": "1841_release_clerk_member_limits",
+      "breakpoints": true
     }
   ]
 }

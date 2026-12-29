@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import {
   Button,
+  DropdownChevron,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -204,17 +205,13 @@ function ToolsPopover() {
           />
         }
       >
-        <SlidersHorizontal size={16} aria-hidden />
+        <SlidersHorizontal aria-hidden />
         <span className="min-w-0 truncate @max-[7rem]/task:sr-only">
           {t(($) => {
             return $.settings.dialog.sections.tools.title;
           })}
         </span>
-        <ChevronDown
-          size={12}
-          aria-hidden
-          className="@max-[9rem]/task:hidden"
-        />
+        <DropdownChevron className="@max-[9rem]/task:hidden" />
       </PopoverTrigger>
       <ToolsContent />
     </Popover>

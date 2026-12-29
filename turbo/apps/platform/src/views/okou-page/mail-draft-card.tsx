@@ -1,6 +1,6 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
-import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
+import { MailDraftRetry } from "./mail-draft-retry.tsx";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import type {
   MailDraft,
@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 
 import { i18n } from "../../i18n/index.ts";
 import {
-  isGmailDraftTimeout,
+  canRetryMailRead,
   type MailDraftSignals,
 } from "../../signals/chat-page/mail-draft.ts";
 import {
@@ -264,9 +264,11 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   }
   if (
     draftLoadable.state === "hasError" &&
-    isGmailDraftTimeout(draftLoadable.error)
+    canRetryMailRead(draftLoadable.error)
   ) {
-    return <MailDraftTimeout signals={signals} inline />;
+    return (
+      <MailDraftRetry signals={signals} error={draftLoadable.error} inline />
+    );
   }
   if (draftLoadable.state === "hasError" || draftLoadable.data === null) {
     return (

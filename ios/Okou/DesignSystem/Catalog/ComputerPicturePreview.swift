@@ -201,9 +201,7 @@
       let body: String
       let path = url.path
       let list = ProcessInfo.processInfo.arguments.contains("--computer-list")
-      if method == "GET", path == "/api/org" {
-        body = list ? #"{"computerLimit":20}"# : #"{"computerLimit":1}"#
-      } else if method == "GET", path == "/api/remote-devices/directory" {
+      if method == "GET", path == "/api/remote-devices/directory" {
         let network = Self.stoppedNetworkHost.withLock { $0 == host ? "ask" : "allow" }
         body =
           list

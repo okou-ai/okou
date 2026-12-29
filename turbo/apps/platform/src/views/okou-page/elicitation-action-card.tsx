@@ -191,11 +191,13 @@ function useProviderCard(signals: ElicitationActionSignals) {
 type ProviderCardState = ReturnType<typeof useProviderCard>;
 
 function ProviderDecision({
+  inline,
   signals,
   card,
   form,
   choices,
 }: {
+  readonly inline: boolean;
   readonly signals: ElicitationActionSignals;
   readonly card: ProviderCardState;
   readonly form: ElicitationFormSignals;
@@ -212,6 +214,7 @@ function ProviderDecision({
         />
       ) : (
         <GrantActions
+          inline={inline}
           signals={signals}
           form={form}
           choices={choices}
@@ -252,6 +255,7 @@ function ProviderPermissionCard({
           )}
           {verify && <PermissionError save />}
           <ProviderDecision
+            inline={false}
             signals={signals}
             card={card}
             form={form}
@@ -292,16 +296,32 @@ function InlineProviderCard({
 }) {
   const { form, answered, loading, failed, provider, choices, status, verify } =
     card;
+  const { t } = useTranslation();
   const error = usePermissionError(verify);
+  const target = providerTarget(card);
+  const missingDetails =
+    answered && !form && !provider.question && !provider.name && !target;
   return (
     <PermissionCard
       testId="elicitation-action-card"
       busy={loading || !!(status?.locked && !status.decided)}
       icon={provider.icon}
       connectorName={provider.name}
-      question={provider.question}
+      question={
+        missingDetails
+          ? t(($) => {
+              return $.chat.elicitation.grantHistory;
+            })
+          : provider.question
+      }
       description={
-        <ChatActionCardFacts facts={[providerTarget(card), provider.account]} />
+        missingDetails ? (
+          t(($) => {
+            return $.chat.elicitation.grantDetailsUnavailable;
+          })
+        ) : (
+          <ChatActionCardFacts facts={[target, provider.account]} />
+        )
       }
       details={
         form &&
@@ -317,6 +337,7 @@ function InlineProviderCard({
     >
       {form && choices ? (
         <ProviderDecision
+          inline
           signals={signals}
           card={card}
           form={form}
@@ -591,7 +612,7 @@ function ToolGrantCard({
       >
         <div className="flex w-full min-w-0 items-center justify-end gap-2 text-sm">
           {form && !verify ? (
-            <GrantActions signals={signals} form={form} />
+            <GrantActions inline={!standalone} signals={signals} form={form} />
           ) : answered ? (
             <GrantReceipt signals={signals} />
           ) : (
@@ -728,11 +749,13 @@ function SavedGrantActions({
 }
 
 function GrantActions({
+  inline,
   form,
   signals,
   choices,
   forward,
 }: {
+  readonly inline: boolean;
   readonly forward?: boolean;
   readonly signals: ElicitationActionSignals;
   readonly form: ElicitationFormSignals;
@@ -794,6 +817,7 @@ function GrantActions({
   if (choices) {
     return (
       <GoogleApprovalActions
+        inline={inline}
         choices={choices}
         action={
           form.payload.source && form.toolContext
@@ -818,6 +842,7 @@ function GrantActions({
   return (
     signals.grant && (
       <ToolGrantButtons
+        inline={inline}
         form={form}
         busy={busy}
         pending={pending}
@@ -839,12 +864,14 @@ function GrantActions({
 }
 
 function ToolGrantButtons({
+  inline,
   form,
   busy,
   pending,
   deny,
   allow,
 }: {
+  readonly inline: boolean;
   readonly form: ElicitationFormSignals;
   readonly busy: boolean;
   readonly pending: ElicitationInFlightAction;
@@ -859,6 +886,7 @@ function ToolGrantButtons({
     ) ?? DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
   return (
     <PermissionDecisionButtons
+      inline={inline}
       disabled={busy}
       pending={
         pending === "decline"

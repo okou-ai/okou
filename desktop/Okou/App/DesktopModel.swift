@@ -98,6 +98,7 @@ final class DesktopModel: ObservableObject {
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
+  var availableUpdateVersion: String?
   @Published var showDiagnostics = false
   let computers = ComputersModel()
   @Published private(set) var computersAvailable = false
@@ -139,8 +140,15 @@ final class DesktopModel: ObservableObject {
       name: deviceName, version: version, connectionId: localConnectionId,
       status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
       chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
-      canCheckForUpdates: canCheckForUpdates, busy: busy,
-      access: accessState?.accessLabel(at: accessNow))
+      canCheckForUpdates: canCheckForUpdates, availableUpdateVersion: availableUpdateVersion,
+      busy: busy,
+      access: accessState.flatMap { $0.services.isEmpty ? nil : $0.accessLabel(at: accessNow) },
+      settings: .init(
+        keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,
+        screenRecording: permissions["screenRecording"].bool == true, accessUpdating: accessUpdating,
+        accessError: accessError, profiles: chromeProfiles, chromeNotice: chromeNotice,
+        email: email, workspace: organization ?? "", antigravity: antigravityAvailable,
+        syncing: subscriptionSyncing, syncMessage: subscriptionSyncMessage, syncError: subscriptionSyncError))
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
@@ -533,7 +541,7 @@ final class DesktopModel: ObservableObject {
       defer { self.signingIn = false }
       self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth()
+        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
       }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()
@@ -553,13 +561,13 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, source: clerkSession,
-      onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
@@ -693,7 +701,10 @@ final class DesktopModel: ObservableObject {
           self.chromeProfiles = status.profiles
           self.didChange?()
         }
-        if self.chromeNotice != status.notice { self.chromeNotice = status.notice }
+        if self.chromeNotice != status.notice {
+          self.chromeNotice = status.notice
+          self.didChange?()
+        }
       }
     }
   }

@@ -12,6 +12,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  settingsMenuItem,
   configureNavigation,
   secure,
   internal,
@@ -186,11 +187,32 @@ async function openChat(config, lines) {
     });
   }
   const refresh = installRefresh(win, trusted, origin);
+  let ready = false;
+  let wantsWindow = false;
+  let wantsSettings = false;
+  const show = () => {
+    if (!ready || !wantsWindow || exiting) return;
+    wantsWindow = false;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (wantsSettings && internal(contents.getURL(), origin)) {
+      wantsSettings = false;
+      contents.send("chat:settings");
+    }
+  };
+  const openSettings = () => {
+    wantsWindow = true;
+    wantsSettings = true;
+    show();
+  };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: "Okou",
         submenu: [
+          settingsMenuItem(openSettings),
+          { type: "separator" },
           {
             label: "Quit Chat",
             accelerator: "Command+Q",
@@ -220,9 +242,7 @@ async function openChat(config, lines) {
     ]),
   );
 
-  let ready = false;
   installContextMenu(win, origin, () => ready && !exiting, require("electron"));
-  let wantsWindow = false;
   contents.on("before-input-event", (event, input) => {
     if (!ready || exiting) return;
     const action = commandWAction(input, contents, origin);
@@ -231,17 +251,11 @@ async function openChat(config, lines) {
     if (action === "home") contents.send("chat:home");
     if (action === "close") win.close();
   });
-  const show = () => {
-    if (!ready || !wantsWindow || exiting) return;
-    wantsWindow = false;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  };
   win.on("close", (event) => {
     if (exiting) return;
     event.preventDefault();
     wantsWindow = false;
+    wantsSettings = false;
     win.hide();
   });
   let computer;
@@ -251,6 +265,10 @@ async function openChat(config, lines) {
     }
   };
   lines.on("line", (line) => {
+    if (line === "settings") {
+      openSettings();
+      return;
+    }
     if (line === "show") {
       wantsWindow = true;
       show();

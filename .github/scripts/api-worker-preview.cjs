@@ -775,7 +775,8 @@ async function main(mode) {
   }
 
   // Both deployments use the same immutable bundle and secret inventory. The
-  // private consumer has no public URL, schedules, APNs, mTLS or tail of its own.
+  // private consumer needs the same push transports, but no public URL,
+  // schedules or tail of its own.
   const consumer = {
     ...base,
     name: tailName,
@@ -788,6 +789,8 @@ async function main(mode) {
     placement: target.placement,
     r2_buckets: generated.r2_buckets,
     media: { binding: "MEDIA" },
+    services: generated.services,
+    mtls_certificates: googleCertificates,
     vars: { CHAT_LAUNCH_PRODUCER: names.worker },
     observability: {
       ...base.observability,

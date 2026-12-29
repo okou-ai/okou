@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automazione in pausa</string>
     <string name="for_you_automation_recovery">È stato programmato un tentativo di ripristino automatico.</string>
     <string name="for_you_enable">Attiva</string>
+    <string name="for_you_reflection">Come ti vede Okou</string>
     <string name="for_you_empty">Tutto fatto</string>
     <string name="for_you_read_failed">Impossibile caricare Per te</string>
     <string name="for_you_refresh_failed">Impossibile aggiornare Per te. Sono mostrate le ultime schede caricate.</string>

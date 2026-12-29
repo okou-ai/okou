@@ -1321,7 +1321,7 @@ function RowConfirmActionMenu({
             />
           }
         >
-          <Ellipsis size={15} />
+          <Ellipsis />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={menuClassName}>
           {menuItems}

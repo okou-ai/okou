@@ -921,7 +921,9 @@ ownership.
   without `Accept-Ranges` and a range request returns `416` without
   `Content-Range`. Full and partial reads of a local regular file return
   the same opaque `X-Okou-File-Version` for that revision. A stream without
-  a local version omits the header.
+  a local version omits the header. Native hosts return `501 unsupported`
+  when a file reports zero length but yields data, as some Linux procfs
+  files do.
 - With `fileVersion`, pass one nonempty `expectedVersion` query parameter to
   GET read or PUT write. Use the exact unquoted response token. Check the
   feature before opening a stream, even if the peer supports `writeConditional`.
@@ -1368,6 +1370,13 @@ with a changed endpoint or epoch. On `publication_unavailable` or a second
 rejection, Web waits for the next demand event. It skips the last rejected
 publication while the view stays open. Web never retries a generic
 `policy_denied` based on its message.
+
+A Node can close QUIC with application code 403 while a client awaits
+`welcome` or `reauthOk`. The reason `shutdown` ends the session and its
+pending control read. The same code with `access_revoked` indicates
+revocation. When the Node shuts down during hello, Web treats the diagnostics
+publication as withdrawn. A later demand requires a fresh grant for the same
+Thread and Run with a changed endpoint or epoch.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

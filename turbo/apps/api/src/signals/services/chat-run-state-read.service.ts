@@ -133,7 +133,9 @@ const joinedThreadCallbackColumns = Object.freeze({
 });
 
 /** The user's own request from the Run's `input.prompt` event (`id = run_id`). */
-function runInputPrompt(userMessage: UserMessageDocument | null): string {
+export function runInputPrompt(
+  userMessage: UserMessageDocument | null,
+): string {
   return userMessage ? projectUserMessage(userMessage).agentPrompt : "";
 }
 

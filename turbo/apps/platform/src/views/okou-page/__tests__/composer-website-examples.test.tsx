@@ -75,8 +75,8 @@ test("the purpose filters use the catalog's covers, full previews and template I
   expect(images.slice(0, websites.length)).toStrictEqual(
     websites.map((item) => {
       return r2ImageTransformUrl(item.previewImageUrl, {
-        width: 416,
-        height: 234,
+        width: 832,
+        height: 468,
       });
     }),
   );

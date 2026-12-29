@@ -5,6 +5,7 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import { folderBasename, projectDevice } from "./composer-project.tsx";
 import {
   Button,
+  DropdownChevron,
   Input,
   Popover,
   PopoverClose,
@@ -16,7 +17,6 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   Check,
-  ChevronDown,
   CircleDashed,
   Folder,
   FolderPlus,
@@ -305,12 +305,10 @@ function ProjectPicker({
             })}
           </span>
         )}
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            "!size-3 shrink-0 opacity-70",
-            (project || compact) && "hidden composer-wide:block",
-          )}
+        <DropdownChevron
+          className={
+            project || compact ? "hidden composer-wide:block" : undefined
+          }
         />
       </PopoverTrigger>
       <PopoverContent

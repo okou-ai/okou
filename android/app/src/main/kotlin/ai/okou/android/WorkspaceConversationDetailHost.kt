@@ -152,11 +152,12 @@ internal fun rememberWorkspaceDetailBarMetrics(
     state: WorkspaceState,
     session: WorkspaceConversationSession,
 ): WorkspaceDetailBarMetrics {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val target = state.target
     val thread = state.thread
     val listWidth = state.listWidth
-    val projectsState = models.projectsState
+    val projectsState = inputs.projectsState
     val awaitingProjectChildrenState = session.awaitingProjectChildrenState
     val projectId =
         when {
@@ -179,9 +180,9 @@ internal fun rememberWorkspaceDetailBarMetrics(
     val conversationModel =
         if (models.chats != null && actionableThread != null) {
             val edits by
-                remember(models.listState, actionableThread.id) {
+                remember(inputs.listState, actionableThread.id) {
                     derivedStateOf(structuralEqualityPolicy()) {
-                        models.listState.value.conversationModelEdits(actionableThread.id)
+                        inputs.listState.value.conversationModelEdits(actionableThread.id)
                     }
                 }
             ConversationModelControls(models.chats, actionableThread, edits)
@@ -191,7 +192,7 @@ internal fun rememberWorkspaceDetailBarMetrics(
             models.defaultModel,
             conversationModel,
             session.newTarget,
-            models.composerInput,
+            inputs.composerInput,
         )
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
     // iOS Headline (17 semibold), the role of a bar's inline title.
@@ -227,7 +228,7 @@ internal fun rememberWorkspaceDetailBarMetrics(
         if (state.forYouVisible && WindowInsets.isImeVisible) {
             val density = LocalDensity.current
             val safeInsets = WindowInsets.safeDrawing
-            val forYouState = models.forYouState
+            val forYouState = inputs.forYouState
             val windowHeightDp = state.windowHeightDp
             remember(forYouState, windowHeightDp, appBarHeight, density, safeInsets) {
                     derivedStateOf(structuralEqualityPolicy()) {
@@ -424,7 +425,8 @@ internal fun WorkspaceDraftPreviewPage(
 
 @Composable
 internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val queue = frame.queue
     val chrome = state.chrome
@@ -455,7 +457,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         )
     }
     val manageThread = actionableThread.takeIf { models.chats != null }
-    val toolbarActions = rememberWorkspaceConversationToolbarActions(models.listState, manageThread)
+    val toolbarActions = rememberWorkspaceConversationToolbarActions(inputs.listState, manageThread)
     val renameFocus =
         (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
             it.fromConversation && it.id == session.visibleConversationId
@@ -638,7 +640,8 @@ internal fun WorkspaceConversationSubpageHost(
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val chrome = state.chrome
     val actions = state.conversationActions
@@ -651,7 +654,7 @@ internal fun WorkspaceConversationSubpageHost(
             if (!state.expandedCode) {
                 fullCodeReader(
                     checkNotNull(models.history),
-                    session.runPresentation(models.composerInput)?.presentation,
+                    session.runPresentation(inputs.composerInput)?.presentation,
                     page.visit,
                     listWidth != null,
                 )
@@ -686,7 +689,7 @@ internal fun WorkspaceConversationSubpageHost(
                         enabled = canQuoteInline,
                         chatId = inlineChatId,
                         composer = models.composer,
-                        composerInput = models.composerInput,
+                        composerInput = inputs.composerInput,
                         parseArtifact = chatArtifacts::parseArtifact,
                         onQuoteAccepted = {
                             state.platform.cancelNotificationRouting()
@@ -695,7 +698,7 @@ internal fun WorkspaceConversationSubpageHost(
                     )
                 val previewActions =
                     rememberArtifactPreviewActions(
-                        threads = models.threadsState.value,
+                        threads = inputs.threadsState.value,
                         onSource = inlineSource,
                         chatReturn = chrome.chatDocumentReturn,
                         quoteHandler = quoteHandler,
@@ -743,7 +746,7 @@ internal fun WorkspaceConversationSubpageHost(
                     ChatAutomationsPage(
                         model = workflows,
                         threadId = id,
-                        timezone = models.workflowTimezone,
+                        timezone = inputs.workflowTimezone,
                         wide = listWidth != null,
                         enabled = frame.workspaceReady,
                         onClose = { actions.closeResources(returnToActions = true) },
@@ -774,7 +777,7 @@ internal fun WorkspaceConversationSubpageHost(
                     onPauseOrDispose { history.setResourcesVisible(resourcesId, false) }
                 }
             }
-            val threads = models.threadsState.value
+            val threads = inputs.threadsState.value
             val availableChats =
                 remember(threads) {
                     threads.filter { it.hidden != true }.associate { it.id to it.title }
@@ -789,7 +792,7 @@ internal fun WorkspaceConversationSubpageHost(
                             session.replyShare == null,
                     chatId = resourcesChatId,
                     composer = models.composer,
-                    composerInput = models.composerInput,
+                    composerInput = inputs.composerInput,
                     parseArtifact = chatArtifacts::parseArtifact,
                     onQuoteAccepted = {
                         state.platform.cancelNotificationRouting()
@@ -846,7 +849,7 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
-                    chatFormsEnabled = models.chatFormsEnabled,
+                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     externalActions = WorkspaceExternalActions(),
                     history =
@@ -870,7 +873,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
     val queue = frame.queue
@@ -881,7 +885,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val chatTarget = page.target as? WorkspaceTarget.Chat
     val pageThread =
         if (currentMain) session.actionableThread
-        else chatTarget?.let { models.threadsState.value.visibleChat(it.id) }
+        else chatTarget?.let { inputs.threadsState.value.visibleChat(it.id) }
     val pageDraft = resolveDraftTarget(page.target, listWidth != null, models.composer != null)
     val pageShareVisit = session.shareVisit.takeIf { currentMain }
     val pageReplyShare = session.replyShare.takeIf { currentMain }
@@ -939,7 +943,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
     // For You's page and its bar are drawn on one ground and move on one progress.
     val forYouScene =
-        if (page.target == WorkspaceTarget.ForYou) rememberForYouScene(models.forYouState) else null
+        if (page.target == WorkspaceTarget.ForYou) rememberForYouScene(inputs.forYouState) else null
     val showsBar =
         (page.target != WorkspaceTarget.List || session.wideWelcome) &&
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
@@ -1008,7 +1012,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     resumed && currentMain && !queue.open && state.isInputVisible(page.target)
                 }
                 val forYou = models.forYou
-                val forYouState = models.forYouState
+                val forYouState = inputs.forYouState
                 val composer = models.composer
                 if (forYou != null && forYouState != null) {
                     ForYouScreen(
@@ -1023,7 +1027,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                         },
                         isCurrentDestination = isCurrentDestination,
                         attemptedOption = { cardId ->
-                            models.composerInput
+                            inputs.composerInput
                                 ?.value
                                 ?.entry(ComposerTarget(suggestionId = cardId))
                                 ?.suggestionOption
@@ -1142,8 +1146,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             if (pageReplyShare != null) {
                 ConversationShareSheet(
                     pageReplyShare,
-                    models.workspaceName,
-                    chatFormsEnabled = models.chatFormsEnabled,
+                    inputs.workspaceName,
+                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     onDone = { state.actions.finishShare(pageReplyShare) },
                 )
@@ -1177,12 +1181,12 @@ private fun rememberUnderlayChromeSnapshot(
     pageThread: ConfirmedChat?,
     frame: WorkspaceFrameSnapshot,
 ): WorkspaceDetailChromeSnapshot {
-    val models = frame.models
+    val inputs = frame.inputs
     val session = frame.session
     val underlayProjectId =
         (pageTarget as? WorkspaceTarget.NewChat)?.projectId ?: pageThread?.projectId
     val underlayProjectSubtitle = underlayProjectId?.let { id ->
-        models.projectsState.value.firstOrNull { it.id == id }?.name
+        inputs.projectsState.value.firstOrNull { it.id == id }?.name
             ?: session.awaitingProjectChildrenState.value[id]?.name
     }
     val underlayQueueCount =
@@ -1212,7 +1216,8 @@ private fun WorkspaceConversationTranscriptHost(
     titleHeight: Dp?,
     modifier: Modifier = Modifier,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val queue = frame.queue
     val chrome = state.chrome
@@ -1264,7 +1269,7 @@ private fun WorkspaceConversationTranscriptHost(
                 val artifactActions =
                     remember(
                         hasArtifactActions,
-                        models.mediaGalleryEnabled,
+                        inputs.mediaGalleryEnabled,
                         chatArtifacts,
                         threadId,
                         chatArtifactFocusKey,
@@ -1277,7 +1282,7 @@ private fun WorkspaceConversationTranscriptHost(
                                     restoreKey = chatArtifactFocusKey,
                                     restored = actions::clearChatArtifactFocus,
                                     images = model.inlineImages,
-                                    mediaGalleryEnabled = models.mediaGalleryEnabled,
+                                    mediaGalleryEnabled = inputs.mediaGalleryEnabled,
                                     threadId = threadId,
                                     openPreview = { visit, key ->
                                         actions.openChatArtifact(visit.initialLink, key, visit)
@@ -1296,16 +1301,16 @@ private fun WorkspaceConversationTranscriptHost(
                             pageThread?.id == threadId,
                     )
                 val canQuoteDraft by
-                    remember(models.composerInput, confirmedTarget) {
+                    remember(inputs.composerInput, confirmedTarget) {
                         derivedStateOf(structuralEqualityPolicy()) {
                             confirmedTarget != null &&
-                                models.composerInput?.value?.canAddFeedback(confirmedTarget) == true
+                                inputs.composerInput?.value?.canAddFeedback(confirmedTarget) == true
                         }
                     }
                 val composerDraftKey by
-                    remember(models.composerInput, confirmedTarget) {
+                    remember(inputs.composerInput, confirmedTarget) {
                         derivedStateOf(structuralEqualityPolicy()) {
-                            val input = models.composerInput?.value
+                            val input = inputs.composerInput?.value
                             if (confirmedTarget != null && input?.journal != null) {
                                 input.draftKey(confirmedTarget)
                             } else {
@@ -1342,7 +1347,7 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                     }
                 val controls =
-                    if (currentMain) session.runPresentation(models.composerInput) else null
+                    if (currentMain) session.runPresentation(inputs.composerInput) else null
                 val historyAvailable =
                     if (chatTarget == null) session.provisionalChat != null
                     else if (currentMain) !session.awaitingCreatedChat else pageThread != null
@@ -1378,7 +1383,7 @@ private fun WorkspaceConversationTranscriptHost(
                             } else null,
                     )
                 val threadState =
-                    rememberWorkspaceConversationThreadState(models.listState, threadId)
+                    rememberWorkspaceConversationThreadState(inputs.listState, threadId)
                 ConversationRoute(
                     history,
                     threadId,
@@ -1387,7 +1392,7 @@ private fun WorkspaceConversationTranscriptHost(
                     visible = LocalDestinationInteractive.current,
                     localMessages =
                         if (controls == null)
-                            rememberConversationPreviews(models.composerInput, threadId)
+                            rememberConversationPreviews(inputs.composerInput, threadId)
                         else emptyList(),
                     interaction = pageContext.interaction,
                     onRetryRejectedSend =
@@ -1420,8 +1425,8 @@ private fun WorkspaceConversationTranscriptHost(
                     codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
                     modelLabels = modelLabels,
-                    actionOrgId = models.actionOrgId,
-                    actionUserId = models.actionUserId,
+                    actionOrgId = inputs.actionOrgId,
+                    actionUserId = inputs.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
                     onShareReply =
                         if (
@@ -1465,9 +1470,9 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         } else null,
                     remoteAccessVerified = frame.workspaceReady,
-                    debugRunLinksEnabled = models.debugRunLinksEnabled,
-                    chatFormsEnabled = models.chatFormsEnabled,
-                    showReplyAvatars = models.showReplyAvatars,
+                    debugRunLinksEnabled = inputs.debugRunLinksEnabled,
+                    chatFormsEnabled = inputs.chatFormsEnabled,
+                    showReplyAvatars = inputs.showReplyAvatars,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
                     artifacts = artifacts,
@@ -1494,7 +1499,7 @@ private fun WorkspaceConversationTranscriptHost(
                             state.models.authorizedHistory === history &&
                             when (item) {
                                 is HistoryInlineReference.Project ->
-                                    models.projectsState.value.any {
+                                    inputs.projectsState.value.any {
                                         it.id.equals(item.projectId, ignoreCase = true)
                                     }
                                 is HistoryInlineReference.Computer ->
@@ -1507,7 +1512,7 @@ private fun WorkspaceConversationTranscriptHost(
                         link !in chrome.unavailableTriggerLinks &&
                             when (link) {
                                 is ConversationLink.Chat ->
-                                    models.threadsState.value.visibleChat(link.threadId) != null
+                                    inputs.threadsState.value.visibleChat(link.threadId) != null
                                 is ConversationLink.Workflow -> canOpenWorkflow
                                 is ConversationLink.Mail,
                                 is ConversationLink.Web -> true
@@ -1552,13 +1557,13 @@ private fun WorkspaceConversationTranscriptHost(
                     },
                 ) { failure ->
                     val recovery = models.recovery
-                    val input = models.composerInput
+                    val input = inputs.composerInput
                     if (recovery != null && input != null && confirmedTarget != null) {
                         val savingModelState =
-                            remember(models.listState, confirmedTarget.threadId) {
+                            remember(inputs.listState, confirmedTarget.threadId) {
                                 derivedStateOf(structuralEqualityPolicy()) {
                                     confirmedTarget.threadId?.let { id ->
-                                        models.listState.value.hasPendingModelSwitch(id)
+                                        inputs.listState.value.hasPendingModelSwitch(id)
                                     } == true
                                 }
                             }
@@ -1625,7 +1630,8 @@ private fun WorkspaceConversationBottomBar(
     followup: String?,
     onFollowupInserted: () -> Unit,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
     val chrome = state.chrome
@@ -1648,8 +1654,8 @@ private fun WorkspaceConversationBottomBar(
             if (visit != null) {
                 ConversationShareActions(
                     visit,
-                    models.workspaceName,
-                    chatFormsEnabled = models.chatFormsEnabled,
+                    inputs.workspaceName,
+                    chatFormsEnabled = inputs.chatFormsEnabled,
                     artifactParser = WorkspaceArtifactParser,
                     onDone = { actions.finishShare(visit) },
                 )
@@ -1680,7 +1686,7 @@ private fun WorkspaceConversationBottomBar(
                     if (pageDraft != null) {
                         rememberWorkspaceComposerDestination(
                             targetKey = composerTarget.key,
-                            projects = models.projectsState,
+                            projects = inputs.projectsState,
                             computers = { state.projectComputers(models.computers) },
                         )
                     } else null

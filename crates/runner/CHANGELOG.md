@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.288.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.9...runner-rs-v0.288.10) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.8...runner-rs-v0.288.9) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.7...runner-rs-v0.288.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** skip repeated staging of unchanged invalid session files ([#60879](https://github.com/okou-ai/okou/issues/60879)) ([1f1b229](https://github.com/okou-ai/okou/commit/1f1b22997ee630d124970bc43e62d93592fb2880))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.6...runner-rs-v0.288.7) (2026-12-29)
 
 ### Release Dependencies

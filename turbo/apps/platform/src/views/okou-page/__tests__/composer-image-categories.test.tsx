@@ -1,3 +1,8 @@
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+} from "@okouai/core/illustration-template-items";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import userEvent from "@testing-library/user-event";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -222,8 +227,15 @@ test("Image filters the posters and sends the selected style with the original b
     "Screen Print",
   ]);
   const bauhaus = posters.getByLabelText("Bauhaus");
-  expect(bauhaus.querySelector("img")?.src).toContain(
-    "template-card-illustration-bauhaus-poster-512.jpg",
+  const bauhausItem = POSTER_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "bauhaus-poster";
+  })!;
+  expect(bauhaus.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(bauhausItem.previewImage, {
+      width: 600,
+      height: 800,
+      fit: "cover",
+    }),
   );
   await useImage(bauhaus);
   await expectInlineTemplate("Bauhaus");
@@ -527,4 +539,42 @@ test("switching Image categories resets scroll position and returning to Image s
     "true",
   );
   await within(reopened).findByRole("tabpanel", { name: "All" });
+});
+
+test("Illustration cards and preview dialogs use full-resolution primary reference transforms", async () => {
+  const crowdInk = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "crowd-ink";
+  })!;
+  const looseContour = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "loose-contour";
+  })!;
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  click(await findAction("tab", "Illustration", panel));
+  const illustrations = within(
+    await picker.findByRole("tabpanel", { name: "Illustration" }),
+  );
+  const card = await illustrations.findByLabelText("Crowd Ink");
+  expect(card.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(crowdInk.previewImages[0], {
+      width: 600,
+      height: 750,
+      fit: "cover",
+    }),
+  );
+  const looseContourCard = await illustrations.findByLabelText("Loose Contour");
+  expect(looseContourCard.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(looseContour.previewImages[0], {
+      width: 600,
+      height: 750,
+      fit: "cover",
+    }),
+  );
+  await userEvent.click(card);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByAltText("Crowd Ink")).toHaveAttribute(
+    "src",
+    r2ImageTransformUrl(crowdInk.previewImages[0], { width: 1600 }),
+  );
 });

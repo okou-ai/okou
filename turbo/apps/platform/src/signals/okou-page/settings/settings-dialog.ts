@@ -20,6 +20,7 @@ import {
   refreshWalletConnection$,
 } from "./wallet.ts";
 import { command, computed, state } from "ccstate";
+import { thisMac$ } from "../../desktop-computer.ts";
 import { isOrgAdmin$ } from "../../org.ts";
 import { MORNING_BRIEF_PREFERENCES_FOCUS } from "@okouai/api-contracts/validators/morning-brief-preference";
 import {
@@ -65,6 +66,9 @@ export const SETTINGS_SECTIONS = [
   "my-okou",
   "chat",
   "this-mac",
+  "app-general",
+  "computer-use",
+  "chrome-extension",
   "tools",
   "model",
   "debug",
@@ -419,6 +423,26 @@ export const openSettingsDialogAt$ = command(
     set(internalActiveSection$, section);
     set(clearBillingScrollTarget$);
     await set(setSettingsDialogOpen$, true, signal);
+  },
+);
+
+// In the Mac window, the app menu and the account menu resume the same
+// settings session. Explicit section links still pick their own destination.
+export const openDefaultSettings$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    if (get(settingsDialogOpen$)) {
+      return;
+    }
+    const mac = get(thisMac$);
+    const previous = get(internalActiveSection$);
+    const section = mac?.settings
+      ? get(settingsVisit$) === 0 ||
+        previous === "this-mac" ||
+        (previous === "chrome-extension" && !mac.chromeAvailable)
+        ? "app-general"
+        : previous
+      : "preference";
+    await set(openSettingsDialogAt$, section, signal);
   },
 );
 

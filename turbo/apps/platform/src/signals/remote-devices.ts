@@ -1,4 +1,4 @@
-import { org$, refreshOrg$ } from "./org.ts";
+import { refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   computerServicePolicy,
@@ -209,27 +209,6 @@ export const subscribeRemoteDeviceStatus$ = command(
     );
   },
 );
-
-// Use the unfiltered directory. Search results and computers shared with
-// this member do not determine their allowance.
-export const computerAllowance$ = computed(async (get) => {
-  const [org, devices] = await Promise.all([
-    get(org$),
-    get(remoteDeviceDirectory$),
-  ]);
-  if (org === undefined) {
-    return null;
-  }
-  const used = devices.filter((device) => {
-    return !device.sharedWithMe && device.connections.length > 0;
-  }).length;
-  return {
-    used,
-    limit: org.computerLimit,
-    upgrade: org.computerUpgrade,
-    admin: org.role === "admin",
-  };
-});
 
 /** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(

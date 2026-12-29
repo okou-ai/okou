@@ -1,7 +1,8 @@
+import { DropdownChevron } from "@okouai/ui/components/ui/select";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Scaling } from "lucide-react";
+import { Check, Scaling } from "lucide-react";
 import {
   cn,
   Popover,
@@ -182,7 +183,7 @@ export function ComposerImageSize({
       className={cn(
         "flex min-w-0 items-center rounded-lg px-2 text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover",
         layout === "inline"
-          ? "h-8 shrink-0 gap-1 text-xs"
+          ? "h-8 shrink-0 gap-1.5 text-xs"
           : "min-h-11 w-full gap-3 text-sm",
       )}
     >
@@ -195,7 +196,7 @@ export function ComposerImageSize({
         <span className="mr-auto shrink-0 text-foreground">{label}</span>
       )}
       <span className="truncate">{selected ? dimensions(selected) : auto}</span>
-      <ChevronDown aria-hidden className="size-3.5 shrink-0 opacity-70" />
+      <DropdownChevron />
     </button>
   );
   const options = <FormatOptions create={create} mobile={mobile} auto={auto} />;

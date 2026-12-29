@@ -1,5 +1,5 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
-import { Check, ChevronDown, Image, PowerOff, Sparkles } from "lucide-react";
+import { Check, Image, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, PopoverItem } from "@okouai/ui";
 import {
@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import {
+  DropdownChevron,
   Select,
   SelectContent,
   SelectItem,
@@ -284,7 +285,7 @@ function ImageModelDrawer({
           />
           <span className="mr-auto shrink-0">{label}</span>
           <span className="truncate text-muted-foreground">{valueLabel}</span>
-          <ChevronDown aria-hidden className="size-3.5 shrink-0 opacity-70" />
+          <DropdownChevron />
         </button>
       }
     >
@@ -487,7 +488,8 @@ function ImageModelSelect({
     details?: SelectPrimitive.Root.ChangeEventDetails,
   ) => void;
 }) {
-  const inPopover = composer?.layout === "popover";
+  const layout = composer?.layout;
+  const inPopover = layout === "popover";
   const valueLabel = composer?.off
     ? offCopy.label
     : current && imageModelLabel(current);
@@ -504,14 +506,15 @@ function ImageModelSelect({
     >
       <SelectTrigger
         aria-label={label}
+        compactIcon={layout === "inline"}
         variant={composer ? "default" : "neutral"}
         aria-description={composer ? (valueLabel ?? undefined) : undefined}
         className={
           composer
             ? cn(
                 "min-w-0 border-transparent bg-transparent text-muted-foreground hover:bg-state-hover",
-                composer.layout === "inline"
-                  ? "h-8 w-auto max-w-40 gap-1 px-2 text-xs [&>[data-slot=select-icon]>svg]:size-3"
+                layout === "inline"
+                  ? "h-8 w-auto max-w-40 gap-1.5 px-2 text-xs"
                   : "h-auto min-h-11 gap-3 px-2",
               )
             : undefined
@@ -568,10 +571,8 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
   const upgrading = useGet(upgrade.open$);
   const features = useLastResolved(featureSwitches$);
   const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
-  const showNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
   const nativeFallback = composer?.nativeFallback === true;
-  const offCopy = useImageModelOffCopy(showNativeCopy, nativeFallback);
+  const offCopy = useImageModelOffCopy(showGuidance, nativeFallback);
   const options = useImageModelOptions(current, showGuidance);
   return (
     <>
@@ -598,7 +599,7 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           current={current}
           unavailable={unavailable}
           upgrading={upgrading}
-          wideMenu={showGuidance || (Boolean(composer) && showNativeCopy)}
+          wideMenu={showGuidance}
           isRestricted={isRestricted}
           onSelect={handleChange}
         />

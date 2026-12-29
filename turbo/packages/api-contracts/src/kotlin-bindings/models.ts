@@ -1149,6 +1149,20 @@ ${types
     if (Array.isArray(union)) return renderUnion(union, name);
     return renderValue(value, name, parent);
   };
+  // A successful JSON null is distinct from a missing Retrofit response body.
+  // An inline class keeps that distinction without changing the wire shape.
+  function renderRoot(root: JsonObject, name: string): string {
+    const payload = nullableSchema(root, name);
+    if (currentBinding?.direction !== "output" || payload?.type !== "object")
+      return render(root, name);
+    const value = render(payload, name + "Value");
+    reserve(name);
+    declarations.push(`@Serializable
+@JvmInline
+value class ${name}(val value: ${value}?)`);
+    return name;
+  }
+
   for (const binding of bindings) {
     currentBinding = binding;
     requestBinding =
@@ -1157,7 +1171,7 @@ ${types
     const name = kotlinTypeName(binding.name);
     const reusable = reusableModels[binding.direction];
     const schemaToRender = binding.readSchema ?? binding.schema;
-    const result = render(
+    const result = renderRoot(
       toJSONSchema(schemaToRender, {
         io: binding.direction,
         override: ({ zodSchema, jsonSchema }) => {
