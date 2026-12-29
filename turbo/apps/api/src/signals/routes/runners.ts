@@ -1,5 +1,4 @@
 import { publishCommittedChatThreadEvents$ } from "../services/chat-event-publication.service";
-import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
   CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
   runnersBuiltinFirewallCatalogContract,
@@ -31,7 +30,6 @@ import { isOfficialRunnerAuthorization } from "../auth/runner-auth";
 import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { createRunnerGroupRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   declareSteeredInput$,
@@ -257,10 +255,6 @@ function isTerminalRunStatus(status: RunStatus): boolean {
   );
 }
 
-const runnerRealtimeTokenBody$ = bodyResultOf(
-  runnerRealtimeTokenContract.create,
-);
-
 const connectorRuntimeSyncInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     if (!isOfficialRunnerAuthorization(get(authorization$))) {
@@ -318,30 +312,6 @@ const connectorRuntimeSyncInner$ = command(
       status: 200 as const,
       body: { results },
     };
-  },
-);
-
-const runnerRealtimeTokenInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!isOfficialRunnerAuthorization(get(authorization$))) {
-      return unauthorizedAuthenticationRequired;
-    }
-
-    const body = await get(runnerRealtimeTokenBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-
-    const { group } = body.data;
-    if (!isOfficialRunnerGroup(group)) {
-      return forbidden("Official runners can only subscribe to vm0/* groups");
-    }
-
-    const tokenRequest = await set(createRunnerGroupRealtimeToken$, group);
-    signal.throwIfAborted();
-
-    return { status: 200 as const, body: tokenRequest };
   },
 );
 
@@ -517,9 +487,5 @@ export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersBuiltinFirewallCatalogContract.get,
     handler: builtinFirewallsGet$,
-  },
-  {
-    route: runnerRealtimeTokenContract.create,
-    handler: runnerRealtimeTokenInner$,
   },
 ];

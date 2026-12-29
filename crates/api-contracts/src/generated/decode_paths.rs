@@ -396,37 +396,6 @@ pub mod runners {
         pub static CONTEXT: crate::DecodePathSchema = crate::DecodePathSchema::new(NODES, FIELDS);
     }
 
-    /// Generated decode-path schemas under `runners::realtime`.
-    pub mod realtime {
-        /// Generated decode-path schemas under `runners::realtime::token`.
-        pub mod token {
-            const NODES: &[crate::decode_path::DecodePathNode] = &[
-                crate::decode_path::DecodePathNode::Object(0, 7),
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-                crate::decode_path::DecodePathNode::Leaf,
-            ];
-
-            const FIELDS: &[crate::decode_path::DecodePathField] = &[
-                crate::decode_path::DecodePathField::new("capability", 1),
-                crate::decode_path::DecodePathField::new("clientId", 2),
-                crate::decode_path::DecodePathField::new("keyName", 3),
-                crate::decode_path::DecodePathField::new("mac", 4),
-                crate::decode_path::DecodePathField::new("nonce", 5),
-                crate::decode_path::DecodePathField::new("timestamp", 6),
-                crate::decode_path::DecodePathField::new("ttl", 7),
-            ];
-
-            /// Decode-path schema for the runner realtime token response.
-            pub static RESPONSE: crate::DecodePathSchema =
-                crate::DecodePathSchema::new(NODES, FIELDS);
-        }
-    }
-
     /// Generated decode-path schemas under `runners::runs`.
     pub mod runs {
         /// Generated decode-path schemas under `runners::runs::by_run_id`.

@@ -504,7 +504,6 @@ export function createRunCompletionFixture(context: TestContext) {
     userPreferencesApi,
     setDebugSwitch,
     enableDebugRun,
-    officialRunnerHeaders,
     sandboxHeaders,
     signIn,
     initRuntimeMocks,

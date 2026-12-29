@@ -7,7 +7,6 @@ import {
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
-import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
 import type { runStorageOutputSchema } from "@okouai/api-contracts/contracts/runs";
 import {
@@ -29,7 +28,6 @@ import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
-import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
@@ -50,7 +48,6 @@ const {
   userPreferencesApi,
   setDebugSwitch,
   enableDebugRun,
-  officialRunnerHeaders,
   sandboxHeaders,
   signIn,
   initRuntimeMocks,
@@ -74,10 +71,6 @@ const cliAuthTokenApi = setupApp({
   context,
   routes: cliAuthRoutes,
 })(cliAuthTokenContract);
-const runnerRealtimeTokenApi = setupApp({
-  context,
-  routes: runnersRoutes,
-})(runnerRealtimeTokenContract);
 const runnersStartupApi = setupApp({
   context,
   routes: runnersStartupRoutes,
@@ -1115,7 +1108,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it("run-lifecycle-completion.bdd-004 rejects CLI PATs on runner heartbeat and realtime token while scoping official runner groups", async () => {
+  it("run-lifecycle-completion.bdd-004 rejects CLI PATs on runner heartbeat", async () => {
     const actor = bdd.user();
     const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
 
@@ -1145,62 +1138,18 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     };
 
     const runnerId = randomUUID();
-    const [patHeartbeat, patRealtime] = await Promise.all([
-      accept(
-        runnersHeartbeatApi.heartbeat({
-          headers: patHeaders,
-          body: heartbeatPayload({
-            runnerId,
-            runnerHostname: `runner-${runnerId}.okou.app`,
-            group,
-          }),
+    const patHeartbeat = await accept(
+      runnersHeartbeatApi.heartbeat({
+        headers: patHeaders,
+        body: heartbeatPayload({
+          runnerId,
+          runnerHostname: `runner-${runnerId}.okou.app`,
+          group,
         }),
-        [401],
-      ),
-      accept(
-        runnerRealtimeTokenApi.create({
-          headers: patHeaders,
-          body: { group },
-        }),
-        [401],
-      ),
-    ]);
+      }),
+      [401],
+    );
     expect(patHeartbeat.body.error.code).toBe("UNAUTHORIZED");
-    expect(patRealtime.body.error.code).toBe("UNAUTHORIZED");
-
-    const issuedTokenRequest = {
-      keyName: "bdd-key.name",
-      ttl: 3_600_000,
-      timestamp: now(),
-      capability: JSON.stringify({ [`runner-group:${group}`]: ["subscribe"] }),
-      nonce: `nonce-${randomUUID()}`,
-      mac: "bdd-mac-signature",
-    };
-    context.mocks.ably.createTokenRequest.mockResolvedValueOnce(
-      issuedTokenRequest,
-    );
-
-    const [allowed, forbidden] = await Promise.all([
-      accept(
-        runnerRealtimeTokenApi.create({
-          headers: officialRunnerHeaders(),
-          body: { group },
-        }),
-        [200],
-      ),
-      accept(
-        runnerRealtimeTokenApi.create({
-          headers: officialRunnerHeaders(),
-          body: { group: "wrong-org/default" },
-        }),
-        [403],
-      ),
-    ]);
-
-    expect(allowed.body).toStrictEqual(issuedTokenRequest);
-    expect(forbidden.body.error.message).toBe(
-      "Official runners can only subscribe to vm0/* groups",
-    );
   });
 
   it("run-lifecycle-completion.bdd-005 rejects runner calls with malformed or wrong runner credentials", async () => {

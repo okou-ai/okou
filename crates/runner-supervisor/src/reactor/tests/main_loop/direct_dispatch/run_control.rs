@@ -38,7 +38,7 @@ async fn control(
 }
 
 #[tokio::test]
-async fn fresh_api_runner_keeps_http_controls_during_drain_without_a_subscription() {
+async fn fresh_api_runner_keeps_http_controls_during_drain() {
     let gate = sandbox_mock::MockLifecycleGate::new();
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.set_wait_process_lifecycle_gate(gate.clone());
@@ -48,10 +48,6 @@ async fn fresh_api_runner_keeps_http_controls_during_drain_without_a_subscriptio
     let run_id = RunId::new_v4();
     let root = env._temp_dir.path();
     let api = MockServer::start();
-    let tokens = api.mock(|when, then| {
-        when.path("/api/runners/realtime/token");
-        then.status(403);
-    });
     let catalog = api.mock(|when, then| {
         when.path("/api/runners/builtin-firewalls");
         then.status(200).json_body(json!({
@@ -133,7 +129,6 @@ async fn fresh_api_runner_keeps_http_controls_during_drain_without_a_subscriptio
     peer.allow_health();
     wait_status_mode(&root.join("status.json"), "running", WAIT).await;
     catalog.assert_calls(1);
-    tokens.assert_calls(0);
 
     let mut body = envelope(&env, identity, run_id);
     let context = &mut body["executionContext"];
@@ -212,5 +207,4 @@ async fn fresh_api_runner_keeps_http_controls_during_drain_without_a_subscriptio
     wait_cancel_token_removed(&env.cancel_tokens, run_id, WAIT).await;
     peer.shutdown().await;
     shutdown(&env, runner).await;
-    tokens.assert_calls(0);
 }

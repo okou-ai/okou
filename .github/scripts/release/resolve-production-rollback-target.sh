@@ -2139,14 +2139,15 @@ fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
-# During Runner-first rollback the serving API still sends batched invalidations.
+# Runner rolls back first. The serving API sends batched HTTP controls and
+# no longer issues subscription tokens to older Runners.
 if ! batched_control_floor=$(git show "origin/main:.github/rollback-floors/runner-batched-control") ||
   [[ ! "$batched_control_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$batched_control_floor" origin/main; then
   fail "Invalid Runner batched control rollback floor on main."
 fi
 if ! git merge-base --is-ancestor "$batched_control_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates batched control: ${batched_control_floor}."
+  fail "Runner release ${runner_tag} predates HTTP-only control: ${batched_control_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')
