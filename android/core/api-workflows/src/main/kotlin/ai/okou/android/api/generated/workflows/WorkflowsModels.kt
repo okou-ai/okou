@@ -2162,6 +2162,7 @@ data class WorkflowDetail(
     val `updatedAt`: String,
     val `instruction`: String?,
     val `files`: List<WorkflowDetailFilesItem>?,
+    val `filesVersion`: String? = null,
     val `fileContents`: List<WorkflowDetailFileContentsItem>?,
     val `automations`: List<WorkflowAutomation>,
 )
@@ -2189,6 +2190,7 @@ data class UpdateWorkflowRequestFilesItem(
 
 @Serializable
 data class UpdateWorkflowRequest(
+    val `ifFilesVersion`: String? = null,
     val `recap`: UpdateWorkflowRequestRecap? = null,
     val `recapOperationId`: String? = null,
     val `name`: String? = null,
