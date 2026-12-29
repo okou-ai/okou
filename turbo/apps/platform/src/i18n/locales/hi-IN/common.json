@@ -2272,7 +2272,7 @@
       "gmailTrashUnknown": "Gmail में जाँचें कि ड्राफ़्ट ट्रैश में गया है या नहीं। दोबारा कोशिश न करें।",
       "gmailTrashUnverified": "Gmail इस ड्राफ़्ट की पुष्टि नहीं कर सका। इसे Gmail में देखें या रीफ़्रेश करें।",
       "loadAttachments": "अटैचमेंट लोड करें",
-      "loadFailed": "ड्राफ़्ट लोड नहीं हो सका",
+      "loadFailed": "ईमेल लोड नहीं हो सका",
       "loadingDetails": "ईमेल विवरण लोड हो रहा है",
       "manager": {
         "all": "सभी",

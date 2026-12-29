@@ -2256,7 +2256,7 @@
       "gmailTrashUnknown": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.",
       "gmailTrashUnverified": "임시보관 메일을 확인할 수 없어요. Gmail에서 확인하거나 새로고침해 주세요.",
       "loadAttachments": "첨부파일 불러오기",
-      "loadFailed": "임시보관 메일을 불러오지 못했습니다",
+      "loadFailed": "메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {
         "all": "전체",

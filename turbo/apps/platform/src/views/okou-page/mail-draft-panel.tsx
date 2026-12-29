@@ -1,7 +1,7 @@
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
+import { MailDraftRetry } from "./mail-draft-retry.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
 import {
@@ -49,9 +49,8 @@ import { useTranslation } from "react-i18next";
 import { gmailAttachmentMessageId } from "../../signals/chat-page/gmail-preview-attachments.ts";
 import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
-  canRetryGmailRefresh,
+  canRetryMailRead,
   deleteStandaloneMailDraft$,
-  isGmailDraftTimeout,
   isGmailTrashBlock,
   isMailDraftReady,
   type GmailTrashBlock,
@@ -1889,7 +1888,7 @@ function mailDraftPreview(
   if (read.state === "hasData") {
     return read.data;
   }
-  return read.state === "hasError" && canRetryGmailRefresh(read.error)
+  return read.state === "hasError" && canRetryMailRead(read.error)
     ? staleSend
     : null;
 }
@@ -1920,8 +1919,8 @@ export function MailDraftPanel({
         showCloseButton={showCloseButton}
         message={
           draftLoadable.state === "hasError" &&
-          isGmailDraftTimeout(draftLoadable.error) ? (
-            <MailDraftTimeout signals={signals} />
+          canRetryMailRead(draftLoadable.error) ? (
+            <MailDraftRetry signals={signals} error={draftLoadable.error} />
           ) : draftLoadable.state === "hasData" && unavailableMessage ? (
             unavailableMessage
           ) : (

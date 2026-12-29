@@ -2256,7 +2256,7 @@
       "gmailTrashUnknown": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi.",
       "gmailTrashUnverified": "Gmail tidak dapat memverifikasi draf ini. Periksa di Gmail atau muat ulang draf.",
       "loadAttachments": "Muat lampiran",
-      "loadFailed": "Draf gagal dimuat",
+      "loadFailed": "Email gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
         "all": "Semua",

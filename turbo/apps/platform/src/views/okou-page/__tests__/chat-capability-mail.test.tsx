@@ -30,6 +30,7 @@ import {
 import {
   createChatRunFixtures,
   findButton,
+  findEnabledButton,
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
@@ -1354,6 +1355,83 @@ test("Gmail can ask for draft read access before any send approval", async () =>
     list.getByText("Always allow Okou to read email drafts"),
   ).toBeInTheDocument();
   expect(list.queryByText("Always allow for any recipient")).toBeNull();
+});
+
+test.each([true, false])(
+  "chat keeps repeated mail preview failures on the card with Gmail remediation %s",
+  async (enabled) => {
+    const id = crypto.randomUUID();
+    const message =
+      "Gmail could not provide this email. Check access in Gmail.";
+    let reads = 0;
+    context.mocks.api(mailContract.getDraft, ({ respond }) => {
+      reads++;
+      if (reads < 3) {
+        return respond(409, { error: { code: "CONFLICT", message } });
+      }
+      return respond(200, mailResponse(id, gmailDraft({ subject: "Budget" })));
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+    });
+    await readyChat();
+    const card = await screen.findByTestId("mail-draft-card-shell");
+    for (const expected of [1, 2]) {
+      const retry = await findEnabledButton("Try again", card);
+      expect(within(card).getByText("Couldn’t load email")).toBeInTheDocument();
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      expect(reads).toBe(expected);
+      click(retry);
+    }
+    await expect(
+      within(card).findByText("Budget"),
+    ).resolves.toBeInTheDocument();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(reads).toBe(3);
+  },
+);
+
+test("an open chat mail panel offers retry for a failed refresh but not a denial", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({ body: "Original review" });
+  let status: 200 | 409 | 403 = 200;
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    if (status === 409) {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Preview failed" },
+      });
+    }
+    if (status === 403) {
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Review denied" },
+      });
+    }
+    return respond(200, mailResponse(id, draft));
+  });
+  installCapabilityChat({ events: completedConversation("Mail review") });
+  await setupPage({
+    context,
+    path: RUN_PATH + "?pnl_type=mail&pnl_mailId=" + id,
+    host: "app.okou.ai",
+  });
+  await screen.findByText(draft.body);
+  status = 409;
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  const retry = await findEnabledButton("Try again");
+  expect(screen.queryByText(draft.body)).not.toBeInTheDocument();
+  expect(screen.queryByText("Preview failed")).not.toBeInTheDocument();
+  status = 403;
+  click(retry);
+  await screen.findByText("This email is no longer available.");
+  expect(retry).not.toBeInTheDocument();
+  expect(screen.queryByText("Review denied")).not.toBeInTheDocument();
 });
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {

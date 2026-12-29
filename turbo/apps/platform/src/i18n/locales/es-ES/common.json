@@ -2300,7 +2300,7 @@
       "gmailTrashUnknown": "Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo.",
       "gmailTrashUnverified": "Gmail no ha podido verificar este borrador. Revísalo en Gmail o actualízalo.",
       "loadAttachments": "Cargar archivos adjuntos",
-      "loadFailed": "No se pudo cargar el borrador",
+      "loadFailed": "No se pudo cargar el correo",
       "loadingDetails": "Cargando detalles del correo electrónico",
       "manager": {
         "all": "Todos",

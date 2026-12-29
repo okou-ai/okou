@@ -2272,7 +2272,7 @@
       "gmailTrashUnknown": "Prüfe in Gmail, ob der Entwurf im Papierkorb ist. Nicht erneut versuchen.",
       "gmailTrashUnverified": "Gmail konnte diesen Entwurf nicht prüfen. Öffne ihn in Gmail oder aktualisiere ihn.",
       "loadAttachments": "Anhänge laden",
-      "loadFailed": "Entwurf konnte nicht geladen werden",
+      "loadFailed": "E-Mail konnte nicht geladen werden",
       "loadingDetails": "E-Mail-Details werden geladen",
       "manager": {
         "all": "Alle",
