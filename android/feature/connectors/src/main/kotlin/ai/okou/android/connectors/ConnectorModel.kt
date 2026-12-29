@@ -8,6 +8,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
@@ -198,6 +199,7 @@ class ConnectorModel(
                 }
             },
             read = { service.discover(null, null) },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 val confirmedAt = snapshotClock.markNow()
                 mutableState.update { state ->
@@ -246,6 +248,7 @@ class ConnectorModel(
                 }
             },
             read = service::customConnectors,
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { list ->
                 if (!customConnectorsRead.pending)
                     applyCustomDefinitions(CustomConnectorSource.Directory, list)
@@ -290,6 +293,7 @@ class ConnectorModel(
                 overviewAttempt = OverviewAttempt()
                 service.connected()
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { incoming ->
                 if (connectedRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -339,6 +343,7 @@ class ConnectorModel(
             scope = viewModelScope,
             canRead = { canLoad() && pendingInspection != null },
             read = { pendingInspection?.let { service.inspect(it) } },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { statuses ->
                 if (inspectionRead.pending) return@CoalescedRead
                 mutableState.update { state ->
@@ -373,6 +378,7 @@ class ConnectorModel(
                 markMatchesStarted(selected)
                 service.discover(selected.keyword, selected.category)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 val selected = filter ?: return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -429,6 +435,7 @@ class ConnectorModel(
                 val target = mutableState.value.target ?: return@CoalescedRead null
                 service.detail(target)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { data ->
                 if (detailRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
@@ -521,6 +528,7 @@ class ConnectorModel(
                 val target = mutableState.value.target ?: return@CoalescedRead null
                 readAccounts(target) { overviewAttempt?.accountListStarted = true }
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
                 val state = mutableState.value
@@ -561,6 +569,7 @@ class ConnectorModel(
                 val id = state.impact?.accountId ?: return@CoalescedRead null
                 ConnectorImpact.Confirmed(id, service.impact(target, id))
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { impact ->
                 if (!impactRead.pending) mutableState.update { it.copy(impact = impact) }
             },
@@ -728,8 +737,7 @@ class ConnectorModel(
     }
 
     private fun pauseReads() {
-        cancelReads()
-        impactRead.cancel()
+        cancelReads(keepScheduledRetry = open)
         authorization.pauseVerification()
         customAuthorization.pause()
     }
@@ -1826,17 +1834,16 @@ class ConnectorModel(
 
     fun dismissAction() = authorization.dismissAction()
 
-    private fun invalidateConnectionReads() {
-        detailRead.cancel()
-        accountsRead.cancel()
-        invalidateDirectoryConnectionReads()
+    private fun invalidateConnectionReads(keepScheduledRetry: Boolean = false) {
+        cancelDetailReads(keepScheduledRetry)
+        invalidateDirectoryConnectionReads(keepScheduledRetry)
     }
 
-    private fun invalidateDirectoryConnectionReads() {
-        browseRead.cancel()
-        customConnectorsRead.cancel()
-        connectedRead.cancel()
-        inspectionRead.cancel()
+    private fun invalidateDirectoryConnectionReads(keepScheduledRetry: Boolean = false) {
+        browseRead.cancel(keepScheduledRetry)
+        customConnectorsRead.cancel(keepScheduledRetry)
+        connectedRead.cancel(keepScheduledRetry)
+        inspectionRead.cancel(keepScheduledRetry)
     }
 
     private fun pauseAccountReads() {
@@ -1856,15 +1863,16 @@ class ConnectorModel(
         deferredAccountsTarget = null
     }
 
-    private fun cancelReads() {
-        invalidateConnectionReads()
-        matchesRead.cancel()
-        permissions.cancelReads()
+    private fun cancelReads(keepScheduledRetry: Boolean = false) {
+        invalidateConnectionReads(keepScheduledRetry)
+        matchesRead.cancel(keepScheduledRetry)
+        permissions.cancelReads(keepScheduledRetry)
+        impactRead.cancel(keepScheduledRetry)
     }
 
-    private fun cancelDetailReads() {
-        detailRead.cancel()
-        accountsRead.cancel()
+    private fun cancelDetailReads(keepScheduledRetry: Boolean = false) {
+        detailRead.cancel(keepScheduledRetry)
+        accountsRead.cancel(keepScheduledRetry)
     }
 
     private fun replaceAccount(
@@ -2205,7 +2213,6 @@ class ConnectorModel(
 
     private fun cancelWorkExcept(callerJob: Job?) {
         cancelReads()
-        impactRead.cancel()
         customEditorIconJob = cancelOtherJob(customEditorIconJob, callerJob)
         customEditorSaveJob = cancelOtherJob(customEditorSaveJob, callerJob)
         permissions.cancelWritesExcept(callerJob)

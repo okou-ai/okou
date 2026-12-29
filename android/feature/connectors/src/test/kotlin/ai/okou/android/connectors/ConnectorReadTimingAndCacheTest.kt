@@ -31,6 +31,124 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(main, transportDispatcher = main) { fixture, model ->
+            model.setOpen(true)
+            model.select(calendarTarget)
+            model.uiState.first { it.hasSnapshots() && it.customConnectors.data != null }
+
+            val attempts = mutableListOf<Long>()
+            fixture.onToken = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            model.pauseAndResume()
+            model.setFilter(ConnectorBrowseFilter(null, "email"))
+            model.showPermissions()
+            model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
+            advanceTimeBy(1_000)
+            model.pause()
+            advanceTimeBy(1_000)
+            model.resume()
+            advanceTimeBy(16_000)
+            runCurrent()
+
+            val state = model.uiState.value
+            val reads =
+                listOf(
+                    state.browse,
+                    state.customConnectors,
+                    state.connected,
+                    checkNotNull(state.matches).entries,
+                    state.detail,
+                    state.accounts,
+                    state.permissions,
+                    state.permissionGrants,
+                )
+            val budget = listOf(0L, 9_000L, 18_000L)
+            assertEquals(budget.flatMap { time -> List(reads.size + 1) { time } }, attempts)
+            for (read in reads) {
+                assertEquals(ConnectorReadFailure.Sustained, read.failure)
+                assertNull(read.startedAt)
+            }
+            assertEquals(
+                ConnectorImpact.Failed(CONNECTOR_CALENDAR_PRIMARY, ConnectorReadFailure.Sustained),
+                state.impact,
+            )
+            assertTrue(state.hasSnapshots())
+        }
+    }
+
+    @Test
+    fun backgroundExpirySkipsDispatchAndClosingRetiresTheNextWait() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(main, transportDispatcher = main) { fixture, model ->
+            val attempts = mutableListOf<Long>()
+            fixture.onToken = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            model.setOpen(true, loadBrowse = false)
+            advanceTimeBy(1_000)
+            model.pause()
+            advanceTimeBy(9_000)
+            assertEquals(listOf(0L), attempts)
+            assertNull(model.uiState.value.connected.startedAt)
+
+            model.resume()
+            advanceTimeBy(1_000)
+            model.setOpen(false)
+            assertNull(model.uiState.value.connected.startedAt)
+            model.setOpen(true, loadBrowse = false)
+            runCurrent()
+            assertEquals(listOf(0L, 10_000L, 11_000L), attempts)
+        }
+    }
+
+    @Test
+    fun resyncDuringLastFailureWaitsForANewEventToRecover() =
+        resyncDuringLastOverviewAttempt(fails = true)
+
+    @Test
+    fun resyncDuringLastSuccessStillRefreshesTheOverviewOnce() =
+        resyncDuringLastOverviewAttempt(fails = false)
+
+    private fun resyncDuringLastOverviewAttempt(fails: Boolean) = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(main, transportDispatcher = main) { fixture, model ->
+            val attempts = mutableListOf<Long>()
+            val last = CompletableDeferred<Unit>()
+            fixture.onToken = {
+                attempts += currentTime
+                if (currentTime < 18_000L) throw httpError(429, retryAfter = 9)
+                last.await()
+            }
+            model.setOpen(true, loadBrowse = false)
+            advanceTimeBy(18_000)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            fixture.onToken = null
+            if (fails) {
+                last.completeExceptionally(httpError(429, retryAfter = 9))
+                runCurrent()
+                val settled = model.uiState.value.connected
+                assertEquals(ConnectorReadFailure.Sustained, settled.failure)
+                assertNull(settled.startedAt)
+
+                advanceTimeBy(1_000)
+                model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            } else {
+                last.complete(Unit)
+            }
+            val recovered = model.uiState.first { it.connected.data != null }
+            assertNull(recovered.connected.failure)
+            assertEquals(if (fails) 1 else 2, fixture.overviewRequests.get())
+        }
+    }
+
+    @Test
     fun directoryPolicyDenialKeepsReadableAccounts() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val ids = checkNotNull(model.uiState.value.selectedAccountContent).map { it.id }

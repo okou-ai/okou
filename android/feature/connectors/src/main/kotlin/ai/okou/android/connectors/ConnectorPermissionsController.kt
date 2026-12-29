@@ -191,8 +191,7 @@ internal class ConnectorPermissionsController(
     fun hide(target: ConnectorTarget?, discardDraft: Boolean) {
         if (mutableState.value.target != target) return
         permissionsRequested = false
-        catalogRead.cancel()
-        grantsRead.cancel()
+        cancelReads()
         if (!discardDraft) {
             mutableState.update { if (it.permissionsOpen) it.copy(permissionsOpen = false) else it }
             return
@@ -490,9 +489,9 @@ internal class ConnectorPermissionsController(
         catalogRead.cancel()
     }
 
-    fun cancelReads() {
-        catalogRead.cancel()
-        grantsRead.cancel()
+    fun cancelReads(keepScheduledRetry: Boolean = false) {
+        catalogRead.cancel(keepScheduledRetry)
+        grantsRead.cancel(keepScheduledRetry)
     }
 
     fun cancelWritesExcept(callerJob: Job?) {
