@@ -137,8 +137,10 @@ final class StartingAChatTests: XCTestCase {
   }
 
   func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
-    let responses = Mutex([
-      #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#, "null"
+    let responses = Mutex<[ChatHTTPResponse]>([
+      .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
+      .init(body: "null"),
+      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
     ])
     let service = AttachmentFlowFixture(
       feed: { request in
@@ -148,11 +150,11 @@ final class StartingAChatTests: XCTestCase {
           return .init(body: #"{"items":[]}"#)
         }
         guard matchesChatRequest(request, method: "GET", path: "/api/feed/reflection"),
-          let body = responses.withLock({ values -> String? in
+          let response = responses.withLock({ values -> ChatHTTPResponse? in
             values.isEmpty ? nil : values.removeFirst()
           })
         else { throw URLError(.unsupportedURL) }
-        return .init(body: body)
+        return response
       })
     let app = await open(service)
     let feed = app.forYou
