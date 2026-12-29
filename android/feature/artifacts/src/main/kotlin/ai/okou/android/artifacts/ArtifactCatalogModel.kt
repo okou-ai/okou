@@ -1235,9 +1235,8 @@ private constructor(
                     8,
                     retain = { previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it) },
                 )
-                val recoveredPolicy =
-                    workspaceCatalogDenied ||
-                        (threadId != null && catalogMissingChats.remove(threadId))
+                val recoveredChat = threadId != null && catalogMissingChats.remove(threadId)
+                val recoveredWorkspace = workspaceCatalogDenied
                 workspaceCatalogDenied = false
                 activeCatalogState =
                     activeCatalogState.copy(
@@ -1247,7 +1246,7 @@ private constructor(
                         reading = null,
                         initialReadRound = null,
                     )
-                if (recoveredPolicy) {
+                if (recoveredChat || recoveredWorkspace) {
                     syncAll()
                 } else {
                     catalogObservers.sync(query)
