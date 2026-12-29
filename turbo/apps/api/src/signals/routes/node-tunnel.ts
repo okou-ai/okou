@@ -107,7 +107,7 @@ type NodeAccess =
       readonly connectionGeneration: number;
       readonly ownerId: string;
       readonly managed: boolean;
-      readonly accessVersion?: NodeAccessVersion;
+      readonly accessVersion: NodeAccessVersion;
       readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -492,6 +492,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const { ticket, ticketExp } = signNodeTicket({
     nodeId: access.connectionId,
+    hostKind: access.hostKind,
     orgId: auth.orgId,
     userId: auth.userId,
     scope: grantedServices,
@@ -604,8 +605,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (
     !access.serviceSessions ||
     !access.ownerSession ||
-    !access.irohTransport ||
-    !access.accessVersion
+    !access.irohTransport
   ) {
     await recordAccess(409, access.hostKind);
     signal.throwIfAborted();
@@ -613,6 +613,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const grant = signStreamGrant({
     nodeId: access.connectionId,
+    hostKind: access.hostKind,
     orgId: auth.orgId,
     userId: auth.userId,
     endpointId: access.irohTransport.endpointId,

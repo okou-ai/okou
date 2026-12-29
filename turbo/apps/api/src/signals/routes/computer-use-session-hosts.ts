@@ -22,7 +22,6 @@ import {
   deviceNodeContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import { computerUseHostChannelName } from "@okouai/api-contracts/contracts/realtime";
 
 import { httpError, notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
@@ -39,7 +38,8 @@ import {
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
-  createComputerUseHostRealtimeToken$,
+  computerUseHostRealtime,
+  createNodePresenceToken$,
   publishRequiredComputerUpdateSafely$,
 } from "../external/realtime";
 import {
@@ -244,6 +244,7 @@ function withClerkErrorMapping<T>(
 }
 
 function hostRoute<T>(
+  access: "session" | "session-or-node",
   handler$: Command<Promise<T>, [HostRouteAuth, AbortSignal]>,
 ) {
   return withClerkErrorMapping(
@@ -251,6 +252,9 @@ function hostRoute<T>(
       const authResult = await set(resolveHostRouteAuth$, signal);
       if (!authResult.ok) {
         return authResult.response;
+      }
+      if (access === "session" && authResult.auth.kind !== "session") {
+        return httpError(403, "FORBIDDEN", "A user session is required");
       }
       return await set(handler$, authResult.auth, signal);
     }),
@@ -341,6 +345,7 @@ function generationHandlers<TBody, TResult>(
 ) {
   return {
     installed: hostRoute(
+      "session-or-node",
       hostBodyHandler(params$, body$, (ctx, { auth, params, body }, signal) => {
         return run(
           ctx,
@@ -350,6 +355,7 @@ function generationHandlers<TBody, TResult>(
       }),
     ),
     v3: hostRoute(
+      "session-or-node",
       command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
         const body = await ctx.get(v3Body$);
         signal.throwIfAborted();
@@ -409,7 +415,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
 const hostRelay$ = command(
   async (
     { set },
-    { identity }: HostRouteAuth,
+    auth: HostRouteAuth,
     host: {
       readonly supportedCapabilities: readonly string[];
       readonly irohTransport?: IrohHostTransport | null | undefined;
@@ -424,7 +430,13 @@ const hostRelay$ = command(
     }
     const relay = await set(
       resolveIrohRelaySession$,
-      { userId: identity.userId, orgId: identity.orgId },
+      {
+        userId: auth.identity.userId,
+        orgId: auth.identity.orgId,
+        ...(auth.kind === "node"
+          ? { connectionId: auth.identity.boundConnectionId }
+          : {}),
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -450,13 +462,16 @@ const register$ = command(
       return body.response;
     }
     const registration = body.data;
+    const hostKind =
+      registration.hostKind ??
+      (auth.kind === "node" ? "standalone" : "desktop");
     const result =
       auth.kind === "node"
         ? await set(
             startNodeComputerUseHost$,
             {
               ...registration,
-              hostKind: registration.hostKind ?? "standalone",
+              hostKind,
               connectionId: auth.identity.boundConnectionId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
@@ -468,7 +483,7 @@ const register$ = command(
             startComputerUseHost$,
             {
               ...registration,
-              hostKind: registration.hostKind ?? "desktop",
+              hostKind,
               ...auth.identity,
             },
             signal,
@@ -500,12 +515,13 @@ const register$ = command(
         hostId: result.connectionId,
         connectionGeneration: result.connectionGeneration,
         rendezvous: false as const,
-        v3Channel: computerUseHostChannelName(
-          auth.identity.userId,
-          auth.identity.orgId,
-          result.connectionId,
-          result.connectionGeneration,
-        ),
+        v3Channel: computerUseHostRealtime({
+          hostKind,
+          userId: auth.identity.userId,
+          orgId: auth.identity.orgId,
+          connectionId: result.connectionId,
+          connectionGeneration: result.connectionGeneration,
+        }).channelName,
         ...relay,
       },
     };
@@ -596,9 +612,12 @@ const realtimeTokenHandlers = generationHandlers(
     if (!host) {
       return invalidConnection;
     }
+    const target = { ...authority, hostKind: host.hostKind };
+    const { channelName, clientId } = computerUseHostRealtime(target);
     const token = await set(
-      createComputerUseHostRealtimeToken$,
-      authority,
+      createNodePresenceToken$,
+      channelName,
+      clientId,
       signal,
     );
     // An idle host can renew its presence indefinitely without a state change.
@@ -607,7 +626,7 @@ const realtimeTokenHandlers = generationHandlers(
       host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
       requiredHostUpgrade(host)
     ) {
-      set(publishRequiredComputerUpdateSafely$, authority);
+      set(publishRequiredComputerUpdateSafely$, target);
     }
     return { status: 200 as const, body: token };
   },
@@ -750,7 +769,7 @@ export const deviceHostHandlers: Readonly<
     Command<Promise<unknown>, [AbortSignal]>
   >
 > = {
-  register: hostRoute(register$),
+  register: hostRoute("session-or-node", register$),
   state: stateHandlers.v3,
   realtimeToken: realtimeTokenHandlers.v3,
   unregister: unregisterHandlers.v3,
@@ -760,17 +779,23 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: deviceHostHandlers.register },
   { route: contract.state, handler: stateHandlers.installed },
-  { route: contract.v3Access, handler: hostRoute(v3Access$) },
+  {
+    route: contract.v3Access,
+    handler: hostRoute("session-or-node", v3Access$),
+  },
   { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },
   { route: contract.stop, handler: unregisterHandlers.installed },
-  { route: contract.revoke, handler: hostRoute(revoke$) },
-  { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
+  { route: contract.revoke, handler: hostRoute("session-or-node", revoke$) },
+  {
+    route: contract.workspaces,
+    handler: hostRoute("session", hostWorkspaces$),
+  },
   {
     route: contract.syncPersonalSkills,
-    handler: hostRoute(syncPersonalSkills$),
+    handler: hostRoute("session", syncPersonalSkills$),
   },
   {
     route: contract.syncWorkspaceSkills,
-    handler: hostRoute(syncWorkspaceSkillsRoute$),
+    handler: hostRoute("session", syncWorkspaceSkillsRoute$),
   },
 ];

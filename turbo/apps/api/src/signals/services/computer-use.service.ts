@@ -342,7 +342,11 @@ export const computerUseHostAvailability$ = command(
       });
     const result = await settleIncludingAbort(async () => {
       const presence = await settle(
-        set(computerUseHostPresence$, host, signal),
+        set(
+          computerUseHostPresence$,
+          { ...authority, hostKind: host.hostKind },
+          signal,
+        ),
         signal,
       );
       span.setAttribute(
@@ -855,7 +859,7 @@ export const revokeNodeComputerUseHost$ = command(
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       });
     signal.throwIfAborted();
@@ -867,7 +871,7 @@ export const revokeNodeComputerUseHost$ = command(
       userId: revoked.userId,
       orgId: revoked.orgId,
       connectionId: revoked.id,
-      supportedCapabilities: revoked.supportedCapabilities,
+      hostKind: revoked.hostKind,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
     await set(publishComputerUseHostsChanged$, revoked);
@@ -999,7 +1003,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
@@ -1069,7 +1073,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;

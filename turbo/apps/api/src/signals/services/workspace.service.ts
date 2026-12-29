@@ -91,16 +91,16 @@ const publishHostWorkspacesChangedIfConnected$ = command(
       | {
           readonly id: string;
           readonly connectionGeneration: number;
-          readonly supportedCapabilities: readonly string[];
+          readonly hostKind: typeof computerUseHosts.$inferSelect.hostKind;
         }
       | undefined,
   ): void => {
-    if (host && host.connectionGeneration > 0) {
+    if (host?.hostKind === "desktop" && host.connectionGeneration > 0) {
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
         connectionId: host.id,
-        supportedCapabilities: host.supportedCapabilities,
+        hostKind: host.hostKind,
         connectionGeneration: host.connectionGeneration,
       });
     }
@@ -126,7 +126,7 @@ export const upsertWorkspace$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
         status: computerUseHosts.status,
       })
@@ -292,7 +292,7 @@ export const updateWorkspace$ = command(
       const [host] = await db
         .select({
           id: computerUseHosts.id,
-          supportedCapabilities: computerUseHosts.supportedCapabilities,
+          hostKind: computerUseHosts.hostKind,
           connectionGeneration: computerUseHosts.connectionGeneration,
         })
         .from(computerUseHosts)
@@ -331,7 +331,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)

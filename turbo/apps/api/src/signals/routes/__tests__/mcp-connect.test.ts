@@ -109,6 +109,7 @@ async function enrollNode() {
       NODE_TUNNEL_V3_CAPABILITY,
       "node.v3.presence.v1",
       "node.service.v1",
+      "node.resources.v1",
     ],
     permissions: { accessibility: false, screenRecording: false },
   };
@@ -170,8 +171,7 @@ test("only the matching account and organization can verify a new host, until re
 });
 
 test("enrollment preserves service approvals and never suggests reinstalling a disconnected host", async () => {
-  const { owner, token, connectionId, hostCredential, body } =
-    await enrollNode();
+  const { token, connectionId, hostCredential, body } = await enrollNode();
   const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
     deviceNodeContract,
   );
@@ -189,7 +189,7 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
   expect(JSON.stringify(verified)).not.toContain(hostCredential);
   const headers = { authorization: `Bearer ${hostCredential}` };
   const registered = await accept(nodes.register({ headers, body }), [200]);
-  serveAblyPresence(context, registered.body.v3Channel, owner.userId);
+  serveAblyPresence(context, registered.body.v3Channel, connectionId);
   const online = await mcp.call(token, "remote_enroll", { connectionId });
   expect(online.structuredContent).toMatchObject({
     status: "online",
@@ -224,6 +224,68 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
     connectionId,
   });
   expect(offline.structuredContent).not.toHaveProperty("install");
+});
+
+test("keeps Clerk identities out of standalone MCP tickets and renewals", async () => {
+  setupOkouRelayEnv();
+  const { owner, token, connectionId, hostCredential, body } =
+    await enrollNode();
+  const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+    deviceNodeContract,
+  );
+  const { transport } = makeIrohTransport(body.installationId);
+  const registered = await accept(
+    nodes.register({
+      headers: { authorization: `Bearer ${hostCredential}` },
+      body: { ...body, irohTransport: transport },
+    }),
+    [200],
+  );
+  serveAblyPresence(context, registered.body.v3Channel, connectionId);
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  await accept(
+    devices.setServiceAccess({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: connectionId },
+      body: { service: "control", action: "allow", expiresIn: "1h" },
+    }),
+    [204],
+  );
+  const result = await mcp.call(token, "remote_connect", {
+    deviceId: connectionId,
+    service: "control",
+    challenge,
+  });
+  const { permit, expiresAt } = object({
+    permit: string(),
+    expiresAt: number(),
+  }).parse(result.structuredContent);
+  for (const renewEndpoint of [undefined, transport.endpointId]) {
+    const grant = await accept(
+      ticket.ticket({
+        body: {
+          permit,
+          verifier,
+          operation: "exec",
+          renewEndpoint,
+        },
+      }),
+      [200],
+    );
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        grant.body.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      sub: `${connectionId}:${expiresAt}`,
+      aud: connectionId,
+      operations: ["exec"],
+    });
+    expect(JSON.stringify(claims)).not.toContain(owner.userId);
+    expect(JSON.stringify(claims)).not.toContain(owner.orgId);
+  }
 });
 
 test("enrollment rejects existing desktop connections and credential input", async () => {

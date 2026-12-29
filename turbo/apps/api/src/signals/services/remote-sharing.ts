@@ -226,7 +226,7 @@ export const shareConnection$ = command(
     const [target] = await get(db$)
       .select({
         connectionId: hosts.id,
-        supportedCapabilities: hosts.supportedCapabilities,
+        hostKind: hosts.hostKind,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)
@@ -286,7 +286,7 @@ export const removeMemberRemoteAccess$ = command(
         connectionId: hosts.id,
         userId: hosts.userId,
         orgId: hosts.orgId,
-        supportedCapabilities: hosts.supportedCapabilities,
+        hostKind: hosts.hostKind,
         connectionGeneration: hosts.connectionGeneration,
       })
       .from(hosts)

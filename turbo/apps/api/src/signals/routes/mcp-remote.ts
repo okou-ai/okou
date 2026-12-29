@@ -423,7 +423,6 @@ const access$ = command(
     if (
       grant.status !== "allowed" ||
       (grant.hostKind === "android" && scope !== "svc:fs" && scope !== "tcp") ||
-      !grant.accessVersion ||
       !grant.serviceSessions ||
       !grant.irohTransport
     ) {
@@ -551,6 +550,7 @@ const ticket$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const ticket = signNodeTicket({
     nodeId: deviceId,
+    hostKind: grant.hostKind,
     userId,
     orgId,
     service,

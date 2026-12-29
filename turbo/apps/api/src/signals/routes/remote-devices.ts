@@ -264,7 +264,7 @@ const notifyDesktopHostsAccessChanged$ = command(
     const hosts = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -283,7 +283,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         userId: input.owner.userId,
         orgId: input.owner.orgId,
         connectionId: host.id,
-        supportedCapabilities: host.supportedCapabilities,
+        hostKind: host.hostKind,
         connectionGeneration: host.connectionGeneration,
       };
       set(publishComputerUseAccessChangedSafely$, target);
@@ -630,7 +630,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(and(ownedConnection(owner, deviceId), get(agentCredential$)?.active))
     .returning({
       id: computerUseHosts.id,
-      supportedCapabilities: computerUseHosts.supportedCapabilities,
+      hostKind: computerUseHosts.hostKind,
       generation: computerUseHosts.connectionGeneration,
       auditEventId: remoteConnectionAuditSql(
         "connection.node_removed",
@@ -645,7 +645,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     orgId: owner.orgId,
     userId: owner.userId,
     connectionId: deleted.id,
-    supportedCapabilities: deleted.supportedCapabilities,
+    hostKind: deleted.hostKind,
     connectionGeneration: deleted.generation,
   });
   await set(publishMemberSignal$, owner, "computerUseHostsChanged");

@@ -10,7 +10,7 @@ import { projectRoutes } from "../projects";
 import { chatEventsRoutes } from "../chat-events";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { v7 } from "uuid";
-import { object, uuid } from "zod";
+import { number, object, uuid } from "zod";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -78,6 +78,12 @@ const supportedDesktopVersion = "1.50.0";
 const previousNodeVersion = "1.33.0";
 const supportedNodeVersion = "1.33.3";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
+
+function tokenPayload(token: string): unknown {
+  return JSON.parse(
+    Buffer.from(token.split(".")[1] ?? "", "base64url").toString(),
+  );
+}
 
 function sessionHosts() {
   return setupApp({ context, routes: computerUseRoutes })(
@@ -896,7 +902,8 @@ describe("Native Computer Use session authentication", () => {
   });
 
   it("binds both host route families to the enrolled Node", async () => {
-    const { owner, oauthHeaders } = standaloneOwner();
+    setupOkouRelayEnv();
+    const { oauthHeaders } = standaloneOwner();
     const v3 = deviceHost();
     const body = runtimeBody({ appVersion: supportedNodeVersion });
     const enrolled = await accept(
@@ -911,12 +918,25 @@ describe("Native Computer Use session authentication", () => {
       v3.state({ headers, body: { ...body, ...grant, hostId: randomUUID() } }),
       [403],
     );
-    await accept(v3.state({ headers, body: { ...body, ...grant } }), [200]);
+    const synced = await accept(
+      v3.state({ headers, body: { ...body, ...grant } }),
+      [200],
+    );
+    expect(v3Channel).toBe(
+      `computer-use-node:${hostId}:${connectionGeneration}`,
+    );
+    for (const response of [started.body, synced.body]) {
+      expect(tokenPayload(response.irohRelayToken ?? "")).toMatchObject({
+        userId: `connection:${hostId}`,
+        orgId: `connection:${hostId}`,
+        scopes: ["standard"],
+      });
+    }
     context.mocks.ably.createTokenRequest.mockResolvedValue({
       keyName: "test.key",
       timestamp: nowDate().getTime(),
       capability: "{}",
-      clientId: owner.userId,
+      clientId: hostId,
       nonce: randomUUID(),
       mac: randomUUID(),
     });
@@ -924,7 +944,7 @@ describe("Native Computer Use session authentication", () => {
     expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         capability: { [v3Channel]: ["subscribe", "presence"] },
-        clientId: owner.userId,
+        clientId: hostId,
       }),
     );
     const installed = sessionHosts();
@@ -962,6 +982,60 @@ describe("Native Computer Use session authentication", () => {
     );
     await accept(v3.unregister({ headers, body: grant }), [200]);
     await accept(v3.realtimeToken({ headers, body: grant }), [409]);
+  });
+
+  it("keeps assigned paths and skills sync behind a user session", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const host = sessionHosts();
+    const registration = runtimeBody({ appVersion: supportedNodeVersion });
+    const enrolled = await accept(
+      host.enroll({ headers: oauthHeaders, body: registration }),
+      [200],
+    );
+    const headers = { authorization: "Bearer " + enrolled.body.hostCredential };
+    const {
+      body: { hostId, connectionGeneration },
+    } = await accept(
+      deviceHost().register({ headers, body: registration }),
+      [200],
+    );
+    signInDesktop(owner);
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const workspaceId = v7({ msecs: nowDate().getTime() });
+    const path = "/private/build";
+    await accept(
+      projects.create({
+        headers: sessionHeaders,
+        body: {
+          id: workspaceId,
+          eventId: workspaceId,
+          name: "Build",
+          path,
+          connectionId: hostId,
+        },
+      }),
+      [201],
+    );
+    const params = { hostId };
+    const listed = await accept(
+      host.workspaces({ headers: sessionHeaders, params }),
+      [200],
+    );
+    expect(listed.body.workspaces).toMatchObject([{ id: workspaceId, path }]);
+    const denied = await accept(host.workspaces({ headers, params }), [403]);
+    expect(JSON.stringify(denied.body)).not.toContain(path);
+    const body = { connectionGeneration, skillsHash: "test", skills: [] };
+    await accept(host.syncPersonalSkills({ headers, params, body }), [403]);
+    await accept(
+      host.syncWorkspaceSkills({
+        headers,
+        params: { hostId, workspaceId },
+        body,
+      }),
+      [403],
+    );
   });
 
   function androidBody(installationId = randomUUID()) {
@@ -1422,11 +1496,6 @@ describe("Native Computer Use session authentication", () => {
         body: { connectionId, services: ["tcp"] },
       });
     };
-    const claims = (ticket: string): unknown => {
-      return JSON.parse(
-        Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString(),
-      );
-    };
 
     // Interactive owner sessions, unapproved dials, and unsupported targets are rejected.
     await accept(
@@ -1492,12 +1561,12 @@ describe("Native Computer Use session authentication", () => {
         network: 0,
       },
     };
-    expect(claims(first.body.ticket)).toMatchObject(expectedControl);
+    expect(tokenPayload(first.body.ticket)).toMatchObject(expectedControl);
     const renewed = await accept(
       control(["svc:exec", "svc:fs"], endpoint),
       [200],
     );
-    expect(claims(renewed.body.ticket)).toMatchObject(expectedControl);
+    expect(tokenPayload(renewed.body.ticket)).toMatchObject(expectedControl);
     await accept(control(["svc:fs"]), [200]);
 
     // Network grants and revocation counters remain independent of Control.
@@ -1510,7 +1579,7 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
     const tcp = await accept(network(), [200]);
-    expect(claims(tcp.body.ticket)).toMatchObject({
+    expect(tokenPayload(tcp.body.ticket)).toMatchObject({
       operations: ["tcp"],
       scope: ["svc:network"],
       access_version: {
@@ -1529,7 +1598,7 @@ describe("Native Computer Use session authentication", () => {
     );
     await accept(control(["svc:exec", "svc:fs"], endpoint), [403]);
     const independentNetwork = await accept(network(endpoint), [200]);
-    expect(claims(independentNetwork.body.ticket)).toMatchObject({
+    expect(tokenPayload(independentNetwork.body.ticket)).toMatchObject({
       access_version: { control: 1, network: 0 },
     });
     const versions = await accept(
@@ -2968,7 +3037,7 @@ describe("Native Computer Use session authentication", () => {
     const lookups = serveAblyPresence(
       context,
       registered.body.v3Channel,
-      owner.userId,
+      connectionId,
     );
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -2986,7 +3055,12 @@ describe("Native Computer Use session authentication", () => {
     expect(profiles.body.error.code).toBe("HOST_UNSUPPORTED");
     const exec = await accept(connect("svc:exec"), [200]);
     expect(exec.body.target.nodeId).toBe(connectionId);
-    expect(lookups).toStrictEqual([owner.userId, owner.userId]);
+    expect(lookups).toStrictEqual([connectionId, connectionId]);
+    const claims = tokenPayload(exec.body.ticket);
+    const { access_exp: deadline } = object({ access_exp: number() }).parse(
+      claims,
+    );
+    expect(claims).toMatchObject({ sub: `${connectionId}:${deadline}` });
   });
 
   it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {
@@ -3084,12 +3158,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(grant("control", "24h"), [204]);
     await accept(grant("fs", "1h"), [204]);
     const browser = await accept(chrome(), [200]);
-    const ticketPayload = (ticket: string): unknown => {
-      return JSON.parse(
-        Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString(),
-      );
-    };
-    const browserClaims = ticketPayload(browser.body.ticket);
+    const browserClaims = tokenPayload(browser.body.ticket);
     expect(browserClaims).toMatchObject({
       scope: ["svc:control"],
       operations: ["chrome"],
@@ -3098,9 +3167,9 @@ describe("Native Computer Use session authentication", () => {
     const session = object({ chrome_run: uuid() }).parse(browserClaims);
     expect(session.chrome_run).not.toBe(execution.runId);
     const renewed = await accept(chrome(browser.body.target.endpointId), [200]);
-    expect(ticketPayload(renewed.body.ticket)).toMatchObject(session);
+    expect(tokenPayload(renewed.body.ticket)).toMatchObject(session);
     const ticket = await accept(control(), [200]);
-    expect(ticketPayload(ticket.body.ticket)).toMatchObject({
+    expect(tokenPayload(ticket.body.ticket)).toMatchObject({
       scope: ["svc:control"],
       operations: ["exec", "fs", "resources"],
     });
@@ -3124,7 +3193,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(grant("forward", "always"), [403]);
     for (const issue of [control, network, chrome]) {
       const limited = await accept(issue(), [200]);
-      expect(ticketPayload(limited.body.ticket)).toMatchObject({
+      expect(tokenPayload(limited.body.ticket)).toMatchObject({
         access_exp: Math.floor(start / 1000) + 3600,
       });
     }
@@ -3139,7 +3208,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(control(), [403]);
     await accept(chrome(), [403]);
     const forwarded = await accept(network(), [200]);
-    expect(ticketPayload(forwarded.body.ticket)).toMatchObject({
+    expect(tokenPayload(forwarded.body.ticket)).toMatchObject({
       scope: ["svc:network"],
       operations: ["tcp"],
     });
@@ -3288,7 +3357,15 @@ describe("Native Computer Use session authentication", () => {
     );
     // The recipient's earlier denials must not count as accesses.
     expect((await list())?.lastAccessedAt).toBeUndefined();
-    expect((await accept(terminal(), [200])).body.ticket).toBeTruthy();
+    const stream = await accept(terminal(), [200]);
+    const streamClaims = tokenPayload(stream.body.ticket);
+    const {
+      access_version: { memberId },
+    } = object({
+      access_version: object({ memberId: uuid() }),
+    }).parse(streamClaims);
+    const memberSubject = `${connectionId}:member:${memberId}:owner`;
+    expect(streamClaims).toMatchObject({ sub: memberSubject });
     const terminalAccess = (await list())?.lastAccessedAt;
     expect(terminalAccess).toStrictEqual(expect.any(String));
     await accept(
@@ -3300,7 +3377,10 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     await accept(ticket(agentHeaders), [403]);
-    await accept(ticket(), [200]);
+    const memberTicket = await accept(ticket(), [200]);
+    expect(tokenPayload(memberTicket.body.ticket)).toMatchObject({
+      sub: memberSubject,
+    });
     await accept(
       node.connectV3({
         headers,
@@ -3646,7 +3726,7 @@ describe("Native Computer Use session authentication", () => {
       capability: JSON.stringify({
         [registeredA.body.v3Channel]: ["subscribe", "presence"],
       }),
-      clientId: owner.userId,
+      clientId: registeredA.body.hostId,
       nonce: "host-token-nonce",
       mac: "host-token-mac",
     });
@@ -3660,7 +3740,7 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    expect(rt.body.clientId).toBe(owner.userId);
+    expect(rt.body.clientId).toBe(registeredA.body.hostId);
 
     const stopped = await accept(
       deviceHost().unregister({
@@ -4132,7 +4212,7 @@ describe("Native Computer Use session authentication", () => {
       capability: JSON.stringify({
         [registeredNode.body.v3Channel]: ["subscribe", "presence"],
       }),
-      clientId: owner.userId,
+      clientId: registeredNode.body.hostId,
       nonce: "host-token-nonce",
       mac: "host-token-mac",
     });

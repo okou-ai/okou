@@ -20,6 +20,11 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+The standalone node credential is bound to one connection. The server uses
+the connection ID for presence and relay credentials. The node cannot use
+that credential to retrieve Clerk user or organization IDs, list assigned
+workspace paths, or sync skills. A user session handles workspace sync.
+
 ## Add a host from an MCP client
 
 Use `remote_enroll` when the user asks to add a specific Linux or macOS

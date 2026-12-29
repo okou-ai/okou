@@ -1,3 +1,4 @@
+import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import type { NodeAccessVersion } from "./node-access-versions";
 import {
   createPrivateKey,
@@ -78,9 +79,26 @@ function signTicket(
   return `${input}.${signature.toString("base64url")}`;
 }
 
+// A standalone node compares subjects across renewals and stream grants.
+// A member already has a random ID specific to this connection.
+function deviceAccessor(params: {
+  readonly hostKind: ComputerUseHostKind;
+  readonly nodeId: string;
+  readonly userId: string;
+  readonly orgId: string;
+  readonly accessVersion: NodeAccessVersion;
+}) {
+  if (params.hostKind !== "standalone") {
+    return `${params.orgId}:${params.userId}`;
+  }
+  const memberId = params.accessVersion.memberId;
+  return memberId ? `${params.nodeId}:member:${memberId}` : params.nodeId;
+}
+
 // A stream grant is valid for one action on an already authenticated session.
 // Its distinct type prevents it from opening or renewing a tunnel.
 export function signStreamGrant(params: {
+  hostKind: ComputerUseHostKind;
   nodeId: string;
   userId: string;
   orgId: string;
@@ -93,7 +111,7 @@ export function signStreamGrant(params: {
   const ticket = signTicket("okou-node-stream", {
     iss: NODE_TICKET_ISSUER,
     aud: params.nodeId,
-    sub: `${params.orgId}:${params.userId}:owner`,
+    sub: `${deviceAccessor(params)}:owner`,
     eid: params.endpointId,
     access_version: params.accessVersion,
     sessionId: params.sessionId,
@@ -117,7 +135,6 @@ export function signNodeTicket(
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
-    readonly accessVersion?: NodeAccessVersion;
     /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
     readonly endpointId: string;
     readonly bridge?: {
@@ -127,6 +144,8 @@ export function signNodeTicket(
     };
   } & (
     | {
+        readonly hostKind: ComputerUseHostKind;
+        readonly accessVersion: NodeAccessVersion;
         readonly service: "control" | "network";
         readonly scope: readonly (
           NodeTunnelService | "svc:agent-pty" | "svc:agent-sessions"
@@ -160,7 +179,10 @@ export function signNodeTicket(
   // A session retains its initial access deadline across reauth. Keep
   // short-lived service grants out of sessions opened with a longer lifetime.
   // Re-authentication cannot switch between an agent and the device owner.
-  const accessor = `${params.orgId}:${params.userId}`;
+  const accessor =
+    "runId" in params
+      ? `${params.orgId}:${params.userId}`
+      : deviceAccessor(params);
   const subject = params.ownerSession ? `${accessor}:owner` : accessor;
   const ticket = signTicket(NODE_TICKET_TYPE, {
     iss: NODE_TICKET_ISSUER,
@@ -195,7 +217,7 @@ export function signNodeTicket(
     iat,
     exp,
     access_exp: params.accessDeadline,
-    access_version: params.accessVersion,
+    access_version: "runId" in params ? undefined : params.accessVersion,
     jti: randomUUID(),
   });
   return { ticket, ticketExp: exp };
