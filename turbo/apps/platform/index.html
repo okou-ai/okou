@@ -849,12 +849,12 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <!-- When visible, the rail takes the window controls out of the page's
-         top inset. Keep the sheet's top gutter available for window drags. -->
+    <!-- With the rail visible, cover the sheet's top margin plus one pixel
+         for its border. Electron rounds the header's drag region inward. -->
     <div
       id="root"
       inert
-      class="mac-window:md:has-[[data-slot=nav-rail]]:[--sat:0px] mac-window:before:absolute mac-window:before:inset-x-0 mac-window:before:top-0 mac-window:before:h-[max(var(--sat),0.5rem)] mac-window:before:[app-region:drag]"
+      class="mac-window:md:has-[[data-slot=nav-rail]]:[--sat:0px] mac-window:before:absolute mac-window:before:inset-x-0 mac-window:before:top-0 mac-window:before:h-[max(var(--sat),--spacing(2)_+_1px)] mac-window:before:[app-region:drag]"
     ></div>
     <div
       id="app-bootstrap-skeleton"
