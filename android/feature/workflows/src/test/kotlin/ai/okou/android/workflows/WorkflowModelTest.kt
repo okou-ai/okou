@@ -10,6 +10,8 @@ import ai.okou.android.state.WorkflowTab as Tab
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonNull
@@ -1252,19 +1254,62 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun uncertainCreationIgnoresAnotherSaveFromTheSameEditor() = workflowTest {
-        openWorkflow()
-        val editor = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
-        editAndSave(editor)
+    fun uncertainCreationIgnoresAnotherSaveFromTheSameEditor() {
+        val failures =
+            listOf(
+                networkError("Lost response"),
+                ApiFailure.Network(SocketTimeoutException()),
+                httpError(408),
+                httpError(503),
+            )
+        for (error in failures) workflowTest {
+            openWorkflow()
+            service.createRule = { _, _ -> throw error }
+            val editor = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
+            editAndSave(editor)
 
-        assertEquals(WorkflowWriteFailure.UncertainCreate, ui.issue?.failure)
-        assertEquals(editor, ui.editor)
-        assertEquals(2, service.detailReads)
-        assertEquals(1, service.catalogReads)
-        assertEquals(1, service.ruleReads)
-        assertEquals(1, service.connectionReads)
-        saveAndRun(editor)
-        assertEquals(1, service.createAttempts)
+            assertEquals(error.toString(), WorkflowWriteFailure.UncertainCreate, ui.issue?.failure)
+            assertFalse(checkNotNull(ui.issue).confirmedFailure)
+            assertEquals(editor, ui.editor)
+            assertFalse(WorkflowEditStatus(ui, checkNotNull(ui.editing)).canSave)
+            assertEquals(2, service.detailReads)
+            assertEquals(1, service.catalogReads)
+            assertEquals(1, service.ruleReads)
+            assertEquals(1, service.connectionReads)
+            saveAndRun(editor)
+            assertEquals(1, service.createAttempts)
+        }
+    }
+
+    @Test
+    fun rejectedCreationKeepsTheDraftForAnExplicitRetry() {
+        val failures =
+            listOf(
+                ApiFailure.Network(UnknownHostException()) to WorkflowWriteFailure.Network,
+                httpError(400) to WorkflowWriteFailure.Failed,
+                httpError(409) to WorkflowWriteFailure.Failed,
+                httpError(429) to WorkflowWriteFailure.Failed,
+            )
+        for ((error, failure) in failures) workflowTest {
+            openWorkflow()
+            service.createRule = { _, _ -> throw error }
+            val original = RuleFields(ScheduleFields("UTC"))
+            val weekly = ScheduleFields("UTC", RuleFrequency.Weekly, weeklyDays = setOf(1))
+            val editor = WorkflowEdit.Rule(id = null, original = original).withSchedule(weekly)
+            editAndSave(editor)
+
+            assertEquals(error.toString(), failure, ui.issue?.failure)
+            assertTrue(checkNotNull(ui.issue).confirmedFailure)
+            assertEquals(editor, ui.editor)
+            assertTrue(WorkflowEditStatus(ui, checkNotNull(ui.editing)).canSave)
+            assertEquals(1, service.createAttempts)
+
+            val created = service.weeklyRule().paused()
+            service.createRule = { _, _ -> created }
+            saveAndRun(editor)
+            assertEquals(2, service.createAttempts)
+            assertEquals(created.id, ui.savedRuleId)
+        }
     }
 }
 
