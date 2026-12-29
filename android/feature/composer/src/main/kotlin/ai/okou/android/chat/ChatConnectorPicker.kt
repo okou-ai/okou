@@ -213,9 +213,10 @@ internal fun ChatConnectorOptionsButton(
     val templatePicker =
         if (showingTemplates && templates != null) rememberTemplatePickerState(templates) else null
     if (showingTemplates && templates != null && templateEnabled) {
-        LifecycleResumeEffect(templates) {
+        DisposableEffect(templates, target) { onDispose { templates.close() } }
+        LifecycleResumeEffect(templates, target) {
             templates.show()
-            onPauseOrDispose { templates.close() }
+            onPauseOrDispose { templates.close(keepScheduledRetry = true) }
         }
     }
     val builtins = if (configuring) templates?.state?.builtins else null

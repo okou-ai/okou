@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -9,7 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -65,6 +71,44 @@ internal class MentionChoices(
 // A replacement with identical rows still retires the previous keyboard selection.
 internal class MentionSnapshot<T>(val result: Result<T>)
 
+internal class MentionLookup<T>(
+    scope: CoroutineScope,
+    private val authorized: () -> Boolean,
+    sessionFailure: (Exception) -> Unit,
+    read: suspend () -> T,
+) : State<MentionSnapshot<T>?> {
+    override var value by mutableStateOf<MentionSnapshot<T>?>(null)
+        private set
+
+    private var active = false
+    private val request: CoalescedRead<MentionSnapshot<T>> =
+        CoalescedRead(
+            scope = scope,
+            canRead = { active && authorized() },
+            read = { MentionSnapshot(Result.success(read())) },
+            onSuccess = { if (!request.pending) value = it },
+            onFailure = { error, _ -> value = MentionSnapshot(Result.failure(error)) },
+            onSessionFailure = sessionFailure,
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+        )
+
+    fun resume() {
+        active = true
+        request.join()
+    }
+
+    fun pause() {
+        active = false
+        request.cancel(keepScheduledRetry = authorized())
+        value = null
+    }
+
+    fun invalidate() {
+        value = null
+        request.refresh()
+    }
+}
+
 @Composable
 internal fun <T> mentionRead(
     invalidations: Flow<Unit>,
@@ -72,28 +116,19 @@ internal fun <T> mentionRead(
     sessionFailure: (Exception) -> Unit,
     read: suspend () -> T,
 ): State<MentionSnapshot<T>?> {
-    val snapshot =
-        remember(rememberDestinationResumed()) { mutableStateOf<MentionSnapshot<T>?>(null) }
-    LaunchedWhileInteractive(snapshot) {
-        lateinit var request: CoalescedRead<MentionSnapshot<T>>
-        request =
-            CoalescedRead(
-                scope = this,
-                canRead = authorized,
-                read = { MentionSnapshot(Result.success(read())) },
-                onSuccess = { value ->
-                    if (!request.pending) snapshot.value = value
-                },
-                onFailure = { error, _ -> snapshot.value = MentionSnapshot(Result.failure(error)) },
-                onSessionFailure = sessionFailure,
-            )
-        request.join()
-        invalidations.collect {
-            snapshot.value = null
-            request.refresh()
+    // The caller keys this scope by lookup. Leaving the token cancels even a parked retry.
+    val scope = rememberCoroutineScope()
+    val lookup = remember { MentionLookup(scope, authorized, sessionFailure, read) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(lookup) {
+            lookup.resume()
+            onPauseOrDispose { lookup.pause() }
         }
     }
-    return snapshot
+    LaunchedWhileInteractive(lookup, invalidations) {
+        invalidations.collect { lookup.invalidate() }
+    }
+    return lookup
 }
 
 @Composable
