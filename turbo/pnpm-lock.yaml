@@ -142,7 +142,7 @@ importers:
         specifier: ^0.1.6
         version: 0.1.7(@axiomhq/js@2.0.0)
       '@clerk/backend':
-        specifier: 3.27.0
+        specifier: ^3.27.0
         version: 3.27.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@clerk/mcp-tools':
         specifier: 1.2.1

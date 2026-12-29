@@ -38,7 +38,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1192.0",
     "@axiomhq/js": "^2.0.0",
     "@axiomhq/logging": "^0.1.6",
-    "@clerk/backend": "3.27.0",
+    "@clerk/backend": "^3.27.0",
     "@clerk/mcp-tools": "1.2.1",
     "@hono/node-server": "^2.1.6",
     "@modelcontextprotocol/client": "^2.3.0",

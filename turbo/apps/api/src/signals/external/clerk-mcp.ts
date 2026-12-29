@@ -4,7 +4,6 @@ import type { Handler } from "hono";
 import { httpError, providerUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
 import {
-  clerkMcpEnabled,
   DEBUG_MCP_RESOURCE,
   MCP_DEFAULT_SCOPES,
   mcpServerConfig,
@@ -24,9 +23,6 @@ export function withClerkMcp(path: string, handler: Handler): Handler {
     return handler;
   }
   return async (context, next) => {
-    if (!clerkMcpEnabled()) {
-      return await handler(context, next);
-    }
     context.header("Cache-Control", "no-store");
     const resourceUrl = debug
       ? DEBUG_MCP_RESOURCE

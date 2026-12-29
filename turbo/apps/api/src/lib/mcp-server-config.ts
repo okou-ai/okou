@@ -21,10 +21,6 @@ export const MCP_DEFAULT_SCOPES = [
 
 export const DEBUG_MCP_RESOURCE = "https://debug.okou.ai/mcp";
 
-export function clerkMcpEnabled(): boolean {
-  return env("MCP_CLERK_ENABLED") === "true";
-}
-
 function configuredUrl(value: string): URL {
   const url = new URL(value);
   if (
@@ -52,12 +48,5 @@ export function mcpServerConfig() {
   if (resourceUrl.pathname !== "/mcp") {
     throw new Error("MCP_RESOURCE_URL must identify the /mcp endpoint");
   }
-  return {
-    resource,
-    issuer,
-    metadataUrl: new URL(
-      "/.well-known/oauth-protected-resource/mcp",
-      resourceUrl,
-    ).href,
-  };
+  return { resource, issuer };
 }

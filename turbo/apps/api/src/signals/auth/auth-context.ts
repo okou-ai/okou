@@ -28,11 +28,7 @@ import {
   verifyRemoteAgentToken,
 } from "./tokens";
 import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
-import {
-  clerkMcpEnabled,
-  DEBUG_MCP_RESOURCE,
-  mcpServerConfig,
-} from "../../lib/mcp-server-config";
+import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { RunAgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
@@ -301,26 +297,13 @@ const sandboxTokenAuth$ = command(
   },
 );
 
-async function legacyDebugGrant(authorization: string | undefined) {
-  const bearer = authorization?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
-  if (!bearer || !isClerkOAuthAccessToken(bearer)) {
-    return undefined;
-  }
-  return await verifyClerkOAuthAccessToken(bearer, {
-    resource: DEBUG_MCP_RESOURCE,
-    requireResourceBinding: true,
-  });
-}
-
 const debugMcpAuth$ = command(
   async (
     { get, set },
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const principal = clerkMcpEnabled()
-      ? get(clerkMcpGrant$)?.principal
-      : await legacyDebugGrant(get(authorization$));
+    const principal = get(clerkMcpGrant$)?.principal;
     signal.throwIfAborted();
     if (!principal || !isStaffOrg(principal.orgId)) {
       return null;
@@ -428,7 +411,7 @@ const resolvedAuthContext$ = command(
         ? { resource: "https://admin.okou.ai/mcp" }
         : mcpServerConfig();
       const principal = config
-        ? await verifyClerkOAuthAccessToken(token, config)
+        ? await verifyClerkOAuthAccessToken(token, config.resource)
         : null;
       signal.throwIfAborted();
       if (principal) {
