@@ -299,7 +299,7 @@ private fun WorkspaceContentHost(
 
     val session = rememberWorkspaceConversationSession(state)
     // The first queued reply can appear before the new chat has a confirmed thread ID.
-    host.conversationDebugVisibility(session.modelVisible)
+    host.conversationDebugVisibility(session.targets.modelVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(
@@ -322,7 +322,7 @@ private fun WorkspaceContentHost(
         // Both shared hosts can outlive their originating page.
         when (snackbar) {
             session.conversationSnackbar ->
-                session.firstSendFeedbackTarget ?: session.visibleConversationId
+                session.targets.firstSendFeedbackTarget ?: session.targets.visibleConversationId
             state.inputs.snackbar ->
                 if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
             else -> snackbar

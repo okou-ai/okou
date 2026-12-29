@@ -32,18 +32,140 @@ class ProjectComposerRootApplication : ComposerRootApplication() {
 
 @Config(application = ProjectComposerRootApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
-    private val app
+internal abstract class ProjectComposerRootTestFixture : ChatComposerRootTestFixture() {
+    protected val app
         get() = compose.activity.application as ProjectComposerRootApplication
 
-    private val hint
-        get() = unmergedTag("composer_destination")
-
-    private val input
+    protected val input
         get() = tag("message_input")
 
-    private val send
+    protected val send
         get() = desc("Send")
+
+    protected fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
+        app.contextGate.countDown()
+        if (open != null) open()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+    }
+}
+
+internal class WorkspaceFirstSendNavigationTest : ProjectComposerRootTestFixture() {
+    private val back
+        get() = desc("Back")
+
+    private fun openProjectDraft(name: String) {
+        awaitLabel(name).performSemanticsAction(SemanticsActions.OnLongClick)
+        node(hasText("New chat") and inTag("workspace_popup")).assertDisplayedAndClick()
+    }
+
+    private fun sessionState() = onIdle { compose.activity.sessionModel().uiState.value }
+
+    private fun activeChats() =
+        sessionState().let {
+            checkNotNull(it.ready?.chats ?: (it.opening as? OpeningWorkspace.Authorized)?.chats)
+        }
+
+    private fun holdCreatedReceipts() {
+        val fixture = app.fixture
+        val sendGate = app.sendGate
+        fixture.beforeInputStatusReturn = { sendGate.await() }
+        fixture.beforeHistoryReturn = { threadId ->
+            if (fixture.created.any { it.str("clientThreadId") == threadId }) sendGate.await()
+        }
+    }
+
+    @Test
+    fun wideningTheListAfterAFirstSendKeepsTheWelcomeDraftSeparate() =
+        widenListDuringFirstSend(acceptedBeforeResize = true)
+
+    @Test
+    fun wideningTheListDuringAPendingFirstSendKeepsTheDraftWithItsTranscript() =
+        widenListDuringFirstSend(acceptedBeforeResize = false)
+
+    private fun widenListDuringFirstSend(acceptedBeforeResize: Boolean) {
+        val current = app
+        holdCreatedReceipts()
+        current.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
+        startComposer()
+        val chats = activeChats()
+        input.performTextInput("First conversation")
+        send.assertEnabledAndClick()
+        awaitConversation { current.fixture.inputs.size == 1 }
+        val threadId = current.fixture.created.single().str("clientThreadId")
+        val followUp = "Only for the first conversation"
+        input.performTextInput(followUp)
+        back.clickAndExpect { waitTag("chat_list") }
+        onIdle { chats.refreshList() }
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+        if (acceptedBeforeResize) {
+            current.sendGate.signalAndAwait {
+                awaitConversation {
+                    editor?.uiState?.value?.entry(Target(threadId))?.receipt != null
+                }
+            }
+        }
+
+        withQualifiers("en-rUS-w1200dp-h800dp", recreate = ::recreate) {
+            val sendEnabled = hasContentDescription("Send") and isEnabled()
+            if (acceptedBeforeResize) {
+                waitTag("workspace_new_chat")
+                assertEquals(
+                    "",
+                    input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+                )
+                input.performTextInput("Start another conversation")
+                send.assertIsEnabled()
+                tag("chat_$threadId").clickAndExpect { waitTag("conversation") }
+                waitExists(sendEnabled)
+            } else {
+                waitTag("conversation")
+                input.assertTextContains(followUp)
+                send.assertIsNotEnabled()
+                val selection = TextRange(3, 9)
+                input.performClick()
+                input.performTextInputSelection(selection)
+                input.assertIsFocused()
+                current.sendGate.signalAndAwait { waitExists(sendEnabled) }
+                assertEquals(selection, input.assertIsFocused().selectionRange())
+            }
+            input.assertTextContains(followUp)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun firstSendConfirmationKeepsSettingsOpenAndHandsOffTheDraftOnReturn() {
+        val current = app
+        holdCreatedReceipts()
+        current.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
+        startComposer { openProjectDraft("Research") }
+        val chats = activeChats()
+        input.performTextInput("Start a Project chat")
+        send.assertEnabledAndClick()
+        awaitConversation { current.fixture.inputs.size == 1 }
+        val threadId = current.fixture.created.single().str("clientThreadId")
+        onIdle { chats.refreshList() }
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+
+        val followUp = "Keep this while in Settings"
+        input.performTextInput(followUp)
+        val settings = hasText("Settings") and hasClickAction().not()
+        desc("Settings").clickAndExpect { waitExists(settings) }
+        current.sendGate.signalAndAwait {
+            awaitConversation { editor?.uiState?.value?.entry(Target(threadId))?.receipt != null }
+        }
+        node(settings).assertIsDisplayed()
+
+        clickBackAndExpect { waitExists(hasContentDescription("Send") and isEnabled()) }
+        input.assertTextContains(followUp)
+        tag("conversation").assertIsDisplayed()
+    }
+}
+
+internal class ProjectComposerDestinationTest : ProjectComposerRootTestFixture() {
+    private val hint
+        get() = unmergedTag("composer_destination")
 
     private val newProject
         get() = text("New project")
@@ -53,13 +175,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private val projectNameInput
         get() = desc("Project name")
-
-    private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
-        app.contextGate.countDown()
-        if (open != null) open()
-        captureOwners()
-        awaitConversation { editor?.uiState?.value?.journal != null }
-    }
 
     private fun openNewProjectEditor() {
         hint.performClick()

@@ -238,7 +238,7 @@ internal fun WorkspaceTwoPaneHost(
                 } else Modifier,
             showDetail = frame.showDetail,
             hubDetail = frame.phoneHubDetailVisible,
-            composerKey = session.activeComposerKey,
+            composerKey = session.targets.activeComposerKey,
             showingFullCode = frame.codePane != null,
             animateNavigation = frame.animateNavigation,
             predictiveBack = frame.panePredictiveBack,
@@ -363,7 +363,7 @@ internal fun WorkspaceScaffoldHost(
                     screen !is WorkspaceScreen.DirectWorkflow &&
                     !state.showChatList &&
                     !state.searchPaneVisible &&
-                    session.visibleConversationId == null
+                    session.targets.visibleConversationId == null
             ) {
                 // The visible host can move into the model picker during the same notice.
                 WorkspaceFeedbackTimeout(inputs.snackbar)
@@ -397,19 +397,18 @@ internal fun WorkspaceOverlayHost(
     val hub = state.hub
     val chats = models.chats
     val composer = models.composer
-    val visibleConversationId = session.visibleConversationId
+    val targets = session.targets
+    val visibleConversationId = targets.visibleConversationId
     LocalConversationActionCards.current?.let { cards ->
-        val chatId =
-            (state.activeChatId ?: session.provisionalId).takeUnless { session.conversationMissing }
-        LaunchedEffect(cards, chatId, session.detailPaneVisible) {
-            cards.onConversationChanged(chatId, session.detailPaneVisible)
+        LaunchedEffect(cards, targets.cardThreadId, targets.detailPaneVisible) {
+            cards.onConversationChanged(targets.cardThreadId, targets.detailPaneVisible)
         }
         ConversationCardOverlayHost(cards, conversationActions::reportBrowserUnavailable)
     }
     if (composer != null) {
         WorkspaceReplyForkHost(
             composer,
-            session.actionableThread?.takeIf {
+            targets.actionableThread?.takeIf {
                 session.forkReady && session.activeShare == null && it.id == visibleConversationId
             },
             inputs.projectsState.value,
@@ -440,7 +439,7 @@ internal fun WorkspaceOverlayHost(
     WorkspaceProjectDraftRecovery(
         composer,
         models.listOwner,
-        session.newTarget,
+        targets.draft,
         state.hasPendingNotification,
         isActive = actions::isProjectDraftTargetActive,
         onRecovered = actions::handOffRecoveredProjectDraft,
@@ -506,8 +505,8 @@ internal fun WorkspaceOverlayHost(
                 },
             dismissNavigationError = { chrome.conversationNavigationErrors.remove(it) },
             runControls =
-                session.runControlModel.takeIf { visibleConversationId == session.controlThreadId },
-            copyFeedback = chrome.copyFeedback.noticesFor(session.copyFeedbackThreadId),
+                session.runControlModel.takeIf { visibleConversationId == targets.controlThreadId },
+            copyFeedback = chrome.copyFeedback.noticesFor(targets.copyFeedbackThreadId),
             dismissCopyFeedback = chrome.copyFeedback::dismiss,
             visibleWorkflowId =
                 state.workflowRoute.id.takeIf {
@@ -518,7 +517,7 @@ internal fun WorkspaceOverlayHost(
             dismissProjectDelete = { chrome.confirmingProjectDelete = null },
             confirmProjectDelete = { id ->
                 chrome.confirmingProjectDelete = null
-                val draft = session.newTarget.takeUnless { state.hasPendingNotification }
+                val draft = targets.draft.takeUnless { state.hasPendingNotification }
                 deleteWorkspaceProject(
                     chats,
                     composer,

@@ -107,7 +107,6 @@ internal data class WorkspaceConversationSnapshot(
     val session: WorkspaceConversationSession,
     val detailBarMetrics: WorkspaceDetailBarMetrics,
     val queue: WorkspaceQueueState,
-    val target: WorkspaceTarget,
     val thread: ConfirmedChat?,
     val backStep: WorkspaceBackStep,
     val subpageHandlesBack: Boolean,
@@ -186,7 +185,7 @@ internal fun snapshotWorkspaceFrame(
         showList = showList,
         showDetail =
             hub.hubShowingDirectoryDetail ||
-                session.wideWelcome ||
+                session.targets.wideWelcome ||
                 codePane != null ||
                 (!hub.workspaceSearchOpen && target != WorkspaceTarget.List) ||
                 (inputs.models.chats != null && wide),
@@ -196,7 +195,7 @@ internal fun snapshotWorkspaceFrame(
         animateDetail =
             animateNavigation &&
                 codePane != WorkspacePane.ExpandedCode &&
-                !session.conversationMissing &&
+                !session.targets.conversationMissing &&
                 !state.lostInMemoryArtifactPreview,
         panePredictiveBack = backNavigation.panePredictiveBack,
         detailBackStack = backNavigation.detailBackStack,
@@ -211,7 +210,7 @@ internal fun snapshotWorkspaceFrame(
                 workspaceReady = workspaceReady,
                 animateNavigation = animateNavigation,
                 showHomeToolbar = detailBarMetrics.showHomeToolbar,
-                selectedChatId = session.detailConversationId.takeIf { wide },
+                selectedChatId = session.targets.transcriptId.takeIf { wide },
                 awaitingProjectChildren = session.awaitingProjectChildrenState,
                 forYouVisible = state.forYouVisible,
                 chatFromWorkflows = chatFromWorkflows,
@@ -250,7 +249,6 @@ internal fun snapshotWorkspaceFrame(
                 session = session,
                 detailBarMetrics = detailBarMetrics,
                 queue = queue,
-                target = target,
                 thread = state.thread,
                 backStep = backNavigation.backStep,
                 subpageHandlesBack = backNavigation.detailBackAction == null,
