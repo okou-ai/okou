@@ -70,6 +70,13 @@ final class DesktopChat {
     }
   }
 
+  func resumeConnector(_ result: DesktopConnectorReturn) {
+    guard ready, let input,
+      let data = try? JSONEncoder().encode(["connectorReturn": result])
+    else { return }
+    try? input.write(contentsOf: data + Data([10]))
+  }
+
   func showThread(_ id: String) {
     guard ready, let input, UUID(uuidString: id) != nil,
       let data = try? JSONEncoder().encode(["threadId": id])

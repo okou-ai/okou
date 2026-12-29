@@ -43,6 +43,7 @@ import {
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -101,7 +102,80 @@ test("connector recovery asks Desktop to manage the account only on a click", as
   expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
 });
 
-test("confirmation keeps the provider in Desktop's cookie partition and a blocked popup leaves the request usable", async () => {
+test("Desktop returns delegated consent to the signed-in window and checks the requested account", async () => {
+  const attemptId = crypto.randomUUID();
+  const connectionId = crypto.randomUUID();
+  const ticket = "t".repeat(43);
+  const authorizationUrl = "https://github.example.test/approval";
+  const provider = context.mocks.deferred<string>();
+  const open = vi.fn<(id: string, url: string) => Promise<string | null>>(
+    () => {
+      return provider.promise;
+    },
+  );
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  const target = { kind: "builtin", connectorSlug: "github" } as const;
+  const account = { intent: "reconnect", connectionId } as const;
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target,
+        authMethod: "oauth",
+        family: "builtin",
+        account,
+        source: "agent",
+        scopes: ["read:user"],
+      },
+    });
+  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, request, respond }) => {
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      expect(body).toMatchObject({
+        account,
+        completion: { mode: "web", confirmationId: attemptId },
+      });
+      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ request, body, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      return respond(200, { status: "success", username: "tester" });
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.oauthCompletion,
+    ({ query, params, respond }) => {
+      expect(params.attemptId).toBe(attemptId);
+      expect(query).toStrictEqual(target);
+      return respond(200, { connectionId });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+  });
+  click(await findButton("Reconnect"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, authorizationUrl);
+  });
+  expect(popup.calls).toStrictEqual([]);
+  expect(screen.queryByText("GitHub connected")).toBeNull();
+  provider.resolve(ticket);
+  await screen.findByText("GitHub connected");
+});
+
+test("legacy Desktop confirmation keeps its cookie partition and a blocked popup leaves the request usable", async () => {
   desktop();
   const attemptId = crypto.randomUUID();
   const authorizationUrl = "https://github.example.test/approval";

@@ -10,6 +10,10 @@ import {
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
 import { openIsolatedWindow } from "@okouai/ui";
+import {
+  authorizeDesktopConnector,
+  connectorStartHeaders,
+} from "../../connectors-page/desktop-connector-authorization.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../../../lib/accept.ts";
@@ -953,6 +957,14 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
     const verificationUrl =
       current.approval.verificationUriComplete ??
       current.approval.verificationUri;
+    if (window.okouDesktop?.connector) {
+      window.open(verificationUrl, "_blank", "noopener,noreferrer");
+      set(internalConnectorOAuthDeviceAuthState$, {
+        ...current,
+        errorMessage: null,
+      });
+      return true;
+    }
     const verification = openIsolatedWindow();
     if (verification.kind !== "opened") {
       set(internalConnectorOAuthDeviceAuthState$, {
@@ -1497,6 +1509,7 @@ const startConnectorBrowserAuthorization$ = command(
     };
     const request = {
       params: { connectorSlug: args.connectorSlug },
+      extraHeaders: connectorStartHeaders(),
       body,
     };
     if (args.method.grantKind === "automatic") {
@@ -1564,15 +1577,9 @@ function openBuiltinAuthorizationWindow(
   return opened;
 }
 
-export const connectBuiltinConnectorOAuthAuthCode$ = command(
-  async (
-    { get, set },
-    args: BrowserGrantParams,
-    parentSignal: AbortSignal,
-  ): Promise<ConfirmedConnectorConnection | false> => {
-    const { connectorSlug, method } = args;
-    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
-    signal.throwIfAborted();
+const launchBuiltinConnectorAuthorization$ = command(
+  async ({ get, set }, args: BrowserGrantParams, signal: AbortSignal) => {
+    const { connectorSlug } = args;
     const standalone = isStandaloneMode();
     const redirect = {
       connectorSlug,
@@ -1582,9 +1589,10 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     // Open synchronously in the user gesture. An identity prompt renders on
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
-    const initial = get(reverificationExpected$)
-      ? null
-      : openBuiltinAuthorizationWindow(redirect, standalone);
+    const initial =
+      window.okouDesktop?.connector || get(reverificationExpected$)
+        ? null
+        : openBuiltinAuthorizationWindow(redirect, standalone);
     // Only an installed PWA can continue in-page after a blocked popup.
     // Otherwise offer the same authorization from a fresh click.
     let useSameTab = standalone && initial?.kind === "blocked";
@@ -1615,7 +1623,21 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       if ("result" in body && body.result === "connected") {
         signal.removeEventListener("abort", closeWindow);
         closeWindow();
-      } else if (authWindow) {
+        return { options, connectionId: body.connectionId };
+      }
+      if (window.okouDesktop?.connector) {
+        return {
+          options,
+          connectionId: await authorizeDesktopConnector(
+            get(apiClient$),
+            body,
+            { kind: "builtin", connectorSlug },
+            options.account,
+            signal,
+          ),
+        };
+      }
+      if (authWindow) {
         authWindow.location.href = body.authorizationUrl;
       } else if (useSameTab) {
         window.location.href = body.authorizationUrl;
@@ -1638,9 +1660,19 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
         }
       }
       handedOff = true;
-      return { options, body };
+      const connectionId = await set(
+        waitForConnectorAuthorization$,
+        {
+          connectorSlug,
+          account: options.account,
+          oauthAttemptId: body.oauthAttemptId,
+        },
+        authWindow,
+        signal,
+      );
+      return { options, connectionId };
     };
-    const launched = await launch().finally(() => {
+    return await launch().finally(() => {
       if (authWindow && !handedOff) {
         if (signal.aborted) {
           closeWindow();
@@ -1653,26 +1685,28 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
         }
       }
     });
+  },
+);
+
+export const connectBuiltinConnectorOAuthAuthCode$ = command(
+  async (
+    { get, set },
+    args: BrowserGrantParams,
+    parentSignal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const { connectorSlug, method } = args;
+    const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
+    signal.throwIfAborted();
+    const launched = await set(
+      launchBuiltinConnectorAuthorization$,
+      args,
+      signal,
+    );
     signal.throwIfAborted();
     if (!launched) {
       return false;
     }
-    const { options, body } = launched;
-
-    const connectionId =
-      "result" in body && body.result === "connected"
-        ? body.connectionId
-        : await set(
-            waitForConnectorAuthorization$,
-            {
-              connectorSlug,
-              account: options.account,
-              oauthAttemptId: body.oauthAttemptId,
-            },
-            authWindow,
-            signal,
-          );
-    signal.throwIfAborted();
+    const { options, connectionId } = launched;
     if (
       connectionId === null ||
       !(await readCompletedBuiltinConnectorAccount(

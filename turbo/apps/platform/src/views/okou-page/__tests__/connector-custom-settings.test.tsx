@@ -9,6 +9,8 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { desktop } from "./desktop-chat-test-helpers.ts";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import {
   click,
   fill,
@@ -850,6 +852,62 @@ test("custom-default-reconnect-006 closing the provider tab after a blocked popu
     await tab.close();
   }
   await expect(findFastControl("button", "Connect")).resolves.toBeEnabled();
+});
+
+test("Desktop confirms a custom connector in the system browser and reloads the approved account", async () => {
+  const connector = providerSetup();
+  const account = customConnectorAccount(connector.id, { authMethod: "oauth" });
+  const attemptId = crypto.randomUUID();
+  const ticket = "x".repeat(43);
+  const open = vi
+    .fn<(id: string, url: string) => Promise<string>>()
+    .mockResolvedValue(ticket);
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  const completions = mockOAuthCompletions(context);
+  mockCustomConnectorStory(context, [{ connector }]);
+  mockSavedConnectorAccounts(context, () => {
+    return completions.has(attemptId) ? [account] : [];
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(account.id);
+      return respond(200, account);
+    },
+  );
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ request, params, respond }) => {
+      expect(params.id).toBe(connector.id);
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      return respond(200, {
+        result: "authorization",
+        oauthAttemptId: attemptId,
+        authorizationUrl: provider,
+      });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      completions.set(attemptId, account.id);
+      return respond(200, {
+        status: "success",
+        username: "tester",
+        customConnectorId: connector.id,
+      });
+    },
+  );
+  await setupPage({ context, path: oauthPath });
+  await connect();
+  await screen.findByText("Harbor Records connected");
+  expect(open).toHaveBeenCalledWith(attemptId, provider);
+  expect(popup.calls).toStrictEqual([]);
 });
 
 test("A directed Acme sign-in opens provider consent directly and links the approved account", async () => {

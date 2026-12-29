@@ -94,7 +94,22 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
           })}
         </p>
       )}
-      {popup === "opened" ? (
+      {popup === "connected" ? (
+        <p role="status">
+          {t(
+            ($) => {
+              return $.connectors.callback.connected;
+            },
+            { connector },
+          )}
+        </p>
+      ) : popup === "expired" ? (
+        <p role="alert">
+          {t(($) => {
+            return $.connectors.callback.oauthRecovery;
+          })}
+        </p>
+      ) : popup === "opened" ? (
         <p role="status">
           {t(
             ($) => {
