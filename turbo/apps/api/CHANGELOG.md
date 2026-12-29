@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.4](https://github.com/okou-ai/okou/compare/api-v3.125.3...api-v3.125.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mail:** hide attachment lookup for confirmed body-only gmail drafts ([#60857](https://github.com/okou-ai/okou/issues/60857)) ([4522bcc](https://github.com/okou-ai/okou/commit/4522bcce693f3f0b31a323f50e99c6b2ab21a5c5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1053.0
+    * @okouai/db bumped to 3.55.4
+    * @okouai/pi-agent-runtime bumped to 1.59.87
+
 ## [3.125.3](https://github.com/okou-ai/okou/compare/api-v3.125.2...api-v3.125.3) (2026-12-29)
 
 

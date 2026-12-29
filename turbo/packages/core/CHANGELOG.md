@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1053.0](https://github.com/okou-ai/okou/compare/core-v8.1052.0...core-v8.1053.0) (2026-12-29)
+
+
+### Features
+
+* **okou-node:** batch directory transfers and compare svc:fs with rsync in the cli ([#60753](https://github.com/okou-ai/okou/issues/60753)) ([5646080](https://github.com/okou-ai/okou/commit/564608099ea4f065df612d1dec0bab806f509b5d))
+
 ## [8.1052.0](https://github.com/okou-ai/okou/compare/core-v8.1051.1...core-v8.1052.0) (2026-12-29)
 
 
