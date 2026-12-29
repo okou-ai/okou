@@ -19,14 +19,13 @@ import {
 import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -35,11 +34,11 @@ import { imageIoGenerateRoutes } from "../image-io-generate";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createImageRun } from "./helpers/public-image-run";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
+import { purchaseToolCredits } from "./helpers/public-tool-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -47,7 +46,6 @@ const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const FAL_KEY = "test-fal-key";
-const STRIPE_WEBHOOK_SECRET = "whsec_image_io_test";
 
 const REALTIME_TOKEN_REQUEST = Object.freeze({
   keyName: "test-key",
@@ -83,7 +81,6 @@ function signIn(actor: ApiTestUser) {
 
 function configureImageProviderEnv(): void {
   mockEnv("FAL_KEY", FAL_KEY);
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
   context.mocks.ably.createTokenRequest.mockResolvedValue(
     REALTIME_TOKEN_REQUEST,
   );
@@ -142,41 +139,6 @@ function installStorageTracker(
   return tracker;
 }
 
-async function grantCredits(
-  actor: ApiTestUser,
-  credits: number,
-): Promise<void> {
-  if (credits <= 0) {
-    return;
-  }
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
-  const event = {
-    id: `evt_credit_${randomUUID()}`,
-    type: "invoice.paid",
-    created: Math.floor(now() / 1000),
-    data: {
-      object: {
-        id: `in_credit_${randomUUID().slice(0, 8)}`,
-        customer: null,
-        subtotal: credits / 10,
-        metadata: { type: "credit_purchase", orgId: actor.orgId },
-        parent: null,
-        lines: { has_more: false, data: [] },
-      },
-    },
-  };
-  context.mocks.stripe.webhooks.constructEventAsync.mockReturnValueOnce(event);
-  await accept(
-    setupApp({ context, routes: webhooksStripeRoutes })(
-      webhookStripeContract,
-    ).post({
-      body: JSON.stringify(event),
-      extraHeaders: { "stripe-signature": "t=1,v1=credit-purchase" },
-    }),
-    [200],
-  );
-}
-
 async function setImageModel(
   actor: ApiTestUser,
   selectedImageModel: ImageModelId,
@@ -201,9 +163,20 @@ async function setupAdmin(options: {
   const admin = bdd.user({ orgRole: "org:admin" });
   mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
   if (options.credits > 0) {
-    await publicPlanLifecycle(context, admin).update("active");
+    const subscription = await publicPlanLifecycle(
+      context,
+      admin,
+      "pro",
+      undefined,
+      { stripeTransport: "http" },
+    ).update("active");
+    await purchaseToolCredits(context, admin, {
+      credits: options.credits,
+      customerId: subscription.customer,
+      invoiceId: `in_credit_${randomUUID().slice(0, 8)}`,
+      stripeTransport: "http",
+    });
   }
-  await grantCredits(admin, options.credits);
   await setImageModel(admin, options.model);
   return admin;
 }
