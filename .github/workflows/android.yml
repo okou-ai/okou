@@ -133,16 +133,30 @@ jobs:
             (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1'))
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Include the Gradle workers' entire checkout, including files in parent directories.
-          # The native probe also reads the Cargo workspace manifests and lockfile.
+          sparse-checkout-cone-mode: false
+          # Include all JARs and non-ASCII names so the validator also sees lookalike
+          # extensions. Keep the native probe sparse on the critical path.
           sparse-checkout: |
-            .cargo
-            .github/actions/validate-android-wrapper
-            .github/scripts
-            android
-            crates
-            ios/Okou/Resources/Fonts
-            turbo/packages/api-contracts/src/validators/fixtures
+            /.github/actions/validate-android-wrapper/
+            *.jar
+            *[! -~]*
+            /rust-toolchain.toml
+            /.cargo/**
+            /.github/scripts/r2_cache_core.py
+            /android/ndk-version.txt
+            /android/scripts/build-node.py
+            /android/scripts/node-r2-cache.py
+            /crates/.cargo/**
+            /crates/Cargo.toml
+            /crates/Cargo.lock
+            /crates/**/Cargo.toml
+            /crates/okou-node-android/**
+            /crates/okou-node/src/**
+            /crates/okou-node/build.rs
+            /crates/okou-node/Cargo.toml
+            /crates/ably-subscriber/src/**
+            /crates/ably-subscriber/build.rs
+            /crates/ably-subscriber/Cargo.toml
           persist-credentials: false
       # A local composite defers the Gradle action download until a full run is selected.
       - name: Validate Gradle Wrapper
