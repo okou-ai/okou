@@ -55,7 +55,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
             return Case(
                 failed,
                 sent,
-                singleDeviceService({ device(accessAllowed = true) }),
+                singleDeviceService({ controlDevice(PolicyAction.ALLOW) }),
                 composer,
                 MutableStateFlow(ConversationUiState()),
             )
@@ -124,7 +124,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val service =
             singleDeviceService({
                 val services = listOf(serviceItem(PolicyService.DESKTOP, action))
-                device(name = "Build Mac", accessAllowed = true, services = services)
+                device(name = "Build Mac", services = services)
             })
         setApprovalCard(
             service,
@@ -150,7 +150,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val service =
             singleDeviceService({
                 if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                device(accessAllowed = true)
+                controlDevice(PolicyAction.ALLOW)
             })
         setApprovalCard(service, request(followup = "Continue"), composer, changes)
         val checkFailed = str(CardsR.string.conversation_action_check_failed)
@@ -174,15 +174,16 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         val changes = changeFlow()
         var failDirectory = false
         var failApproval = true
+        var control = PolicyAction.ASK
         val service =
             singleDeviceService(
                 entry = {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                    device()
+                    controlDevice(control)
                 },
-                approveConnection = { _, _ ->
+                approveService = { _, _, _ ->
                     if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
-                    ApprovedRemoteDevice(deviceId, "Desktop", true)
+                    control = PolicyAction.ALLOW
                 },
             )
         setApprovalCard(service, request = request(followup = null), changes = changes)
@@ -210,18 +211,19 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun pendingAllowAndContinueRetainKeyboardFocusWhileDisabled() {
-        val releaseApprove = CompletableDeferred<Unit>()
+        val confirmation = CompletableDeferred<Unit>()
         val releaseFirstSend = CompletableDeferred<Unit>()
         val releaseRetrySend = CompletableDeferred<Unit>()
 
-        completeOnExit(releaseApprove, releaseFirstSend, releaseRetrySend) {
+        completeOnExit(confirmation, releaseFirstSend, releaseRetrySend) {
+            var control = PolicyAction.ASK
             val service =
                 singleDeviceService(
-                    entry = { device() },
-                    approveConnection = { _, _ ->
-                        releaseApprove.await()
-                        ApprovedRemoteDevice(deviceId, "Desktop", true)
+                    entry = {
+                        if (control == PolicyAction.ALLOW) confirmation.await()
+                        controlDevice(control)
                     },
+                    approveService = { _, _, _ -> control = PolicyAction.ALLOW },
                 )
             var failFirstSend = true
             val composer = TestChatComposerService {
@@ -237,7 +239,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
             openCard()
             compose.onApprovalText("Allow for 1 hour").focusAndClick()
             compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()
-            releaseApprove.complete(Unit)
+            confirmation.complete(Unit)
             waitAny(hasText("Sending…") and inApprovalSheet, 5_000)
             compose.onApprovalText("Sending…").assertIsNotEnabled().assertIsFocused()
             compose.onApprovalText("Access allowed").assertIsDisplayed()
@@ -267,17 +269,18 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         service: RemoteDeviceService? = null,
     ) = RemoteDeviceRequest(threadId, deviceId, actionId, reason, followup, service)
 
+    private fun controlDevice(action: PolicyAction = PolicyAction.ASK, name: String = "Desktop") =
+        testControlDevice(deviceId, name, action).copy(accessDurations = listOf("1h"))
+
     private fun device(
         name: String = "Desktop",
-        accessAllowed: Boolean = false,
-        services: List<RemoteDeviceServicePolicy>? = null,
+        services: List<RemoteDeviceServicePolicy>,
         resourcePolicy: RemoteDeviceResourcePolicy? = null,
         unifiedAccess: Boolean? = null,
     ) =
         RemoteDeviceDirectoryEntry(
             id = deviceId,
             displayName = name,
-            accessAllowed = accessAllowed,
             unifiedAccess = unifiedAccess,
             services = services,
             resourcePolicy = resourcePolicy,
@@ -288,25 +291,20 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
 
     private fun singleDeviceService(
         entry: suspend () -> RemoteDeviceDirectoryEntry,
-        approveConnection: (suspend (String, String) -> ApprovedRemoteDevice)? = null,
         approveService: (suspend (String, AccessTarget, String) -> Unit)? = null,
     ) =
         remoteDeviceService(
             directory = { snapshotOf(entry()) },
-            approveConnection = approveConnection,
             approveService = approveService,
         )
 
     private fun remoteDeviceService(
         directory: suspend () -> RemoteDeviceDirectorySnapshot,
-        approveConnection: (suspend (String, String) -> ApprovedRemoteDevice)? = null,
         recordDuration: (RemoteDeviceDuration) -> Unit = {},
         approveService: (suspend (String, AccessTarget, String) -> Unit)? = null,
     ): RemoteDeviceActionService =
         testRemoteDeviceService(
             directory = directory,
-            approveConnection =
-                approveConnection ?: { _, _ -> error("Unexpected connection approval") },
             approveService = { deviceId, target, threadId, duration, _ ->
                 recordDuration(duration)
                 val approve = approveService ?: error("Unexpected service approval")

@@ -421,11 +421,6 @@ object SetRemoteDeviceSharingRequestSerializer : KSerializer<SetRemoteDeviceShar
 }
 
 @Serializable
-data class ApproveRemoteConnectionRequest(
-    val `deviceId`: String,
-)
-
-@Serializable
 enum class ApproveRemoteBatchRequestExpiresIn {
     @SerialName("1h") VALUE_1H,
     @SerialName("24h") VALUE_24H,

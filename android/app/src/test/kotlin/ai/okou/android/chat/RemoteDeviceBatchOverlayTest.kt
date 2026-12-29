@@ -154,14 +154,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     private fun batchHost(execAction: RemoteDevicePolicyAction = RemoteDevicePolicyAction.ASK) =
-        RemoteDeviceDirectoryEntry(
-            id = deviceId,
-            displayName = "Build Mac",
-            accessAllowed = false,
-            batchAccess = true,
-            services =
-                listOf(RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, execAction)),
-        )
+        testControlDevice(deviceId, "Build Mac", execAction)
 
     private fun remoteDeviceService(
         directory: suspend () -> DirectorySnapshot,

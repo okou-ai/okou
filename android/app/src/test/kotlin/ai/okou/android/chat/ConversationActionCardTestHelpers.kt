@@ -165,12 +165,21 @@ internal fun runActionCardModelTest(
     block: suspend TestScope.(ConversationActionCards) -> Unit,
 ) = runTest { withActionCardModels(key, build, block) }
 
+internal fun testControlDevice(
+    id: String,
+    name: String = "Desktop",
+    action: RemoteDevicePolicyAction = RemoteDevicePolicyAction.ASK,
+) =
+    RemoteDeviceDirectoryEntry(
+        id = id,
+        displayName = name,
+        batchAccess = true,
+        services = listOf(RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, action)),
+    )
+
 internal fun testRemoteDeviceService(
     directory: suspend () -> RemoteDeviceDirectorySnapshot = { error("Unexpected directory") },
     presence: suspend (String) -> RemoteDeviceHostLiveState = { error("Unexpected host $it") },
-    approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
-        error("Unexpected connection approval")
-    },
     approveService:
         suspend (
             String,
@@ -187,15 +196,6 @@ internal fun testRemoteDeviceService(
         override suspend fun remoteDeviceDirectory() = directory()
 
         override suspend fun hostPresence(hostId: String) = presence(hostId)
-
-        override suspend fun approveRemoteConnection(
-            threadId: String,
-            deviceId: String,
-            requireCurrent: () -> Unit,
-        ): ApprovedRemoteDevice {
-            requireCurrent()
-            return approveConnection(threadId, deviceId)
-        }
 
         override suspend fun approveRemoteDeviceService(
             deviceId: String,
