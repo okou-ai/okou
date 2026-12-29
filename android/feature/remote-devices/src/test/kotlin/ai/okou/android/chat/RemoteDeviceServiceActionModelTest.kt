@@ -54,7 +54,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         allow(card)
         // Stays Approving until authoritative post-204 directory truth lands.
         assertEquals(Status.Approving, status(card))
-        assertTrue(grants.isEmpty())
         assertEquals(listOf(Triple(card.deviceId, expectedTarget, card.threadId)), serviceGrants)
         refreshGate.complete(Unit)
         run()
@@ -86,7 +85,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                             authoritativeExpiry.toString(),
                         ),
                     )
-                fixture.directory("Build Mac", granted = true, services = remoteWireServices)
+                fixture.directory("Build Mac", services = remoteWireServices)
             }
             assertEquals(2, fixture.directoryReads)
 
@@ -103,26 +102,56 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 noFollowupService(DeviceService.EXEC, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
             val desktopReq =
                 noFollowupService(DeviceService.DESKTOP, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
-            val legacyReq = noFollowupRequest("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+            val unscoped = noFollowupRequest("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
             fixture.setExecPolicy(WireAction.DENY)
-            fixture.activate(execReq, desktopReq, legacyReq)
+            fixture.activate(execReq, desktopReq, unscoped)
             assertEquals(Status.Unavailable, fixture.status(execReq))
             assertEquals(Status.Unavailable, fixture.status(desktopReq))
-            assertEquals(Status.Unavailable, fixture.status(legacyReq))
+            assertEquals(Status.Unavailable, fixture.status(unscoped))
 
-            fixture.allow(execReq, desktopReq, legacyReq)
+            fixture.allow(execReq, desktopReq, unscoped)
             assertNoWrites(fixture)
         }
 
-        // Service-scoped request on a legacy device without services list is also unavailable.
         withFixture { fixture ->
-            val execReq = noFollowupService()
+            val execReq = noFollowupService(actionId = "exec")
             fixture.servicePolicies = null
-            fixture.activate(execReq)
+            fixture.activate(request, execReq)
+            assertEquals(Status.Unavailable, fixture.status(request))
             assertEquals(Status.Unavailable, fixture.status(execReq))
-            fixture.allow(execReq)
+            fixture.allow(request, execReq)
+            fixture.continueAccess(request)
             assertNoWrites(fixture)
         }
+    }
+
+    @Test
+    fun anUnscopedLinkNeedsTheSameTargetAtConfirmation() = runFixture { fixture ->
+        fixture.readDirectory = {
+            directorySnapshot(
+                RemoteDeviceDirectoryEntry(
+                    request.deviceId,
+                    "Shared computer",
+                    services = listOf(servicePolicy(RemoteWireService.EXEC, WireAction.ALLOW)),
+                ),
+            )
+        }
+        fixture.activate(request)
+        assertEquals(Status.Unavailable, fixture.status(request))
+        fixture.allow(request)
+        fixture.continueAccess(request)
+        assertNoWrites(fixture)
+
+        fixture.setDirectory()
+        fixture.emitDirectoryChange()
+        fixture.beforeServiceGrant = { fixture.enableUnified(unifiedPolicies(WireAction.ALLOW)) }
+        fixture.allow(request)
+        assertEquals(RemoteDeviceAccessTarget.CONTROL, fixture.serviceGrants.single().second)
+        assertTrue(fixture.state(request).unifiedAccess)
+        assertTrue(fixture.sends.isEmpty())
+        assertTrue(fixture.state(request).canContinue)
+        fixture.continueAccess(request)
+        assertEquals(request.actionId, fixture.sends.single().clientEventId)
     }
 
     @Test
@@ -182,7 +211,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.approveAndReconcileDirectory(resourcesReq, RemoteDeviceAccessTarget.RESOURCES) {
                 fixture.directory(
                     "Build Mac",
-                    granted = true,
                     services = execAllow,
                     resourcePolicy =
                         resourcePolicy(WireAction.ALLOW, authoritativeExpiry.toString()),
@@ -195,7 +223,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         }
 
     @Test
-    fun resourcePolicyRespectsDenyMissingEmptyServicesAndLegacyDevices() = runTest {
+    fun resourcesRequireAPolicyAndAnExplicitServiceList() = runTest {
         // Empty services list with resourcePolicy = DENY is unavailable, and recovers on ASK/ALLOW.
         withFixture { fixture ->
             val resourcesReq = noFollowupService(DeviceService.RESOURCES)
@@ -218,8 +246,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
         }
 
-        // Legacy device without services list ignores resourcePolicy (matches Web
-        // readDirectoryItem).
+        // An omitted services list gives no authority, even with a resource policy.
         withFixture { fixture ->
             val resourcesReq = noFollowupService(DeviceService.RESOURCES)
             fixture.servicePolicies = null
@@ -267,13 +294,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         }
 
     private fun Fixture.unifiedDirectory(
-        granted: Boolean,
         services: List<RemoteDeviceServicePolicy>? = servicePolicies,
         resourcePolicy: RemoteDeviceResourcePolicy? = null,
     ) =
         directory(
             "Build Mac",
-            granted = granted,
             services = services,
             resourcePolicy = resourcePolicy,
             unifiedAccess = true,
@@ -293,7 +318,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
             fixture.approveAndReconcileDirectory(macReq, RemoteDeviceAccessTarget.MAC) {
                 fixture.unifiedDirectory(
-                    granted = true,
                     services = unifiedPolicies(WireAction.ALLOW, serviceExpiry.toString()),
                     resourcePolicy = resourcePolicy(WireAction.ALLOW, resourceExpiry.toString()),
                 )
@@ -372,7 +396,6 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
         RemoteDeviceDirectoryEntry(
             id = id,
             displayName = name,
-            accessAllowed = action == WireAction.ALLOW,
             services = listOf(servicePolicy(RemoteWireService.EXEC, action)),
         )
 

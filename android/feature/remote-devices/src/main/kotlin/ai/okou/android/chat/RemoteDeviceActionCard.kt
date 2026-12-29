@@ -262,10 +262,14 @@ private fun RemoteDeviceFacts(
                 stringResource(RemoteDevicesR.string.chat_remote_mac_access_scope),
             )
         } else {
-            request.service?.let {
+            val service =
+                if (cardState.choice.target == RemoteDeviceAccessTarget.CONTROL)
+                    RemoteDeviceService.CONTROL
+                else request.service
+            if (service != null) {
                 OkouApprovalDetailRow(
                     stringResource(RemoteDevicesR.string.chat_remote_scope),
-                    stringResource(it.labelRes()),
+                    stringResource(service.labelRes()),
                 )
             }
         }

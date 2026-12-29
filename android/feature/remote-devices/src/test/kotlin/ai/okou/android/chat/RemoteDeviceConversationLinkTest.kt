@@ -46,7 +46,7 @@ class RemoteDeviceConversationLinkTest {
     }
 
     @Test
-    fun connectionApprovalsAllowAnOmittedServiceAndOptionalSameChatCallback() {
+    fun singleApprovalsAllowAnOmittedServiceAndOptionalSameChatCallback() {
         val request = RemoteDeviceRequest(threadId, deviceId, actionId, "Check logs", null)
         assertEquals(request, classify(single))
         val callback = "threadId=$threadId&callbackPrompt=Resume+%2B+report"
@@ -59,7 +59,7 @@ class RemoteDeviceConversationLinkTest {
     }
 
     @Test
-    fun connectionApprovalsMapServicesAndNormalizeIds() {
+    fun singleApprovalsMapServicesAndNormalizeIds() {
         val services =
             listOf(
                 "control" to RemoteDeviceService.CONTROL,
@@ -82,7 +82,7 @@ class RemoteDeviceConversationLinkTest {
     }
 
     @Test
-    fun invalidOrAmbiguousConnectionClaimsAreUnavailable() {
+    fun invalidOrAmbiguousSingleApprovalsAreUnavailable() {
         val legacy = single.replace("remoteConnectionApproval", "remoteDeviceApproval")
         val callback = "$single&threadId=$threadId&callbackPrompt=Continue"
         for (url in

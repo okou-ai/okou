@@ -26,12 +26,12 @@ fun classifyRemoteDeviceConversationLink(
     if (!isRemoteDeviceApprovalUrl(url)) return null
     val searchUrl = url.withFormQuerySpaces()
     val request =
-        if (url.encodedPath == RemoteBatchPath) parseRemoteBatch(value, searchUrl, threadId)
-        else parseRemoteConnection(searchUrl, threadId)
+        if (url.encodedPath == RemoteBatchPath) parseBatchApproval(value, searchUrl, threadId)
+        else parseSingleApproval(searchUrl, threadId)
     return request ?: RemoteDeviceConversationLink.Unavailable
 }
 
-private fun parseRemoteConnection(url: HttpUrl, threadId: String): RemoteDeviceRequest? {
+private fun parseSingleApproval(url: HttpUrl, threadId: String): RemoteDeviceRequest? {
     if ("remoteDeviceApproval" in url.queryParameterNames) return null
     val claimedThread = chatThreadPath.matchEntire(url.encodedPath)?.groupValues?.get(1)
     val deviceId = url.queryParameter("remoteConnectionApproval") ?: return null
@@ -60,7 +60,11 @@ private fun parseRemoteConnection(url: HttpUrl, threadId: String): RemoteDeviceR
     )
 }
 
-private fun parseRemoteBatch(value: String, url: HttpUrl, threadId: String): RemoteDeviceRequest? {
+private fun parseBatchApproval(
+    value: String,
+    url: HttpUrl,
+    threadId: String,
+): RemoteDeviceRequest? {
     val claimedThread = url.queryParameter("threadId") ?: return null
     val actionId = url.queryParameter("actionId") ?: return null
     val prompt = url.queryParameter("callbackPrompt") ?: return null

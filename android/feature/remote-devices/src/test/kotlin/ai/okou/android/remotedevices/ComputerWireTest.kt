@@ -74,7 +74,6 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
             RemoteDeviceItem(
                 "id",
                 "Mac",
-                accessAllowed = false,
                 connections = listOf(terminal, desktop),
                 supportsTunnelV3 = true,
                 serviceSessions = true,

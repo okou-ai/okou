@@ -215,8 +215,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun setupHeadingAccountsForSharedOnlyReturnPositions() {
-        val shared =
-            RemoteDeviceItem("shared", "Shared Mac", accessAllowed = false, sharedWithMe = true)
+        val shared = RemoteDeviceItem("shared", "Shared Mac", sharedWithMe = true)
         val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
         val key = computerRowKey(shared.id)
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")

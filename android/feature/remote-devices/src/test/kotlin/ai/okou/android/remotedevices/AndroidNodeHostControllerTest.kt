@@ -778,8 +778,7 @@ class AndroidNodeHostControllerTest {
     fun confirmedRemoteRemovalRetiresTheSessionPendingStartsAndUnlinkRetries() = runTest {
         withPhone { phone, api, engine ->
             val service = RemoteDeviceDirectoryFixture.FakeService()
-            val device =
-                RemoteDeviceItem("host-1", "Pixel", accessAllowed = false, isAndroidHost = true)
+            val device = RemoteDeviceItem("host-1", "Pixel", isAndroidHost = true)
             service.listDevicesHandler = { listOf(device) }
             val model =
                 RemoteDeviceDirectoryModel(
