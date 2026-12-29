@@ -16,6 +16,7 @@
     <string name="for_you_action_failed">Tidak dapat menyelesaikan tindakan ini</string>
     <string name="for_you_pending_action">Coba lagi tindakan sebelumnya untuk mengonfirmasi hasilnya</string>
     <string name="for_you_automation_enabled">Otomatisasi diaktifkan</string>
+    <string name="for_you_automation_dismiss_failed">Pengingat ini tidak dapat diabaikan. Coba lagi.</string>
     <string name="for_you_empty_detail">Okou akan membawa hal berikutnya ke sini saat ada yang layak untuk waktu Anda.</string>
     <string name="for_you_source">Lihat sumber</string>
     <string name="for_you_source_named">Lihat sumber · %1$s</string>

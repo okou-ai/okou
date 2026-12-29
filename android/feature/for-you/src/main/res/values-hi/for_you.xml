@@ -16,6 +16,7 @@
     <string name="for_you_action_failed">यह कार्रवाई पूरी नहीं हो सकी</string>
     <string name="for_you_pending_action">नतीजे की पुष्टि करने के लिए पिछली कार्रवाई फिर से आज़माएँ</string>
     <string name="for_you_automation_enabled">ऑटोमेशन चालू हो गया</string>
+    <string name="for_you_automation_dismiss_failed">यह रिमाइंडर हटाया नहीं जा सका। फिर से कोशिश करें।</string>
     <string name="for_you_empty_detail">जब कुछ आपके समय के लायक होगा, Okou अगली चीज़ यहाँ ले आएगा।</string>
     <string name="for_you_source">स्रोत देखें</string>
     <string name="for_you_source_named">स्रोत देखें · %1$s</string>
