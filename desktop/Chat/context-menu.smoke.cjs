@@ -7,6 +7,7 @@ const { readFileSync, mkdtempSync } = require("node:fs");
 const { once } = require("node:events");
 const path = require("node:path");
 const electron = require("electron");
+const { checkActivation } = require("./activation.smoke.cjs");
 const { app, BrowserWindow, Menu, nativeImage, clipboard } = electron;
 const bundle = path.resolve(process.argv.at(-1));
 const { installApplicationMenu } = require(
@@ -252,6 +253,7 @@ async function checkVideoFullscreen(win) {
 
 async function run() {
   await app.whenReady();
+  await checkActivation(bundle);
   const win = new BrowserWindow({
     width: 800,
     height: 600,
