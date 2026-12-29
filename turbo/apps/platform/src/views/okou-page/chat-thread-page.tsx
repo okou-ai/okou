@@ -1,3 +1,7 @@
+import {
+  WorkspacePanelClose,
+  WorkspacePanelToggle,
+} from "./workspace-panel-toggle.tsx";
 import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
@@ -130,7 +134,6 @@ import {
   PanelBody,
   PanelTitle,
   PanelControls,
-  PanelClose,
   PanelActions,
   PanelSeparator,
   cn,
@@ -646,11 +649,14 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
+          {!side && (
+            <WorkspacePanelToggle pressed={false} disabled={transitioning} />
+          )}
           {side && <PanelSeparator />}
           {side && (
             <PanelControls
               close={
-                <PanelClose
+                <WorkspacePanelClose
                   disabled={transitioning}
                   focusableWhenDisabled
                   aria-busy={transitioning}

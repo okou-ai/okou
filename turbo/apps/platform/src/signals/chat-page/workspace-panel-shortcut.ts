@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import {
@@ -18,6 +19,18 @@ export const canToggleWorkspacePanel$ = computed((get) => {
     !get(mobileChatViewport$) &&
     Boolean(get(panelSession$) || get(currentChatThreadId$))
   );
+});
+
+// Only a desktop chat has a header where the user can restore the panel.
+export const chatPanelToggle$ = computed((get) => {
+  if (
+    !get(workspacePanelToggleEnabled$) ||
+    !get(currentChatThreadId$) ||
+    !get(canToggleWorkspacePanel$)
+  ) {
+    return null;
+  }
+  return get(panelSession$) && !get(panelCollapsed$) ? "hide" : "show";
 });
 
 export const toggleWorkspacePanel$ = command(

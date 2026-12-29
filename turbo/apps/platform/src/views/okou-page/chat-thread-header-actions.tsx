@@ -1,4 +1,5 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
@@ -144,6 +145,7 @@ export function ProjectGitAction({
   const { t } = useTranslation();
   const project = useGet(threadProjects$).get(thread.threadId);
   const git = useGet(gitProjectId$);
+  const collapsed = useGet(panelCollapsed$);
   const open = useSet(openProjectGit$);
   const close = useClosePanel(closeWorkspacePanel$);
   if (!project) {
@@ -155,7 +157,7 @@ export function ProjectGitAction({
     },
     { name: project.name },
   );
-  const pressed = git === project.id;
+  const pressed = !collapsed && git === project.id;
   function select() {
     if (pressed && !mobile) {
       close();
@@ -189,7 +191,8 @@ export function ChatComputersAction({
   const open = useSet(openThreadComputers$);
   const close = useClosePanel(closeWorkspacePanel$);
   const tool = useGet(threadToolLocation$);
-  const target = tool.threadId === thread.threadId ? tool : null;
+  const collapsed = useGet(panelCollapsed$);
+  const target = !collapsed && tool.threadId === thread.threadId ? tool : null;
   const transitioning = useChatHeaderTransitioning(thread);
 
   const label = t(($) => {
@@ -341,7 +344,8 @@ export function DesktopChatThreadMoreMenu({
   const page = useGet(pageSignal$);
 
   const tool = useGet(threadToolLocation$);
-  const target = tool.threadId === thread.threadId ? tool : null;
+  const collapsed = useGet(panelCollapsed$);
+  const target = !collapsed && tool.threadId === thread.threadId ? tool : null;
   return (
     <>
       <DropdownMenu>

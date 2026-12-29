@@ -70,6 +70,9 @@ export const threadRecentsEnabled$ = computed((get) => {
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
+export const workspacePanelToggleEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
+});
 export const imagePanelThumbnails$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
 });

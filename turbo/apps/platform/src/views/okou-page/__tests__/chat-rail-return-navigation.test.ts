@@ -2,6 +2,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -71,6 +72,7 @@ async function openChatWorkspace(
     path,
     featureSwitches: {
       [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
     },
   });
   await waitFor(() => {
@@ -183,6 +185,56 @@ test("Cmd+Shift+B keeps the same side chat and history entry while folding and u
   });
   expect(location.pathname + location.search).toBe(path);
   expect(window.history).toHaveLength(entries);
+});
+
+test("The right panel button follows the visible header and shares the shortcut's selection", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await openChatWorkspace([release, incident], "/chats/" + release.id);
+  const user = userEvent.setup();
+  const name = "Toggle right panel";
+  const show = await findFastControl("button", name);
+  expect(show).toHaveAttribute("aria-pressed", "false");
+  await user.hover(show);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent("⌘⇧B");
+  await user.click(show);
+  const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
+  const hide = await findFastControl("button", name, artifacts);
+  expect(hide).toHaveAttribute("aria-pressed", "true");
+  expect(show).not.toBeInTheDocument();
+  expect(hide).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+Shift+B Control+Shift+B",
+  );
+  await user.click(hide);
+  expect(artifacts).not.toBeVisible();
+  await expect(findFastControl("button", name)).resolves.toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await user.keyboard("{Meta>}{Shift>}b{/Shift}{/Meta}");
+  await waitFor(() => {
+    expect(artifacts).toBeVisible();
+  });
+});
+
+test("A folded device list can be reopened from its own chat action", async () => {
+  await openChatWorkspace([release], "/chats/" + release.id);
+  const devices = await findFastControl("button", "Remote devices");
+  click(devices);
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  const fold = await findFastControl("button", "Toggle right panel", panel);
+  expect(devices).toHaveAttribute("aria-pressed", "true");
+  click(fold);
+  await waitFor(() => {
+    expect(devices).toHaveAttribute("aria-pressed", "false");
+  });
+  click(devices);
+  await expect(
+    findFastControl("button", "Toggle right panel", panel),
+  ).resolves.toBeVisible();
 });
 
 test("an inherited folded URL stays folded across chats until the same panel is explicitly opened", async () => {
@@ -302,6 +354,19 @@ test("switching chats preserves the selected slide in a pinned presentation", as
   frame.srcdoc = `<label><input type="radio" name="slide" checked>Slide 1</label>
     <label><input type="radio" name="slide">Slide 2</label>`;
   click(within(frame.contentDocument!.body).getByLabelText("Slide 2"));
+
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  click(await findFastControl("button", "Toggle right panel", panel));
+  await waitFor(() => {
+    expect(presentation).not.toBeVisible();
+  });
+  click(await findFastControl("button", "Toggle right panel"));
+  await waitFor(() => {
+    expect(frame).toBeVisible();
+  });
+  expect(
+    within(frame.contentDocument!.body).getByLabelText("Slide 2"),
+  ).toBeChecked();
 
   for (const title of ["Incident notes", "Release plan"]) {
     click(await findFastControl("link", title));

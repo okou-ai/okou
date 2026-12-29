@@ -44,7 +44,10 @@ async function sidebar() {
     context,
     path: "/chats/" + threadId,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.CloudBrowserPanel]: true,
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+    },
   });
   const card = await findFastControl("button", /Open .*browser/i);
   click(card);
@@ -55,6 +58,26 @@ async function sidebar() {
     close: await findFastControl("button", "Close cloud browser"),
   };
 }
+
+test("Folding the browser keeps the live view until the user closes it", async () => {
+  const { close, cdp } = await sidebar();
+  const view = screen.getByRole("img", { name: "Live browser view" });
+  const name = "Toggle right panel";
+  click(await findFastControl("button", name));
+  await waitFor(() => {
+    expect(view).not.toBeVisible();
+  });
+  click(await findFastControl("button", name));
+  await waitFor(() => {
+    expect(view).toBeVisible();
+  });
+  expect(cdp.activeConnections()).toBe(1);
+  click(close);
+  await waitFor(() => {
+    expect(cdp.activeConnections()).toBe(0);
+  });
+});
+
 test("chat-browser-shutdown-004 closing the sidebar releases the button on its original capture", async () => {
   const { cdp, errors, close } = await sidebar();
   const image = screen.getByRole("img", {
