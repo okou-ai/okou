@@ -70,6 +70,12 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "すべてのアーティファクト",
+      "gitChanges": "Git の変更",
+      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
+      "title": "右パネルで開く"
+    },
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",
@@ -1605,7 +1611,7 @@
       },
       "back": "すべての機能",
       "build": {
-        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
+        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。ローカルファイルの編集やターミナル実行まで、ワークスペースを離れずに進められます。",
         "title": "開発"
       },
       "capabilities": "Okou でできること",
@@ -2629,6 +2635,7 @@
     },
     "taskChips": {
       "colorPlay": "カラーアレンジ",
+      "imageModel": "画像モデル",
       "inMotion": "光の動き",
       "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
@@ -2640,7 +2647,9 @@
         "previousPage": "前のページ",
         "website": "ウェブサイトテンプレート"
       },
+      "shortPresentation": "スライド",
       "signatureStyles": "厳選スタイル",
+      "switchTask": "タスクを切り替え",
       "tasks": {
         "document": "文書",
         "image": "画像",
@@ -2649,6 +2658,7 @@
         "website": "サイト",
         "workflow": "ワークフロー"
       },
+      "taskSettings": "{{task}}の設定",
       "visualization": {
         "allCharts": "すべてのグラフ",
         "back": "グラフの設定に戻る",
@@ -4412,6 +4422,7 @@
       "backToWorkflows": "ワークフローに戻る",
       "disabledAt": "{{time}} に一時停止",
       "enable": "有効にする",
+      "enabledTitle": "自動化を有効にしました",
       "loadFailed": "この自動化を読み込めませんでした",
       "loadingAutomation": "自動化を読み込み中",
       "otherWorkspace": "この自動化は {{workspace}} にあります。ワークスペースを切り替えて確認してください。",
@@ -4429,12 +4440,12 @@
     },
     "creditExpiry": {
       "acknowledge": "わかりました",
-      "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
       "expiresAt": "有効期限",
       "expiringCredits": "失効するクレジット",
       "lastDay": "購入したクレジットの有効期限は24時間以内です",
       "week": "購入したクレジットの有効期限は7日以内です"
     },
+    "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
     "retry": "再試行"
   },
   "friendReferrals": {
@@ -4985,8 +4996,8 @@
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
-        "developerCopy": "お持ちのサブスクリプションを連携すると、そのプランでタスクを実行できます。後からでも連携できます。",
-        "developerTitle": "どのコーディングエージェントをお使いですか？",
+        "credits": "Okouクレジット",
+        "creditsCopy": "サブスクリプションは不要です。",
         "no": "Okou で始める",
         "noCopy": "最初のタスクを Okou がお手伝いします。",
         "title": "Okou をどう使い始めますか？",

@@ -24,7 +24,7 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishConnectorPermissionUpdatedSafely$ } from "../external/realtime";
-import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "./connector-runtime-wakeup.service";
 import {
   connectorAccessAccountOwner,
   type ConnectorAccessOwner,
@@ -316,7 +316,7 @@ export const applyConnectorPermissions$ = command(
 export const publishConnectorPermissionChanges$ = command(
   async ({ set }, owner: ConnectorAccessOwner, signal: AbortSignal) => {
     await set(
-      publishConnectorRuntimeSyncWakeups$,
+      wakeConnectorRuntimes$,
       { scope: owner, targets: [owner.target] },
       signal,
     );

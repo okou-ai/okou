@@ -251,7 +251,7 @@ const cleanupSingleRun$ = command(
     await set(publishRunQueueChangedForOrgSafely$, committed.orgId);
     signal.throwIfAborted();
 
-    if (committed.previousStatus === "running" && committed.runnerGroup) {
+    if (committed.previousStatus === "running") {
       await sendRunnerControl(
         [committed],
         { path: "runs/cancel", mode: "hard" },

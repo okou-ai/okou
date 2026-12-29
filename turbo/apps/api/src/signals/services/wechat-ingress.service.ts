@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
@@ -406,7 +406,7 @@ export const receiveWechatMessage$ = command(
       );
     }
 
-    await set(notifyRunningChatRunOfPendingInput$, threadId, signal);
+    await set(wakeThreadInput$, threadId, signal);
 
     await set(
       pickEnqueuedChatThread$,

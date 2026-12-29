@@ -528,6 +528,31 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 @Composable
+private fun BuildCommitRow(commitSha: String, onClick: (() -> Unit)?) {
+    SettingsRow(
+        stringResource(R.string.settings_developer_build_commit),
+        leading = null,
+        supportingText = commitSha,
+        supportingTextStyle =
+            MaterialTheme.typography.bodyMedium.copy(fontFamily = OkouMonoFontFamily),
+        showChevron = true,
+        trailingIcon = UiR.drawable.okou_ic_open_in_new,
+        onClick = onClick,
+    )
+}
+
+@Composable
+fun DeveloperOptionsPlaceholder(visible: Boolean) {
+    SettingsPlaceholder(
+        loadingLabel = stringResource(R.string.settings_feature_switches_refreshing),
+        visible = visible,
+    ) {
+        // Reserve the wrapped monospace SHA without reading the build asset or creating a link.
+        BuildCommitRow("0".repeat(40), onClick = null)
+    }
+}
+
+@Composable
 fun ColumnScope.DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
@@ -537,15 +562,7 @@ fun ColumnScope.DeveloperOptionsPage(
 ) {
     val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
     SettingsGroup {
-        SettingsRow(
-            stringResource(R.string.settings_developer_build_commit),
-            leading = null,
-            supportingText = commitSha,
-            supportingTextStyle =
-                MaterialTheme.typography.bodyMedium.copy(fontFamily = OkouMonoFontFamily),
-            trailingIcon = UiR.drawable.okou_ic_open_in_new,
-            onClick = settingsWebClick(commitUrl, snackbar),
-        )
+        BuildCommitRow(commitSha, onClick = settingsWebClick(commitUrl, snackbar))
     }
     featureSwitches?.invoke()
     RunDebugLogs(preferences)

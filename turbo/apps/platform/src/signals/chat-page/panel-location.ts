@@ -1,10 +1,13 @@
 import { command, computed, state } from "ccstate";
+import { activeRoute$ } from "../active-route.ts";
+import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
-import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
+import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
 
 // Register only parameters that replace an owner. A new file, mail selection
 // or device tab must leave its enclosing panel alive.
 export const panelOwnerKeys = {
+  start: [],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   local: ["projectId"],
@@ -67,9 +70,22 @@ export function panelParams(
   return next;
 }
 
-export function sideChatId(params: URLSearchParams) {
-  return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
-}
+// Both the conversation and new-chat headers can restore a folded panel.
+export const panelGuideAvailable$ = computed((get) => {
+  const route = get(activeRoute$);
+  return (
+    get(workspacePanelToggleEnabled$) &&
+    (route === "home" || route === "project" || route === "chat")
+  );
+});
+
+export const panelStartOpen$ = computed((get) => {
+  return (
+    get(panelSearchParams$).get("pnl_type") === "start" &&
+    get(panelGuideAvailable$)
+  );
+});
+
 export const sideChatId$ = computed((get) => {
   return sideChatId(get(panelSearchParams$));
 });

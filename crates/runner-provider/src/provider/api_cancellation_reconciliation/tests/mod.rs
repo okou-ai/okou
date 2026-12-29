@@ -1,7 +1,7 @@
 use super::*;
 use crate::axiom_layer::{init_with_base_url, with_ingest_filter};
 use crate::http::{HttpClient, HttpClientConfig};
-use crate::run_cancellation::{RunCancellationRegistration, RunCancellationRegistry};
+use crate::run_control::{RunControlRegistry, RunRegistration};
 use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer, read_http_request};
 use crate::test_fixtures::tracing_notify::NotifyingCapturedEvents;
 use httpmock::{HttpMockRequest, HttpMockResponse, MockServer};
@@ -142,6 +142,7 @@ fn controller_for_url(api_url: String) -> CancellationReconciliation {
         .unwrap(),
         "test/group".into(),
         RunnerProcessIdentity::new(uuid::Uuid::from_u128(42), 7).unwrap(),
+        CancellationToken::new(),
     )
 }
 
@@ -198,9 +199,9 @@ async fn bounded<T>(future: impl Future<Output = T>) -> T {
 
 async fn observe(
     controller: &CancellationReconciliation,
-    registry: &RunCancellationRegistry,
+    registry: &RunControlRegistry,
     run_id: RunId,
-) -> RunCancellationRegistration {
+) -> RunRegistration {
     let registration = registry.register(run_id).await.unwrap();
     assert!(controller.observe(run_id, registration.handle(), "sandbox-test-token".into()));
     registration
@@ -455,7 +456,7 @@ async fn retirement_does_not_claim_recovery_after_a_real_reset() {
     ])
     .await;
     let controller = controller_for_url(server.url());
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
 
@@ -494,7 +495,7 @@ async fn real_reset_then_present_null_reports_local_recovery_without_cancellatio
     ])
     .await;
     let controller = controller_for_url(server.url());
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let registration = observe(&controller, &registry, run_id).await;
 
     server
@@ -641,7 +642,7 @@ async fn authenticated_read_accepts_only_explicit_complete_matching_v1_results()
 async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
     let first = server.next().await;
@@ -680,7 +681,7 @@ async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time
 async fn old_api_and_invalid_results_recover_on_normal_ticks_without_stopping() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
     let mut request = server.next().await;
@@ -730,7 +731,7 @@ async fn old_api_and_invalid_results_recover_on_normal_ticks_without_stopping() 
 async fn retirement_joins_an_inflight_read_and_cannot_target_replacement() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let old = observe(&controller, &registry, run_id).await;
     let request = server.next().await;
@@ -755,7 +756,7 @@ async fn retirement_joins_an_inflight_read_and_cannot_target_replacement() {
 async fn retirement_and_shutdown_cancel_gate_waits_without_acquiring_the_gate() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = registry.register(run_id).await.unwrap();
     let gate = registration.handle().transfer_guard().await;
@@ -773,7 +774,7 @@ async fn retirement_and_shutdown_cancel_gate_waits_without_acquiring_the_gate() 
 async fn dropping_provider_owner_cancels_reads_and_releases_tracked_credentials() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let registration = observe(&controller, &registry, RunId::new_v4()).await;
     let request = server.next().await;
     let tasks = controller.tasks.clone();
@@ -791,7 +792,7 @@ async fn whole_body_deadline_releases_capacity_without_an_immediate_retry() {
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
     let mut request = server.next().await;
@@ -939,7 +940,7 @@ async fn redirected_response_cannot_authorize_disappearance() {
 async fn eight_reads_bound_capacity_fifo_and_observation_under_continuous_arrivals() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let mut registrations = Vec::new();
     let mut held = Vec::new();
     for _ in 0..MAX_CONCURRENT_READS {

@@ -50,7 +50,7 @@ import {
   FEISHU_CUSTOM_CONNECTOR_SKILL_METADATA,
   getFeishuCustomConnectorSlug,
 } from "./feishu-custom-connector-skill-metadata";
-import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "./connector-runtime-wakeup.service";
 import {
   customConnectorDefinitionSelection,
   type CustomConnectorDefinitionRow,
@@ -861,7 +861,7 @@ export const ensureManagedFeishuConnector$ = command(
       const attempt = outcome.value;
       if (attempt.kind === "reconciled" && attempt.connector.runtimeChanged) {
         await set(
-          publishConnectorRuntimeSyncWakeups$,
+          wakeConnectorRuntimes$,
           {
             scope: { orgId: args.orgId },
             targets: [

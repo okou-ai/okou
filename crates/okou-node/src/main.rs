@@ -516,7 +516,7 @@ async fn run_login(
                             )
                         )
                     })?;
-                cfg.host_id = Some(enrolled.host_id);
+                cfg.connection_id = Some(enrolled.connection_id);
                 cfg.host_credential = Some(enrolled.host_credential);
                 cfg.save(&path).map_err(|err| err.to_string())?;
                 println!("{}", tr("✓ Signed in", "✓ 登录成功"));
@@ -871,8 +871,8 @@ fn run_status(output: StatusOutput) -> Result<(), String> {
     println!("API URL:         {}", cfg.api_url);
     println!("Host name:       {name}");
     println!("Installation ID: {}", cfg.installation_id);
-    if let Some(ref host_id) = cfg.host_id {
-        println!("Host ID:         {host_id}");
+    if let Some(ref connection_id) = cfg.connection_id {
+        println!("Connection ID:   {connection_id}");
     }
     println!(
         "Enrolled:        {}",
@@ -915,16 +915,18 @@ fn run_status(output: StatusOutput) -> Result<(), String> {
 async fn run_logout() -> Result<(), String> {
     let path = migrate_config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    if let (Some(host_id), Some(credential)) = (cfg.host_id.clone(), cfg.resolved_credential()) {
+    if let (Some(connection_id), Some(credential)) =
+        (cfg.connection_id.clone(), cfg.resolved_credential())
+    {
         let tokens =
             Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
         if let Ok(api) = ApiClient::with_token_manager(&cfg.api_url, tokens) {
-            if let Err(err) = api.revoke_host(&host_id).await {
+            if let Err(err) = api.revoke_host(&connection_id).await {
                 eprintln!(
                     "Warning: failed to revoke host credential on server ({err}); clearing local config anyway"
                 );
             } else {
-                println!("Revoked host credential on server for host {host_id}");
+                println!("Revoked host credential on server for connection {connection_id}");
             }
         }
     }

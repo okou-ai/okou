@@ -47,7 +47,7 @@ async fn running_reaps_completed_jobs_without_budget_exhaustion() {
         .await;
     assert!(completion.is_some(), "job should complete");
 
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(5)).await;
 
     shutdown(&env, run_handle).await;
 }

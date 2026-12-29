@@ -6,8 +6,8 @@ use super::endpoint::{PROTOCOL_VERSION, build_token_request_url};
 
 /// Maximum encoded JSON payload accepted from the Ably token endpoint.
 ///
-/// Token details are normally small; 64 KiB leaves ample room for capability
-/// metadata while keeping response buffering bounded in the long-lived runner.
+/// The 64 KiB limit leaves room for capability metadata while bounding
+/// the response buffer for each token exchange.
 const TOKEN_EXCHANGE_RESPONSE_MAX_BYTES: usize = 64 * 1024;
 
 /// Exchange a TokenRequest for a TokenDetails via Ably's REST API.

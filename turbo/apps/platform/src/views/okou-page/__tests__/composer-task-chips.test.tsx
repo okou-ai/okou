@@ -49,15 +49,18 @@ async function workflows() {
   await press("Advanced workflows");
   await screen.findByText(options[0]!);
 }
-test("Project and model menus keep presentation controls and Send available with a draft", async () => {
+async function exerciseTaskMenus(task: "Image" | "Presentation") {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+    },
   });
   const editor = await findComposerEditor();
   const user = userEvent.setup({ delay: null });
-  await press("Presentation");
+  await press(task);
   await fill(editor, draft);
   await press("Project");
   await screen.findByRole("dialog", { name: "Select project" });
@@ -71,12 +74,62 @@ test("Project and model menus keep presentation controls and Send available with
   await waitFor(() => {
     expect(menu).not.toBeInTheDocument();
   });
-  await findFastControl("button", "Remove Presentation");
+  await findFastControl("button", `Remove ${task}`);
+  expect(editor).toHaveTextContent(draft);
+  await expect(findFastControl("button", "Send")).resolves.toBeEnabled();
+}
+test("Project and model menus keep presentation controls and Send available with a draft", async () => {
+  await exerciseTaskMenus("Presentation");
   expect(
     screen.getByRole("combobox", { name: "Slide count" }),
   ).toHaveTextContent("8 slides");
+});
+test("Project and model menus keep image controls and Send available with a draft", async () => {
+  await exerciseTaskMenus("Image");
+  await expect(
+    screen.findByRole("combobox", { name: "Image generation" }),
+  ).resolves.toHaveAccessibleDescription("Nano Banana 3");
+  expect(screen.getByLabelText("Image size · Auto size")).toBeEnabled();
+});
+test("mobile Presentation settings keep the count on reopen and the draft when switching tasks", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(width < 640px)";
+  });
+  await setupPage({ context, path: "/?compose=1" });
+  const editor = await findComposerEditor();
+  const user = userEvent.setup({ delay: null });
+  await press("Presentation");
+  await fill(editor, draft);
+  expect(screen.queryByLabelText("Slide count")).toBeNull();
+  await press("Presentation settings");
+  await countSlides();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Presentation settings" }),
+    ).toBeNull();
+  });
+  await press("Presentation settings");
+  await expect(
+    screen.findByRole("combobox", { name: "Slide count" }),
+  ).resolves.toHaveTextContent(/16.20 slides/);
+  click(await screen.findByRole("combobox", { name: "Switch task" }));
+  click(await screen.findByRole("option", { name: "Image" }));
+  await findFastControl("button", "Image settings");
   expect(editor).toHaveTextContent(draft);
-  await expect(findFastControl("button", "Send")).resolves.toBeEnabled();
+});
+test("a compact desktop task menu lets the user exit Image without clearing the draft", async () => {
+  const { editor } = await home();
+  await press("Image");
+  await fill(editor, draft);
+  await press("Image settings");
+  const menu = await screen.findByRole("dialog", { name: "Image settings" });
+  await within(menu).findByRole("combobox", { name: "Image model" });
+  click(await findFastControl("button", "Remove Image", menu));
+  await waitFor(() => {
+    expect(queryFastControl("button", "Image settings")).toBeNull();
+  });
+  expect(editor).toHaveTextContent(draft);
 });
 test("composer-task-chips-001 removing Presentation preserves the user's original draft", async () => {
   const { editor } = await home();

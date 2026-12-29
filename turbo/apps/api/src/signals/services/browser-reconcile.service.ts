@@ -59,7 +59,7 @@ import {
   browserLifetime,
   browserSnapshotPublication,
 } from "./browser-snapshot.service";
-import { publishBrowserRunnerInvalidation$ } from "./remote-runtime-wakeup.service";
+import { invalidateRunnerBrowserBindings$ } from "./browser-invalidation.service";
 
 const BATCH_SIZE = 20;
 // Workers allows at most 6 simultaneous open outbound connections per
@@ -606,7 +606,7 @@ const retireBrowserWindow$ = command(
         return "unchanged";
       }
       progress.notificationErrors = await set(
-        publishBrowserRunnerInvalidation$,
+        invalidateRunnerBrowserBindings$,
         {
           orgId: profile.orgId,
           userId: profile.userId,
@@ -644,7 +644,7 @@ const retireBrowserWindow$ = command(
     if (!threadDeleted) {
       // Fence the exact lifetime on both initial retirement and closing retries.
       progress.notificationErrors = await set(
-        publishBrowserRunnerInvalidation$,
+        invalidateRunnerBrowserBindings$,
         { ...owner, primaryWindowId: current.primaryWindowId },
         signal,
       );
@@ -837,7 +837,7 @@ export const stopBrowserForRestart$ = command(
       return false;
     }
     await set(
-      publishBrowserRunnerInvalidation$,
+      invalidateRunnerBrowserBindings$,
       { orgId: owner.orgId, userId: owner.userId, instanceId },
       signal,
     );
@@ -1305,7 +1305,7 @@ const reconcileBrowserWindows$ = command(
         }
         if (!reconciled.invalidatedInstances.has(candidate.instanceId)) {
           errors += await set(
-            publishBrowserRunnerInvalidation$,
+            invalidateRunnerBrowserBindings$,
             {
               orgId: candidate.orgId,
               userId: candidate.userId,

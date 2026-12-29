@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import {
   enqueuedChatQueueWaitReason$,
   pickEnqueuedChatThread$,
@@ -459,9 +459,7 @@ export const processEmailChannelMessage$ = command(
           signal,
         ),
       );
-      requestIO().join(
-        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
-      );
+      requestIO().join(set(wakeThreadInput$, route.chatThreadId, signal));
     }
   },
 );

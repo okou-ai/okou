@@ -933,17 +933,27 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun developerOptionsWrapWithoutClippingAt320dpAnd200PercentFontScale() {
+        val granted = mutableStateOf(false)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 OkouTheme {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        DeveloperOptionsPage(remember { SnackbarHostState() }, sampleSha)
+                        if (granted.value) {
+                            DeveloperOptionsPage(remember { SnackbarHostState() }, sampleSha)
+                        } else {
+                            DeveloperOptionsPlaceholder(visible = true)
+                        }
                     }
                 }
             }
         }
 
+        val pendingBounds =
+            desc("Refreshing feature switches").assertHasNoClickAction().displayedBounds()
+        assertMissing("Build commit", sampleSha)
+        compose.runOnIdle { granted.value = true }
+        assertEquals(pendingBounds, text("Build commit").displayedBounds())
         val shaLayout = unmergedText(sampleSha).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
         val message =
@@ -1096,7 +1106,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             (SettingsApiFixture, (key: String, admin: Boolean) -> WorkspaceSettingsModel) -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api).apply(configure)
+            val fixture = api.installSettings().apply(configure)
             val store = ViewModelStore()
             val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {

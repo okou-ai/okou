@@ -16,6 +16,7 @@
     <string name="for_you_action_failed">작업을 완료하지 못했어요</string>
     <string name="for_you_pending_action">결과를 확인하려면 이전 작업을 다시 시도하세요</string>
     <string name="for_you_automation_enabled">자동화를 활성화했어요</string>
+    <string name="for_you_automation_dismiss_failed">이 알림을 닫지 못했어요. 다시 시도해 주세요.</string>
     <string name="for_you_empty_detail">시간을 들일 만한 일이 생기면 Okou가 다음 제안을 여기로 가져올게요.</string>
     <string name="for_you_source">출처 보기</string>
     <string name="for_you_source_named">출처 보기 · %1$s</string>

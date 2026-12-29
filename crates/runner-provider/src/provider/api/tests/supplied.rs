@@ -12,7 +12,7 @@ async fn supplied_publication_binds_run_scoped_controls_and_completion() {
     ])
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
-    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let registration = provider.control.runs.register(run_id).await.unwrap();
     let mut publication: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
     publication["runId"] = serde_json::json!(run_id);
     publication["reuseKey"] = serde_json::json!("thread:supplied");
@@ -78,6 +78,7 @@ async fn supplied_runs_keep_distinct_completion_authority_when_settled_in_revers
             serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         publication["runId"] = serde_json::json!(run_id);
         publication["sandboxToken"] = serde_json::json!(token);
+        let registration = provider.control.runs.register(run_id).await.unwrap();
         let context =
             decode_execution_publication(&serde_json::to_vec(&publication).unwrap()).unwrap();
         let job = provider.bind_supplied(context).await.unwrap();
@@ -92,12 +93,13 @@ async fn supplied_runs_keep_distinct_completion_authority_when_settled_in_revers
                 })
                 .await,
         );
-        jobs.push((run_id, job));
+        jobs.push((run_id, job, registration));
     }
-    for (run_id, job) in jobs.into_iter().rev() {
+    for (run_id, job, registration) in jobs.into_iter().rev() {
         let (_, authority, source) = job.into_parts();
         drop(source);
         provider.complete(complete_request(run_id), authority).await;
+        registration.unregister().await;
     }
     for mock in mocks {
         mock.assert_calls_async(1).await;

@@ -1,21 +1,16 @@
-//! Per-run cancellation state shared by provider, lifecycle, acceptance, and
-//! execution paths.
+//! Run controls shared by acceptance, the provider and execution.
 //!
-//! [`RunCancellationRegistry`] owns one [`RunCancellationHandle`] for each
-//! registered run. The [`RunCancellationRegistration`] returned by
-//! [`RunCancellationRegistry::register`] is the lifecycle owner for that
-//! registry entry: it must stay owned until the run has been cleaned up, and
-//! callers must explicitly call [`RunCancellationRegistration::unregister`].
-//! Dropping the registration does not remove the entry.
-//! Unregister retires the exact handle, cancels its reconciliation work and
-//! waits for that work outside the registry lock. Retirement is independent
+//! Each accepted Run has one registration. It owns the cancellation handle
+//! and, for interactive API Runs, the wake channel for its input reader.
+//! [`RunRegistration::unregister`] closes that channel, retires the handle and
+//! joins reconciliation outside the registry lock. Retirement is independent
 //! of stop intent so cooperative recovery can still observe a hard escalation.
 //!
 //! ## Cancellation protocol
 //!
 //! A registration is unique by run ID. A duplicate registration is rejected
 //! so that provider and local cancellation continue to target the active
-//! handle. [`RunCancellationRegistry::begin_hard_stop`] marks the hard-stop
+//! handle. [`RunControlRegistry::begin_hard_stop`] marks the hard-stop
 //! barrier and returns a snapshot of registrations that existed at that
 //! point. The caller dispatches hard cancellation to that snapshot. A
 //! registration created after the barrier is inserted and then returned with
@@ -40,20 +35,10 @@
 //! The gate is not itself a cancellation signal.
 //!
 //! A caller must not await the transfer gate while holding another shared lock
-//! whose release is needed by cancellation or finalization. It should use
-//! [`RunCancellationHandle::try_transfer_guard`] while holding that lock and,
-//! when the attempt fails, release the other lock before awaiting the gate.
-//! The idle-pool publication path in
-//! [`sandbox_finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L809-L829)
-//! follows this ordering. The broader lifecycle is exercised by
-//! [`signals`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/signals.rs),
-//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_cancellation_reconciliation.rs),
-//! [`job activation`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/job_activation.rs),
-//! [`sandbox finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L697-L732),
-//! and the focused
-//! [`cancellation tests`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/run_cancellation.rs).
-//! The job-discovery-specific ownership lifecycle is described in
-//! [issue #30953](https://github.com/vm0-ai/vm0/issues/30953).
+//! whose release is needed by cancellation or finalization. For example, the
+//! Supervisor calls [`RunCancellationHandle::try_transfer_guard`] while holding
+//! the idle pool lock. If the gate is busy, it releases the pool lock before
+//! waiting for the gate and retries the transfer.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -66,31 +51,30 @@ use tokio_util::task::TaskTracker;
 use runner_types::ids::RunId;
 
 #[derive(Clone, Debug, Default)]
-/// Registry of cancellation handles for active runs.
-///
-/// The registry permits at most one registration for each run ID. Keep the
-/// [`RunCancellationRegistration`] returned by [`Self::register`] owned until
-/// the corresponding run has completed cleanup; the registry does not remove
-/// an entry when that value is dropped. Cancellation callers receive cloned
-/// handles, so the registration remains the authority for removing the active
-/// mapping.
-pub struct RunCancellationRegistry {
-    inner: Arc<Mutex<RunCancellationRegistryState>>,
+/// One control destination per registered Run.
+pub struct RunControlRegistry {
+    inner: Arc<Mutex<RunControlRegistryState>>,
 }
 
 #[derive(Debug, Default)]
-struct RunCancellationRegistryState {
-    registrations: HashMap<RunId, RunCancellationHandle>,
+struct RunControlRegistryState {
+    registrations: HashMap<RunId, RegisteredRun>,
     hard_stopping: bool,
+}
+
+#[derive(Debug)]
+struct RegisteredRun {
+    cancellation: RunCancellationHandle,
+    input: Option<watch::Sender<()>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Registration failed because the run ID already has an active entry.
-pub struct DuplicateRunCancellationRegistration;
+pub struct DuplicateRunRegistration;
 
 #[derive(Debug)]
 #[must_use = "the registration must remain owned until its run is cleaned up"]
-/// Lifecycle owner for one entry in a [`RunCancellationRegistry`].
+/// Lifecycle owner for one entry in a [`RunControlRegistry`].
 ///
 /// Keep this value alive from registration through acceptance, activation,
 /// execution, and the final cleanup path so provider or lifecycle cancellation
@@ -99,8 +83,8 @@ pub struct DuplicateRunCancellationRegistration;
 /// [`Self::unregister`]. The boolean result distinguishes removal of the
 /// current entry from a stale registration that has already been replaced or
 /// removed.
-pub struct RunCancellationRegistration {
-    registry: RunCancellationRegistry,
+pub struct RunRegistration {
+    registry: RunControlRegistry,
     run_id: RunId,
     handle: RunCancellationHandle,
 }
@@ -148,7 +132,7 @@ struct RunCancellationInner {
     reconciliation: std::sync::Mutex<Option<TaskTracker>>,
 }
 
-impl RunCancellationRegistry {
+impl RunControlRegistry {
     /// Create an empty registry with no hard-stop barrier set.
     pub fn new() -> Self {
         Self::default()
@@ -157,26 +141,32 @@ impl RunCancellationRegistry {
     /// Register one run and return the registration that owns its entry.
     ///
     /// Registration is unique by `run_id`; a duplicate returns
-    /// [`DuplicateRunCancellationRegistration`] and leaves the existing
+    /// [`DuplicateRunRegistration`] and leaves the existing
     /// handle untouched. If [`Self::begin_hard_stop`] has already run, the new
     /// entry is inserted and then hard-cancelled before this method returns.
     pub async fn register(
         &self,
         run_id: RunId,
-    ) -> Result<RunCancellationRegistration, DuplicateRunCancellationRegistration> {
+    ) -> Result<RunRegistration, DuplicateRunRegistration> {
         let handle = RunCancellationHandle::new();
         let hard_stopping = {
             let mut state = self.inner.lock().await;
             if state.registrations.contains_key(&run_id) {
-                return Err(DuplicateRunCancellationRegistration);
+                return Err(DuplicateRunRegistration);
             }
-            state.registrations.insert(run_id, handle.clone());
+            state.registrations.insert(
+                run_id,
+                RegisteredRun {
+                    cancellation: handle.clone(),
+                    input: None,
+                },
+            );
             state.hard_stopping
         };
         if hard_stopping {
             handle.request_hard_cancellation().await;
         }
-        Ok(RunCancellationRegistration {
+        Ok(RunRegistration {
             registry: self.clone(),
             run_id,
             handle,
@@ -186,10 +176,48 @@ impl RunCancellationRegistry {
     /// Clone the current handle for `run_id`, if it is registered.
     ///
     /// The returned handle does not own registry membership. The corresponding
-    /// [`RunCancellationRegistration`] must remain owned until the run's
-    /// cleanup path calls [`RunCancellationRegistration::unregister`].
+    /// [`RunRegistration`] must remain owned until the run's
+    /// cleanup path calls [`RunRegistration::unregister`].
     pub async fn handle(&self, run_id: RunId) -> Option<RunCancellationHandle> {
-        self.inner.lock().await.registrations.get(&run_id).cloned()
+        let state = self.inner.lock().await;
+        Some(state.registrations.get(&run_id)?.cancellation.clone())
+    }
+
+    /// Bind the API input reader to the same registration as the stop observer.
+    pub(crate) async fn bind_supplied(
+        &self,
+        run_id: RunId,
+        input: Option<watch::Sender<()>>,
+    ) -> Option<RunCancellationHandle> {
+        let mut state = self.inner.lock().await;
+        let run = state.registrations.get_mut(&run_id)?;
+        run.input = input;
+        Some(run.cancellation.clone())
+    }
+
+    /// Record intent without waiting for any Run to finish a transfer.
+    pub async fn stop(&self, ids: &[RunId], mode: RunCancellationMode) {
+        let state = self.inner.lock().await;
+        for id in ids {
+            if let Some(run) = state.registrations.get(id) {
+                run.cancellation.observe_stop_intent(mode);
+            }
+        }
+    }
+
+    /// The API owns the queue. A single pending wake covers all input
+    /// requests received before the reader resumes.
+    pub async fn wake_inputs(&self, ids: &[RunId]) {
+        let state = self.inner.lock().await;
+        for id in ids {
+            if let Some(wake) = state
+                .registrations
+                .get(id)
+                .and_then(|run| run.input.as_ref())
+            {
+                wake.send_replace(());
+            }
+        }
     }
 
     /// Clone handles for the registered run IDs in `run_ids`.
@@ -204,8 +232,7 @@ impl RunCancellationRegistry {
                 state
                     .registrations
                     .get(run_id)
-                    .cloned()
-                    .map(|handle| (*run_id, handle))
+                    .map(|run| (*run_id, run.cancellation.clone()))
             })
             .collect()
     }
@@ -240,12 +267,12 @@ impl RunCancellationRegistry {
         state
             .registrations
             .iter()
-            .map(|(run_id, handle)| (*run_id, handle.clone()))
+            .map(|(run_id, run)| (*run_id, run.cancellation.clone()))
             .collect()
     }
 }
 
-impl RunCancellationRegistration {
+impl RunRegistration {
     /// Clone the handle associated with this registration.
     pub fn handle(&self) -> RunCancellationHandle {
         self.handle.clone()
@@ -285,7 +312,7 @@ impl RunCancellationRegistration {
             let is_current = state
                 .registrations
                 .get(&self.run_id)
-                .is_some_and(|handle| handle.same_registration(&self.handle));
+                .is_some_and(|run| run.cancellation.same_registration(&self.handle));
             // Serialize retirement with observer attachment before publishing a
             // vacant Run ID. Never join work while holding the registry lock.
             self.handle.retire();
@@ -505,7 +532,7 @@ impl RunCancellationSignals {
         self.hard.clone()
     }
 
-    /// Build signals where a legacy hard-stop token is also the aggregate token.
+    /// Use the same token for hard and aggregate cancellation on hard-stop-only jobs.
     pub fn from_hard_token(cancel: CancellationToken) -> Self {
         Self {
             any: cancel.clone(),

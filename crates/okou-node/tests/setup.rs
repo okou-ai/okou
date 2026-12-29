@@ -125,11 +125,12 @@ fn guided_sign_in_saves_only_the_host_credential_and_respects_foreground_choice(
         when.method(POST).path("/token");
         then.json_body(json!({"access_token":"transient","expires_in":600}));
     });
+    let connection_id = uuid::Uuid::new_v4();
     let enroll = server.mock(|when, then| {
         when.method(POST)
             .path("/api/computer-use/hosts/enroll")
             .header("authorization", "Bearer transient");
-        then.json_body(json!({"hostId":uuid::Uuid::new_v4(),"hostCredential":"saved"}));
+        then.json_body(json!({"hostId":connection_id,"hostCredential":"saved"}));
     });
     let setup = || {
         let mut cmd = cli(home.path());
@@ -148,6 +149,20 @@ fn guided_sign_in_saves_only_the_host_credential_and_respects_foreground_choice(
     enroll.assert_calls(1);
     let file = fs::read_to_string(home.path().join(".config/okou/node.json")).unwrap();
     assert!(file.contains("saved") && !file.contains("transient"));
+    let config: serde_json::Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(config["hostId"], connection_id.to_string());
+    assert!(config.get("connectionId").is_none());
+    let status = cli(home.path())
+        .args(["status", "--verbose"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    let stdout = String::from_utf8(status.stdout).unwrap();
+    let id = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Connection ID:"));
+    assert_eq!(id.unwrap().trim(), connection_id.to_string());
+    assert!(!stdout.contains("Host ID:"));
     assert!(
         !okou_node::service::service_file(home.path())
             .unwrap()
@@ -188,7 +203,7 @@ fn setup_shows_the_production_link_for_an_already_connected_host() {
         installation_id: "local-test".into(),
         host_credential: Some("test".into()),
         host_name: Some("test-box".into()),
-        host_id: None,
+        connection_id: None,
     };
     config.save(&path).unwrap();
     let identity = Identity::new(DEFAULT_API_URL, "local-test", "test", "test-box".into());

@@ -3,7 +3,7 @@
 //! Builtin and custom connector targets share one scheduler, bounded
 //! queue, generation model, retry policy, and registry publication boundary.
 //! The scheduler runs a bounded number of independent runs concurrently while
-//! serializing and coalescing work for each run. Realtime notifications advance
+//! serializing and coalescing work for each run. HTTP wakes advance
 //! a target generation and schedule immediate work; API deadlines and retries
 //! continue the generation they belong to. Nearby due targets for one run are
 //! coalesced and split to the shared API contract limit.
@@ -15,18 +15,16 @@
 //! removes only the matching candidate, while unresolved results retain
 //! last-known-good state and retry. Transport, validation, queue, and registry
 //! publication failures also retain last-known-good state and install a capped,
-//! jittered retry. Older queued or in-flight work cannot clear a newer realtime
-//! trigger. Every state transition is also scoped to the registration's
-//! cancellation token so work from a replaced registration cannot affect its
-//! successor when generations reset.
+//! jittered retry. Older queued or in-flight work cannot clear a newer wake.
+//! Each transition checks the registration's cancellation token so a replaced
+//! registration cannot affect its successor when generations reset.
 //!
 //! A validated unresolved result is a normal domain observation: both its first
 //! occurrence and retries log at INFO, preserving the target and unavailable
 //! reason locally without entering the WARN+ Axiom transport. Request, response
 //! validation, and publication faults retain their separate warning boundaries.
 //! Unavailability does not change the pinned account or count as a successful
-//! sync. Older draining runners may still warn; missing warnings alone do not
-//! prove recovery. Confirm recovery through a later successful publication.
+//! sync. A later successful publication confirms recovery.
 //!
 //! A typed terminal-run response removes the entire run from tracking, cancels
 //! scheduled work, and fail-closes every still-matching target. Registry writes
@@ -556,9 +554,9 @@ impl ConnectorRuntimeSyncHandle {
                 expected.account_context_target(),
             )
         };
-        self.core
-            .notify_connector_runtime_sync_until_cancelled(run_id, target, &cancel)
-            .await;
+        if !self.wake(&[run_id], &[target], &cancel).await {
+            return false;
+        }
         tokio::select! {
             biased;
             _ = cancel.cancelled() => false,
@@ -567,27 +565,15 @@ impl ConnectorRuntimeSyncHandle {
         }
     }
 
-    pub async fn notify_connector_runtime_sync(
-        &self,
-        run_id: RunId,
-        target: ConnectorRuntimeTarget,
-    ) {
-        self.core
-            .notify_connector_runtime_sync(run_id, target)
-            .await;
-    }
-
     /// Admit a validated batch under one registry snapshot. A stopped
     /// coordinator cannot accept work. Unregistered targets need no wake.
-    pub async fn notify_connector_runtime_batch(
+    pub async fn wake(
         &self,
         runs: &[RunId],
         targets: &[ConnectorRuntimeTarget],
         cancel: &CancellationToken,
     ) -> bool {
-        self.core
-            .notify_connector_runtime_sync_inner(runs, targets, Some(cancel))
-            .await
+        self.core.wake(runs, targets, cancel).await
     }
 
     #[cfg(test)]
@@ -747,32 +733,17 @@ impl ConnectorRuntimeSyncCore {
         Some(old)
     }
 
-    async fn notify_connector_runtime_sync(&self, run_id: RunId, target: ConnectorRuntimeTarget) {
-        self.notify_connector_runtime_sync_inner(&[run_id], &[target], None)
-            .await;
-    }
-
-    async fn notify_connector_runtime_sync_until_cancelled(
-        &self,
-        run_id: RunId,
-        target: ConnectorRuntimeTarget,
-        cancel: &CancellationToken,
-    ) {
-        self.notify_connector_runtime_sync_inner(&[run_id], &[target], Some(cancel))
-            .await;
-    }
-
-    async fn notify_connector_runtime_sync_inner(
+    async fn wake(
         &self,
         runs: &[RunId],
         targets: &[ConnectorRuntimeTarget],
-        cancel: Option<&CancellationToken>,
+        cancel: &CancellationToken,
     ) -> bool {
-        if self.inner.cancel.is_cancelled() || cancel.is_some_and(CancellationToken::is_cancelled) {
+        if self.inner.cancel.is_cancelled() || cancel.is_cancelled() {
             return false;
         }
         let mut active_runs = self.inner.active_runs.lock().await;
-        if self.inner.cancel.is_cancelled() || cancel.is_some_and(CancellationToken::is_cancelled) {
+        if self.inner.cancel.is_cancelled() || cancel.is_cancelled() {
             return false;
         }
         let now = tokio::time::Instant::now();

@@ -9,13 +9,7 @@ import { and, eq, exists, gt, isNotNull, notExists, or } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 import { sendRunnerControl } from "../external/runner-control";
-
-const runnerControlRunFields = {
-  runId: activeAgentRuns.runId,
-  hostname: activeAgentRuns.runnerHostname,
-  runnerId: activeAgentRuns.runnerId,
-  heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-} as const;
+import { runnerControlRunFields } from "./runner-control.service";
 
 // A hint only. The Runner pulls through loadNextSteerableInput$, which owns
 // ordering, eligibility and the steering anchor even after a repeated wake.
@@ -25,7 +19,7 @@ function pendingInputCondition() {
   return and(
     eq(activeAgentRuns.status, "running"),
     isNotNull(activeAgentRuns.triggerSource),
-    isNotNull(activeAgentRuns.runnerGroup),
+    isNotNull(activeAgentRuns.runnerId),
     exists(
       query
         .select({ id: chatEvents.id })
@@ -57,10 +51,10 @@ function pendingInputCondition() {
   );
 }
 
-export const notifyRunningChatRunOfPendingInput$ = command(
+export const wakeThreadInput$ = command(
   async ({ get }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
     const runs = await get(db$)
-      .select(runnerControlRunFields)
+      .select(runnerControlRunFields())
       .from(activeAgentRuns)
       .where(
         and(
@@ -75,15 +69,14 @@ export const notifyRunningChatRunOfPendingInput$ = command(
   },
 );
 
-/** Recover missed hints without waiting for another input or a reconnect.
- * The active Run key and EXISTS yield one row even for several pending events. */
-export const reannouncePendingInputs$ = command(
+/** Scan pending inputs once per Run, including when an earlier HTTP wake failed. */
+export const wakePendingInputs$ = command(
   async ({ get }, signal: AbortSignal): Promise<void> => {
     const db = get(db$);
     let after: string | undefined;
     for (;;) {
       const runs = await db
-        .select(runnerControlRunFields)
+        .select(runnerControlRunFields())
         .from(activeAgentRuns)
         .where(
           and(

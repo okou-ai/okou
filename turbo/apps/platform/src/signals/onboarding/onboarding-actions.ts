@@ -153,7 +153,7 @@ const completeAutomaticOnboarding$ = command(
       if (
         params.get("flow") === "developer" &&
         draft.flow === "developer" &&
-        draft.provider !== null
+        draft.experienced !== null
       ) {
         set(captureSourceOnboardingCompleted$);
         set(queueDeveloperGuide$);

@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
@@ -145,7 +145,7 @@ const continueIntegrationRecovery$ = command(
       signal,
     );
     await set(pickEnqueuedChatThread$, input, signal);
-    await set(notifyRunningChatRunOfPendingInput$, input.chatThreadId, signal);
+    await set(wakeThreadInput$, input.chatThreadId, signal);
   },
 );
 

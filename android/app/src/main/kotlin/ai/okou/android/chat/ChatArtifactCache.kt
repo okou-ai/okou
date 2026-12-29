@@ -55,10 +55,8 @@ internal class ChatArtifactCache(private val lease: ChatCacheStore.Lease) : Arti
             it.oldestConfirmation != null
         }
 
-    override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
-        if (data == null) lease.deleteRelatedResources(threadId)
-        else lease.writeRelatedResources(threadId, ConfirmedRelatedChats.serializer(), data)
-    }
+    override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats) =
+        lease.writeRelatedResources(threadId, ConfirmedRelatedChats.serializer(), data)
 
     override suspend fun deleteRelatedResources(threadId: String?) =
         lease.deleteRelatedResources(threadId)

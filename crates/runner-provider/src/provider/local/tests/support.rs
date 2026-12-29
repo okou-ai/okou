@@ -11,7 +11,7 @@ pub(super) use crate::local_queue;
 use crate::local_queue::JobRequest;
 pub(super) use crate::local_queue::JobResponse;
 pub(super) use crate::provider::{CompletionAuth, JobCandidate, JobProvider, LocalJobSource};
-use crate::run_cancellation::{RunCancellationRegistration, RunCancellationRegistry};
+use crate::run_control::{RunControlRegistry, RunRegistration};
 pub(super) use runner_types::ids::RunId;
 use runner_types::types::CompleteRequest;
 pub(super) use tokio_util::sync::CancellationToken;
@@ -34,8 +34,8 @@ impl LocalProviderTestExt for LocalProvider {
     }
 }
 
-pub(super) fn empty_cancel_tokens() -> RunCancellationRegistry {
-    RunCancellationRegistry::new()
+pub(super) fn empty_cancel_tokens() -> RunControlRegistry {
+    RunControlRegistry::new()
 }
 
 pub(super) fn complete_request(
@@ -54,9 +54,9 @@ pub(super) fn complete_request(
 }
 
 pub(super) async fn insert_cancel_registration(
-    tokens: &RunCancellationRegistry,
+    tokens: &RunControlRegistry,
     run_id: RunId,
-) -> RunCancellationRegistration {
+) -> RunRegistration {
     tokens.register(run_id).await.unwrap()
 }
 
@@ -71,7 +71,7 @@ pub(super) fn default_profiles() -> Vec<String> {
 pub(super) fn default_provider(
     dir: &std::path::Path,
     cancel: CancellationToken,
-    tokens: RunCancellationRegistry,
+    tokens: RunControlRegistry,
 ) -> Arc<LocalProvider> {
     LocalProvider::new_inner(dir.to_path_buf(), default_profiles(), cancel, tokens, false)
 }
@@ -80,7 +80,7 @@ pub(super) fn provider_with_profiles(
     dir: &std::path::Path,
     supported_profiles: &[&str],
     cancel: CancellationToken,
-    tokens: RunCancellationRegistry,
+    tokens: RunControlRegistry,
 ) -> Arc<LocalProvider> {
     LocalProvider::new_inner(
         dir.to_path_buf(),

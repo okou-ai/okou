@@ -49,6 +49,7 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
     return (
       <Panel aria-busy={loading}>
         <ThreadPanelHeader
+          image
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}

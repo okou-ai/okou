@@ -13,6 +13,30 @@ import { prepareProfile } from "./profile.mjs";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/create": `
+    <form>
+      <label>Name<input autofocus name="title"></label>
+      <label>Description<textarea name="description"></textarea></label>
+      <button type="button" role="switch" aria-checked="false">Visible</button>
+      <button>Create</button>
+    </form>
+    <script>
+      const form = document.forms[0];
+      const toggle = form.querySelector("[role=switch]");
+      form.elements.title.focus();
+      form.oninput = e => {
+        document.title += e.isTrusted && !document.hidden && e.target.matches(":focus") && document.hasFocus()
+          ? "input-" + e.target.name + "|" : "wrong input|";
+      };
+      form.onchange = e => document.title += e.isTrusted ? "change|" : "wrong change|";
+      form.onpointerdown = e => document.title += e.isTrusted ? "down|" : "wrong press|";
+      form.onclick = e => document.title += e.isTrusted ? e.target.textContent + "|" : "wrong click|";
+      toggle.onclick = () => toggle.ariaChecked = String(toggle.ariaChecked !== "true");
+      form.onsubmit = e => {
+        e.preventDefault();
+        document.title += [form.elements.title.value, form.elements.description.value, toggle.ariaChecked].join("|");
+      };
+    </script>`,
   "/compose": `
     <title>Draft</title>
     <label>Title<input form="post"></label>
@@ -173,24 +197,26 @@ function connectHost(base) {
     while (response.next === "wait") response = await request("continue", id);
     return response.result;
   }
-  async function resolveNode(cdp, role) {
+  async function resolveNode(cdp, role, name) {
     const { nodes } = await cdp("Accessibility.getFullAXTree");
-    const input = nodes.find((n) => n.role?.value === role);
+    const input = nodes.find(
+      (n) => n.role?.value === role && (!name || n.name?.value === name),
+    );
     const { object } = await cdp("DOM.resolveNode", {
       backendNodeId: input.backendDOMNodeId,
     });
     return { objectId: object.objectId, backendNodeId: input.backendDOMNodeId };
   }
-  async function focusField(cdp, role) {
-    const { objectId } = await resolveNode(cdp, role);
+  async function focusField(cdp, role, name) {
+    const { objectId } = await resolveNode(cdp, role, name);
     await cdp("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: "function() { this.focus(); }",
     });
     return objectId;
   }
-  async function replaceField(cdp, role, text) {
-    const objectId = await focusField(cdp, role);
+  async function replaceField(cdp, role, text, name) {
+    const objectId = await focusField(cdp, role, name);
     await cdp("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: "function() { this.select && this.select(); }",
@@ -227,16 +253,94 @@ function connectHost(base) {
         clickCount: 1,
       });
   }
+  async function createForm(editorId) {
+    const url = base + "/create";
+    let page;
+    if (editorId) {
+      page = await chrome.tabs.create({ url, active: true });
+      while ((await chrome.tabs.get(page.id)).status !== "complete")
+        await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    const tab =
+      editorId &&
+      (await request("tabs")).tabs.find(
+        (item) => item.active && item.origin === base,
+      ).id;
+    const { binding, cdp } = await backgroundPage(tab);
+    if (editorId) await chrome.tabs.update(editorId, { active: true });
+    else {
+      await cdp("Page.navigate", { url });
+      [page] = await chrome.tabs.query({ url });
+    }
+    return async (editor) => {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: page.id },
+        func: () => document.hidden && document.activeElement.name === "title",
+      });
+      if (!result) throw Error("Expected a hidden autofocused form");
+      await replaceField(cdp, "textbox", "Test", "Name");
+      await replaceField(cdp, "textbox", "Notes", "Description");
+      await click(cdp, "switch");
+      await click(cdp, "button");
+      const trace = await waitForTabTitle(page.id);
+      if (
+        trace !==
+        "input-title|change|input-description|change|down|Visible|down|Create|Test|Notes|true"
+      )
+        throw Error("Unexpected background form events: " + trace);
+      if (
+        !(await verifyEditor(editor)) ||
+        !(await chrome.tabs.get(editor)).active
+      )
+        throw Error("Form interrupted the foreground editor");
+      await request("release", binding);
+      // Chrome can keep hasFocus() true after a debugger mouse press even
+      // without emulation. Check visibility and the browser's active tab.
+      const [released] = await chrome.scripting.executeScript({
+        target: { tabId: page.id },
+        func: () => document.hidden,
+      });
+      if (
+        !released.result ||
+        (await chrome.tabs.get(page.id)).active ||
+        !(await verifyEditor(editor))
+      )
+        throw Error("Releasing the form did not restore background visibility");
+      await chrome.tabs.remove(page.id);
+    };
+  }
   async function protectAfterActivation(editorId) {
-    const binding = crypto.randomUUID();
-    await request("bind", binding, { newTab: true });
-    const cdp = async (method, params = {}) =>
-      (await request("cdp", binding, { method, params })).result;
-    await cdp("Runtime.enable");
+    const { binding, cdp } = await backgroundPage();
     await cdp("Page.navigate", { url: base + "/settings" });
     const [page] = await chrome.tabs.query({ url: base + "/settings" });
-    await chrome.tabs.update(page.id, { active: true });
-    await chrome.tabs.update(editorId, { active: true });
+    await focusField(cdp, "searchbox");
+    await cdp("Input.insertText", { text: "a" });
+    // The tab can briefly become active while the renderer still reports
+    // emulated focus. Interrupt the press before it reaches the page.
+    const interrupt = async (method, params) => {
+      const result = await cdp(method, params);
+      if (params?.type === "mousePressed") {
+        await chrome.tabs.update(page.id, { active: true });
+        await chrome.tabs.update(editorId, { active: true });
+      }
+      return result;
+    };
+    await rejected(() => click(interrupt, "button"), "CLICK_BLOCKED");
+    await rejected(
+      () => replaceField(cdp, "searchbox", "b"),
+      "Action unavailable",
+    );
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: page.id },
+      func: () =>
+        document.hidden &&
+        !document.title &&
+        document.activeElement.value === "a",
+    });
+    if (!result)
+      throw Error(
+        "An interrupted form received input or retained emulated focus",
+      );
     // A fresh document must not reset the binding's takeover protection.
     await cdp("Page.navigate", { url: base + "/settings" });
     await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
@@ -320,6 +424,27 @@ function connectHost(base) {
     await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
     if ((await title()) !== "press|billing")
       throw Error("Clearing an edit allowed another press");
+
+    // The same blank autofocus must not authorize leaving a sensitive field.
+    await cdp("Page.navigate", { url: base + "/settings" });
+    await chrome.scripting.executeScript({
+      target,
+      func: () => {
+        const field = document.querySelector("input");
+        field.autocomplete = "one-time-code";
+        field.focus();
+      },
+    });
+    await rejected(() => focusField(cdp, "searchbox"), "Action unavailable");
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    const [protectedField] = await chrome.scripting.executeScript({
+      target,
+      func: () =>
+        !document.title &&
+        document.activeElement.autocomplete === "one-time-code",
+    });
+    if (!protectedField.result)
+      throw Error("A sensitive field lost focus or allowed another press");
   }
   async function billing(cdp) {
     await cdp("Page.navigate", { url: base + "/billing" });
@@ -355,8 +480,22 @@ function connectHost(base) {
     });
     if (result.value !== "100|100|true")
       throw Error("Stale bill submitted: " + result.value);
-    await rejected(() => fill("1234"), "Action unavailable");
-    await rejected(() => fill("4321"), "Action unavailable");
+    // Both handlers must actually run. A rejected edit invalidates the
+    // field, so exercise each mutation on a fresh copy of the form.
+    for (const [input, changed] of [
+      ["1234", "12"],
+      ["4321", "43"],
+    ]) {
+      await cdp("Page.navigate", { url: base + "/billing" });
+      await rejected(() => fill(input), "Action unavailable");
+      await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+      const [state] = await chrome.scripting.executeScript({
+        target: { tabId: page.id },
+        func: () => [document.forms[0].elements.bill.value, document.title],
+      });
+      if (state.result[0] !== changed || state.result[1])
+        throw Error("A page-modified value was not protected");
+    }
   }
   async function numbers(cdp) {
     await cdp("Page.navigate", { url: base + "/amount" });
@@ -510,9 +649,13 @@ function connectHost(base) {
     await chrome.windows.remove(work.id);
     await chrome.windows.remove(other.id);
   }
-  async function backgroundPage() {
+  async function backgroundPage(tab) {
     const binding = crypto.randomUUID();
-    await request("bind", binding, { newTab: true, title: "Research" });
+    await request(
+      "bind",
+      binding,
+      tab ? { tab } : { newTab: true, title: "Research" },
+    );
     const cdp = async (method, params = {}) =>
       (await request("cdp", binding, { method, params })).result;
     await cdp("Runtime.enable");
@@ -564,6 +707,7 @@ function connectHost(base) {
     await numbers(cdp);
     await protectAfterActivation(editor.id);
     await search(cdp);
+    const existingForm = await createForm(editor.id);
     await chrome.scripting.executeScript({
       target: { tabId: editor.id },
       func: () => {
@@ -580,6 +724,9 @@ function connectHost(base) {
     });
     if (!(await verifyEditor(editor.id)))
       throw Error("Editor did not acquire focus");
+    await existingForm(editor.id);
+    const newForm = await createForm();
+    await newForm(editor.id);
     await formEnter(cdp);
     if (
       !(await verifyEditor(editor.id)) ||
