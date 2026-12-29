@@ -15,7 +15,7 @@ final class ForYouStore {
   /// Activation succeeded, but the reminder still needs dismissal. A later pause has a new ID.
   struct EnabledReminder: Equatable {
     let title: String
-    let message = String(localized: "Couldn’t dismiss this reminder. Try again.")
+    let message = String(localized: "Couldn’t dismiss this reminder. Try again.", table: "ForYou")
   }
   /// One card this visit settled. Only their count is read: a new one plays the success haptic.
   struct Handled: Identifiable, Equatable {
@@ -182,7 +182,7 @@ final class ForYouStore {
       if let automation {
         try await feed.enableAutomation(automation)
         guard workspace?.isClosed == false else { return }
-        confirmation = Notice(text: String(localized: "Automation enabled"))
+        confirmation = Notice(text: String(localized: "Automation enabled", table: "ForYou"))
       }
       do {
         try await feed.dismissEvent(card.id)

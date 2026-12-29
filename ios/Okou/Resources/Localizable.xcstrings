@@ -1715,36 +1715,6 @@
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动化已暂停" } }
       }
     },
-    "Automation enabled": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Automatisierung aktiviert" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Automatización activada" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Automatisation activée" } },
-        "hi": { "stringUnit": { "state": "translated", "value": "ऑटोमेशन चालू हो गया" } },
-        "id": { "stringUnit": { "state": "translated", "value": "Otomatisasi diaktifkan" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Automazione attivata" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "自動化を有効にしました" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "자동화를 활성화했어요" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Automação ativada" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已启用自动化" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "自動化已啟用" } }
-      }
-    },
-    "Couldn’t dismiss this reminder. Try again.": {
-      "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Die Erinnerung konnte nicht ausgeblendet werden. Versuche es erneut." } },
-        "es": { "stringUnit": { "state": "translated", "value": "No se pudo descartar este aviso. Inténtalo de nuevo." } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Impossible d’ignorer ce rappel. Réessayez." } },
-        "hi": { "stringUnit": { "state": "translated", "value": "यह रिमाइंडर हटाया नहीं जा सका। फिर से कोशिश करें।" } },
-        "id": { "stringUnit": { "state": "translated", "value": "Pengingat ini tidak dapat diabaikan. Coba lagi." } },
-        "it": { "stringUnit": { "state": "translated", "value": "Impossibile ignorare questo promemoria. Riprova." } },
-        "ja": { "stringUnit": { "state": "translated", "value": "このリマインダーを閉じられませんでした。もう一度お試しください。" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "이 알림을 닫지 못했어요. 다시 시도해 주세요." } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível dispensar este lembrete. Tente novamente." } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未能忽略这条提醒，请重试。" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未能忽略這則提醒，請再試一次。" } }
-      }
-    },
     "Chat archived": {
       "localizations": {
         "zh-Hans": {
