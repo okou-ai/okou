@@ -17,7 +17,7 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
-import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createWebPushProvider } from "./helpers/web-push";
 import {
   createChatEventsFixture,
   type EntitledChatActor,
@@ -432,9 +432,8 @@ describe("Android FCM push delivery", () => {
       member,
       fcm.host,
     );
-    const web = createChatCallbacksApi(context);
-    web.enableVapid();
-    await web.registerPushSubscription(actor);
+    const web = await createWebPushProvider(context);
+    const browser = await web.subscribe(actor);
     await registerAndroidDevice(actor);
     await registerIosPush(context, actor);
     const run = await launchRun("Mute while verifying access");
@@ -462,7 +461,7 @@ describe("Android FCM push delivery", () => {
       ios: apns.requests.map((request) => {
         return request.payload;
       }),
-      web: context.mocks.webpush.sendNotification.mock.calls.length,
+      web: browser.readPushUrls().length,
     }).toStrictEqual({ android: 0, ios: [{ aps: { badge: 0 } }], web: 0 });
   });
 

@@ -4,12 +4,12 @@ import { http, HttpResponse } from "msw";
 import { channel } from "node:diagnostics_channel";
 import { expect, onTestFinished, test } from "vitest";
 
-import { mockEnv } from "../lib/env";
+import { env, mockEnv } from "../lib/env";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
-import { createChatCallbacksApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-callbacks";
+import { createWebPushProvider } from "../signals/routes/__tests__/helpers/web-push";
 import { createWebhookCallbackApi } from "../signals/routes/__tests__/helpers/api-bdd-webhooks";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
 import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
@@ -843,10 +843,9 @@ test("completion returns before summary generation and delivers the original rep
 async function setupWebPushBrowsers() {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
-  const chat = createChatCallbacksApi(context);
-  chat.enableVapid();
-  const first = await chat.registerPushSubscription(member.actor);
-  const second = await chat.registerPushSubscription(member.actor);
+  const web = await createWebPushProvider(context);
+  const first = await web.subscribe(member.actor);
+  const second = await web.subscribe(member.actor);
   const host = workerHost();
   const trace = captureCompletionPushes();
   async function complete(prompt: string) {
@@ -861,10 +860,10 @@ async function setupWebPushBrowsers() {
     });
     expect(response.status).toBe(200);
     run.trackedEntry.done = true;
+    return `${env("APP_URL")}/chats/${run.threadId}`;
   }
 
   return {
-    chat,
     userId: member.actor.userId,
     first,
     second,
@@ -877,15 +876,15 @@ async function setupWebPushBrowsers() {
 
 test("completion checks current Web membership and browser ownership after an account switch", async () => {
   const {
-    chat,
     userId,
     first: retained,
     second: transferred,
     complete,
     deliver,
   } = await setupWebPushBrowsers();
-  await complete("First request");
-  expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+  const url = await complete("First request");
+  expect(retained.readPushUrls()).toStrictEqual([]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
   const checking = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
@@ -897,52 +896,42 @@ test("completion checks current Web membership and browser ownership after an ac
   );
   const delivery = deliver();
   await checking.promise;
-  await chat.registerPushSubscription(
-    createBddApi(context).user(),
-    transferred,
-  );
+  await transferred.register(createBddApi(context).user());
   resume.resolve();
   await delivery;
-  expect(
-    context.mocks.webpush.sendNotification.mock.calls.map(([target]) => {
-      return target.endpoint;
-    }),
-  ).toStrictEqual([retained]);
+  expect(retained.readPushUrls()).toStrictEqual([url]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
 
   await complete("Completion after removal");
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     { data: [] },
   );
   await deliver();
-  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+  expect(retained.readPushUrls()).toStrictEqual([url]);
+  expect(transferred.readPushUrls()).toStrictEqual([]);
 });
 
 test("the tail waits for the other browser when one Web push is aborted", async () => {
-  const { complete, deliver } = await setupWebPushBrowsers();
-  await complete("Notify both browsers");
-
+  const { first, second, complete, deliver } = await setupWebPushBrowsers();
+  const url = await complete("Notify both browsers");
   const aborted = new DOMException("Web push aborted", "AbortError");
-  const started = createDeferredPromise<void>(context.signal);
-  const resume = createDeferredPromise<void>(context.signal);
-  const order: string[] = [];
-  const send = context.mocks.webpush.sendNotification;
-  send.mockRejectedValueOnce(aborted).mockImplementationOnce(async () => {
-    started.resolve();
-    await resume.promise;
-    order.push("sent");
-  });
+  const accepted = first.abortReceipt(aborted);
+  const paused = second.pauseNextResponse();
+  let finished = false;
   async function firstDelivery() {
     await expect(deliver()).rejects.toBe(aborted);
-    order.push("aborted");
+    finished = true;
   }
   const delivery = firstDelivery();
-  await started.promise;
+  await Promise.all([accepted, paused.received]);
   // A replay cannot take over a send that is already in flight.
   await deliver();
-  resume.resolve();
+  expect(finished).toBeFalsy();
+  paused.reply();
   await delivery;
-  expect(send).toHaveBeenCalledTimes(2);
-  expect(order).toStrictEqual(["sent", "aborted"]);
+  await deliver();
+  expect(first.readPushUrls()).toStrictEqual([url]);
+  expect(second.readPushUrls()).toStrictEqual([url]);
 });
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {

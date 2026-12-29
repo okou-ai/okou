@@ -197,6 +197,7 @@ import {
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
+import { createWebPushProvider } from "./helpers/web-push";
 import {
   configureDataReceipts,
   dataReceiptClient,
@@ -511,17 +512,27 @@ describe("usage compaction", () => {
       const telemetryApi = app(runWebhookContract);
       const host = workerHost();
       const trace = captureCompletionPushes();
-      const chat = createChatCallbacksApi(context);
+      const web = await createWebPushProvider(context);
       const memberships = createStore();
 
-      const settleUnpricedTurn = async (prompt: string) => {
+      const setupBrowser = async () => {
         const owner = await publicChatActor(context, {
           skipPersonalModel: true,
           stripeTransport: "http",
           clockTime: now,
         });
-        chat.enableVapid();
-        const endpoint = await chat.registerPushSubscription(owner.actor);
+        const browser = await web.subscribe(owner.actor);
+        const { userId, orgId } = owner.actor;
+        if (!orgId) {
+          throw new Error("Expected a workspace member");
+        }
+        const identity = { userId, orgId };
+        return { owner, identity, browser };
+      };
+      const settleUnpricedTurn = async (
+        { owner, identity }: Awaited<ReturnType<typeof setupBrowser>>,
+        prompt: string,
+      ) => {
         const turn = await owner.sendChatRun(owner.actor, {
           prompt,
           model: null,
@@ -558,13 +569,12 @@ describe("usage compaction", () => {
           }),
         });
         expect(receipt.status).toBe(200);
-        const { userId, orgId } = owner.actor;
-        if (!orgId) {
-          throw new Error("Expected a workspace member");
-        }
-        const identity = { userId, orgId };
         await memberships.set(seedOrgMembership$, identity, context.signal);
-        return { ...turn, actor: owner.actor, identity, endpoint };
+        return {
+          ...turn,
+          actor: owner.actor,
+          url: `${env("APP_URL")}/chats/${turn.threadId}`,
+        };
       };
       const readTurnUsage = async (turn: {
         readonly actor: ApiTestUser;
@@ -597,11 +607,15 @@ describe("usage compaction", () => {
 
       // Settle this turn ten days before the database clock, past the window.
       mockNow(now() - 10 * 24 * 60 * 60 * 1000);
+      const first = await setupBrowser();
       const expired = await settleUnpricedTurn(
+        first,
         "Unpriced usage past the window",
       );
       clearMockNow();
+      const second = await setupBrowser();
       const recent = await settleUnpricedTurn(
+        second,
         "Unpriced usage inside the window",
       );
       await expect(readTurnUsage(expired)).resolves.toStrictEqual(
@@ -627,37 +641,27 @@ describe("usage compaction", () => {
       );
 
       // Hold cron's first push while Tail takes the second pending job.
-      const send = context.mocks.webpush.sendNotification;
-      expect(send).not.toHaveBeenCalled();
-      const started = createDeferredPromise<void>(context.signal);
-      const resume = createDeferredPromise<void>(context.signal);
-      send.mockImplementationOnce(() => {
-        started.resolve();
-        return resume.promise;
-      });
+      expect(first.browser.readPushUrls()).toStrictEqual([]);
+      expect(second.browser.readPushUrls()).toStrictEqual([]);
       function recover() {
         return accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
       }
+      const paused = first.browser.pauseNextResponse();
       const sweep = recover();
-      await started.promise;
+      await paused.received;
       await host.tail([trace]);
-      resume.resolve();
+      paused.reply();
       expect((await sweep).body.processed).toBe(1);
       expect((await recover()).body.processed).toBe(0);
-      expect(send).toHaveBeenCalledTimes(2);
-      for (const { endpoint, threadId } of [expired, recent]) {
-        expect(send).toHaveBeenCalledWith(
-          expect.objectContaining({ endpoint }),
-          expect.stringContaining(`/chats/${threadId}`),
-          expect.any(Object),
-        );
-      }
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([recent.url]);
 
       // At the deadline the Web push may have been accepted while iOS is
       // still checking the session. Neither should hold the cron or retry.
-      const { identity } = await settleUnpricedTurn("Cron deadline");
+      const interrupted = await settleUnpricedTurn(second, "Cron deadline");
+      const sending = second.browser.pauseNextResponse();
       const apns = createApnsFixture(context);
-      await registerIosPush(context, identity);
+      await registerIosPush(context, second.identity);
       const deadline = new AbortController();
       const bounded = setupApp({
         context,
@@ -665,43 +669,42 @@ describe("usage compaction", () => {
         signal: AbortSignal.any([context.signal, deadline.signal]),
         rethrowErrors: true,
       })(cronProcessBackgroundJobsContract);
-      const sending = createDeferredPromise<void>(context.signal);
       const checking = createDeferredPromise<void>(context.signal);
       const release = createDeferredPromise<void>(context.signal);
-      send.mockImplementationOnce(() => {
-        sending.resolve();
-        return release.promise;
-      });
       context.mocks.clerk.sessions.getSession.mockImplementationOnce(
         async (id) => {
           checking.resolve();
           await release.promise;
           return {
             id,
-            userId: identity.userId,
+            userId: second.identity.userId,
             status: "active",
             expireAt: now() + 60_000,
           };
         },
       );
       const pending = bounded.process({ headers: cronHeaders, query: {} });
-      await Promise.all([sending.promise, checking.promise]);
+      await Promise.all([sending.received, checking.promise]);
       const timeout = new DOMException("Cron budget expired", "TimeoutError");
       deadline.abort(timeout);
       await expect(pending).rejects.toBe(timeout);
+      sending.reply();
       release.resolve();
       await host.tail([trace]);
       expect((await recover()).body.processed).toBe(0);
-      expect(send).toHaveBeenCalledTimes(3);
       expect(apns.requests).toHaveLength(0);
 
       // A late sweep must discard an expired notification without sending it.
-      await settleUnpricedTurn("Missed notification");
+      await settleUnpricedTurn(first, "Missed notification");
       await withMockNowForTest(now() + 2 * 60 * 60 * 1000, async () => {
         expect((await recover()).body.processed).toBe(0);
         await host.tail([trace]);
       });
-      expect(send).toHaveBeenCalledTimes(3);
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([
+        recent.url,
+        interrupted.url,
+      ]);
     },
   );
 });
