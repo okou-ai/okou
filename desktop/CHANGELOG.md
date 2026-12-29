@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.62.2](https://github.com/okou-ai/okou/compare/desktop-v1.62.1...desktop-v1.62.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** allow fullscreen video in the chat window ([#60854](https://github.com/okou-ai/okou/issues/60854)) ([3ae5d44](https://github.com/okou-ai/okou/commit/3ae5d446d1df58ac44d354402bc19c599983e9fd))
+
 ## [1.62.1](https://github.com/okou-ai/okou/compare/desktop-v1.62.0...desktop-v1.62.1) (2026-12-29)
 
 

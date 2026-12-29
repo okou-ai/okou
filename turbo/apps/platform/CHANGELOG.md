@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1384.0](https://github.com/okou-ai/okou/compare/app-v0.1383.1...app-v0.1384.0) (2026-12-29)
+
+
+### Features
+
+* **core:** enable presentation color themes for everyone ([#60859](https://github.com/okou-ai/okou/issues/60859)) ([52b77bc](https://github.com/okou-ai/okou/commit/52b77bc06647a14944def29bd08226ef3dfa9560))
+
+
+### Bug Fixes
+
+* **app:** keep device panel tabs compact and left-aligned ([#60835](https://github.com/okou-ai/okou/issues/60835)) ([107d0b3](https://github.com/okou-ai/okou/commit/107d0b362ecfd13329849528eea351515b1b622c))
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.2
+    * @okouai/core bumped to 8.1052.0
+    * @okouai/ui bumped to 1.38.23
+
 ## [0.1383.1](https://github.com/okou-ai/okou/compare/app-v0.1383.0...app-v0.1383.1) (2026-12-29)
 
 
