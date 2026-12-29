@@ -50,8 +50,13 @@ and removes original-dependent actions. Keep Back and paging.
 ### iOS
 
 Announce `Image. Pinch to zoom, or double tap.` Support large, animated and
-vector originals without allowing scripts or external content. On failure
-replace the stage with `Unable to open result` and `Retry`.
+vector originals without allowing scripts or external content. For both sent
+images and generated results, reserve the toolbar position before Close for
+`Downloading file` progress, even when a thumbnail is visible. Replace it with
+`Share or save to Files` when the authorized original is ready. On a recoverable
+failure offer `Retry download` in the same position. Keep the stage's
+`Unable to open result` message and applicable `Retry` action. Omit export
+actions for preview-only images.
 
 ### Image details
 
