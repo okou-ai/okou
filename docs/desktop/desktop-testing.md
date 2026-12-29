@@ -36,6 +36,11 @@ These checks do not prove interactive login, permissions, or remote commands.
 
 Use the actual packaged app for these cases:
 
+- On a Retina display, open an unmaximized chat window away from screen
+  edges. With the navigation rail visible, drag horizontally from the top
+  border of the workspace sheet (8 pt below the window top at default zoom).
+  The window should move without resizing. Double-click the conversation
+  title and verify that the rename dialog opens.
 - Signed-out users complete native sign-in and workspace selection.
 - With chat enabled in two workspaces, switch in both directions from the chat
   workspace menu. Verify the selected workspace opens without a second picker
