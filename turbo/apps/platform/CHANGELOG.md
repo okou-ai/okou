@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1384.1](https://github.com/okou-ai/okou/compare/app-v0.1384.0...app-v0.1384.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** combine remote input mode and control in the desktop toolbar ([#60853](https://github.com/okou-ai/okou/issues/60853)) ([0ec6830](https://github.com/okou-ai/okou/commit/0ec6830ffa6c94afcef209ec3d8d3f2d55023b5f))
+* **app:** restore mac window dragging and keep ui text out of selections ([#60868](https://github.com/okou-ai/okou/issues/60868)) ([256f086](https://github.com/okou-ai/okou/commit/256f086dbd997c9b453334a55b35e39f963e04c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1053.0
+    * @okouai/ui bumped to 1.38.24
+
 ## [0.1384.0](https://github.com/okou-ai/okou/compare/app-v0.1383.1...app-v0.1384.0) (2026-12-29)
 
 

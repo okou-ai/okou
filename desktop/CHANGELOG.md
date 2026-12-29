@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.62.3](https://github.com/okou-ai/okou/compare/desktop-v1.62.2...desktop-v1.62.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** keep the title bar divider in place when chat fails to open ([#60862](https://github.com/okou-ai/okou/issues/60862)) ([2d839c8](https://github.com/okou-ai/okou/commit/2d839c8967bcec2d9a2a590810c0d9e6f359714b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.62.2](https://github.com/okou-ai/okou/compare/desktop-v1.62.1...desktop-v1.62.2) (2026-12-29)
 
 
