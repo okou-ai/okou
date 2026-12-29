@@ -65,7 +65,7 @@ import {
 } from "../services/feishu-config";
 import { verifyFeishuOAuthConnectState } from "../services/feishu-oauth-state";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
-import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "../services/connector-runtime-wakeup.service";
 import {
   getCustomConnectorById,
   type CustomConnectorHttpRow,
@@ -421,7 +421,7 @@ const finishFeishuOAuthConnection$ = command(
     );
     if (connection.connected) {
       await set(
-        publishConnectorRuntimeSyncWakeups$,
+        wakeConnectorRuntimes$,
         {
           scope: { orgId: args.state.orgId, userId: args.state.userId },
           targets: [{ kind: "custom", customConnectorId: args.connector.id }],

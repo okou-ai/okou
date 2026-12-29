@@ -1,3 +1,4 @@
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -11,7 +12,6 @@ import {
   PanelHeader,
   PanelTitle,
   PanelControls,
-  PanelClose,
   PanelBody,
   PanelFooter,
   Button,
@@ -155,7 +155,7 @@ export function MailDraftBatchPanel({
         {onClose && showCloseButton ? (
           <PanelControls
             close={
-              <PanelClose
+              <WorkspacePanelClose
                 disabled={confirming}
                 aria-label={t(($) => {
                   return $.chat.mail.manager.close;

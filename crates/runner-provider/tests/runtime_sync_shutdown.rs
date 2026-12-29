@@ -4,7 +4,7 @@ use std::time::Duration;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, HttpClient, HttpClientConfig,
-    JobProvider, RunCancellationRegistry,
+    JobProvider, RunControlRegistry,
 };
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -33,7 +33,7 @@ async fn provider() -> TestResult<(tempfile::TempDir, TcpListener, Arc<ApiProvid
             lock_path: directory.path().join("catalog.lock"),
         },
         CancellationToken::new(),
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
     );
     Ok((directory, listener, provider))
 }

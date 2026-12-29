@@ -4,7 +4,7 @@ use raw_http_test_support::raw_http::{join_raw_http_task, read_http_request};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, ApiStatusError, BuiltinFirewallCatalogCachePaths, HttpClient,
-    HttpClientConfig, JobProvider, ProviderError, RunCancellationRegistry,
+    HttpClientConfig, JobProvider, ProviderError, RunControlRegistry,
 };
 use runner_types::types::HeartbeatState;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -188,7 +188,7 @@ async fn heartbeat_failure(
             lock_path: directory.path().join("catalog.lock"),
         },
         CancellationToken::new(),
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
     );
     let state = HeartbeatState {
         ingress_service_active: false,

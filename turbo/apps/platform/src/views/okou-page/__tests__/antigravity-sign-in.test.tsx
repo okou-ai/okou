@@ -172,6 +172,7 @@ test("connects a Google AI account by pasting the redirect address", async () =>
   });
   const connected = await providerGroup("Google AI");
   await connected.findByText("pilot@gmail.com");
+  expect(connected.queryByText("Connect account")).toBeNull();
   expect(calls.cancel).toBe(0);
 });
 

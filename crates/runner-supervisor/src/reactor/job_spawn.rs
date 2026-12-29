@@ -55,12 +55,12 @@ use runner_executor::test_fixtures::active_input_shutdown::inherit_shutdown_grac
 use runner_lifecycle::active_runs::{ActiveRunGuard, ActiveRunReusePublisher, ActiveRuns};
 use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
 use runner_provider::{ExecutionJob, JobProvider};
-use runner_provider::{RunCancellationHandle, RunCancellationRegistration, RunCancellationSignals};
+use runner_provider::{RunCancellationHandle, RunCancellationSignals, RunRegistration};
 use runner_storage::{SandboxOpReporter, StorageTelemetry};
 use runner_types::ids::RunId;
 use runner_types::types::{ExecutionContext, SandboxReuseResult};
 
-pub(super) type JobResult = Result<RunCancellationRegistration, JobActivationError>;
+pub(super) type JobResult = Result<RunRegistration, JobActivationError>;
 
 /// Per-job profile parameters resolved from the profile config.
 pub(super) struct JobProfile {
@@ -74,7 +74,7 @@ pub(super) struct JobProfile {
     pub(super) restore_guest_state: bool,
     pub(super) device_rate_limits: Option<sandbox::DeviceRateLimits>,
     pub(super) factory: SharedFactory,
-    pub(super) cancellation: RunCancellationRegistration,
+    pub(super) cancellation: RunRegistration,
 }
 
 /// Shared state passed to each spawned job task.
@@ -565,7 +565,7 @@ pub(super) async fn run_job(
     request: SpawnJobRequest,
     home_image_prepare_policy: HomeImagePreparePolicy,
     ctx: SpawnContext,
-) -> RunCancellationRegistration {
+) -> RunRegistration {
     let started_at = Instant::now();
     let SpawnJobRequest {
         job,
@@ -833,7 +833,7 @@ fn signal_usage_flush(run_id: RunId, usage_flush_tx: &mpsc::Sender<()>) {
 pub(super) async fn cleanup_panicked_job(
     run_id: RunId,
     sandbox_id: SandboxId,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     status: Arc<StatusTracker>,
     idle_pool: SharedIdlePool,
     cleanup_state: RunCleanupState,

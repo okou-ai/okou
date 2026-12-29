@@ -5,6 +5,7 @@ const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
+  accountRequest,
   computerRequest,
   connectorHandoff,
   settingsMenuItem,
@@ -325,6 +326,11 @@ async function openChat(config, lines) {
   });
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
+  });
+  ipcMain.on("chat:account", (event, action, organizationId) => {
+    if (exiting || !ready || !trusted(event)) return;
+    const request = accountRequest(action, config.orgId, organizationId);
+    if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
     if (exiting || !ready || !trusted(event)) return;

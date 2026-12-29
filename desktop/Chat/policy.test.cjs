@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
+  accountRequest,
   computerRequest,
   connectorHandoff,
   configureNavigation,
@@ -34,6 +35,35 @@ const blockedLinks = [
   "data:text/plain,example",
   "not a URL",
 ];
+
+test("account changes are scoped to the verified workspace and one specific destination", () => {
+  const current = "org_A";
+  assert.deepEqual(accountRequest("switchWorkspace", current, "org_B"), {
+    action: "switchWorkspace",
+    currentOrgId: current,
+    organizationId: "org_B",
+  });
+  assert.deepEqual(accountRequest("signOut", current), {
+    action: "signOut",
+    currentOrgId: current,
+  });
+  for (const target of [
+    current,
+    undefined,
+    null,
+    "org_",
+    "user_B",
+    "org_/file",
+    "org_B\n",
+    "org_" + "a".repeat(65),
+    ["org_B"],
+  ]) {
+    assert.equal(accountRequest("switchWorkspace", current, target), null);
+  }
+  assert.equal(accountRequest("signOut", current, "org_B"), null);
+  assert.equal(accountRequest("settings", current), null);
+  assert.equal(computerRequest("switchWorkspace", "org_B"), null);
+});
 
 test("only the pending connector can return from the system browser", async () => {
   const opened = [];

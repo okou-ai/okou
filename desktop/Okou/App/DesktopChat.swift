@@ -246,7 +246,10 @@ final class DesktopChat {
             onFailure()
             return
           default:
-            if ready, let request = DesktopChatRequest.parse(line) { onRequest(request) }
+            if ready, let request = DesktopChatRequest.parse(line) {
+              if let current = request.currentOrgId, current != orgId { continue }
+              onRequest(request)
+            }
           }
         }
       } catch {

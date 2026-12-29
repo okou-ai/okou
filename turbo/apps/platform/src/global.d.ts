@@ -81,7 +81,12 @@ declare global {
       readonly applicationMenu?: DesktopApplicationMenu;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
       readonly failed: () => void;
-      readonly manageAccount: () => void;
+      readonly manageAccount: (
+        ...request:
+          | []
+          | [action: "switchWorkspace", organizationId: string]
+          | [action: "signOut"]
+      ) => void;
       readonly onRefreshCheck: (check: () => Promise<boolean>) => () => void;
     };
     _okou: OkouGlobal | undefined;

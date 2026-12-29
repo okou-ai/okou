@@ -12,7 +12,7 @@ use runner_lifecycle::lifecycle::RunnerMode;
 use runner_lifecycle::resource_budget::ResourceBudget;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, HttpClient, HttpClientConfig,
-    JobProvider, RunCancellationRegistry,
+    JobProvider, RunControlRegistry,
 };
 use runner_supervisor::heartbeat::{HeartbeatContext, HeartbeatContextInit, HeartbeatController};
 use tokio_util::sync::CancellationToken;
@@ -50,7 +50,7 @@ impl Harness {
                 lock_path: directory.path().join("catalog.lock"),
             },
             CancellationToken::new(),
-            RunCancellationRegistry::new(),
+            RunControlRegistry::new(),
         );
         let controller = HeartbeatController::new(HeartbeatContext::new(HeartbeatContextInit {
             ingress_service_probe: std::sync::Arc::new(|| Box::pin(async { false })),

@@ -8,7 +8,7 @@ import type { ConnectorCatalogView } from "./connector-catalog-view";
 
 import type { CustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "./feishu-custom-connector-permissions";
-import type { ConnectorRuntimeWakeupBusinessArgs } from "./connector-runtime-wakeup.service";
+import type { ConnectorRuntimeWakeupArgs } from "./connector-runtime-wakeup.service";
 import { createAcceptedConnectorServerFirewallCatalogFromConnectors } from "./connector-server-firewall-catalog.service";
 
 type CustomConnectorWakeupRow = Pick<
@@ -53,7 +53,7 @@ export function customCatalogWakeupReadPlan(
 export function customCatalogWakeup(
   orgId: string,
   customConnectorIds: readonly string[],
-): ConnectorRuntimeWakeupBusinessArgs {
+): ConnectorRuntimeWakeupArgs {
   return {
     scope: { orgId },
     targets: customConnectorIds.map((customConnectorId) => {
@@ -65,7 +65,7 @@ export function customCatalogWakeup(
 export function builtinCatalogWakeup(
   orgId: string,
   slugs: readonly string[],
-): ConnectorRuntimeWakeupBusinessArgs {
+): ConnectorRuntimeWakeupArgs {
   return {
     scope: { orgId },
     targets: slugs.map((connectorSlug) => {

@@ -596,14 +596,8 @@ import { projectsContract as OriginalProjectsContract } from "../contracts/proje
 import { projectsContract } from "./projects";
 import { pushSubscriptionsContract as OriginalPushSubscriptionsContract } from "../contracts/push-subscriptions";
 import { pushSubscriptionsContract } from "./push-subscriptions";
-import {
-  platformRealtimeTokenContract as OriginalPlatformRealtimeTokenContract,
-  runnerRealtimeTokenContract as OriginalRunnerRealtimeTokenContract,
-} from "../contracts/realtime";
-import {
-  platformRealtimeTokenContract,
-  runnerRealtimeTokenContract,
-} from "./realtime";
+import { platformRealtimeTokenContract as OriginalPlatformRealtimeTokenContract } from "../contracts/realtime";
+import { platformRealtimeTokenContract } from "./realtime";
 import { registryResourceDownloadContract as OriginalRegistryResourceDownloadContract } from "../contracts/registry-resources";
 import { registryResourceDownloadContract } from "./registry-resources";
 import { remoteDevicesContract as OriginalRemoteDevicesContract } from "../contracts/remote-devices";
@@ -1265,7 +1259,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [projectsContract, OriginalProjectsContract],
   [pushSubscriptionsContract, OriginalPushSubscriptionsContract],
   [platformRealtimeTokenContract, OriginalPlatformRealtimeTokenContract],
-  [runnerRealtimeTokenContract, OriginalRunnerRealtimeTokenContract],
   [registryResourceDownloadContract, OriginalRegistryResourceDownloadContract],
   [remoteDevicesContract, OriginalRemoteDevicesContract],
   [remotesContract, OriginalRemotesContract],

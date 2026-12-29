@@ -20,7 +20,8 @@ import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integrations-slack";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { test, expect, vi } from "vitest";
+import { test, expect, onTestFinished, vi } from "vitest";
+import { literal } from "zod";
 import {
   setupPage,
   click,
@@ -1206,6 +1207,34 @@ test("opens Slack authorization from the shared messaging quest", async () => {
   for (const tab of tabs.mock.results) {
     await tab.value.close();
   }
+});
+
+test("the rewards menu skips an unknown quest and keeps known quests usable", async () => {
+  // Vitest validates the response against the server schema. Model a newer
+  // server for this request while keeping the App's quest catalog unchanged.
+  const { responses } = getStartedContract.status;
+  const status = responses[200];
+  const row = status.shape.quests.element;
+  const futureRow = row.extend({
+    key: row.shape.key.or(literal("future-quest")),
+  });
+  onTestFinished(() => {
+    responses[200] = status;
+  });
+  Object.assign(responses, {
+    200: status.extend({ quests: futureRow.array() }),
+  });
+
+  const data = rewards(["presentation", "workflow", "checkin"]);
+  Object.assign(record(data, "presentation"), { key: "future-quest" });
+  serve(data);
+  await home();
+  await open();
+
+  await expect(screen.findByText("1,100 to go")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("+200")).not.toBeInTheDocument();
+  const dialog = await intro("workflow");
+  expect(dialog).toHaveTextContent("Automate a task your team repeats");
 });
 
 test("shows the creation catalog with the remaining balance and settled credits", async () => {
