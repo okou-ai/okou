@@ -451,6 +451,40 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     assert!(result.is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("dst");
+    let dest = Target::pin(path.clone()).await.unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        let entries = [
+            directory("", 0o555),
+            file("first"),
+            file("occupied"),
+            file("last"),
+            json!("leave"),
+        ];
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"copy":[0,1,2],"compare":[]})
+        );
+        fs::write(path.join("occupied"), b"keep").unwrap();
+        peer.write_all(b"onetwosix").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["partial"], true);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_ENTRIES), send);
+    assert!(result.is_err());
+    assert_eq!(fs::read(path.join("first")).unwrap(), b"one");
+    assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+    assert!(fs::metadata(path).unwrap().permissions().readonly());
+}
+
 fn with_one_blocking_worker(test: impl Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
