@@ -326,6 +326,7 @@ export function createComposerHomeSignals(
   );
   return {
     ...home,
+    surface,
     templateQuery$: computed((get) => {
       return get(templateQuery$);
     }),
