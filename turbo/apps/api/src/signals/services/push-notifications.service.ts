@@ -21,7 +21,7 @@ import {
   isClerkSessionCheckUnavailable,
 } from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { projects } from "@okouai/db/schema/project";
@@ -168,60 +168,72 @@ function threadAllowsPush(thread: PushThread) {
   );
 }
 
-const loadUserPushTargets$ = command(
-  async (
-    { get },
-    args: PushThread & {
-      readonly webConfigured: boolean;
-      readonly apnsConfigured: boolean;
-      readonly fcmConfigured: boolean;
-    },
-    signal: AbortSignal,
-  ) => {
+const preparePushTargets$ = command(
+  async ({ get, set }, run: RunPush, signal: AbortSignal) => {
+    const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
+    const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
+    const web = publicKey && privateKey ? { publicKey, privateKey } : undefined;
+    const apnsEnvironments =
+      iosPushRegistrations.environment.enumValues.filter(hasApnsConfiguration);
+    const fcmConfigured = hasFcmConfiguration();
+    if (!web && apnsEnvironments.length === 0 && !fcmConfigured) {
+      return;
+    }
+
     const db = get(db$);
-    const webSubscribed = args.webConfigured
+    const webSubscribed = web
       ? exists(
           db
             .select({ id: pushSubscriptions.id })
             .from(pushSubscriptions)
-            .where(eq(pushSubscriptions.userId, args.userId)),
+            .where(eq(pushSubscriptions.userId, run.userId)),
         )
       : sql`false`;
-    const [thread] = await db
-      .select({ webSubscribed: webSubscribed.mapWith(pgBooleanDecoder) })
+    const iosRegistrations = db
+      .select()
+      .from(iosPushRegistrations)
+      .where(
+        and(
+          eq(iosPushRegistrations.userId, run.userId),
+          eq(iosPushRegistrations.enabled, true),
+          inArray(iosPushRegistrations.environment, apnsEnvironments),
+        ),
+      );
+    const androidRegistrations = db
+      .select()
+      .from(androidPushRegistrations)
+      .where(
+        and(
+          eq(androidPushRegistrations.userId, run.userId),
+          eq(androidPushRegistrations.enabled, true),
+        ),
+      );
+    const androidSubscribed = fcmConfigured
+      ? exists(androidRegistrations)
+      : sql`false`;
+    // Check only for candidates here. The same installation can re-register
+    // while the model is generating the shared notification summary.
+    const [channels] = await db
+      .select({
+        web: webSubscribed.mapWith(pgBooleanDecoder),
+        ios: exists(iosRegistrations).mapWith(pgBooleanDecoder),
+        android: androidSubscribed.mapWith(pgBooleanDecoder),
+      })
       .from(chatThreads)
-      .where(pushThreadCondition(args))
+      .where(pushThreadCondition(run))
       .limit(1);
     signal.throwIfAborted();
-    if (!thread) {
-      return undefined;
+    if (!channels || (!channels.web && !channels.ios && !channels.android)) {
+      return;
     }
 
-    const ios = args.apnsConfigured
-      ? await db
-          .select()
-          .from(iosPushRegistrations)
-          .where(
-            and(
-              eq(iosPushRegistrations.userId, args.userId),
-              eq(iosPushRegistrations.enabled, true),
-            ),
-          )
-      : [];
+    const delivery = await set(buildRunPush$, run, signal);
     signal.throwIfAborted();
-    const android = args.fcmConfigured
-      ? await db
-          .select()
-          .from(androidPushRegistrations)
-          .where(
-            and(
-              eq(androidPushRegistrations.userId, args.userId),
-              eq(androidPushRegistrations.enabled, true),
-            ),
-          )
-      : [];
+    const ios = channels.ios ? await iosRegistrations : [];
     signal.throwIfAborted();
-    return { webSubscribed: thread.webSubscribed, ios, android };
+    const android = channels.android ? await androidRegistrations : [];
+    signal.throwIfAborted();
+    return { delivery, ios, android, web: channels.web ? web : undefined };
   },
 );
 
@@ -335,67 +347,40 @@ const buildRunPush$ = command(
 export const sendUserPushNotifications$ = command(
   async ({ set }, run: RunPush, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
-    const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
-    const webConfigured = Boolean(publicKey && privateKey);
-    const apnsConfigured =
-      hasApnsConfiguration("production") || hasApnsConfiguration("sandbox");
-    const fcmConfigured = hasFcmConfiguration();
-    if (!webConfigured && !apnsConfigured && !fcmConfigured) {
+    const targets = await set(preparePushTargets$, run, signal);
+    signal.throwIfAborted();
+    if (!targets) {
       return;
     }
 
-    const targets = await set(
-      loadUserPushTargets$,
-      {
-        userId: run.userId,
-        orgId: run.orgId,
-        threadId: run.threadId,
-        webConfigured,
-        apnsConfigured,
-        fcmConfigured,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (
-      !targets ||
-      (!targets.webSubscribed &&
-        targets.android.length === 0 &&
-        !targets.ios.some(({ environment }) => {
-          return hasApnsConfiguration(environment);
-        }))
-    ) {
-      return;
-    }
-
-    // Share one summary across candidates. Each sender still verifies the
-    // recipient after generation and any provider setup.
-    const args = await set(buildRunPush$, run, signal);
-    signal.throwIfAborted();
-    const notificationId = `${args.runId}:${args.status}`;
+    const { delivery, ios, android, web } = targets;
+    const notificationId = `${delivery.runId}:${delivery.status}`;
     const androidPayload =
-      targets.android.length > 0
-        ? androidRunPayload(args, notificationId)
-        : null;
+      android.length > 0 ? androidRunPayload(delivery, notificationId) : null;
     const tokens: DeliveryTokens = new Map();
     const deliveries = await Promise.allSettled([
       // Native clients own foreground presentation; Web presence must not suppress their alerts.
-      ...targets.ios.map((subscription) => {
+      ...ios.map((subscription) => {
         return set(
           deliverNativePushRegistration$,
-          { platform: "iOS", tokens, run: args, notificationId, subscription },
+          {
+            platform: "iOS",
+            tokens,
+            run: delivery,
+            notificationId,
+            subscription,
+          },
           signal,
         );
       }),
       ...(androidPayload
-        ? targets.android.map((subscription) => {
+        ? android.map((subscription) => {
             return set(
               deliverNativePushRegistration$,
               {
                 platform: "Android",
                 tokens,
-                run: args,
+                run: delivery,
                 notificationId,
                 payload: androidPayload,
                 subscription,
@@ -404,14 +389,14 @@ export const sendUserPushNotifications$ = command(
             );
           })
         : []),
-      ...(publicKey && privateKey && targets.webSubscribed
-        ? [set(sendWebPushTargets$, { ...args, publicKey, privateKey }, signal)]
+      ...(web
+        ? [set(sendWebPushTargets$, { ...delivery, ...web }, signal)]
         : []),
     ]);
     signal.throwIfAborted();
-    for (const delivery of deliveries) {
-      if (delivery.status === "rejected") {
-        throw delivery.reason;
+    for (const result of deliveries) {
+      if (result.status === "rejected") {
+        throw result.reason;
       }
     }
   },

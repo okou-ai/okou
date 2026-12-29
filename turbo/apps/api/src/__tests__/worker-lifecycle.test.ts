@@ -720,14 +720,20 @@ test("a delayed badge-only update respects a later read without sending an alert
   ).toStrictEqual([{ aps: { badge: 0 } }, { aps: { badge: 0 } }]);
 });
 
-test("clearing the iOS badge during the summary preserves the alert with a zero badge", async () => {
+async function prepareIosPushWithDelayedSummary() {
   const started = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);
-  const { actor, host, trace, apns } = await completeReportForPush(() => {
+  const report = await completeReportForPush(() => {
     started.resolve();
     return resume.promise;
   });
-  const device = await registerIosPush(context, actor);
+  const device = await registerIosPush(context, report.actor);
+  return { ...report, device, started, resume };
+}
+
+test("clearing the iOS badge during the summary preserves the alert with a zero badge", async () => {
+  const { actor, host, trace, apns, device, started, resume } =
+    await prepareIosPushWithDelayedSummary();
   const delivery = host.tail([trace]);
   await started.promise;
   const cleared = await reconcileIosNotifications(context, actor, device, {
@@ -741,16 +747,51 @@ test("clearing the iOS badge during the summary preserves the alert with a zero 
   ]);
 });
 
-test("completion skips a device unregistered during notification summary generation", async () => {
-  const started = createDeferredPromise<void>(context.signal);
-  const resume = createDeferredPromise<void>(context.signal);
-  const { actor, host, trace, summaries, apns } = await completeReportForPush(
-    () => {
-      started.resolve();
-      return resume.promise;
-    },
+test("completion follows a same-account iOS registration refresh but skips a transferred device during the summary", async () => {
+  const {
+    actor,
+    host,
+    trace,
+    summaries,
+    apns,
+    run,
+    device: phone,
+    started,
+    resume,
+  } = await prepareIosPushWithDelayedSummary();
+  const tablet = await registerIosPush(context, actor, {
+    deviceToken: "cd".repeat(32),
+  });
+  const delivery = host.tail([trace]);
+  await started.promise;
+  await registerIosPush(
+    context,
+    { ...actor, userId: `user_${randomUUID()}` },
+    { ...tablet, revision: tablet.revision + 1 },
   );
-  const device = await registerIosPush(context, actor);
+  // Switching workspaces refreshes the binding even with the same APNs token.
+  await registerIosPush(
+    context,
+    { ...actor, orgId: `org_${randomUUID()}` },
+    { ...phone, revision: phone.revision + 1 },
+  );
+  resume.resolve();
+  await delivery;
+  expect(summaries).toHaveLength(1);
+  expect(apns.requests).toMatchObject([
+    {
+      path: `/3/device/${phone.deviceToken}`,
+      payload: {
+        aps: { alert: { body: "Original report ready" } },
+        okou: { workspaceId: actor.orgId, runId: run.runId },
+      },
+    },
+  ]);
+});
+
+test("completion skips a device unregistered during notification summary generation", async () => {
+  const { host, trace, summaries, apns, device, started, resume } =
+    await prepareIosPushWithDelayedSummary();
   const delivery = host.tail([trace]);
   await started.promise;
   const response = await host.request("/api/ios-push-registrations", {
