@@ -127,6 +127,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ComposerVoiceOnly,
     FeatureSwitchKey.ChallengeTemplates,
+    FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {

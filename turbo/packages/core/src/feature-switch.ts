@@ -347,6 +347,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.GooglePostmasterConnector]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
+    enabled: false,
+  },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the PayPal payments connector",
