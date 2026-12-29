@@ -82,6 +82,11 @@ identify permissions already allowed.
   Keep `Allowing access…` through confirmation, then `Access allowed` or the
   requested follow-up. Add `Couldn’t check this request.` below an existing
   outcome on failed refresh. Return focus to the card on close.
+  `Allow` confirms the displayed computer, permissions and selected duration.
+  For a batch, the duration must work for every permission still awaiting
+  approval. If the choice becomes invalid during identity verification,
+  show the current options and require a new confirmation. If someone
+  already granted access, offer `Continue` when applicable.
 - **iOS** explains `Allow across your chats.` Offer `Retry` for read failure
   and show `This device is unavailable.` for a missing device. Use `Device
   access granted` and `Continue task` when appropriate.
@@ -402,7 +407,8 @@ explicit continuation after wallet consent.
 - Check session preview through refresh, a changed page and a rejected file.
   Verify filling leaves the site form unsubmitted and secrets out of chat.
 - Review a batch with offline or unavailable devices and expiring permissions.
-  Check that a retry preserves granted access.
+  Check that a retry preserves granted access and that withdrawing the
+  selected duration requires a fresh confirmation.
 - Change accounts during reconnect. Grant access to one bank account.
   Check that only this account is shared and the chat waits for `Continue`.
   Change or revoke the grant and check the available actions.

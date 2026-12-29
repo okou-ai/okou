@@ -2303,7 +2303,7 @@
       "gmailTrashUnknown": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.",
       "gmailTrashUnverified": "Gmail n’a pas pu vérifier ce brouillon. Consultez-le dans Gmail ou actualisez-le.",
       "loadAttachments": "Charger les pièces jointes",
-      "loadFailed": "Impossible de charger le brouillon",
+      "loadFailed": "Impossible de charger l’e-mail",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {
         "all": "Tous",
@@ -2418,6 +2418,7 @@
       "alreadyAllowed": "Déjà autorisé",
       "block": "Bloquer",
       "blocked": "Bloqué",
+      "cancelled": "Annulée",
       "checking": "Vérification du statut de la permission...",
       "connectorDenyTitle": "Bloquer cette action dans {{connectorName}} ?",
       "connectorTitle": "Autoriser Okou à utiliser {{connectorName}} ?",

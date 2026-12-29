@@ -158,7 +158,7 @@ private fun RemoteDeviceSheet(
 ) {
     val status = cardState.status
     val batch = request.batch
-    val duration = cardState.selectedDuration
+    val duration = cardState.choice.duration
     val approving = status == Status.Approving
     val sending = cardState.followup == FollowupState.Sending
     val showAllow =
@@ -209,11 +209,9 @@ private fun RemoteDeviceSheet(
                         },
                     onClick = {
                         if (showContinue) model.continueAccess(request)
-                        else model.allow(request, duration)
+                        else model.allow(cardState.choice)
                     },
-                    enabled =
-                        if (showContinue) cardState.canContinue
-                        else cardState.canAllow && duration in cardState.durations,
+                    enabled = if (showContinue) cardState.canContinue else cardState.canAllow,
                     layoutLabels =
                         if (showContinue) listOf(continueLabel, sendingLabel)
                         else listOf(allowLabel, approvingLabel, offlineLabel),
@@ -240,7 +238,7 @@ private fun RemoteDeviceSheet(
                 AccessDurationRow(
                     options = cardState.durations,
                     value = duration,
-                    enabled = cardState.canAllow,
+                    enabled = cardState.canSelectDuration,
                     label = ::durationLabel,
                     onSelect = { model.selectDuration(request, it) },
                 )

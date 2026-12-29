@@ -4,4 +4,5 @@
     <string name="voice_play">वॉइस रिकॉर्डिंग चलाएँ</string>
     <string name="voice_pause">वॉइस रिकॉर्डिंग रोकें</string>
     <string name="voice_retry">वॉइस रिकॉर्डिंग फिर से आज़माएँ</string>
+    <string name="voice_play_failed">ऑडियो नहीं चला</string>
 </resources>

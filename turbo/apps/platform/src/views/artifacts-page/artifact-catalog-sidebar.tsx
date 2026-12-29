@@ -4,7 +4,7 @@ import {
 } from "../okou-page/use-panel-actions.ts";
 import type { ReactNode } from "react";
 import { useGet, useLoadable } from "ccstate-react";
-import { panelSurfaceClassName } from "@okouai/ui";
+import { Panel, PanelBody } from "@okouai/ui";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -50,11 +50,10 @@ export function ArtifactCatalogSidebar() {
   ) {
     return (
       <ArtifactCatalogSidebarEntry>
-        <aside
+        <Panel
           aria-label={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
-          className={panelSurfaceClassName}
         >
           <ThreadPanelHeader
             title={t(($) => {
@@ -65,7 +64,10 @@ export function ArtifactCatalogSidebar() {
             })}
             onClose={close}
           />
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+          <PanelBody
+            scrollable={false}
+            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
+          >
             {detail.state === "loading" ? (
               <Loader2 size={20} className="animate-spin" />
             ) : (
@@ -73,8 +75,8 @@ export function ArtifactCatalogSidebar() {
                 return $.artifacts.sidebar.unavailable;
               })
             )}
-          </div>
-        </aside>
+          </PanelBody>
+        </Panel>
       </ArtifactCatalogSidebarEntry>
     );
   }

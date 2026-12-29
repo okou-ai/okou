@@ -4,7 +4,9 @@ import type { ThreadMailSignals } from "../../signals/chat-page/thread-mail.ts";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
-  panelSurfaceClassName,
+  Panel,
+  PanelBody,
+  PanelFooter,
   Button,
   buttonVariants,
   Checkbox,
@@ -122,11 +124,10 @@ export function MailListPanel({ thread }: { thread: MailOwner }) {
   const close = useClosePanel(thread.mail.close$);
   const pending = useGet(thread.mail.pending$);
   return (
-    <aside
+    <Panel
       aria-label={t(($) => {
         return $.chat.mail.manager.title;
       })}
-      className={panelSurfaceClassName}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented && !pending) {
           close();
@@ -135,7 +136,7 @@ export function MailListPanel({ thread }: { thread: MailOwner }) {
     >
       <ThreadMailList thread={thread} />
       <ThreadMailConfirmation thread={thread} />
-    </aside>
+    </Panel>
   );
 }
 function ThreadMailList({ thread }: { readonly thread: MailOwner }) {
@@ -289,9 +290,14 @@ function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
     return mail.status === "draft" && !mail.gmailReview;
   });
   return (
-    <div
+    <PanelBody
       ref={filtered.state === "hasData" ? listRef : undefined}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3"
+      className="overscroll-contain px-2 py-3"
+      contentClassName={
+        mails.state === "hasData" && mails.data.length === 0
+          ? "grid"
+          : undefined
+      }
     >
       {filtered.state === "hasError" ? (
         <div
@@ -335,7 +341,7 @@ function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
           );
         })
       )}
-    </div>
+    </PanelBody>
   );
 }
 
@@ -407,7 +413,7 @@ function ThreadMailFooter({ thread }: { readonly thread: MailOwner }) {
   }
   const disabled = pending !== null;
   return (
-    <div className="shrink-0 space-y-3 border-t border-border/60 p-4">
+    <PanelFooter className="space-y-3 border-t border-border/60 p-4">
       <p className="text-xs text-muted-foreground" role="status">
         {resultText}
       </p>
@@ -453,7 +459,7 @@ function ThreadMailFooter({ thread }: { readonly thread: MailOwner }) {
           })}
         </Button>
       </div>
-    </div>
+    </PanelFooter>
   );
 }
 

@@ -527,7 +527,7 @@ function SettingsDialog({
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const showImageNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] ?? false;
+    features?.[FeatureSwitchKey.ImageModelGuidance] ?? false;
   const hiddenSections = switchedOffSections(showDebug, !!useGet(thisMac$));
 
   // If the user lost admin while the dialog is open, fall back to a safe section

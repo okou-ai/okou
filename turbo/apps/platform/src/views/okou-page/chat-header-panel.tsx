@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
-import { Button, PopoverClose } from "@okouai/ui";
-import { X } from "lucide-react";
+import {
+  PanelHeader,
+  PanelTitle,
+  PanelControls,
+  PanelClose,
+  PopoverClose,
+} from "@okouai/ui";
 
 /** Popover anchored to the chat resources trigger. */
 export const CHAT_HEADER_PANEL_CLASS =
@@ -16,21 +21,17 @@ export function ChatHeaderPanelHeader({
   readonly closeLabel: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border/60 p-4">
+    <PanelHeader render={<div />} className="mac-window:[app-region:no-drag]">
       <span className="flex shrink-0 text-muted-foreground">{icon}</span>
-      <h2 className="flex-1 text-sm font-medium">{title}</h2>
-      <PopoverClose
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={closeLabel}
+      <PanelTitle className="flex-1">{title}</PanelTitle>
+      {/* Auto-focus lands on Close. The popover must receive the first Escape. */}
+      <PanelControls
+        close={
+          <PopoverClose
+            render={<PanelClose showTooltip={false} aria-label={closeLabel} />}
           />
         }
-      >
-        <X size={16} />
-      </PopoverClose>
-    </div>
+      />
+    </PanelHeader>
   );
 }

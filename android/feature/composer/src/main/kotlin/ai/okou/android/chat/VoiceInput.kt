@@ -114,7 +114,7 @@ internal class VoiceInput(
     private var editor: ComposerTextController,
     private var draftKey: String,
     private val service: VoiceService,
-    private val playback: ComposerVoicePlayback?,
+    private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
     private val activeEditor: () -> ComposerTextController = { editor },
     private val voiceOnly: () -> Boolean = { false },
@@ -202,7 +202,6 @@ internal class VoiceInput(
         capture = session
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             model.draftInput(draftKey, target.key).use { draft ->
-                playback?.beginCapture(session)
                 val upload =
                     if (mode != VoiceMode.Dictation && voiceService is CanonicalVoiceService) {
                         VoiceOpusUpload(model.viewModelScope, voiceService::patchVoice)
@@ -210,7 +209,8 @@ internal class VoiceInput(
                 session.upload = upload
                 val result =
                     try {
-                        record(session)
+                        if (playback == null) record(session)
+                        else playback.withCapture { record(session) }
                     } catch (cancelled: CancellationException) {
                         upload?.discard()
                         throw cancelled
@@ -218,7 +218,6 @@ internal class VoiceInput(
                         null
                     } finally {
                         upload?.stop()
-                        playback?.endCapture(session)
                         capture = null
                     }
                 if (session.discarded || result == null) upload?.discard()

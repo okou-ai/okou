@@ -58,12 +58,10 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.ThreadRecents,
-    FeatureSwitchKey.SmoothMailDraftExpansion,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
-    FeatureSwitchKey.ImageGenerationNativeCopy,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
@@ -93,6 +91,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.PresentationColorThemes, "released"],
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
+    [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

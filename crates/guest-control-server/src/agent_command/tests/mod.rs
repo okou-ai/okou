@@ -21,7 +21,7 @@ fn direct_agent_validation_reports_missing_path() {
     let error = spawn_agent_executable_with_pipes(
         &directory.path().join("missing-agent"),
         &[],
-        test_containment(1),
+        &test_containment(1),
     )
     .err()
     .unwrap();
@@ -33,7 +33,7 @@ fn direct_agent_validation_reports_missing_path() {
 #[test]
 fn direct_agent_validation_rejects_non_regular_path() {
     let directory = TempDir::new().unwrap();
-    let error = spawn_agent_executable_with_pipes(directory.path(), &[], test_containment(2))
+    let error = spawn_agent_executable_with_pipes(directory.path(), &[], &test_containment(2))
         .err()
         .unwrap();
 
@@ -45,7 +45,7 @@ fn direct_agent_validation_rejects_non_regular_path() {
 fn direct_agent_validation_rejects_non_executable_file() {
     let mut file = NamedTempFile::new().unwrap();
     file.write_all(b"not executable").unwrap();
-    let error = spawn_agent_executable_with_pipes(file.path(), &[], test_containment(3))
+    let error = spawn_agent_executable_with_pipes(file.path(), &[], &test_containment(3))
         .err()
         .unwrap();
 
@@ -59,7 +59,7 @@ fn direct_agent_reports_exec_format_failure() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/invalid-executable-image"
     ));
-    let error = spawn_agent_executable_with_pipes(executable, &[], test_containment(4))
+    let error = spawn_agent_executable_with_pipes(executable, &[], &test_containment(4))
         .err()
         .unwrap();
 
@@ -72,25 +72,23 @@ fn direct_agent_merges_stderr_into_streamed_stdout() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/agent-stdio-probe.sh"
     ));
-    let mut spawned = spawn_agent_executable_with_pipes(
+    let mut child = spawn_agent_executable_with_pipes(
         executable,
         &[("OKOU_TEST_VALUE", "direct-env")],
-        test_containment(5),
+        &test_containment(5),
     )
     .unwrap();
     let mut stdout = String::new();
-    spawned
-        .child
+    child
         .stdout
         .take()
         .unwrap()
         .read_to_string(&mut stdout)
         .unwrap();
-    let status = spawned.child.wait().unwrap();
+    let status = child.wait().unwrap();
 
     assert!(status.success());
     assert_eq!(stdout, "stdout:direct-env\nstderr\n");
-    assert!(spawned.env_script.is_none());
 }
 
 #[test]
@@ -99,21 +97,20 @@ fn direct_agent_receives_system_path() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/agent-path-probe.sh"
     ));
-    let mut spawned = spawn_agent_executable_with_pipes(
+    let mut child = spawn_agent_executable_with_pipes(
         executable,
         &[("PATH", "/unexpected-bootstrap-path")],
-        test_containment(6),
+        &test_containment(6),
     )
     .unwrap();
     let mut stdout = String::new();
-    spawned
-        .child
+    child
         .stdout
         .take()
         .unwrap()
         .read_to_string(&mut stdout)
         .unwrap();
-    assert!(spawned.child.wait().unwrap().success());
+    assert!(child.wait().unwrap().success());
 
     let path = stdout.trim_end();
     let directories: Vec<&str> = path.split(':').collect();

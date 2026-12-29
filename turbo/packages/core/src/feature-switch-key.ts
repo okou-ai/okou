@@ -17,7 +17,6 @@ export enum FeatureSwitchKey {
   HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
   ImageModelGuidance = "imageModelGuidance",
-  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",

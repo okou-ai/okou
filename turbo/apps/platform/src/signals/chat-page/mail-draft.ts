@@ -146,9 +146,8 @@ export function isGmailDraftTimeout(error: unknown): boolean {
   );
 }
 
-// A transient read failure can keep the preview in place. Access denials
-// and missing drafts must still replace it with the normal unavailable UI.
-export function canRetryGmailRefresh(error: unknown): boolean {
+// Access denials and missing drafts use the unavailable UI instead of retry.
+export function canRetryMailRead(error: unknown): boolean {
   return (
     isNetworkRequestError(error) ||
     (error instanceof ApiError &&
@@ -862,7 +861,6 @@ export function createMailDraftSignals(
     const client = get(apiClient$)(mailContract);
     // Only standalone reviews handle a denial like a missing resource.
     const statuses = reviewStatuses(!threadId && get(mailReviewRecovery$));
-    const recovering = get(rejectedDraft$) !== null;
     const response = await limitReads(() => {
       return accept(
         client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
@@ -870,8 +868,8 @@ export function createMailDraftSignals(
         undefined,
         {
           expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
-          showExpectedErrorToast: false,
-          showErrorToast: !recovering,
+          // Cards and panels show preview failures in place, including background refreshes.
+          showErrorToast: false,
         },
       );
     });

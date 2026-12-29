@@ -4,4 +4,5 @@
     <string name="voice_play">音声を再生</string>
     <string name="voice_pause">音声を一時停止</string>
     <string name="voice_retry">音声を再試行</string>
+    <string name="voice_play_failed">再生できません</string>
 </resources>

@@ -82,8 +82,16 @@ test("the reply carries only missing device requests and keeps each one actionab
   expect(cards).toHaveLength(2);
   expect(within(cards[0]!).getByText("Check the desktop.")).toBeVisible();
   expect(within(cards[1]!).getByText("Read the build log.")).toBeVisible();
-  click(await findFastControl("button", "Cancel", cards[1]!));
-  expect(screen.getByTestId("remote-device-approval-card")).toBe(cards[0]);
+  const group = await within(cards[1]!).findByRole("group", {
+    name: "Review permissions",
+  });
+  click(await findFastControl("button", "Cancel", group));
+  expect(within(cards[1]!).getByText("Cancelled")).toBeVisible();
+  expect(within(cards[1]!).getByText("Read the build log.")).toBeVisible();
+  expect(group).not.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Cancel", cards[0]!),
+  ).resolves.toBeEnabled();
 });
 
 test("a device request keeps its scope visible and opens the full multiline reason from its second line", async () => {
@@ -199,7 +207,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   expect(cards).toHaveLength(2);
   await within(firstCard!).findByText("Allow Okou to access Build Mac?");
   click(await findFastControl("button", "Cancel", firstCard!));
-  expect(firstCard).not.toBeInTheDocument();
+  expect(within(firstCard!).getByText("Cancelled")).toBeVisible();
   expect(approvals).toStrictEqual([]);
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
@@ -215,6 +223,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   expect(approvals).toStrictEqual([]);
   challenge.resolve(undefined);
   await within(secondCard!).findByText("Allowed");
+  expect(within(firstCard!).getByText("Cancelled")).toBeVisible();
   await waitFor(() => {
     expect(continuations).toMatchObject([
       {
