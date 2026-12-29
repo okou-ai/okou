@@ -170,6 +170,12 @@ describe("createIrohWasmDialer", () => {
 
   it.each([
     { code: "timeout", message: "timed out" },
+    {
+      code: "refused",
+      message:
+        "iroh-wasm QUIC connect failed: aborted by peer: the server refused to accept a new connection",
+    },
+    { code: "unauthorized", message: "Ticket is invalid or expired" },
     { code: "policy_denied", message: "No matching publication" },
   ])(
     "propagates a $code handshake failure after a successful dial",

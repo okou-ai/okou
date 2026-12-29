@@ -440,12 +440,13 @@ export function createIrohWasmDialer(
   };
 }
 
-/** Let diagnostics handle dial timeouts and publication changes independently. */
+/** Keep transport failures separate from publication changes during the control hello. */
 export async function tryConnectBrowserSession(
   options: Omit<ConnectNodeTunnelV3Options, "loopback">,
 ): Promise<
   | NodeTunnelSession
   | "timed-out"
+  | "peer-refused"
   | "publication_stale"
   | "publication_unavailable"
 > {
@@ -456,6 +457,12 @@ export async function tryConnectBrowserSession(
     // connectIrohTunnel rejects with a JS string. Keep peer and handshake errors distinct.
     if (error === "iroh-wasm QUIC connect failed: timed out") {
       return "timed-out";
+    }
+    if (
+      error ===
+      "iroh-wasm QUIC connect failed: aborted by peer: the server refused to accept a new connection"
+    ) {
+      return "peer-refused";
     }
     if (
       error instanceof NodeTunnelError &&

@@ -378,9 +378,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       });
       return {
         started: started.promise,
-        timeOut() {
-          dial.reject("iroh-wasm QUIC connect failed: timed out");
-        },
+        reject: dial.reject,
       };
     },
     activeConnections() {
