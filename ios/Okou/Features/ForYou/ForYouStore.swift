@@ -79,6 +79,14 @@ final class ForYouStore {
     await load()
   }
 
+  /// A required update can close the workspace before the page disappears.
+  func startAction(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+    guard let workspace, !workspace.isClosed, !busy else { return nil }
+    let task = Task { await operation() }
+    workspace.sessionLifecycleTasks.track(task)
+    return task
+  }
+
   func load() async {
     guard !busy else { return }
     let revision = eventRevision

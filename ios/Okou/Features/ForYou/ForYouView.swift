@@ -529,8 +529,7 @@ struct ForYouView: View {
   }
 
   private func run(_ operation: @escaping @MainActor () async -> Void) {
-    guard !store.busy else { return }
-    action = Task { await operation() }
+    if let task = store.startAction(operation) { action = task }
   }
 }
 

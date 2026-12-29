@@ -124,6 +124,28 @@ final class ForYouAutomationTests: XCTestCase {
     XCTAssertEqual(api.requests, [.read, .enable, .dismiss(card.id), .dismiss(card.id)])
   }
 
+  func testRequiredUpdateOnRefreshStopsEnableBeforeWriting() async throws {
+    let api = AutomationReminderAPI()
+    let workspace = await open(api)
+    let feed = workspace.forYou
+    let card = try XCTUnwrap(feed.current)
+    let read = DraftRequest(expectation(description: "Reading the paused automation"))
+    api.scheduleRead = read
+    api.refreshRequiresUpdate = true
+    defer { read.release() }
+
+    var action: Task<Void, Never>?
+    await duringRefresh(feed, api: api) {
+      action = feed.startAction { await feed.enableAutomation(card) }
+      await fulfillment(of: [read.sent], timeout: 3)
+    }
+    XCTAssertTrue(workspace.needsUpgrade)
+    XCTAssertTrue(workspace.isClosed)
+    read.release()
+    await action?.value
+    XCTAssertEqual(api.requests, [.read])
+  }
+
   func testRequiredUpdateDuringDismissalBlocksRetry() async throws {
     let api = AutomationReminderAPI()
     api.dismissStatus = 426
@@ -210,7 +232,9 @@ private final class AutomationReminderAPI {
   var failEnable = false
   var dismissStatus = 204
   var dismissal: DraftRequest?
+  var scheduleRead: DraftRequest?
   var refresh: DraftRequest?
+  var refreshRequiresUpdate = false
   var requests: [Request] = []
 
   func respond(to request: URLRequest) async throws -> ChatHTTPResponse {
@@ -238,10 +262,12 @@ private final class AutomationReminderAPI {
         "consecutiveFailures":3,"recoveryScheduled":true,"disabledAt":"\(storeDate)"}}]}
         """
       await refresh?.intercept()
+      if refreshRequiresUpdate { return try .accessFailure(426, message: "Update required") }
       return .init(body: body)
     }
     if matchesChatRequest(request, method: "GET", path: path) {
       requests.append(.read)
+      await scheduleRead?.intercept()
       return .init(body: "{\"enabled\":\(enabled)}")
     }
     if matchesChatRequest(request, method: "POST", path: "\(path)/enable") {
