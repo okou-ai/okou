@@ -53,11 +53,17 @@ export function macComputer(initial: Partial<DesktopComputer> = {}) {
     ...initial,
   };
   const open = vi.fn<DesktopComputerBridge["open"]>();
+  const applySetting = vi.fn<
+    NonNullable<DesktopComputerBridge["applySetting"]>
+  >(() => {
+    return true;
+  });
   const listeners = new Set<(state: DesktopComputer) => void>();
   const menus = new Set<() => void>();
   let pendingSettings = false;
   desktop({
     open,
+    ...(mac.supportsInWindowSettings ? { applySetting } : {}),
     subscribe: (change, _thread, settings) => {
       menus.add(settings);
       listeners.add(change);
@@ -74,6 +80,7 @@ export function macComputer(initial: Partial<DesktopComputer> = {}) {
   });
   return {
     open,
+    applySetting,
     showSettings() {
       pendingSettings = menus.size === 0;
       for (const show of menus) {

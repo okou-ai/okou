@@ -709,6 +709,16 @@ final class DesktopModel: ObservableObject {
     }
   }
 
+  func showChromeFolder() {
+    do {
+      try revealChromeExtension()
+      chromeNotice = nil
+    } catch {
+      chromeNotice = error.localizedDescription
+    }
+    didChange?()
+  }
+
   func revealChromeExtension() throws {
     guard chromeAvailable, ready, runtime.status == "online", let registration = chromeRegistration else {
       throw DesktopFailure("chrome_unavailable", "Go online to connect Chrome.")

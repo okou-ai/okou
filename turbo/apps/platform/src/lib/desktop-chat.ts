@@ -35,6 +35,7 @@ export interface DesktopComputer {
   readonly supportsLocalTerminal?: boolean;
   readonly supportsAgentViewer?: boolean;
   readonly supportsTerminalSession?: boolean;
+  readonly supportsInWindowSettings?: boolean;
   readonly canCheckForUpdates: boolean;
   readonly availableUpdateVersion?: string;
   readonly busy: boolean;
@@ -62,7 +63,24 @@ export type MacPanel =
   | "confirmSignOut"
   | "confirmSync";
 
+export type MacConfirmation =
+  | {
+      readonly action:
+        "goOnline" | "goOffline" | "syncSubscription" | "stopAllChrome";
+    }
+  | { readonly action: "stopChromeProfile"; readonly profileId: string };
+
+export type MacSetting =
+  | MacConfirmation
+  | { readonly action: "revealChrome" }
+  | {
+      readonly action: "saveChromeName";
+      readonly profileId: string;
+      readonly profileName: string;
+    };
+
 export interface DesktopComputerBridge {
+  readonly applySetting?: (request: MacSetting) => boolean;
   readonly subscribe: (
     onChange: (mac: DesktopComputer) => void,
     onThread: (threadId: string) => void,

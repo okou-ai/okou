@@ -130,6 +130,40 @@ async function checkSettings(wc) {
   );
 }
 
+async function checkSettingActivation(wc) {
+  const sent = [];
+  const record = (_, request) => sent.push(request);
+  electron.ipcMain.on("chat:setting", record);
+  const marker = once(electron.ipcMain, "chat:open");
+  await wc.executeJavaScript(`
+    const save = document.body.appendChild(document.createElement("button"));
+    save.style.cssText = "position:fixed;top:0;left:0;width:120px;height:48px";
+    save.dataset.macSetting = "saveChromeName";
+    save.dataset.macProfile = "95460738-d1e0-443c-935b-47bdeedb4926";
+    const rename = {action:save.dataset.macSetting,profileId:save.dataset.macProfile,profileName:"Work"};
+    save.onclick = (event) => {
+      computer.applySetting({action:"goOnline"});
+      computer.applySetting({...rename,profileId:"95460738-d1e0-443c-935b-47bdeedb4927"});
+      computer.applySetting(rename);
+      computer.applySetting(rename);
+      if(event.isTrusted) computer.open("logs");
+    };
+    save.click();
+  `);
+  const click = { x: 35, y: 20, button: "left", clickCount: 1 };
+  wc.sendInputEvent({ ...click, type: "mouseDown" });
+  wc.sendInputEvent({ ...click, type: "mouseUp" });
+  await marker;
+  electron.ipcMain.removeListener("chat:setting", record);
+  assert.deepEqual(sent, [
+    {
+      action: "saveChromeName",
+      profileId: "95460738-d1e0-443c-935b-47bdeedb4926",
+      profileName: "Work",
+    },
+  ]);
+}
+
 async function checkRefresh(wc) {
   const menu = Menu.buildFromTemplate([
     refreshMenuItem(wc, origin, BrowserWindow),
@@ -255,6 +289,7 @@ async function run() {
   win.focus();
   await checkNavigation(win);
   await checkSettings(wc);
+  await checkSettingActivation(wc);
   await checkRefresh(wc);
   await checkVideoFullscreen(win);
   const js = (source) => wc.executeJavaScript(source);

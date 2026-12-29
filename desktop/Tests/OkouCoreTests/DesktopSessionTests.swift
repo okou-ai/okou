@@ -211,6 +211,26 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
   }
 
+  func testConfirmedSettingsRequireTheRightProfileAndABoundedName() {
+    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
+    let name = String(repeating: "🎾", count: 40)
+    let save = #"{"action":"saveChromeName","profileId":"\#(id)","profileName":"\#(name)"}"#
+    XCTAssertEqual(DesktopChatRequest.parse(save)?.profileName, name)
+    for invalid in ["", "  ", "a\\nb", name + "x"] {
+      XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: name, with: invalid)))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: id, with: "Work")))
+    XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: "saveChromeName", with: "stopChromeProfile")))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"saveChromeName","profileId":"\#(id)"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
+    let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
+    XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
+    for action in ["goOnline", "goOffline", "stopAllChrome", "syncSubscription", "revealChrome"] {
+      XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
+      XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
+    }
+  }
+
   func testChatSettingsMayRequestAPromptForOneChromeProfile() {
     let id = "95460738-d1e0-443c-935b-47bdeedb4926"
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)

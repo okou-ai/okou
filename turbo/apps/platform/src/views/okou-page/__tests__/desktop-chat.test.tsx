@@ -51,6 +51,7 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import type { DesktopComputer } from "../../../lib/desktop-chat.ts";
 import { deviceId } from "./remote-device-approval-test-helpers.ts";
+import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -518,7 +519,215 @@ test("a legacy This Mac link opens General and walks through the missing permiss
   ]);
 });
 
-test("Chrome extension follows online state and scopes native actions to the chosen profile", async () => {
+function workProfile() {
+  return {
+    profileId: localId,
+    name: "Work",
+    version: "0.3.6",
+    active: 0,
+    compatible: true,
+  };
+}
+
+function connectedMac(profiles = [workProfile()]) {
+  return macComputer({
+    supportsInWindowSettings: true,
+    status: "online",
+    permissionsReady: true,
+    connectionId: localId,
+    settings: { ...macSettings(), antigravity: true, profiles },
+  });
+}
+
+test("renaming a Chrome profile stays inline through task activity and supports Escape and Return", async () => {
+  const user = userEvent.setup();
+  const { applySetting, open, update } = connectedMac();
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const view = within(settings);
+  click(await findFastControl("button", "Rename Work", settings));
+  const input = await view.findByRole("textbox", { name: "Rename Work" });
+  expect(input).toHaveFocus();
+  await fill(input, "Business");
+  update({
+    settings: { ...macSettings(), profiles: [{ ...workProfile(), active: 1 }] },
+  });
+  await view.findByText("Active tasks: 1");
+  expect(input).toHaveValue("Business");
+  await user.keyboard("{Escape}");
+  click(await findFastControl("button", "Rename Work", settings));
+  const editor = await view.findByRole("textbox", { name: "Rename Work" });
+  expect(editor).toHaveValue("Work");
+  expect(applySetting).not.toHaveBeenCalled();
+  await fill(editor, "    ");
+  await expect(
+    findFastControl("button", "Save", settings),
+  ).resolves.toBeDisabled();
+  await fill(editor, "  Off\tice  ");
+  await user.keyboard("{Enter}");
+  await waitFor(() => {
+    expect(applySetting.mock.calls).toStrictEqual([
+      [{ action: "saveChromeName", profileId: localId, profileName: "Office" }],
+    ]);
+  });
+  update({
+    settings: {
+      ...macSettings(),
+      profiles: [{ ...workProfile(), name: "Office" }],
+    },
+  });
+  await view.findByText("Office");
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("a dropped Chrome connection shows recovery, clears the editor and reconnects without setup", async () => {
+  const { update, open, applySetting } = connectedMac();
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Rename Work", settings));
+  const view = within(settings);
+  await fill(await view.findByRole("textbox"), "Unsent");
+  update({ settings: macSettings() });
+  await view.findByText(/Reconnecting… Open the Chrome profile/u);
+  expect(queryFastControl("button", "Install…", settings)).toBeNull();
+  update({ settings: { ...macSettings(), profiles: [workProfile()] } });
+  await view.findByText("Connected");
+  expect(view.getByText("Work")).toBeInTheDocument();
+  expect(view.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+  expect(applySetting).not.toHaveBeenCalled();
+});
+
+test("the Chrome setup guide can reveal the bundled folder and detects a newly connected profile", async () => {
+  const { open, update, applySetting } = connectedMac([]);
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Set up Chrome", settings));
+  const guide = await screen.findByRole("dialog", { name: "Set up Chrome" });
+  expect(within(guide).getByText("chrome://extensions")).toBeInTheDocument();
+  click(await findFastControl("button", "Show in Finder", guide));
+  expect(applySetting.mock.calls).toStrictEqual([[{ action: "revealChrome" }]]);
+  update({ settings: { ...macSettings(), profiles: [workProfile()] } });
+  await within(guide).findByText("Connected");
+  expect(within(guide).getByRole("status")).toHaveTextContent("Work");
+  click(await findFastControl("button", "Close", guide));
+  click(await findFastControl("button", "Add profile", settings));
+  const add = await screen.findByRole("dialog", { name: "Add profile" });
+  expect(within(add).getByText("chrome://extensions")).toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+});
+
+async function decideMacAction(
+  container: HTMLElement,
+  label: string,
+  accept = true,
+) {
+  click(await findFastControl("button", label, container));
+  const prompt = await screen.findByRole("dialog", { name: label });
+  click(await findFastControl("button", accept ? label : "Cancel", prompt));
+  await waitFor(() => {
+    expect(prompt).not.toBeInTheDocument();
+  });
+}
+
+test("stopping tasks confirms either one Chrome profile or all active profiles inside Settings", async () => {
+  const { open, applySetting } = connectedMac([
+    { ...workProfile(), active: 1 },
+    { ...workProfile(), profileId: deviceId, name: "Other", active: 2 },
+  ]);
+  await setupPage({ context, path: "/?settings=chrome-extension" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const work = await within(settings).findByRole("group", { name: "Work" });
+  await decideMacAction(work, "Stop", false);
+  expect(applySetting).not.toHaveBeenCalled();
+  await decideMacAction(work, "Stop");
+  await decideMacAction(settings, "Stop all");
+  expect(applySetting.mock.calls).toStrictEqual([
+    [{ action: "stopChromeProfile", profileId: localId }],
+    [{ action: "stopAllChrome" }],
+  ]);
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("connection changes and subscription sync require confirmation inside General", async () => {
+  const { open, applySetting, update } = connectedMac();
+  await setupPage({ context, path: "/?settings=app-general" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await decideMacAction(settings, "Sync subscription", false);
+  expect(applySetting).not.toHaveBeenCalled();
+  await decideMacAction(settings, "Sync subscription");
+  await decideMacAction(settings, "Go offline");
+  update({ status: "offline" });
+  await decideMacAction(settings, "Go online");
+  expect(applySetting.mock.calls).toStrictEqual([
+    [{ action: "syncSubscription" }],
+    [{ action: "goOffline" }],
+    [{ action: "goOnline" }],
+  ]);
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("Computer use offers only workspace durations and targets this Mac's directory record", async () => {
+  const { open, applySetting } = macComputer({
+    supportsInWindowSettings: true,
+    status: "online",
+    permissionsReady: true,
+    connectionId: localId,
+    access: "Ask every time",
+    settings: macSettings(),
+  });
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Studio",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          accessDurations: ["1h", "24h"],
+          connections: [
+            {
+              id: localId,
+              displayName: "Studio",
+              kind: "desktop",
+              lastSeenAt: null,
+            },
+          ],
+          services: [
+            {
+              service: "exec",
+              action: changes.length ? "deny" : "ask",
+              expiresAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      changes.push({ body, device: params.deviceId });
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/?settings=computer-use" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Agent access", settings));
+  const menu = await screen.findByRole("menu");
+  expect(within(menu).getByText("Allow for 24 hours")).toBeInTheDocument();
+  expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
+  click(within(menu).getByText("Block access"));
+  await within(settings).findByText("Blocked");
+  expect(changes).toStrictEqual([
+    { device: deviceId, body: { action: "deny", service: "control" } },
+  ]);
+  expect(open).not.toHaveBeenCalled();
+  expect(applySetting).not.toHaveBeenCalled();
+});
+
+test("an older Desktop helper keeps native actions scoped to the chosen profile", async () => {
   const { open, update } = computerWindow({
     settings: macSettings(),
     permissionsReady: true,
@@ -527,7 +736,7 @@ test("Chrome extension follows online state and scopes native actions to the cho
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   click(await findFastControl("button", "Go online", settings));
   update({ status: "online" });
-  click(await findFastControl("button", "Install…", settings));
+  click(await findFastControl("button", "Set up Chrome", settings));
   const profile = {
     profileId: localId,
     name: "Work",

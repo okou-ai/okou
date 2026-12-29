@@ -23,7 +23,8 @@ chat account menu. The first visit opens **App → General** just below
   keep-awake switch, command logs, available subscription sync, account
   controls, version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
-  registration. Choose access duration in the native menu.
+  registration. The access menu uses the same device policy and identity
+  checks as Remote devices.
 - **Chrome extension** appears when enabled. Install the extension, manage
   connected profiles and stop active tasks here.
 
@@ -34,10 +35,11 @@ alongside other devices. When this Mac is online, you can open its
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Going online or offline, switching workspaces, signing out, syncing a
-subscription and stopping Chrome tasks require native confirmation. Only a
-trusted click can change the keep-awake preference. Chat receives display
-state over the private pipe. It never receives native session credentials.
+Confirm going online or offline, syncing a subscription and stopping Chrome
+tasks inside Settings. Electron requires a trusted activation of the matching
+control and profile. Older chat clients still request a native prompt.
+Only a trusted click can change the keep-awake preference. Chat receives
+display state over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -186,13 +188,17 @@ Earlier Desktop builds can still use their matching direct Worker URL.
 1. Install Desktop in Applications, sign in, grant Screen Recording and
    Accessibility, and go online. The `okouChromeExtension` beta is on by
    default in staff workspaces. In other workspaces, enable it in Lab.
-2. Open **Settings → Chrome → Install…**. In the floating guide, click
-   **Copy address** and paste it into the Chrome profile you want to connect.
+2. Open **Settings → Chrome extension → Set up Chrome**. Copy
+   `chrome://extensions` and paste it into the Chrome profile you want to connect.
 3. Press Return, turn on **Developer mode**, then click **Load unpacked**.
    With the folder picker open, click **Show in Finder** in the guide.
 4. Drag the selected `ChromeExtension` folder into the picker and click **Open**.
    Leave the folder in place. The guide shows the new profile when it connects.
-   Use **Add profile…** in Settings to repeat setup in another Chrome profile.
+   Use **Add profile** in Settings to repeat setup in another Chrome profile.
+
+The pencil edits the profile name in place. Return saves it and Escape cancels.
+When Chrome disconnects, reopen the profile with Okou enabled. An empty list
+shows connection guidance because the app can only see active profiles.
 
 Keep **Developer mode** on. After Desktop updates, the unpacked extension
 checks for a newer version while idle. It waits for tasks to finish or expire
