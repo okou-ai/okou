@@ -5,7 +5,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{
-    ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRuntimeBody, TokenManager,
+    ApiClient, ApiError, HostAuthority, HostPermissions, HostRegisterBody, HostRuntimeBody,
+    TokenManager,
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
@@ -177,7 +178,7 @@ struct Device {
 
 struct DeviceGrant {
     connection_id: String,
-    generation: i64,
+    authority: HostAuthority,
     channel: String,
 }
 
@@ -186,12 +187,13 @@ impl DeviceGrant {
         // The standalone host can preserve HTTP failures and cancel in-flight
         // token requests directly with the subscription.
         let connection_id = self.connection_id.clone();
-        let generation = self.generation;
+        let authority = self.authority.clone();
         ably_subscriber::SubscribeConfig::new(
             Box::new(move || {
                 let api = api.clone();
                 let connection_id = connection_id.clone();
-                Box::pin(async move { api.realtime_token(&connection_id, generation).await })
+                let authority = authority.clone();
+                Box::pin(async move { api.realtime_token(&connection_id, &authority).await })
             }),
             self.channel.clone(),
         )
@@ -215,7 +217,10 @@ impl Host for Device {
             os_version: self.os_version.clone(),
             supported_capabilities: state.0.clone(),
             permissions: state.1.clone(),
-            iroh_transport: Some(transport.clone()),
+            iroh_transport: Some(Transport {
+                endpoint_registration: true,
+                ..transport.clone()
+            }),
         };
         let registration = match self.api.register_host(&body).await {
             Ok(reply) => reply,
@@ -235,15 +240,19 @@ impl Host for Device {
             }
         };
         let connection_id = registration.connection_id;
-        let generation = registration.connection_generation;
+        let authority = match (registration.endpoint_id, registration.connection_generation) {
+            (Some(id), _) if id == transport.endpoint_id => HostAuthority::EndpointId(id),
+            (None, Some(value)) if value > 0 => HostAuthority::ConnectionGeneration(value),
+            _ => return Err("Registration does not match the local endpoint".into()),
+        };
         self.node
             .update_state(|state| state.node_id = Some(connection_id.clone()));
-        tracing::info!(%connection_id, generation, host_name = %self.options.host_name, "okou-node registered");
+        tracing::info!(%connection_id, endpoint = %transport.endpoint_id, host_name = %self.options.host_name, "okou-node registered");
         Ok(Registration {
             context: self.node.clone(),
             grant: DeviceGrant {
                 connection_id,
-                generation,
+                authority,
                 channel: registration.v3_channel,
             },
             relays: Relays {
@@ -263,13 +272,16 @@ impl Host for Device {
         let body = HostRuntimeBody {
             connection_id: grant.connection_id.clone(),
             installation_id: self.options.installation_id.clone(),
-            connection_generation: grant.generation,
+            authority: grant.authority.clone(),
             host_name: self.options.host_name.clone(),
             app_version: self.node.node_version(),
             os_version: self.os_version.clone(),
             supported_capabilities: state.0.clone(),
             permissions: state.1.clone(),
-            iroh_transport: Some(transport.clone()),
+            iroh_transport: Some(Transport {
+                endpoint_registration: true,
+                ..transport.clone()
+            }),
         };
         let response = self
             .api
@@ -342,7 +354,7 @@ impl Host for Device {
                     }
                     "v3-access" => match self
                         .api
-                        .v3_access(&grant.connection_id, grant.generation)
+                        .v3_access(&grant.connection_id, &grant.authority)
                         .await
                     {
                         Ok(response) => {
@@ -360,7 +372,7 @@ impl Host for Device {
             Ok(())
         };
         // An unavailable presence transport leaves the device offline.
-        // The updater and authority checks live until this generation ends.
+        // The updater and authority checks live until this registration ends.
         let supervise = async {
             tokio::select! {
                 () = updates => {},
@@ -405,7 +417,7 @@ impl Host for Device {
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
         if let Err(err) = self
             .api
-            .stop_host(&grant.connection_id, grant.generation)
+            .stop_host(&grant.connection_id, &grant.authority)
             .await
         {
             tracing::warn!(error = %err, "Failed to report host stop");
@@ -509,7 +521,7 @@ mod tests {
         .unwrap();
         let grant = DeviceGrant {
             connection_id: "host".into(),
-            generation: 7,
+            authority: HostAuthority::EndpointId("a".repeat(64)),
             channel: "ch".into(),
         };
         let config = grant.presence_config(api);
@@ -519,7 +531,9 @@ mod tests {
                     when.method(POST)
                         .path("/api/node-tunnel/v3/realtime-token")
                         .header("authorization", "Bearer device-token")
-                        .json_body(serde_json::json!({"hostId":"host", "connectionGeneration":7}));
+                        .json_body(
+                            serde_json::json!({"hostId":"host", "endpointId":"a".repeat(64)}),
+                        );
                     then.status(status).body("private error body");
                 })
                 .await;

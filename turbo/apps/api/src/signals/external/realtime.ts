@@ -134,14 +134,16 @@ interface ComputerUseHostTarget {
   readonly orgId: string;
   readonly connectionId: string;
   readonly connectionGeneration: number;
+  readonly endpointId?: string | null;
 }
 
-// Standalone credentials can only join their own generation. The channel
-// and the Ably client ID are both visible to the computer.
+// Keep existing channels until the three native floors exclude old hosts.
+// A registration retains its channel across API deploys and route changes.
 export function computerUseHostRealtime(target: ComputerUseHostTarget) {
+  const registration = target.endpointId ?? target.connectionGeneration;
   if (target.hostKind === "standalone") {
     return {
-      channelName: `computer-use-node:${target.connectionId}:${target.connectionGeneration}`,
+      channelName: `computer-use-node:${target.connectionId}:${registration}`,
       clientId: target.connectionId,
     };
   }
@@ -150,7 +152,7 @@ export function computerUseHostRealtime(target: ComputerUseHostTarget) {
       target.userId,
       target.orgId,
       target.connectionId,
-      target.connectionGeneration,
+      registration,
     ),
     clientId: target.userId,
   };

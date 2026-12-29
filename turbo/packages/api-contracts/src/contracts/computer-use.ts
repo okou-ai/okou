@@ -17,7 +17,11 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
+import {
+  irohEndpointIdSchema,
+  irohHostTransportSchema,
+  irohRelayUrlSchema,
+} from "./node-tunnel";
 import { ablyTokenRequestSchema } from "./realtime";
 import {
   computerUseHostKindSchema,
@@ -83,7 +87,13 @@ const computerUseRuntimeBodySchema = object({
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
-  irohTransport: irohHostTransportSchema.nullable().optional(),
+  irohTransport: irohHostTransportSchema
+    .extend({
+      // Older APIs strip this opt-in and return a generation-only registration.
+      endpointRegistration: boolean().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
@@ -235,10 +245,11 @@ export type ComputerUseAuthorizationRequestsContract =
   typeof computerUseAuthorizationRequestsContract;
 export type ComputerUseHostsContract = typeof computerUseHostsContract;
 
-// Native Desktop hosts authenticate with their Clerk session and connection generation.
+// Installed hosts send a generation until all three native floors require endpoint-aware builds.
 const sessionHostPathParamsSchema = object({ hostId: uuid() });
-const sessionHostGenerationSchema = object({
-  connectionGeneration: number().int().positive(),
+const hostRegistrationSchema = object({
+  endpointId: irohEndpointIdSchema.optional(),
+  connectionGeneration: number().int().positive().optional(),
 });
 const sessionHostResponses = {
   401: apiErrorSchema,
@@ -248,7 +259,7 @@ const sessionHostResponses = {
   503: apiErrorSchema,
 };
 
-const deviceGenerationSchema = sessionHostGenerationSchema
+const deviceRegistrationSchema = hostRegistrationSchema
   .extend(sessionHostPathParamsSchema.shape)
   .strict();
 
@@ -259,7 +270,8 @@ export const deviceNodeContract = c.router({
     headers: authHeadersSchema,
     body: computerUseHostStartBodySchema.strict(),
     responses: {
-      200: sessionHostGenerationSchema.extend({
+      200: hostRegistrationSchema.extend({
+        connectionGeneration: number().int().positive(),
         hostId: uuid(),
         // Required by the published Desktop registration contract.
         rendezvous: literal(false),
@@ -279,7 +291,7 @@ export const deviceNodeContract = c.router({
     path: "/api/node-tunnel/v3/state",
     headers: authHeadersSchema,
     body: computerUseRuntimeBodySchema
-      .extend(deviceGenerationSchema.shape)
+      .extend(deviceRegistrationSchema.shape)
       .strict(),
     responses: {
       200: computerUseHostStateResponseSchema,
@@ -292,15 +304,15 @@ export const deviceNodeContract = c.router({
     method: "POST",
     path: "/api/node-tunnel/v3/realtime-token",
     headers: authHeadersSchema,
-    body: deviceGenerationSchema,
+    body: deviceRegistrationSchema,
     responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
-    summary: "Issue realtime credentials for this authorized host generation",
+    summary: "Issue realtime credentials for this authorized host registration",
   },
   unregister: {
     method: "POST",
     path: "/api/node-tunnel/v3/unregister",
     headers: authHeadersSchema,
-    body: deviceGenerationSchema,
+    body: deviceRegistrationSchema,
     responses: {
       200: computerUseHostStopResponseSchema,
       ...sessionHostResponses,
@@ -336,21 +348,20 @@ export const computerUseSessionHostsContract = c.router({
     ...deviceNodeContract.state,
     path: "/api/computer-use/hosts/:hostId/state",
     pathParams: sessionHostPathParamsSchema,
-    body: computerUseRuntimeBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
+    body: computerUseRuntimeBodySchema.extend(hostRegistrationSchema.shape),
   },
   v3Access: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/v3-access",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
     responses: {
       200: object({
         control: number().int(),
         network: number().int(),
         generation: number().int().positive(),
+        endpointId: irohEndpointIdSchema.optional(),
         members: array(
           object({
             memberId: uuid(),
@@ -361,19 +372,19 @@ export const computerUseSessionHostsContract = c.router({
       }),
       ...sessionHostResponses,
     },
-    summary: "Read current revocation versions for this host generation",
+    summary: "Read current revocation versions for this host registration",
   },
   realtimeToken: {
     ...deviceNodeContract.realtimeToken,
     path: "/api/computer-use/hosts/:hostId/realtime-token",
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
   },
   stop: {
     ...deviceNodeContract.unregister,
     path: "/api/computer-use/hosts/:hostId/stop",
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema,
+    body: hostRegistrationSchema,
   },
   revoke: {
     method: "POST",
@@ -407,7 +418,7 @@ export const computerUseSessionHostsContract = c.router({
     path: "/api/computer-use/hosts/:hostId/personal-skills",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema.extend({
+    body: hostRegistrationSchema.extend({
       skillsHash: string().min(1).max(128),
       skills: array(workspaceSkillSchema).max(500),
     }),
@@ -429,7 +440,7 @@ export const computerUseSessionHostsContract = c.router({
     pathParams: sessionHostPathParamsSchema.extend({
       workspaceId: uuid(),
     }),
-    body: sessionHostGenerationSchema.extend({
+    body: hostRegistrationSchema.extend({
       skillsHash: string().min(1).max(128),
       skills: array(workspaceSkillSchema).max(500),
     }),

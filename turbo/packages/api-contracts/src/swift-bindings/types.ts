@@ -55,13 +55,16 @@ export const swiftTypeBindings = [
   },
 
   {
-    schema: deviceNodeContract.register.responses[200].pick({
-      connectionGeneration: true,
-      hostId: true,
-      v3Channel: true,
-      irohRelays: true,
-      irohRelayToken: true,
-    }),
+    schema: deviceNodeContract.register.responses[200]
+      .pick({
+        connectionGeneration: true,
+        endpointId: true,
+        hostId: true,
+        v3Channel: true,
+        irohRelays: true,
+        irohRelayToken: true,
+      })
+      .partial({ connectionGeneration: true }),
     swiftTypeName: "ComputerUseHostRegistration",
     doc: ["`POST /api/node-tunnel/v3/register` success body."],
   },

@@ -1147,6 +1147,79 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.stop()
   }
 
+  func testReplacementChildJoinsItsOwnChannelDespiteAnEarlierStateFailure() async throws {
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let first = String(repeating: "a", count: 64)
+    let second = String(repeating: "b", count: 64)
+    let crashes = RequestCount()
+    let recorder = NodeLaunchRecorder(automaticallyReady: true) { message, process in
+      if message["type"].string == "refreshIrohTransport" {
+        let endpoint = crashes.value == 0 ? first : second
+        process.output(
+          #"{"type":"irohTransport","irohTransport":{"endpointId":"\#(endpoint)","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":[]}}"#)
+      }
+    }
+    let hostId = "00000000-0000-0000-0000-000000000001"
+    let pending = PendingResponse()
+    let syncing = expectation(description: "The first endpoint is synchronizing")
+    let stopped = expectation(description: "The replacement endpoint is withdrawn")
+    URLProtocolFixture.boundary.set { request in
+      let path = request.request.url!.path
+      let body = request.body
+      if path.hasSuffix("/register") {
+        let transport = body["irohTransport"]
+        XCTAssertEqual(transport["endpointRegistration"], .bool(true))
+        let endpoint = transport["endpointId"]
+        request.reply(.object([
+          "hostId": .string(hostId), "endpointId": endpoint, "v3Channel": endpoint,
+        ]))
+      } else if path.hasSuffix("/state") {
+        XCTAssertEqual(body["endpointId"], .string(first))
+        XCTAssertEqual(body["irohTransport"]["endpointId"], .string(first))
+        pending.hold(request)
+        syncing.fulfill()
+      } else if path.hasSuffix("/unregister") {
+        XCTAssertEqual(body, .object(["hostId": .string(hostId), "endpointId": .string(second)]))
+        stopped.fulfill()
+        request.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request \(path)")
+        request.reply(.object([:]), status: 404)
+      }
+    }
+    let node = NodeProcessManager(
+      launcher: { recorder.launch(onOutputLine: $0, onExit: $1) },
+      restartPolicy: NodeRestartPolicy(initialDelay: .zero))
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
+      node: node, installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+      tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    let previous = try XCTUnwrap(recorder.processes.first)
+    XCTAssertTrue(previous.messages.contains { $0["channel"].string == first })
+    await runtime.refreshIrohRelay()
+    await fulfillment(of: [syncing], timeout: 3)
+    _ = crashes.next()
+    previous.crash()
+    await waitForNode("replacement launch") { recorder.processes.count == 2 }
+    let ready = await node.start()
+    XCTAssertTrue(ready)
+    let advertised = await node.freshIrohTransport()
+    XCTAssertEqual(advertised?["endpointId"].string, second)
+    await runtime.refreshAdvertisement()
+    pending.reply(.object([:]), status: 503)
+    await waitForNode("replacement presence") {
+      recorder.processes.count == 2 && recorder.processes[1].messages.contains { $0["channel"].string == second }
+    }
+    let replacement = try XCTUnwrap(recorder.processes.last)
+    XCTAssertEqual(replacement.messages.compactMap { $0["channel"].string }, [second])
+    await runtime.stop()
+    await fulfillment(of: [stopped], timeout: 3)
+  }
+
   func testHostReadvertisesTheTunnelAfterANodeRestart() async throws {
     let withdrawn = expectation(description: "The exited node's tunnel is withdrawn")
     let readvertised = expectation(description: "The restarted node's tunnel is advertised")

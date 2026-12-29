@@ -27,7 +27,7 @@ private fun registeredHost(
 ) =
     AndroidHostRegistered(
         hostId = id,
-        connectionGeneration = generation,
+        authority = AndroidHostAuthority.Legacy(generation),
         v3Channel = channel,
         relayUrls = if (relayToken == null) emptyList() else listOf("https://relay.example"),
         relayToken = relayToken,
@@ -149,8 +149,8 @@ class AndroidNodeHostControllerTest {
 
     internal class FakeHostApi : AndroidNodeHostApi {
         val registerCalls = CopyOnWriteArrayList<String>()
-        val syncStateCalls = CopyOnWriteArrayList<Pair<String, Long>>()
-        val unregisterCalls = CopyOnWriteArrayList<Pair<String, Long>>()
+        val syncStateCalls = CopyOnWriteArrayList<Pair<String, AndroidHostAuthority>>()
+        val unregisterCalls = CopyOnWriteArrayList<Pair<String, AndroidHostAuthority>>()
         val deleteCalls = CopyOnWriteArrayList<String>()
         var fetchKeysHandler: suspend () -> List<AndroidHostTicketKey> = {
             listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
@@ -166,18 +166,22 @@ class AndroidNodeHostControllerTest {
                 )
             }
         var syncStateHandler:
-            suspend (String, Long, AndroidHostTransportRegistration) -> AndroidHostStateSyncResult =
+            suspend (
+                String,
+                AndroidHostAuthority,
+                AndroidHostTransportRegistration,
+            ) -> AndroidHostStateSyncResult =
             { hostId, _, _ ->
                 AndroidHostStateSyncResult(hostId, listOf("https://relay.example"), "okr1.token")
             }
-        var realtimeTokenHandler: suspend (String, Long) -> ByteArray = { _, _ ->
+        var realtimeTokenHandler: suspend (String, AndroidHostAuthority) -> ByteArray = { _, _ ->
             """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                 .encodeToByteArray()
         }
-        var v3AccessHandler: suspend (String, Long) -> ByteArray = { _, _ ->
+        var v3AccessHandler: suspend (String, AndroidHostAuthority) -> ByteArray = { _, _ ->
             """{"control":1,"network":0,"generation":1}""".encodeToByteArray()
         }
-        var unregisterHandler: suspend (String, Long) -> Unit = { _, _ -> }
+        var unregisterHandler: suspend (String, AndroidHostAuthority) -> Unit = { _, _ -> }
         var deleteHandler: suspend (String) -> Unit = {}
 
         override suspend fun fetchTicketKeys(): List<AndroidHostTicketKey> = fetchKeysHandler()
@@ -195,26 +199,28 @@ class AndroidNodeHostControllerTest {
 
         override suspend fun syncState(
             hostId: String,
-            connectionGeneration: Long,
+            authority: AndroidHostAuthority,
             installationId: String,
             hostName: String,
             appVersion: String,
             osVersion: String,
             transport: AndroidHostTransportRegistration,
         ): AndroidHostStateSyncResult {
-            syncStateCalls += hostId to connectionGeneration
-            return syncStateHandler(hostId, connectionGeneration, transport)
+            syncStateCalls += hostId to authority
+            return syncStateHandler(hostId, authority, transport)
         }
 
-        override suspend fun realtimeToken(hostId: String, connectionGeneration: Long): ByteArray =
-            realtimeTokenHandler(hostId, connectionGeneration)
+        override suspend fun realtimeToken(
+            hostId: String,
+            authority: AndroidHostAuthority,
+        ): ByteArray = realtimeTokenHandler(hostId, authority)
 
-        override suspend fun v3Access(hostId: String, connectionGeneration: Long): ByteArray =
-            v3AccessHandler(hostId, connectionGeneration)
+        override suspend fun v3Access(hostId: String, authority: AndroidHostAuthority): ByteArray =
+            v3AccessHandler(hostId, authority)
 
-        override suspend fun unregister(hostId: String, connectionGeneration: Long) {
-            unregisterCalls += hostId to connectionGeneration
-            unregisterHandler(hostId, connectionGeneration)
+        override suspend fun unregister(hostId: String, authority: AndroidHostAuthority) {
+            unregisterCalls += hostId to authority
+            unregisterHandler(hostId, authority)
         }
 
         override suspend fun deleteHost(hostId: String) {
@@ -331,7 +337,10 @@ class AndroidNodeHostControllerTest {
             checkFailure(HostError.Network) { _, engine ->
                 engine.watchNetworkChangesError = SecurityException("no network callback")
             }
-        assertEquals(listOf("host-1" to 1L), failedWatcher.unregisterCalls)
+        assertEquals(
+            listOf("host-1" to AndroidHostAuthority.Legacy(1L)),
+            failedWatcher.unregisterCalls,
+        )
         checkFailure(
             HostError.UpgradeRequired("0.201.0"),
             EmbeddedHostEvent.TicketKeys(replyId = 99L),
@@ -943,14 +952,14 @@ class AndroidNodeHostControllerTest {
                 val hostId = "11111111-1111-4111-8111-111111111111"
                 server.enqueueBody(
                     """{"keys":[{"kid":"k1","publicKey":"${"B".repeat(43)}"}]}""",
-                    """{"hostId":"$hostId","connectionGeneration":1,"rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
+                    """{"hostId":"$hostId","endpointId":"${"c".repeat(64)}","rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
                 )
                 server.enqueueBody(
                     """{"ok":true,"hostId":"$hostId","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.def"}""",
                     """{"keyName":"app.key","ttl":3600000,"timestamp":1766412345678,"capability":"{}","clientId":"$hostId","nonce":"n1","mac":"m1"}""",
                 )
                 val payload =
-                    """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}"""
+                    """{"control":2,"network":1,"endpointId":"${"c".repeat(64)}","members":[{"memberId":"u1","control":1,"network":0}]}"""
                 server.enqueueBody(payload, """{"ok":true,"hostId":"$hostId"}""")
                 server.enqueue(MockResponse().setResponseCode(204))
 
@@ -967,8 +976,16 @@ class AndroidNodeHostControllerTest {
 
                         val keys = api.fetchTicketKeys()
                         assertEquals("k1", keys.single().kid)
-                        fun assertPath(path: String) =
-                            assertEquals(path, server.requireRequest().path)
+                        fun assertPath(path: String) {
+                            val request = server.requireRequest()
+                            assertEquals(path, request.path)
+                            val body =
+                                OkouJson.parseToJsonElement(request.body.readUtf8()).jsonObject
+                            assertEquals(
+                                transportReg.endpointId,
+                                body["endpointId"]?.jsonPrimitive?.content,
+                            )
+                        }
                         val keysReq = server.requireRequest()
                         assertEquals("/api/node-tunnel/keys", keysReq.path)
                         assertNull(keysReq.getHeader("Authorization"))
@@ -988,6 +1005,15 @@ class AndroidNodeHostControllerTest {
                         val regBody = OkouJson.parseToJsonElement(regReq.body.readUtf8()).jsonObject
                         assertEquals("android", regBody["hostKind"]?.jsonPrimitive?.content)
                         assertEquals(
+                            "true",
+                            regBody
+                                .getValue("irohTransport")
+                                .jsonObject
+                                .getValue("endpointRegistration")
+                                .jsonPrimitive
+                                .content,
+                        )
+                        assertEquals(
                             listOf("node.tunnel.v3", "node.v3.presence.v1", "node.service.v1"),
                             regBody["supportedCapabilities"]?.jsonArray?.map {
                                 (it as JsonPrimitive).content
@@ -1001,7 +1027,7 @@ class AndroidNodeHostControllerTest {
                         val synced =
                             api.syncState(
                                 hostId,
-                                connectionGeneration = 1L,
+                                authority = reg.authority,
                                 installationId = "22222222-2222-4222-8222-222222222222",
                                 hostName = "Pixel 9",
                                 appVersion = "0.197.1",
@@ -1011,16 +1037,17 @@ class AndroidNodeHostControllerTest {
                         assertEquals("okr1.def", synced.relayToken)
                         assertPath("/api/node-tunnel/v3/state")
 
-                        val realtimeBytes = api.realtimeToken(hostId, 1L).decodeToString()
+                        val realtimeBytes =
+                            api.realtimeToken(hostId, reg.authority).decodeToString()
                         assertTrue(realtimeBytes.contains("\"timestamp\":1766412345678"))
                         assertTrue(realtimeBytes.contains("\"ttl\":3600000"))
                         assertPath("/api/node-tunnel/v3/realtime-token")
 
-                        val accessBytes = api.v3Access(hostId, 1L).decodeToString()
-                        assertTrue(accessBytes.contains("\"generation\":3"))
+                        val accessBytes = api.v3Access(hostId, reg.authority).decodeToString()
+                        assertTrue(accessBytes.contains(transportReg.endpointId))
                         assertPath("/api/computer-use/hosts/$hostId/v3-access")
 
-                        api.unregister(hostId, 1L)
+                        api.unregister(hostId, reg.authority)
                         assertPath("/api/node-tunnel/v3/unregister")
 
                         api.deleteHost(hostId)
