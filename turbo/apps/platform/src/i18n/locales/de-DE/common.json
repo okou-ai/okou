@@ -6310,6 +6310,8 @@
         "disconnectDescription": "Das Konto wird aus Okou entfernt. Dein Abo beim Anbieter wird dadurch nicht gekündigt.",
         "disconnecting": "Verbindung wird getrennt…",
         "disconnectTitle": "{{account}} trennen?",
+        "estimatedUsage": "Schätzung, bis Codex die Nutzung meldet.",
+        "globalReset": "Globale Zurücksetzung",
         "loadError": "Deine Konten konnten nicht geladen werden.",
         "loadingAccounts": "Konten werden geladen…",
         "noAccounts": "Keine Konten verbunden.",
@@ -6325,6 +6327,7 @@
           "week": "Woche",
           "weekShort": "W"
         },
+        "usageUpdatesOnUse": "Die Nutzung wird automatisch aktualisiert, wenn du dieses Konto verwendest.",
         "useAccount": "Verwenden"
       },
       "picker": {
