@@ -1742,19 +1742,15 @@ them into classic scrollbars that take layout space even where macOS overlays
 scrollbars. Reach for the scrollbar utilities only where a surface wants
 something other than the global treatment, as `DialogBody` does.
 
-`TableHeader` writes `border-b border-b-border [&_tr]:border-b-0` for the header
-separator and its suppression on the header row. Tailwind's Preflight sets
-`border-collapse: collapse` on tables, and a collapsed border resolves to a
-whole CSS pixel, so the shared hairline and a literal `1px` compute the same
-`border-bottom-width` here; the hairline's half-ink behaviour applies to
-separate borders, not to a collapsed table edge.
+`Table` from `@okouai/ui` draws its own frame with `surfaceVariants` and an 8px
+inset, so a table shares its radius, border and 20px text inset with every other
+list. Pass frame layout such as `min-h-0` through `containerClassName`.
 
-`[&_tr]:border-b-0` is currently redundant for the same collapsing reason — the
-header row's own `border-b` loses to the row-group border at the same boundary —
-and is kept so a header row that later carries a wider border keeps today's
-appearance. Leaving the separator to `TableRow` instead is not equivalent: a row
-border never wins that boundary, so the header rule disappears and every body
-row shifts up.
+Rows are separated by a `bg-divider/50` rule that `TableCell` paints in the 1px
+row gap, which keeps every row the same height. `TableRow interactive` is for a
+row that opens something; a row that only shows data does not hover. The frame is
+a size container named `table`: hide a column with `@xl/table:table-cell` and
+repeat its value under the first cell rather than scrolling it out of view.
 
 ### The Markdown code-fence copy control
 

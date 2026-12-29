@@ -164,9 +164,9 @@ test("settings-wallet-012 forbidden activity displays an error while the wallet 
   const history = await screen.findByRole("region", {
     name: "Link transactions",
   });
-  await expect(within(history).findByRole("alert")).resolves.toHaveTextContent(
-    "Couldn’t load transactions.",
-  );
+  await expect(
+    within(history).findByText("Couldn’t load transactions."),
+  ).resolves.toBeInTheDocument();
   expect(within(history).queryByText("No Link transactions yet")).toBeNull();
   expect(within(region).getByText("Connected")).toBeInTheDocument();
 });
@@ -472,7 +472,7 @@ test.each(["activity", "cards"] as const)(
   },
 );
 
-test("Wallet transactions reserve status badges for non-succeeded statuses", async () => {
+test("Wallet transactions state each payment outcome beside its merchant", async () => {
   serveWallet(context, () => {
     return linkStatus("connected");
   });
@@ -512,10 +512,10 @@ test("Wallet transactions reserve status badges for non-succeeded statuses", asy
 
   await setupPage({ context, path: "/?settings=wallet" });
 
-  await screen.findByText("Coffee Roasters");
-  expect(screen.getByText("Payment succeeded")).not.toHaveAttribute(
-    "data-slot",
-    "badge",
+  const succeeded = await screen.findByText("Coffee Roasters");
+  expect(succeeded.closest("tr")).toHaveTextContent("Payment succeeded");
+  expect(succeeded.closest("tr")).toHaveTextContent("$21.50");
+  expect(screen.getByText("Declined Order").closest("tr")).toHaveTextContent(
+    "Failed",
   );
-  expect(screen.getByText("Failed")).toHaveAttribute("data-slot", "badge");
 });

@@ -1,8 +1,8 @@
 import { billingInvoicesContract } from "@okouai/api-contracts/contracts/billing";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
 const context = testContext();
@@ -36,14 +36,26 @@ test("Open an individual invoice from invoice history", async () => {
   await setupPage({ context, path: "/?settings=invoices" });
 
   const invoice = await screen.findByLabelText(
-    "Open March 2026 invoice, OKOU-0326, Paid, $49.00",
+    "Open March 2026 invoice, OKOU-0326",
   );
   expect(invoice).toHaveAttribute("href", hostedInvoice);
   expect(invoice).toHaveAttribute("target", "_blank");
   expect(invoice).toHaveAttribute("rel", "noopener noreferrer");
   expect(invoice).toContainElement(screen.getByText("OKOU-0326"));
 
-  expect(screen.getByText("Paid")).not.toHaveAttribute("data-slot", "badge");
-  expect(screen.getByText("Past due")).toHaveAttribute("data-slot", "badge");
-  expect(screen.getByText("OKOU-0426").closest("a")).toBeNull();
+  const paid = invoice.closest("tr");
+  expect(paid).toHaveTextContent("Paid");
+  expect(paid).toHaveTextContent("$49.00");
+
+  const opened: string[] = [];
+  invoice.addEventListener("click", (event) => {
+    event.preventDefault();
+    opened.push(hostedInvoice);
+  });
+  click(within(paid!).getByText("$49.00"));
+  expect(opened).toStrictEqual([hostedInvoice]);
+
+  const unavailable = screen.getByText("OKOU-0426");
+  expect(unavailable.closest("a")).toBeNull();
+  expect(unavailable.closest("tr")).toHaveTextContent("Past due");
 });
