@@ -168,19 +168,23 @@ function createIntegrationSignals(
 ) {
   const { channel } = descriptor;
   const callback = withCardReceipt(descriptor, receipts$);
-  const { finishConnection$, continued$ } =
-    createConnectorContinuation(callback);
   const request$ = state<Promise<IntegrationActionStatus> | null>(null);
   const waiting$ = state(false);
-  const active$ = computed((get) => {
+  const currentTurn$ = computed((get) => {
     const event = get(latest$);
     return (
       event?.eventType === "output.message" &&
       event.seqId !== undefined &&
       event.id === descriptor.eventId &&
-      !get(continued$) &&
       !get(receipts$).has(descriptor.callbackIds.clientEventId)
     );
+  });
+  const { finishConnection$, continued$ } = createConnectorContinuation(
+    callback,
+    currentTurn$,
+  );
+  const active$ = computed((get) => {
+    return get(currentTurn$) && !get(continued$);
   });
   const phone = createPhoneSetup(active$);
   const enabled$ = computed(async (get) => {
@@ -224,7 +228,7 @@ function createIntegrationSignals(
         // focus events and reopening an already connected card cannot replay it.
         set(waiting$, false);
         await set(finishConnection$, signal);
-        return "complete";
+        return get(continued$) ? "complete" : "unavailable";
       }
       if (channel !== "agentphone") {
         return "connect";

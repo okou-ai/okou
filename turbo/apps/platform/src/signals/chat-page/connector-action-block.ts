@@ -356,6 +356,7 @@ const runConnectorActionCallback$ = command(
 
 export function createConnectorContinuation(
   descriptor: ConnectorActionDescriptorBase,
+  currentTurn$?: Computed<boolean>,
 ) {
   const continued$ = state(false);
   const callbackIds = descriptor.callbackIds ?? {
@@ -373,6 +374,11 @@ export function createConnectorContinuation(
       }
       if (await set(recordedCardCallback$, descriptor, signal)) {
         set(continued$, true);
+        return;
+      }
+      // A newer turn can supersede a pending integration while its receipt loads.
+      signal.throwIfAborted();
+      if (currentTurn$ && !get(currentTurn$)) {
         return;
       }
       await set(

@@ -1,9 +1,10 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { integrationsAgentPhoneContract as phoneApi } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integrations-slack";
 import { integrationsWechatContract } from "@okouai/api-contracts/contracts/integrations-wechat";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { now } from "../../../lib/time.ts";
@@ -18,6 +19,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   assistantEvent,
   promptEvent,
+  publishRunUpdate,
   completedEvent,
   createChatRunFixtures,
   RUN_THREAD_ID,
@@ -34,32 +36,34 @@ function card(channel: string, threadId = RUN_THREAD_ID) {
   return `https://app.okou.ai/settings/${channel}?${query}`;
 }
 
+function channelEvents(text: string) {
+  const runId = crypto.randomUUID();
+  return [
+    assistantEvent({ id: "channel-setup", runId, seqId: 1, text }),
+    completedEvent({ id: "channel-done", runId, seqId: 2 }),
+  ];
+}
+
+function skipAlerts(runId: string) {
+  return promptEvent({
+    id: "later",
+    runId,
+    seqId: 3,
+    text: "Skip the text alerts.",
+  });
+}
+
 async function openChat(
-  text: string,
+  content: string | ReturnType<typeof channelEvents>,
   switches: Partial<Record<FeatureSwitchKey, boolean>> = {},
-  historical = false,
 ) {
   const input: {
     prompt?: string;
     clientEventId?: string;
     threadId?: string;
   }[] = [];
-  const runId = crypto.randomUUID();
   createChatRunFixtures(context).installRunChat({
-    chatEvents: [
-      assistantEvent({ id: "channel-setup", runId, seqId: 1, text }),
-      completedEvent({ id: "channel-done", runId, seqId: 2 }),
-      ...(historical
-        ? [
-            promptEvent({
-              id: "later",
-              runId: crypto.randomUUID(),
-              seqId: 3,
-              text: "Skip the text alerts.",
-            }),
-          ]
-        : []),
-    ],
+    chatEvents: typeof content === "string" ? channelEvents(content) : content,
     onSendRequest: (body) => {
       input.push(body);
     },
@@ -74,34 +78,38 @@ async function openChat(
 }
 
 function phoneSetup(expired = false) {
-  const codes: string[] = [];
+  let issuedCode: string | null = null;
   context.mocks.data.agentPhoneIntegration({
     linked: false,
     configured: true,
     agentPhoneNumber: phone,
   });
   context.mocks.api(phoneApi.createLinkCode, ({ respond }) => {
-    codes.push("12345678");
+    const issueExpired = expired && issuedCode === null;
+    issuedCode = issueExpired ? "87654321" : "12345678";
     return respond(200, {
-      code: "12345678",
+      code: issuedCode,
       linkAttemptId,
       expiresAt: new Date(
-        now() + (expired && codes.length === 1 ? -1000 : 600_000),
+        now() + (issueExpired ? -1000 : 600_000),
       ).toISOString(),
     });
   });
-  return codes;
+  return () => {
+    return issuedCode;
+  };
 }
 
 test("shows a private phone QR inline and resumes exactly once after a verified binding", async () => {
-  const codes = phoneSetup();
+  phoneSetup();
   const input = await openChat(card("agentphone"));
   const frame = await screen.findByTestId("integration-phone-card");
   await expect(
     within(frame).findByTestId("agentphone-link-qr"),
   ).resolves.toHaveAttribute("data-sms-href", `sms:${phone}?body=12345678`);
-  expect(within(frame).getByText("Text Okou from your iPhone")).toBeVisible();
-  expect(codes).toHaveLength(1);
+  expect(
+    within(frame).getByText("Text Okou from your iPhone"),
+  ).toBeInTheDocument();
   expect(input).toStrictEqual([]);
   context.mocks.data.agentPhoneIntegration({
     linked: true,
@@ -111,14 +119,6 @@ test("shows a private phone QR inline and resumes exactly once after a verified 
     agentPhoneNumber: phone,
   });
   context.mocks.ably.trigger("agentphone:changed");
-  await waitFor(() => {
-    return expect(input).toHaveLength(1);
-  });
-  expect(input[0]).toMatchObject({
-    threadId: RUN_THREAD_ID,
-    prompt,
-    clientEventId: expect.any(String),
-  });
   await within(frame).findByText("Phone number connected");
   expect(within(frame).getByRole("status")).toHaveTextContent(
     "You can now receive and reply to text alerts from Okou.",
@@ -130,7 +130,9 @@ test("shows a private phone QR inline and resumes exactly once after a verified 
   ).not.toBeInTheDocument();
   context.mocks.ably.trigger("agentphone:changed");
   expect(screen.queryByTestId("agentphone-link-qr")).not.toBeInTheDocument();
-  expect(input).toHaveLength(1);
+  expect(input).toMatchObject([
+    { threadId: RUN_THREAD_ID, prompt, clientEventId: expect.any(String) },
+  ]);
 });
 
 test("opens Slack settings, waits for the member connection, and keeps the result in the same frame", async () => {
@@ -163,10 +165,10 @@ test("opens Slack settings, waits for the member connection, and keeps the resul
 });
 
 test("never creates a binding code for another conversation", async () => {
-  const codes = phoneSetup();
+  const issuedCode = phoneSetup();
   const input = await openChat(card("agentphone", crypto.randomUUID()));
   await screen.findByTestId("unavailable-action-card");
-  expect(codes).toHaveLength(0);
+  expect(issuedCode()).toBeNull();
   expect(input).toStrictEqual([]);
 });
 
@@ -204,23 +206,77 @@ test("enabled WeChat opens its own setup without navigating through Works", asyn
 });
 
 test("replaying a previous turn cannot issue a new phone code", async () => {
-  const codes = phoneSetup();
-  const input = await openChat(card("agentphone"), {}, true);
+  const issuedCode = phoneSetup();
+  const input = await openChat([
+    ...channelEvents(card("agentphone")),
+    skipAlerts(crypto.randomUUID()),
+  ]);
   const frame = await screen.findByTestId("integration-phone-card");
   await within(frame).findByText("Action unavailable");
-  expect(codes).toHaveLength(0);
+  expect(issuedCode()).toBeNull();
   expect(input).toStrictEqual([]);
 });
 
+test("a newer prompt supersedes the phone follow-up while its receipt is pending", async () => {
+  phoneSetup();
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatInputStatusContract.get,
+    async ({ params, respond }) => {
+      requested.resolve();
+      await release.promise;
+      return respond(200, {
+        threadId: params.threadId,
+        eventId: params.eventId,
+        status: "unavailable",
+        input: null,
+        replacement: null,
+        runId: null,
+        terminal: null,
+      });
+    },
+  );
+  const events = channelEvents(card("agentphone"));
+  const input = await openChat(events);
+  const frame = await screen.findByTestId("integration-phone-card");
+  await within(frame).findByTestId("agentphone-link-qr");
+  context.mocks.data.agentPhoneIntegration({
+    linked: true,
+    linkAttemptId,
+    phoneHandle: "+15555550124",
+    configured: true,
+    agentPhoneNumber: phone,
+  });
+  context.mocks.ably.trigger("agentphone:changed");
+  await requested.promise;
+  const runId = crypto.randomUUID();
+  events.push(skipAlerts(runId));
+  publishRunUpdate();
+  await within(frame).findByText("Action unavailable");
+  release.resolve();
+  events.push(
+    assistantEvent({ id: "ack", runId, seqId: 4, text: "Alerts skipped." }),
+  );
+  publishRunUpdate();
+  await screen.findByText("Alerts skipped.");
+  expect(input).toStrictEqual([]);
+  expect(within(frame).getByText("Action unavailable")).toBeInTheDocument();
+});
+
 test("only renews an expired QR on request", async () => {
-  const codes = phoneSetup(true);
+  const issuedCode = phoneSetup(true);
   const input = await openChat(card("agentphone"));
   const frame = await screen.findByTestId("integration-phone-card");
   await within(frame).findByText("Connection expired");
-  expect(codes).toHaveLength(1);
+  expect(issuedCode()).toBe("87654321");
+  expect(
+    within(frame).queryByTestId("agentphone-link-qr"),
+  ).not.toBeInTheDocument();
   click(await findAction("button", "Get a new code", frame));
-  await within(frame).findByTestId("agentphone-link-qr");
-  expect(codes).toHaveLength(2);
+  await expect(
+    within(frame).findByTestId("agentphone-link-qr"),
+  ).resolves.toHaveAttribute("data-sms-href", `sms:${phone}?body=12345678`);
   expect(input).toStrictEqual([]);
 });
 

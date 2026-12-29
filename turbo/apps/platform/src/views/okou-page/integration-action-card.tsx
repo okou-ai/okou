@@ -1,4 +1,11 @@
-import { Badge, Button, buttonVariants, cn } from "@okouai/ui";
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  cn,
+  ScrollArea,
+  ScrollBar,
+} from "@okouai/ui";
 import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
 import { Check, CircleCheck, Loader2, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -74,9 +81,14 @@ export function IntegrationActionCard({
       >
         <QuestFigure art="slack" />
       </div>
-      <div className="@container flex min-w-0 flex-1 flex-col overflow-y-auto">
-        {content}
-      </div>
+      <ScrollArea.Root className="@container min-h-0 min-w-0 flex-1">
+        <ScrollArea.Viewport focusable="native" className="size-full">
+          <ScrollArea.Content className="flex min-h-full flex-col">
+            {content}
+          </ScrollArea.Content>
+        </ScrollArea.Viewport>
+        <ScrollBar />
+      </ScrollArea.Root>
     </ChatCard>
   ) : (
     <ChatActionCard data-testid="integration-action-card">
@@ -147,7 +159,7 @@ function IntegrationContent({
     return (
       <div
         role="status"
-        className="flex h-full w-full items-center justify-center"
+        className="my-auto flex h-full w-full items-center justify-center"
       >
         <Loader2 size={20} className="animate-spin text-muted-foreground" />
       </div>
@@ -188,7 +200,7 @@ function IntegrationContent({
         </Button>
       ) : (
         <a
-          className={buttonVariants()}
+          className={buttonVariants({ variant: "neutral" })}
           href={originalUrl}
           target="_blank"
           rel="noopener noreferrer"
@@ -332,7 +344,7 @@ function ChannelConnected({
       <span className="text-[0.9375rem] font-medium leading-5 text-foreground">
         {label}
       </span>
-      <Badge className="gap-1.5 rounded-full border-transparent bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 @[640px]:row-span-2">
+      <Badge className="border-transparent bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 @[640px]:row-span-2">
         <Check aria-hidden strokeWidth={2.5} />
         {t(($) => {
           return $.works.connected;
