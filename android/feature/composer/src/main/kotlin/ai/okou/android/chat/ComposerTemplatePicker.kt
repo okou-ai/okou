@@ -233,14 +233,15 @@ internal fun ColumnScope.ComposerTemplateSettings(
         else if (rememberPreparationSkeleton(true)) OkouSkeletonLine(72.dp)
         return
     }
+    val pptx = item.usePptx(selection.pptx)
     Text(item.title, Modifier.padding(OkouSpace.lg), style = MaterialTheme.typography.titleMedium)
     SettingsSection(stringResource(R.string.visualization_format)) {
         SettingsGroup {
             Column(Modifier.selectableGroup()) {
                 OkouChoiceRow(
                     stringResource(R.string.composer_template_html),
-                    selected = !selection.pptx,
-                    enabled = true,
+                    selected = !pptx,
+                    enabled = item.supportsPptx,
                     onClick = {
                         update(selection.copy(pptx = false))
                     },
@@ -248,8 +249,8 @@ internal fun ColumnScope.ComposerTemplateSettings(
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 OkouChoiceRow(
                     stringResource(R.string.composer_template_pptx),
-                    selected = selection.pptx,
-                    enabled = true,
+                    selected = pptx,
+                    enabled = item.supportsPptx,
                     onClick = {
                         update(selection.copy(pptx = true))
                     },
