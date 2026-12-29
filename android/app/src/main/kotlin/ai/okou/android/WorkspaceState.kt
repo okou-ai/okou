@@ -140,7 +140,6 @@ internal data class WorkspaceInputs(
     val workflowTimezone: String,
     val debugRunLinksEnabled: Boolean,
     val chatFormsEnabled: Boolean,
-    val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,
     val actionOrgId: String?,
     val actionUserId: String?,

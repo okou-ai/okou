@@ -10,8 +10,7 @@ import { chromium, webkit, type Page } from "@playwright/test";
 //   <recovery|connector|mail|browser|banking|permission|elicitation|video> <card-count>
 // The chat must overflow by at least 240px and contain the selected card family.
 // For elicitation, use an unanswered form or one with a receipt outside the loaded transcript.
-
-// For video, enable chatMediaGallery and use a non-16:9 MP4 in the transcript.
+// For video, use a non-16:9 MP4 in the transcript.
 const scenarios = {
   video: {
     frame:

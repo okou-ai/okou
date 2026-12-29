@@ -11,7 +11,6 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   var showsAvatar = false
   var animatesAvatar = false
   var isStreaming = false
-  var mediaGalleryEnabled = false
   var separatesQuestions = false
   /// The first message owns the visible row. Reading positions can still target any member.
   var imageContinuations: [ChatMessage] = []
@@ -23,7 +22,6 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     content == other.content && interiorDates == other.interiorDates
       && showsAvatar == other.showsAvatar
       && isStreaming == other.isStreaming
-      && mediaGalleryEnabled == other.mediaGalleryEnabled
       && separatesQuestions == other.separatesQuestions
       && imageContinuations == other.imageContinuations
   }

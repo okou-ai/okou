@@ -293,7 +293,6 @@ extension ChatDetailView {
     MessageActionContext(
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
-      mediaGalleryEnabled: models?.snapshot.switches?.isEnabled("chatMediaGallery") == true,
       attachmentEventID: gmailAttachmentReviews
         && message.text.contains("#gmail-attachment?")
         && (history.persistedEventIDs.contains(message.id)

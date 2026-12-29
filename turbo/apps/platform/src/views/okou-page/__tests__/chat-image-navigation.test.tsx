@@ -998,7 +998,6 @@ async function gallery() {
 
 function imageActions(enabled = true) {
   return {
-    [FeatureSwitchKey.ChatMediaGallery]: true,
     [FeatureSwitchKey.ImagePreviewMode]: enabled,
   };
 }
@@ -1655,11 +1654,14 @@ test("assistant BMP images display the original in the thread and lightbox", asy
   });
 });
 
-test("inline artifact images navigate within a folded assistant run while external images open in a new tab", async () => {
+test("folded replies include external previews in gallery order and keep ordinary links separate", async () => {
   const first = artifactFile("step-one.png", { contentType: "image/png" });
   const second = artifactFile("step-two.png", { contentType: "image/png" });
   const externalImage = "https://outside.example.org/banner.png";
   const externalLink = "https://outside.example.org/diagram.png";
+  context.mocks.http.get(externalImage, () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
   mockAttachmentChat(context, {
     chatEvents: [
       {
@@ -1699,17 +1701,11 @@ test("inline artifact images navigate within a folded assistant run while extern
 
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
 
-  const externalImg = await waitFor(() => {
-    const img = document.querySelector<HTMLImageElement>(
-      `[data-role="assistant"] img[alt="external banner"]`,
-    );
-    expect(img).toBeInTheDocument();
-    return img!;
-  });
-  const externalAnchor = externalImg.closest("a");
+  click(await findNamedButton("3 / 3 · external banner"));
+  const externalAnchor = await findNamedLink("Preview external banner");
   expect(externalAnchor).toHaveAttribute("href", externalImage);
   expect(externalAnchor).toHaveAttribute("target", "_blank");
-  expect(externalAnchor?.getAttribute("rel")?.split(" ")).toStrictEqual(
+  expect(externalAnchor.getAttribute("rel")?.split(" ")).toStrictEqual(
     expect.arrayContaining(["noopener", "noreferrer"]),
   );
 
@@ -1720,33 +1716,25 @@ test("inline artifact images navigate within a folded assistant run while extern
     expect.arrayContaining(["noopener", "noreferrer"]),
   );
 
-  // Clicking external images or image links must not open the artifact sidebar.
-  const preventNative = (event: MouseEvent) => {
+  remoteLink.addEventListener("click", (event) => {
     event.preventDefault();
-  };
-  externalAnchor!.addEventListener("click", preventNative);
-  remoteLink.addEventListener("click", preventNative);
-  click(externalAnchor!);
+  });
   click(remoteLink);
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 
-  const firstInline = await waitFor(() => {
-    const img = document.querySelector<HTMLImageElement>(
-      `[data-role="assistant"] img[alt="first shot"]`,
-    );
-    expect(img).toBeInTheDocument();
-    return img!;
-  });
-  click(firstInline.closest("a, button") ?? firstInline);
+  click(getNamedButton("1 / 3 · first shot"));
+  click(await findNamedLink("Preview first shot"));
 
   const sidebar = await screen.findByTestId("artifact-sidebar");
   const firstPreview = await within(sidebar).findByRole("group", {
     name: "step-one.png preview",
   });
   await expect(
-    findNamedButton("1 / 2 · step-one.png", sidebar),
+    findNamedButton("1 / 3 · step-one.png", sidebar),
   ).resolves.toHaveAttribute("aria-pressed", "true");
-  expect(getNamedButton("2 / 2 · step-two.png", sidebar)).toBeEnabled();
+  expect(getNamedButton("2 / 3 · step-two.png", sidebar)).toBeEnabled();
+
+  expect(getNamedButton("3 / 3 · banner.png", sidebar)).toBeEnabled();
 
   firstPreview.focus();
   await userEvent.keyboard("{ArrowRight}");
@@ -1754,11 +1742,11 @@ test("inline artifact images navigate within a folded assistant run while extern
     name: "step-two.png preview",
   });
   expect(secondPreview).toBeVisible();
-  expect(getNamedButton("2 / 2 · step-two.png", sidebar)).toHaveAttribute(
+  expect(getNamedButton("2 / 3 · step-two.png", sidebar)).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  expect(getNamedButton("1 / 2 · step-one.png", sidebar)).toBeEnabled();
+  expect(getNamedButton("1 / 3 · step-one.png", sidebar)).toBeEnabled();
 
   await userEvent.keyboard("{ArrowLeft}");
   await expect(

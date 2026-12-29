@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { attachment, serveReference } from "./attachment-preview-boundaries.ts";
 import { HttpResponse } from "msw";
@@ -16,11 +15,10 @@ import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
 const context = testContext();
 const prefix = "https://cdn.okou.io/artifacts/field-team/run/";
 
-function reply(markdown: string, enabled = true) {
+function reply(markdown: string) {
   return setupPage({
     context,
     path: completedMarkdownReply(context, markdown),
-    featureSwitches: { [FeatureSwitchKey.ChatMediaGallery]: enabled },
   });
 }
 
@@ -43,7 +41,7 @@ test("keeps the list marker, caption and supporting links together", async () =>
   expect(screen.queryByRole("img", { name: "Web" })).toBeNull();
 });
 
-test("nine numbered references stay inline, even when the gallery is enabled", async () => {
+test("nine numbered references stay inline and open in viewer order", async () => {
   context.mocks.http.get(prefix + ":name", () => {
     return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
   });
@@ -225,8 +223,8 @@ test("gallery leaves archives, external links, code and linked images actionable
   expect(screen.getByText(`[Sample](${prefix}sample.png)`)).toBeVisible();
 });
 
-test("turning the gallery off keeps inline links as links", async () => {
-  await reply(`[01](${prefix}one.png) · [02](${prefix}two.mp4)`, false);
+test("inline image and video links keep their original destinations", async () => {
+  await reply(`[01](${prefix}one.png) · [02](${prefix}two.mp4)`);
   const first = await findAction("link", "01");
   expect(first).toHaveAttribute("href", prefix + "one.png");
   expect(getAction("link", "02")).toHaveAttribute("href", prefix + "two.mp4");

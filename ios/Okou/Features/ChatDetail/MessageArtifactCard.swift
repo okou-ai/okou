@@ -9,12 +9,12 @@ extension MessageArtifactBody.Card {
   ) -> MessageArtifactCard {
     MessageArtifactCard(
       resource: resource, label: label, destination: destination,
-      images: stack ?? images, group: stack == nil ? group : .imageStack,
+      images: images, group: group,
       viewer: viewer, loadsContent: loadsContent, gallery: gallery)
   }
 }
 
-/// A result in the transcript. Each gallery row keeps a stable frame. Legacy tiles,
+/// A result in the transcript. Each gallery row keeps a stable frame. Linked tiles,
 /// document covers and file headers keep the height determined from the original message.
 struct MessageArtifactCard: View {
   let resource: ChatArtifact

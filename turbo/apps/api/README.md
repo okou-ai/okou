@@ -178,7 +178,7 @@ The same private tail receives completed video file IDs on
 revision and requests a 640-pixel-wide JPEG at one second. The API stores it
 as an owner-scoped system file. Ordinary attachments resolve the poster by
 file ID. A current Library publication also receives the thumbnail and a
-catalog change notification. The gallery switch only controls presentation.
+catalog change notification.
 
 The provider must support the codec and duration. Empty inputs and files of
 100 MB or larger are skipped. Delivery and extraction are best effort. A

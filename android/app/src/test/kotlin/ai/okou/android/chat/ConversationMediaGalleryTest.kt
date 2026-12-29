@@ -271,7 +271,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                     restored = {},
                                     images = catalog.inlineImages,
                                     threadId = CHAT_PERSONAL,
-                                    mediaGalleryEnabled = true,
                                 )
                                 .toConversationPresentation(),
                         messageId = "gallery",
@@ -332,7 +331,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                                 openInlineImage = { link, key ->
                                                     opened = link to key
                                                 },
-                                                mediaGalleryEnabled = true,
                                             )
                                             .toConversationPresentation(),
                                     messageId = "gallery",

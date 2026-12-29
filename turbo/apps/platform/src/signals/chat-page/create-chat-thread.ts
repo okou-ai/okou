@@ -1051,7 +1051,7 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
-  readonly mediaGalleryEnabled: boolean;
+  readonly mayContainMedia: boolean;
   readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
@@ -1075,7 +1075,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
-    entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
+    entry.mayContainMedia === body.mayContainMedia &&
     entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
@@ -1159,7 +1159,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
-      if (plan.body.mediaGalleryEnabled) {
+      if (plan.body.mayContainMedia) {
         set(embedGalleries$, tree, plan.eventId);
       }
       return { tree, previews };
@@ -1179,7 +1179,6 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !content ||
     !(
       hasChatFormContent(event, content) ||
-      mayContainMedia(event, content) ||
       content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment")
     )
@@ -1248,9 +1247,7 @@ function eventBodyIdentity(
     chatFormsEnabled:
       features?.[FeatureSwitchKey.ChatForms] === true &&
       hasChatFormContent(event, content),
-    mediaGalleryEnabled:
-      features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
-      mayContainMedia(event, content),
+    mayContainMedia: mayContainMedia(event, content),
     gmailActionsEnabled:
       !streaming && allowsGmailAction(threadId, event, features, content),
     htmlPreview:

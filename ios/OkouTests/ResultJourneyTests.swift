@@ -83,7 +83,7 @@ final class ResultJourneyTests: XCTestCase {
           return nil
         }
         return files[n - 1]
-      }, galleryEnabled: true, markdown: { paragraphs.append(String($0.characters)) },
+      }, markdown: { paragraphs.append(String($0.characters)) },
       card: { card in
         guard let group = card.gallery else { return XCTFail("Unexpected duplicate attachment") }
         groups.append(group)

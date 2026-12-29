@@ -417,7 +417,6 @@ internal fun SessionRoot(
                                     feedbackInOverlay = feedbackInOverlay,
                                     debugRunLinksEnabled = switches?.debug == true,
                                     chatFormsEnabled = switches?.chatForms == true,
-                                    mediaGalleryEnabled = switches?.chatMediaGallery == true,
                                     composerVoiceOnly = switches?.composerVoiceOnly == true,
                                     showReplyAvatars = switches?.hideChatReplyAvatar == false,
                                     actionOrgId = identity.workspaceId,

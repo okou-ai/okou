@@ -59,7 +59,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
-    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnifiedBuildHome,

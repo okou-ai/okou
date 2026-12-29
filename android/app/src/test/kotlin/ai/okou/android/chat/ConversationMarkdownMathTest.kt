@@ -217,7 +217,7 @@ class ConversationMarkdownMathTest {
                 """
                 | Result |
                 | --- |
-                | [Latest chart]($chart) |
+                | ![Latest chart]($chart) |
                 """
                     .trimIndent(),
             )
@@ -393,7 +393,7 @@ class ConversationMarkdownMathTest {
 
     @Test
     fun earlierReplyBareArtifactsDeduplicateAndKeepCopyReplyAndSearchAligned() {
-        val a1 = "https://a.okou.io/aaaaaaaaaa.png"
+        val a1 = "https://a.okou.io/aaaaaaaaaa.pdf"
         val a2 = "https://a.okou.io/bbbbbbbbbb.pdf"
         val first = reply("Created $a1 and $a2", id = "earlier-1", runId = "run-1")
         val latest = reply("Updated $a1", id = "latest-1", runId = "run-1")

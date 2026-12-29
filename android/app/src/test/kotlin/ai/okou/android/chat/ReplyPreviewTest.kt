@@ -29,7 +29,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val clip = "https://a.okou.io/abc1234567.mp4"
             val markdown =
                 "| Earlier |\n| --- |\n| [Original]($clip) |\n\n[Chart]($image) · [Replay]($clip)"
-            showReply(api, "Preparing", markdown, mediaGalleryEnabled = true)
+            showReply(api, "Preparing", markdown)
             text("Chart · Replay").performFirstLinkClick()
             val pages = listOf(clip, image)
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 1).first.countMode)
@@ -45,7 +45,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val clip = "https://a.okou.io/abc1234567.mp4"
             val markdown =
                 "| Earlier |\n| --- |\n| [Original]($clip) |\n\n![Chart]($image)\n\n![Replay]($clip)"
-            showReply(api, "Preparing", markdown, mediaGalleryEnabled = true)
+            showReply(api, "Preparing", markdown)
             val preview = Matcher.keyNotDefined(SemanticsProperties.Selected) and hasClickAction()
             awaitMatch(hasContentDescription("Chart") and preview).performClick()
             val pages = listOf(clip, image)
@@ -86,11 +86,11 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         val expected = clips + chart + archive
         ChatListApiFixture().use { api ->
             showReply(api, earlier, latest)
-            card("Frames").performClick()
+            partialText("Frames").performFirstLinkClick()
             val (images, imageKey) = awaitVisit(expected, 6)
             assertTrue(images.entries.take(6).all { it.isVideo })
             assertTrue(images.entries[6].isImage)
-            assertEquals("latest", imageFocusReply(imageKey))
+            assertTrue(imageKey.startsWith("link/latest/"))
             text("F").performFirstLinkClick()
             val (table, linkKey) = awaitVisit(expected, 5)
             assertEquals("F", table.entries[5].description)
@@ -125,9 +125,9 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             assertEquals("Original clip", original.entries.first().description)
             assertTrue(originalKey != replayKey)
 
-            partialText("Again").performFirstLinkClick()
-            val (afterCard, _) = awaitVisit(listOf(clip, chart), 0)
-            assertEquals("Again", afterCard.entries.first().description)
+            tapRepeatedLink("Again")
+            val (repeated, _) = awaitVisit(listOf(clip, chart), 0)
+            assertEquals("Again", repeated.entries.first().description)
         }
     }
 
@@ -149,7 +149,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
 
         withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
             partialText("Replay").performFirstLinkClick()
@@ -166,7 +166,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() {
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val chart = "/artifacts/frames0001.png"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
@@ -185,7 +185,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() {
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val excerpt = "$clip#t=30"
         ChatListApiFixture().use { api ->
             showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
@@ -204,8 +204,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() {
-        val first = "/artifacts/recordinan.mp4"
-        val second = "/artifacts/recordinc0.mp4"
+        val first = "/artifacts/recordinan.mp3"
+        val second = "/artifacts/recordinc0.mp3"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[First]($first) [Second]($second)")
             val clips = listOf(first, second)
@@ -225,6 +225,12 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     private fun card(name: String) =
         node((hasText(name) or hasContentDescription("Preview $name")) and hasClickAction())
 
+    private fun tapRepeatedLink(label: String) {
+        val paragraph = partialText(label)
+        val text = paragraph.textLayoutResult().layoutInput.text.text
+        paragraph.performFirstLinkClick { text.substring(it.start, it.end) == label }
+    }
+
     private fun tapClipAndAppend(next: HistoryMessage) {
         val opener = card("Clip").fetchSemanticsNode()
         val tap = checkNotNull(opener.config[SemanticsActions.OnClick].action)
@@ -237,7 +243,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     fun tappingJustAsTheNextReplyArrivesKeepsTheOriginalPagesAndOpener() {
         val chart = "/artifacts/frames0001.png"
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val archive = "/artifacts/bundle0001.zip"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
@@ -252,7 +258,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     @Test
     fun tapsOnTheClipSurviveBothTheWorkflowSaveAndItsConfirmation() {
         val chart = "/artifacts/frames0001.png"
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val saved = projectEvents(recapEvent(3, run = "run")).messages.single()
         withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
             tapClipAndAppend(saved)
@@ -267,11 +273,11 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
+    fun escapedDestinationsKeepDistinctInlineLinkLabels() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
         withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
-            partialText("Again").performFirstLinkClick()
+            tapRepeatedLink("Again")
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
             assertEquals("Again", visit.entries.first().description)
@@ -280,7 +286,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
 
     @Test
     fun tappingWhileAStreamTurnsACardIntoATableUsesTheDisplayedReply() {
-        val clip = "/artifacts/recording1.mp4"
+        val clip = "/artifacts/recording1.mp3"
         val chart = "/artifacts/frames0001.png"
         val row = "| [Clip]($clip) |"
         ChatListApiFixture().use { api ->
@@ -344,7 +350,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         earlier: String,
         latest: String,
         streaming: Boolean = false,
-        mediaGalleryEnabled: Boolean = false,
     ) {
         replies =
             listOf(reply("earlier", earlier), reply("latest", latest).copy(streaming = streaming))
@@ -365,7 +370,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                                     threadId = "thread",
                                     images = images,
                                     openPreview = { visit, key -> opened = visit to key },
-                                    mediaGalleryEnabled = mediaGalleryEnabled,
                                 )
                                 .toConversationPresentation(),
                         links =

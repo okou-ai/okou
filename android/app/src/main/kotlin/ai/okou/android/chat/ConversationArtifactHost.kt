@@ -187,9 +187,6 @@ internal data class WorkspaceArtifactPresentation(
     override val hasInlineImages: Boolean
         get() = actions.images != null
 
-    override val mediaGalleryEnabled: Boolean
-        get() = actions.mediaGalleryEnabled
-
     override val canOpenPreview: Boolean
         get() = actions.openPreview != null
 
@@ -376,17 +373,11 @@ internal fun conversationMarkdownEmbeds(
         remember(
             blocks,
             focusPrefix,
-            artifacts?.mediaGalleryEnabled,
             hasInlineImages,
             compactReply,
             findImage,
         ) {
-            if (
-                artifacts?.mediaGalleryEnabled == true &&
-                    hasInlineImages &&
-                    !compactReply &&
-                    findImage == null
-            )
+            if (hasInlineImages && !compactReply && findImage == null)
                 blocks.replyMediaSpans(focusPrefix)
             else emptyMap()
         }

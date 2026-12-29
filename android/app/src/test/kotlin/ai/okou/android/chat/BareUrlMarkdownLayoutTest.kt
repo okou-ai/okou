@@ -628,9 +628,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 setMarkdown(
                     "gallery",
                     { "$reply\n\nContinue reading" },
-                    artifacts =
-                        testArtifactActions(catalog.inlineImages, threadId)
-                            .copy(mediaGalleryEnabled = true),
+                    artifacts = testArtifactActions(catalog.inlineImages, threadId),
                     scrollable = true,
                     width = 240.dp,
                     fontScale = 2f,
@@ -682,9 +680,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     {
                         "Before\n\n![01](https://a.okou.io/aaaaaaaaaa.png)\n\n![02](https://a.okou.io/bbbbbbbbbb.png)\n\n![Film](https://a.okou.io/cccccccccc.mp4)\n\nafter"
                     },
-                    artifacts =
-                        testArtifactActions(catalog.inlineImages, threadId)
-                            .copy(mediaGalleryEnabled = true),
+                    artifacts = testArtifactActions(catalog.inlineImages, threadId),
                     scrollable = true,
                 )
                 val first = hasContentDescription("01") and isSelected()

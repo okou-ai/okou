@@ -16,17 +16,15 @@ struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
   let isStreaming: Bool
-  let mediaGalleryEnabled: Bool
   let attachmentEventID: String?
   let separatesQuestions: Bool
 
   init(
-    threadID: String, isStreaming: Bool = false, mediaGalleryEnabled: Bool = false,
+    threadID: String, isStreaming: Bool = false,
     attachmentEventID: String? = nil, separatesQuestions: Bool = false
   ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
-    self.mediaGalleryEnabled = mediaGalleryEnabled
     self.attachmentEventID = attachmentEventID
     self.separatesQuestions = separatesQuestions
   }

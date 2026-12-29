@@ -43,8 +43,7 @@
                 }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
-                  actionContext: MessageActionContext(
-                    threadID: preview.thread.id, mediaGalleryEnabled: preview.mediaGallery),
+                  actionContext: MessageActionContext(threadID: preview.thread.id),
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
                   approvals: preview.approvals, artifacts: preview.artifacts,
                   loadsActions: !preview.mediaGallery || loadPreviews
