@@ -47,6 +47,10 @@ pub(crate) fn staging(name: &str) -> bool {
         .is_some_and(|id| id.len() == 36 && uuid::Uuid::try_parse(id).is_ok())
 }
 
+fn staging_name() -> String {
+    format!(".okou-tmp-{}", uuid::Uuid::new_v4())
+}
+
 fn kind(file_type: fs::FileType) -> Kind {
     if file_type.is_dir() {
         Kind::Directory
@@ -161,7 +165,7 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
         .open(parent)
 }
 
-fn check_active(cancelled: &CancellationToken) -> Result<()> {
+pub(super) fn check_active(cancelled: &CancellationToken) -> Result<()> {
     if cancelled.is_cancelled() {
         return Err(Error::PermissionDenied);
     }
@@ -170,7 +174,7 @@ fn check_active(cancelled: &CancellationToken) -> Result<()> {
 
 // Dropping a request detaches a blocking task, even if it is still queued.
 // Check on the worker and between steps. Once committed, always retire caches.
-async fn run_change<T: Send + 'static>(
+pub(super) async fn run_change<T: Send + 'static>(
     change: impl FnOnce(&CancellationToken) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let cancelled = CancellationToken::new();
@@ -465,7 +469,7 @@ impl Backend for Native<'_> {
         let path = resolve(&self.ctx.directories, &path)?;
         let host = HostUpload::from(self);
         tokio::task::spawn_blocking(move || {
-            Upload::create(pin_destination(&path)?, path, mode, Some(host))
+            Upload::create(WriteDirectory::pin(&path)?, path, mode, Some(host))
         })
         .await
         .map_err(io::Error::from)?
@@ -527,22 +531,96 @@ impl Reader for LocalFile {
     }
 }
 
+// A blocking upload can outlive a cancelled receiver. Keep the directory
+// writable until its last stage has been published or unlinked.
+pub(super) struct WriteDirectory {
+    pub handle: fs::File,
+    pending_mode: Option<Mode>,
+}
+
+impl WriteDirectory {
+    pub fn pin(path: &Path) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            handle: pin_destination(path)?,
+            pending_mode: None,
+        }))
+    }
+
+    pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
+        use rustix::fs::{OFlags, openat};
+        let handle = openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )?;
+        Ok(Self {
+            handle: handle.into(),
+            pending_mode,
+        })
+    }
+
+    pub fn create_child(&self, name: &OsStr, mode: Mode) -> Result<Self> {
+        use rustix::fs::{AtFlags, mkdirat, unlinkat};
+        if mode.contains(Mode::RWXU) {
+            mkdirat(&self.handle, name, mode)?;
+            return self.open_child(name, Some(mode));
+        }
+
+        // Never leave temporary owner access at the destination if open fails.
+        // Only publish once the handle owns permission cleanup.
+        let stage = staging_name();
+        mkdirat(&self.handle, &stage, mode | Mode::RWXU)?;
+        self.open_child(stage.as_ref(), Some(mode))
+            .and_then(|child| {
+                local::rename_exclusive(self.handle.as_fd(), Path::new(&stage), Path::new(name))?;
+                Ok(child)
+            })
+            .inspect_err(|_| {
+                let _ = unlinkat(&self.handle, &stage, AtFlags::REMOVEDIR);
+            })
+    }
+
+    pub fn finish(self: Arc<Self>, modified: std::time::SystemTime) -> Result<()> {
+        let mut dir = Arc::into_inner(self)
+            .ok_or_else(|| Error::Internal("Directory still has pending writes".into()))?;
+        dir.handle.set_modified(modified)?;
+        dir.apply_mode()
+    }
+
+    fn apply_mode(&mut self) -> Result<()> {
+        if let Some(mode) = self.pending_mode.take() {
+            // Retain the receiver's umask when removing temporary owner access.
+            let allowed = Mode::from_raw_mode(self.handle.metadata()?.mode() as _);
+            rustix::fs::fchmod(&self.handle, mode & allowed)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WriteDirectory {
+    fn drop(&mut self) {
+        // Interrupted transfers can leave new directories behind.
+        let _ = self.apply_mode();
+    }
+}
+
 // Another request can rename the parent while bytes are still arriving.
 // Create and discard the temporary name in the same directory, even then.
 struct StagedFile {
-    directory: fs::File,
+    directory: Arc<WriteDirectory>,
     name: String,
     published: bool,
 }
 
 impl StagedFile {
-    fn create(directory: fs::File, mode: Mode) -> io::Result<(Self, fs::File)> {
+    fn create(directory: Arc<WriteDirectory>, mode: Mode) -> io::Result<(Self, fs::File)> {
         use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
-        let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
+        let name = staging_name();
         active_uploads().insert(name.clone());
         let file = openat(
-            &directory,
+            &directory.handle,
             &name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
             mode,
@@ -564,7 +642,7 @@ impl StagedFile {
         // Let the kernel apply the receiving directory's defaults and umask
         // to an empty sibling. The data stage stays private during transfer,
         // and we never change the process-wide umask on a worker thread.
-        let (_probe, empty) = Self::create(self.directory.try_clone()?, requested)?;
+        let (_probe, empty) = Self::create(self.directory.clone(), requested)?;
         let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
         rustix::fs::fchmod(file, requested & allowed)?;
         Ok(())
@@ -579,14 +657,7 @@ impl StagedFile {
     ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
-        let parent = target
-            .parent()
-            .ok_or(Error::BadRequest("Expected a parent"))?;
-        let current = fs::metadata(parent)?;
-        let pinned = self.directory.metadata()?;
-        if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-            return Err(Error::Conflict(Conflict::DirectoryChanged));
-        }
+        check_parent(target, &self.directory.handle)?;
         // As with PUT replacements, only grant access after syncing the bytes
         // and checking that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
@@ -596,7 +667,7 @@ impl StagedFile {
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         let version = local::publish_in(
-            Some(self.directory.as_fd()),
+            Some(self.directory.handle.as_fd()),
             Path::new(&self.name),
             file,
             target,
@@ -610,7 +681,11 @@ impl StagedFile {
 impl Drop for StagedFile {
     fn drop(&mut self) {
         if !self.published {
-            let _ = rustix::fs::unlinkat(&self.directory, &self.name, rustix::fs::AtFlags::empty());
+            let _ = rustix::fs::unlinkat(
+                &self.directory.handle,
+                &self.name,
+                rustix::fs::AtFlags::empty(),
+            );
         }
         active_uploads().remove(&self.name);
     }
@@ -658,7 +733,23 @@ impl From<Native<'_>> for HostUpload {
     }
 }
 
-fn pin_destination(path: &Path) -> Result<fs::File> {
+pub(super) fn check_location(current: &fs::Metadata, handle: &fs::File) -> Result<()> {
+    let pinned = handle.metadata()?;
+    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+        return Err(Error::Conflict(Conflict::DirectoryChanged));
+    }
+    Ok(())
+}
+
+pub(super) fn check_parent(target: &Path, directory: &fs::File) -> Result<()> {
+    let parent = target
+        .parent()
+        .ok_or(Error::BadRequest("Expected a parent"))?;
+    // Like pin_parent, resolve parent links but never follow the target itself.
+    check_location(&fs::metadata(parent)?, directory)
+}
+
+pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {
     // A relative rename must not create a path that stat and read cannot use.
     if path.as_os_str().len() >= libc::PATH_MAX as usize {
         return Err(Error::BadRequest("File path is too long"));
@@ -673,28 +764,40 @@ fn pin_destination(path: &Path) -> Result<fs::File> {
 pub(super) struct Destination {
     pub path: PathBuf,
     pub existing: Option<fs::Metadata>,
-    directory: fs::File,
+    pub directory: Arc<WriteDirectory>,
 }
 
 impl Destination {
     pub async fn inspect(path: PathBuf) -> Result<Self> {
         tokio::task::spawn_blocking(move || {
-            let directory = pin_destination(&path)?;
-            let existing = match fs::symlink_metadata(&path) {
-                Ok(meta) if meta.is_file() => Some(meta),
-                Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
-                Ok(_) => return Err(Error::BadRequest("Destination is not a regular file")),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e.into()),
-            };
-            Ok(Self {
-                path,
-                existing,
-                directory,
-            })
+            let directory = WriteDirectory::pin(&path)?;
+            Self::inspect_in(path, directory)?.regular_file()
         })
         .await
         .map_err(io::Error::from)?
+    }
+
+    pub fn inspect_in(path: PathBuf, directory: Arc<WriteDirectory>) -> Result<Self> {
+        let existing = match fs::symlink_metadata(&path) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Self {
+            path,
+            existing,
+            directory,
+        })
+    }
+
+    pub fn regular_file(self) -> Result<Self> {
+        match &self.existing {
+            Some(meta) if meta.is_dir() => Err(Error::IsDirectory),
+            Some(meta) if !meta.is_file() => {
+                Err(Error::BadRequest("Destination is not a regular file"))
+            }
+            _ => Ok(self),
+        }
     }
 
     pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
@@ -710,7 +813,7 @@ impl Destination {
 
 impl Upload {
     fn create(
-        directory: fs::File,
+        directory: Arc<WriteDirectory>,
         path: PathBuf,
         mode: WriteMode,
         host: Option<HostUpload>,

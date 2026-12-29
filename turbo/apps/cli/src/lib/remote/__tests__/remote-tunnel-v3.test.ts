@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createConnection } from "node:net";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -9,7 +11,12 @@ import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
 import { server } from "../../../mocks/server";
 import { testContext } from "../../../test/cli-context";
 import { deferred } from "../../../test-fixtures/ably-realtime";
-import { pingDaemon, requestDaemon, serveRemoteDaemon } from "../daemon";
+import {
+  daemonKey,
+  pingDaemon,
+  requestDaemon,
+  serveRemoteDaemon,
+} from "../daemon";
 import { openCliTunnel, openThreadTunnel, type CliTunnel } from "../tunnel";
 
 const cli = testContext();
@@ -128,6 +135,118 @@ describe("CLI Tunnel v3 native QUIC", () => {
         },
       }),
     );
+  });
+
+  it("requests only file access on the initial Control ticket and renewal", async () => {
+    const grants: unknown[] = [];
+    const expiry = Math.floor(Date.now() / 1000) + 1;
+    server.use(
+      http.post(CONNECT_V3_URL, async ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        grants.push([
+          searchParams.get("service"),
+          searchParams.get("renewEndpoint"),
+          await request.json(),
+        ]);
+        return HttpResponse.json({
+          service: "control",
+          ticket: `ticket-${grants.length}`,
+          ticketExp: expiry,
+          target: {
+            nodeId: NODE_ID,
+            endpointId: ENDPOINT_ID,
+            relayUrls: [],
+            directAddrs: ["127.0.0.1:9000"],
+          },
+        });
+      }),
+    );
+    const session = makeFakeSession(["svc:control"], "standalone", expiry);
+    tunnel = await openCliTunnel({
+      service: "control",
+      connectionId: CONNECTION_ID,
+      services: ["svc:fs"],
+      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
+    });
+    await tunnel.beforeOpen?.();
+    const body = { connectionId: CONNECTION_ID, services: ["svc:fs"] };
+    expect(grants).toEqual([
+      ["control", null, body],
+      ["control", ENDPOINT_ID, body],
+    ]);
+    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+  });
+
+  it("checks the file handshake on every stream and forwards the final receipt before FIN", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("TMPDIR", await cli.directory());
+    expect(await daemonKey(CONNECTION_ID, "fs")).not.toBe(
+      await daemonKey(CONNECTION_ID, "control"),
+    );
+    const session = makeFakeSession(["svc:control"]);
+    const features: string[] = [];
+    const beforeOpen = vi.fn().mockResolvedValue(undefined);
+    tunnel = {
+      session: {
+        ...session,
+        welcome: { ...session.welcome, fsFeatures: features },
+      },
+      thread: { threadTitle: "Copy" },
+      beforeOpen,
+      close: session.close,
+    };
+    const daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "fs");
+    onTestFinished(daemon.close);
+    async function connect(protocol: string) {
+      const client = createConnection(daemon.socketPath);
+      client.write(JSON.stringify({ type: "tree", protocol }) + "\n");
+      const [line] = await once(client, "data");
+      return { client, reply: JSON.parse(String(line)) as unknown };
+    }
+    const protocol = "okou-tree/1";
+    for (const version of ["old", protocol]) {
+      const { client, reply } = await connect(version);
+      client.destroy();
+      expect(reply).toMatchObject({ ok: false });
+    }
+    expect(session.openStream).not.toHaveBeenCalled();
+    features.push("tree");
+    const received: string[] = [];
+    vi.mocked(session.openStream).mockImplementation(
+      async (target, options) => {
+        expect(target).toBe("svc:fs");
+        const channel = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            received.push(Buffer.from(chunk).toString());
+            controller.enqueue(chunk);
+          },
+          flush() {
+            expect(options?.signal?.aborted).toBe(false);
+          },
+        });
+        return {
+          readable: channel.readable,
+          writable: channel.writable,
+          reset: vi.fn(),
+        };
+      },
+    );
+    for (const message of ["first", "second"]) {
+      const { client, reply } = await connect(protocol);
+      expect(reply).toEqual({ ok: true, protocol, threadTitle: "Copy" });
+      client.end(message);
+      let output = "";
+      for await (const chunk of client) output += String(chunk);
+      expect(output).toBe(message);
+    }
+    expect(received).toEqual(["first", "second"]);
+    expect(session.openStream).toHaveBeenCalledTimes(2);
+    beforeOpen.mockRejectedValueOnce(new Error("Access expired"));
+    const expired = await connect(protocol);
+    expired.client.destroy();
+    expect(expired.reply).toEqual({ ok: false, error: "Access expired" });
+    expect(session.openStream).toHaveBeenCalledTimes(2);
   });
 
   it("stops renewing when the node confirms the same temporary access deadline", async ({

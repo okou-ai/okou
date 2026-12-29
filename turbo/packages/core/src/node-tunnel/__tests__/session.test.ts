@@ -326,6 +326,26 @@ describe("node tunnel session", () => {
     session.close();
   });
 
+  it("negotiates single-file and tree transfers independently", async () => {
+    for (const route of ["tree", "transfer"]) {
+      const other = route === "tree" ? "transfer" : "tree";
+      const link = fakeNode(undefined, {
+        ...WELCOME,
+        fsFeatures: [route, "future"],
+      });
+      const session = await start(link);
+      expect(session.welcome.fsFeatures).toEqual([route]);
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", {
+          method: "POST",
+          path: `/v1/fs/${other}`,
+        }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+      expect(link.opens).toHaveLength(0);
+      session.close();
+    }
+  });
+
   it("requires explicit file features before opening a stream", async () => {
     for (const flags of [undefined, ["stat", "future", 1]]) {
       const link = fakeNode(undefined, { ...WELCOME, fsFeatures: flags });

@@ -1,3 +1,5 @@
+mod tree;
+
 use std::fs;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;

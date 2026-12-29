@@ -2,7 +2,7 @@ import { getActiveToken } from "../api/config";
 import { getBaseUrl } from "../api/core/client-factory";
 import { createHash, randomUUID } from "node:crypto";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
-import { serveTunnelForward } from "./tunnel-forward";
+import { bridge, serveTunnelForward } from "./tunnel-forward";
 import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
 import {
@@ -34,7 +34,8 @@ import {
   ensurePrivateDir,
 } from "./paths";
 
-export type DaemonService = "control" | "shared-control" | "network";
+export type DaemonService = "control" | "shared-control" | "network" | "fs";
+const TREE_PROTOCOL = "okou-tree/1";
 export type DaemonRequest =
   | { readonly type: "resources"; readonly reason: string }
   | {
@@ -44,6 +45,7 @@ export type DaemonRequest =
       readonly reason: string;
     }
   | { readonly type: "ping" }
+  | { readonly type: "tree"; readonly protocol: string }
   | {
       readonly type: "exec";
       readonly jobId?: string;
@@ -167,6 +169,43 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
   return await response.json();
 }
 
+async function openFileStream(
+  socket: Socket,
+  tunnel: CliTunnel,
+  log: (message: string) => void,
+) {
+  socket.pause();
+  const cancelled = new AbortController();
+  const stop = () => {
+    cancelled.abort();
+  };
+  socket.once("error", stop);
+  socket.once("close", stop);
+  socket.once("end", stop);
+  await tunnel.beforeOpen?.();
+  if (!tunnel.session.welcome.fsFeatures?.includes("tree")) {
+    throw new Error("This device does not support native tree transfers");
+  }
+  const stream = await tunnel.session.openStream("svc:fs", {
+    signal: cancelled.signal,
+    pipelined: true,
+  });
+  if (cancelled.signal.aborted) {
+    stream.reset("cancelled", "File transfer cancelled");
+    socket.destroy();
+    return;
+  }
+  // After the handshake, EOF can follow the last receipt. Let the
+  // bridge forward those bytes and FIN before closing the stream.
+  socket.off("end", stop);
+  writeLine(socket, {
+    ok: true,
+    protocol: TREE_PROTOCOL,
+    ...tunnel.thread,
+  });
+  bridge(socket, stream, log);
+}
+
 async function listenForForward(
   socket: Socket,
   tunnel: CliTunnel,
@@ -277,6 +316,17 @@ export async function serveRemoteDaemon(
         if (req.type === "ping") {
           writeLine(socket, { ok: true });
           socket.end();
+          return;
+        }
+        if (service === "fs") {
+          if (
+            req.type !== "tree" ||
+            req.protocol !== TREE_PROTOCOL ||
+            rest.length > 0
+          ) {
+            throw new Error("Expected a compatible file transfer helper");
+          }
+          await openFileStream(socket, tunnel, log);
           return;
         }
         if (service === "network") {
@@ -408,6 +458,7 @@ export async function runRemoteDaemonProcess(
   if (
     service !== "control" &&
     service !== "shared-control" &&
+    service !== "fs" &&
     service !== "network"
   )
     throw new Error("Invalid daemon service");
@@ -417,9 +468,11 @@ export async function runRemoteDaemonProcess(
     services:
       service === "network"
         ? ["tcp"]
-        : service === "control"
-          ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
-          : ["svc:exec", "svc:fs", "svc:meta"],
+        : service === "fs"
+          ? ["svc:fs"]
+          : service === "control"
+            ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
+            : ["svc:exec", "svc:fs", "svc:meta"],
     log,
   });
   const handle = await serveRemoteDaemon(connectionId, tunnel, service);
