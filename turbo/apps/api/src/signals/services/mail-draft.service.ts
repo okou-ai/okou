@@ -2990,10 +2990,16 @@ const loadMcpPreview$ = command(
         case "missing": {
           return await set(missingGmailPreview$, args.row, signal);
         }
-        case "timeout": {
-          return args.row.status === "sent"
-            ? storedDraftResult(args.row)
-            : { kind: "gmail_read_timeout" };
+        case "timeout":
+        case "transient": {
+          // The send receipt is authoritative even when Gmail can't return the message.
+          if (args.row.status === "sent") {
+            return storedDraftResult(args.row);
+          }
+          if (result.reason === "timeout") {
+            return { kind: "gmail_read_timeout" };
+          }
+          break;
         }
         case "reconnect": {
           const { connection } = args.access;
