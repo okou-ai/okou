@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.4.1...ably-subscriber-v2.4.2) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
 ## [2.4.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.4.0...ably-subscriber-v2.4.1) (2026-12-23)
 
 

@@ -1450,7 +1450,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "realtime",
-    contracts: ["platformRealtimeTokenContract", "runnerRealtimeTokenContract"],
+    contracts: ["platformRealtimeTokenContract"],
     bindings: [
       {
         name: "artifactChangedPayloadSchema",

@@ -17,6 +17,8 @@ beforeEach(() => {
   vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_GOOGLE_DRIVE_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", undefined);
+  vi.stubEnv("OKOU_GOOGLE_DOCS_MCP_ONLY", undefined);
+  vi.stubEnv("OKOU_GOOGLE_SHEETS_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
   vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", undefined);
   vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", undefined);

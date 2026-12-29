@@ -158,6 +158,24 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
     }
 
     @Test
+    fun reauthorizationSupersedesBothPermissionReadsAndKeepsTheDraft() =
+        withCalPerms { fixture, model ->
+            model.edit(CAL_WRITE, Choice.Deny)
+            fixture.denyPermissionReads = true
+            model.withHeldPermissionReplies(fixture) {
+                fixture.denyPermissionReads = false
+                fixture.reauthorizeCalendar()
+                fixture.grant(CAL_READ, "allow")
+                model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+                model.await { it.policy(CAL_READ) == Policy.Allow }
+            }
+            val updated = model.await { it.permissions.startedAt == null }
+            assertNotNull(updated.permissions.data)
+            assertEquals(Policy.Allow, updated.policy(CAL_READ))
+            assertEquals(mapOf(CAL_WRITE to Choice.Deny), updated.plan()?.grants)
+        }
+
+    @Test
     fun cardReceiptReplacesBothPermissionReadsBeforeTheirOldRepliesArrive() {
         val changes = MutableSharedFlow<Invalidation>()
         withCalPerms(invalidations = changes) { fixture, model ->

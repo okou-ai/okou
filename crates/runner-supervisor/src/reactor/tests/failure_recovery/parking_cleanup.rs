@@ -424,14 +424,14 @@ async fn assert_idle_pool_len(idle_pool: &SharedIdlePool, expected_len: usize, m
 async fn assert_post_destroy_cleanup(
     budget: &ResourceBudget,
     idle_pool: &SharedIdlePool,
-    cancel_tokens: Option<&RunCancellationRegistry>,
+    run_registry: Option<&RunControlRegistry>,
     run_id: RunId,
     expected_budget_count: usize,
     expected_idle_len: usize,
 ) {
     wait_budget_count(budget, expected_budget_count, Duration::from_secs(2)).await;
-    if let Some(cancel_tokens) = cancel_tokens {
-        wait_cancel_token_removed(cancel_tokens, run_id, Duration::from_secs(2)).await;
+    if let Some(run_registry) = run_registry {
+        wait_cancel_token_removed(run_registry, run_id, Duration::from_secs(2)).await;
     }
     assert_eq!(idle_pool.lock().await.len(), expected_idle_len);
 }
@@ -462,13 +462,13 @@ async fn assert_home_cache_after_late_cancellation(
     Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(home_cache.clone());
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let run_handle = tokio::spawn(run(config));
 
     let run_id = RunId::new_v4();
     let context = context_with_session(run_id, session_id);
     push_job(&env, run_id, "vm0/default", Some(context));
-    let cancel_handle = wait_cancel_handle(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancel_handle = wait_cancel_handle(&run_registry, run_id, Duration::from_secs(5)).await;
 
     wait_gate
         .wait_entered(1, Duration::from_secs(5))
@@ -528,7 +528,7 @@ async fn assert_home_cache_after_late_cancellation(
     .await;
     destroy_gate.release_one();
 
-    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&cancel_tokens), run_id, 0, 0).await;
+    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&run_registry), run_id, 0, 0).await;
     wait_home_cache_reuse_keys(&home_cache, &[session_id], Duration::from_secs(2)).await;
 
     shutdown(&env, run_handle).await;
@@ -691,7 +691,7 @@ async fn cancellation_while_waiting_for_idle_pool_lock_destroys_instead_of_parki
     let (config, env) = mock_run_config_with_overrides(test_profiles(), 8, 16384, 4, overrides);
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let run_handle = tokio::spawn(run(config));
 
     let run_id = RunId::new_v4();
@@ -701,7 +701,7 @@ async fn cancellation_while_waiting_for_idle_pool_lock_destroys_instead_of_parki
         "vm0/default",
         Some(context_with_session(run_id, "sess-cancel-while-locking")),
     );
-    let cancel_handle = wait_cancel_handle(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancel_handle = wait_cancel_handle(&run_registry, run_id, Duration::from_secs(5)).await;
 
     wait_lifecycle_gate_entered(&park_gate, "sandbox park should enter gate").await;
     let pool_guard = idle_pool.lock().await;
@@ -738,7 +738,7 @@ async fn cancellation_while_waiting_for_idle_pool_lock_destroys_instead_of_parki
     .await;
     destroy_gate.release_one();
 
-    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&cancel_tokens), run_id, 0, 0).await;
+    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&run_registry), run_id, 0, 0).await;
 
     shutdown(&env, run_handle).await;
 }
@@ -756,7 +756,7 @@ async fn cancellation_during_sandbox_park_destroys_instead_of_parking() {
     let (config, env) = mock_run_config_with_overrides(test_profiles(), 8, 16384, 4, overrides);
     let budget = Arc::clone(&config.capacity.budget);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
-    let cancel_tokens = config.provider.cancel_tokens.clone();
+    let run_registry = config.provider.run_registry.clone();
     let run_handle = tokio::spawn(run(config));
 
     let run_id = RunId::new_v4();
@@ -766,7 +766,7 @@ async fn cancellation_during_sandbox_park_destroys_instead_of_parking() {
         "vm0/default",
         Some(context_with_session(run_id, "sess-cancel-while-parking")),
     );
-    let cancel_handle = wait_cancel_handle(&cancel_tokens, run_id, Duration::from_secs(5)).await;
+    let cancel_handle = wait_cancel_handle(&run_registry, run_id, Duration::from_secs(5)).await;
 
     wait_lifecycle_gate_entered(&park_gate, "sandbox park should enter gate").await;
     assert_eq!(counter.park_call_count(), 1);
@@ -800,7 +800,7 @@ async fn cancellation_during_sandbox_park_destroys_instead_of_parking() {
     .await;
     destroy_gate.release_one();
 
-    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&cancel_tokens), run_id, 0, 0).await;
+    assert_post_destroy_cleanup(&budget, &idle_pool, Some(&run_registry), run_id, 0, 0).await;
 
     shutdown(&env, run_handle).await;
 }

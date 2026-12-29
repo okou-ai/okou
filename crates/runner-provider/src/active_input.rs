@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use guest_contracts::active_input::encoded_active_input_len;
-use tokio::sync::broadcast;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use api_contracts::generated::{
@@ -54,9 +54,9 @@ pub struct LocalQueueActiveInputSource {
 
 pub struct ApiActiveInputSource {
     api: ApiClient,
-    run_id: RunId,
     sandbox_token: String,
-    notifications: ActiveInputSubscription,
+    run_id: RunId,
+    pending: watch::Receiver<()>,
 }
 
 pub enum ActiveInputBatch {
@@ -65,77 +65,21 @@ pub enum ActiveInputBatch {
 }
 
 const LOCAL_ACTIVE_INPUT_POLL_INTERVAL: Duration = Duration::from_millis(250);
-const ACTIVE_INPUT_NOTIFICATION_CAPACITY: usize = 256;
-
-/// Wakes API active-input readers. A reader only reads on its first pass and
-/// after a wakeup: there is no periodic recheck and no read retry.
-#[derive(Clone)]
-pub struct ActiveInputNotifications {
-    sender: broadcast::Sender<RunId>,
-}
-
-pub struct ActiveInputSubscription {
-    run_id: RunId,
-    receiver: broadcast::Receiver<RunId>,
-}
-
-impl ActiveInputNotifications {
-    pub fn new() -> Self {
-        let (sender, receiver) = broadcast::channel(ACTIVE_INPUT_NOTIFICATION_CAPACITY);
-        drop(receiver);
-        Self { sender }
-    }
-
-    pub fn subscribe(&self, run_id: RunId) -> ActiveInputSubscription {
-        ActiveInputSubscription {
-            run_id,
-            receiver: self.sender.subscribe(),
-        }
-    }
-
-    pub fn notify(&self, run_id: RunId) {
-        let _ = self.sender.send(run_id);
-    }
-}
-
-impl Default for ActiveInputNotifications {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ActiveInputSubscription {
-    pub(crate) async fn wait(&mut self) {
-        loop {
-            match self.receiver.recv().await {
-                Ok(run_id) if run_id == self.run_id => return,
-                Ok(_) => {}
-                // A lagged receiver may have missed its own wakeup.
-                Err(broadcast::error::RecvError::Lagged(_)) => return,
-                // No wakeup can arrive any more; never spin on a closed channel.
-                Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
-            }
-        }
-    }
-}
 
 impl ActiveInputSource {
     pub fn local_queue(queue: LocalQueue, run_id: RunId) -> Self {
         Self::LocalQueue(LocalQueueActiveInputSource { queue, run_id })
     }
 
-    pub fn api(
-        api: ApiClient,
-        run_id: RunId,
-        sandbox_token: String,
-        notifications: ActiveInputSubscription,
-    ) -> Self {
-        Self::Api(ApiActiveInputSource {
+    pub fn api(api: ApiClient, run_id: RunId, sandbox_token: String) -> (Self, watch::Sender<()>) {
+        let (wake, pending) = watch::channel(());
+        let source = Self::Api(ApiActiveInputSource {
             api,
             run_id,
             sandbox_token,
-            notifications,
-        })
+            pending,
+        });
+        (source, wake)
     }
 
     pub async fn read(&mut self, next_local_sequence: u64) -> ProviderResult<ActiveInputBatch> {
@@ -155,27 +99,23 @@ impl ActiveInputSource {
                 })?;
                 Ok(ActiveInputBatch::Local(entry))
             }
-            Self::Api(source) => read_api_active_input(source).await,
+            Self::Api(source) => source
+                .api
+                .next_steerable_input(source.run_id, &source.sandbox_token)
+                .await
+                .map(ActiveInputBatch::Api),
         }
     }
 
     /// Local queues poll. API sources wait for a wake for this run.
-    /// The caller owns cancellation.
-    pub async fn wait_until_next_read(&mut self) {
+    /// Returns false when the Run registration closes.
+    pub async fn wait_until_next_read(&mut self) -> bool {
         match self {
-            Self::LocalQueue(_) => tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await,
-            Self::Api(source) => source.notifications.wait().await,
+            Self::LocalQueue(_) => {
+                tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await;
+                true
+            }
+            Self::Api(source) => source.pending.changed().await.is_ok(),
         }
     }
 }
-
-async fn read_api_active_input(source: &ApiActiveInputSource) -> ProviderResult<ActiveInputBatch> {
-    source
-        .api
-        .next_steerable_input(source.run_id, &source.sandbox_token)
-        .await
-        .map(ActiveInputBatch::Api)
-}
-
-#[cfg(test)]
-mod tests;

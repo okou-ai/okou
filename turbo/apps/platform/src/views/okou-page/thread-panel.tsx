@@ -1,3 +1,4 @@
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import {
   useClosePanel,
   useTogglePanelFullscreen,
@@ -33,7 +34,6 @@ import {
   PanelBody,
   PanelHeader,
   PanelControls,
-  PanelClose,
   FullscreenPanel,
   Skeleton,
 } from "@okouai/ui";
@@ -405,7 +405,7 @@ function ThreadMailDraftPanel({
         </PanelBackLink>
         <PanelControls
           close={
-            <PanelClose
+            <WorkspacePanelClose
               onClick={close}
               aria-label={t(($) => {
                 return $.chat.mail.closeDetails;

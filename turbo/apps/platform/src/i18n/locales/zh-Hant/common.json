@@ -70,6 +70,12 @@
     "total": "Token 總數"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "全部成果",
+      "gitChanges": "Git 變更",
+      "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
+      "title": "在右側開啟"
+    },
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -1605,7 +1611,7 @@
       },
       "back": "返回所有功能",
       "build": {
-        "description": "在電腦上選個資料夾，和 Okou 一起寫程式。",
+        "description": "在電腦上選個資料夾，和 Okou 一起寫程式。直接編輯本機檔案、執行終端機指令，無需離開工作區即可交付。",
         "title": "開發"
       },
       "capabilities": "Okou 能做什麼",
@@ -2629,6 +2635,7 @@
     },
     "taskChips": {
       "colorPlay": "隨心換色",
+      "imageModel": "圖片模型",
       "inMotion": "流動光影",
       "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
@@ -2640,7 +2647,9 @@
         "previousPage": "上一頁",
         "website": "網站模板"
       },
+      "shortPresentation": "簡報",
       "signatureStyles": "風格精選",
+      "switchTask": "切換任務",
       "tasks": {
         "document": "文件",
         "image": "圖片生成",
@@ -2649,6 +2658,7 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "taskSettings": "{{task}}設定",
       "visualization": {
         "allCharts": "全部圖表",
         "back": "返回圖表選項",
@@ -4412,6 +4422,7 @@
       "backToWorkflows": "返回工作流程",
       "disabledAt": "{{time}} 暫停",
       "enable": "啟用",
+      "enabledTitle": "自動化已啟用",
       "loadFailed": "無法載入此自動化",
       "loadingAutomation": "正在載入自動化",
       "otherWorkspace": "此自動化位於 {{workspace}}。請切換工作區以查看。",
@@ -4429,12 +4440,12 @@
     },
     "creditExpiry": {
       "acknowledge": "知道了",
-      "dismissFailed": "無法關閉提醒，請再試一次。",
       "expiresAt": "到期時間",
       "expiringCredits": "即將到期的點數",
       "lastDay": "已購點數將在 24 小時內到期",
       "week": "已購點數將在 7 天內到期"
     },
+    "dismissFailed": "無法關閉提醒，請再試一次。",
     "retry": "重試"
   },
   "friendReferrals": {
@@ -6271,6 +6282,8 @@
         "disconnectDescription": "中斷連線後，Okou 會移除這個帳號。你向服務商訂閱的方案不會取消。",
         "disconnecting": "正在中斷連線…",
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
+        "estimatedUsage": "Codex 尚未回報最新用量，目前顯示的是估算值。",
+        "globalReset": "全域重設",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "noAccounts": "尚未連結任何帳號。",
@@ -6286,6 +6299,7 @@
           "week": "本週",
           "weekShort": "週"
         },
+        "usageUpdatesOnUse": "使用此帳號時，用量會自動更新。",
         "useAccount": "使用"
       },
       "picker": {
@@ -6851,7 +6865,6 @@
     "accessHint": "選擇允許 Okou 使用這部 Mac 的時間。",
     "accessibility": "輔助使用",
     "accessibilityHint": "允許 Okou 點按、輸入和捲動。",
-    "account": "帳號",
     "addProfile": "新增個人資料",
     "antigravity": "Antigravity",
     "awakeHint": "執行 Okou 時防止顯示器進入睡眠。",

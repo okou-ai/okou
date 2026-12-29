@@ -16,6 +16,8 @@ export function googleAgentRequirements() {
     gmailMcpOnly: workspaceMcpOnly(),
     driveMcpOnly: okouEnvironmentValue("GOOGLE_DRIVE_MCP_ONLY") === "1",
     slidesMcpOnly: okouEnvironmentValue("GOOGLE_SLIDES_MCP_ONLY") === "1",
+    docsMcpOnly: okouEnvironmentValue("GOOGLE_DOCS_MCP_ONLY") === "1",
+    sheetsMcpOnly: okouEnvironmentValue("GOOGLE_SHEETS_MCP_ONLY") === "1",
   };
 }
 

@@ -1,3 +1,4 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -224,6 +225,7 @@ function DisplayChoices({
         <DropdownMenuSubTrigger>
           <Monitor />
           {label}
+          <ChevronRight aria-hidden className="ml-auto text-muted-foreground" />
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -309,6 +311,7 @@ function CaptureResolution({
         <DropdownMenuSubTrigger>
           <Monitor />
           {label}
+          <ChevronRight aria-hidden className="ml-auto text-muted-foreground" />
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -334,7 +337,7 @@ function CaptureResolution({
   );
 }
 
-function DesktopMenu({
+export function DesktopMenu({
   signals,
   connectionId,
   active,
@@ -413,7 +416,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
     return null;
   }
   return (
-    <div className="absolute inset-x-2 bottom-2 flex justify-center pointer-events-none">
+    <div className="flex justify-center">
       <Card
         role={operation.state === "hasError" ? "alert" : "status"}
         className="pointer-events-auto flex min-w-0 max-w-md items-center gap-2 p-3 text-sm"
@@ -527,6 +530,7 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
+  const monitor = useSet(signals.monitor$);
   const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
@@ -552,7 +556,7 @@ export function RemoteDesktop({
           <RemotePanelActions onClose={onClose} />
         </PanelHeader>
       )}
-      {connected && (
+      {connected && !embedded && (
         <RemoteSessionBar
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
@@ -569,15 +573,7 @@ export function RemoteDesktop({
               onClose={onClose}
             />
           }
-        >
-          {embedded && (
-            <Button size="sm" variant="outline" onClick={onClose}>
-              {t(($) => {
-                return $.remoteDesktop.disconnect;
-              })}
-            </Button>
-          )}
-        </RemoteSessionBar>
+        />
       )}
       <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
@@ -604,7 +600,40 @@ export function RemoteDesktop({
             })}
           </div>
         )}
-        {phase === "controlling" && <ClipboardBar signals={signals} />}
+        {connected && (
+          <div
+            ref={embedded ? monitor : undefined}
+            className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2"
+          >
+            {embedded &&
+              (!catalog?.privacy || catalog.privacy.current === "off") && (
+                <Collapsible.Root defaultOpen>
+                  <Collapsible.Panel className="flex justify-center">
+                    <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1 pl-3 text-xs text-on-filled">
+                      {t(($) => {
+                        return $.remoteDesktop.visibility;
+                      })}
+                      <Collapsible.Trigger
+                        render={
+                          <Button
+                            variant="quiet"
+                            size="icon-sm"
+                            className="text-on-filled hover:bg-on-filled/15 hover:text-on-filled"
+                            aria-label={t(($) => {
+                              return $.browserViewer.dismiss;
+                            })}
+                          />
+                        }
+                      >
+                        <X />
+                      </Collapsible.Trigger>
+                    </div>
+                  </Collapsible.Panel>
+                </Collapsible.Root>
+              )}
+            {phase === "controlling" && <ClipboardBar signals={signals} />}
+          </div>
+        )}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
             <DesktopPrompt
@@ -684,12 +713,15 @@ export function RemotePanelActions({
         ) : null
       }
       close={
-        <PanelClose
-          aria-label={t(($) => {
-            return $.remoteDesktop.disconnect;
-          })}
-          onClick={onClose}
-        />
+        <>
+          <PanelClose
+            aria-label={t(($) => {
+              return sidebar ? $.actions.close : $.remoteDesktop.disconnect;
+            })}
+            onClick={onClose}
+          />
+          {sidebar && <WorkspacePanelToggle pressed />}
+        </>
       }
     />
   );

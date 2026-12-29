@@ -333,7 +333,7 @@ async fn prepare_accepted(
             idle_pool: &spawn_ctx.idle_pool,
             status: &spawn_ctx.status,
             mode_rx: &context.mode_rx,
-            cancel_tokens: &context.cancel_tokens,
+            run_registry: &context.run_registry,
             spawn_ctx,
         },
     );

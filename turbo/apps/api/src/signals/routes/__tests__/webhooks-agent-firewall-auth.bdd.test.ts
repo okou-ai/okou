@@ -1810,16 +1810,20 @@ describe("FW-6: Test OAuth token resolution", () => {
   );
 
   it.each([
-    { gmail: true, drive: false, slides: false },
-    { gmail: false, drive: true, slides: false },
-    { gmail: false, drive: false, slides: true },
-    { gmail: true, drive: true, slides: true },
+    { gmail: true, drive: false, slides: false, docs: false, sheets: false },
+    { gmail: false, drive: true, slides: false, docs: false, sheets: true },
+    { gmail: false, drive: false, slides: true, docs: true, sheets: false },
+    { gmail: true, drive: true, slides: true, docs: true, sheets: true },
   ])(
-    "routes file and mail tasks independently with Gmail $gmail, Drive $drive and Slides $slides",
-    async ({ gmail, drive, slides }) => {
+    "routes file and mail tasks independently with Gmail $gmail, Drive $drive, Slides $slides, Docs $docs and Sheets $sheets",
+    async ({ gmail, drive, slides, docs, sheets }) => {
       const harness = await readyRunHarness();
       const { actor } = harness;
       const connections = createPublicFirewallConnections(context);
+      await connections.googleOAuth(actor, "google-docs", {
+        accessToken: "docs-access",
+        expiresIn: 3600,
+      });
       await connections.googleOAuth(actor, "google-sheets", {
         accessToken: "sheets-access",
         expiresIn: 3600,
@@ -1837,11 +1841,14 @@ describe("FW-6: Test OAuth token resolution", () => {
         [FeatureSwitchKey.GoogleOAuthRemediation]: gmail,
         [FeatureSwitchKey.GoogleDriveOAuthRemediation]: drive,
         [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: slides,
+        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: docs,
+        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: sheets,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",
       );
       const definitions = {
+        "google-docs": ["GOOGLE_DOCS_TOKEN", "https://docs.googleapis.com"],
         "google-sheets": [
           "GOOGLE_SHEETS_TOKEN",
           "https://sheets.googleapis.com",
@@ -1879,8 +1886,32 @@ describe("FW-6: Test OAuth token resolution", () => {
           },
         });
       };
-      const sheets = await accept(directAuth("google-sheets"), [200]);
-      expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
+      const checkEditor = async (
+        server: "docs" | "sheets",
+        enabled: boolean,
+      ) => {
+        const slug = server === "docs" ? "google-docs" : "google-sheets";
+        if (enabled) {
+          await accept(directAuth(slug), [424]);
+        } else {
+          const result = await accept(directAuth(slug), [200]);
+          expect(result.body.headers.Authorization).toBe(
+            "Bearer " + server + "-access",
+          );
+        }
+        expect(
+          execution.appendSystemPrompt?.includes(
+            "google-workspace-" + server + "-mcp",
+          ),
+        ).toBe(enabled);
+        expect(
+          execution.platformEnvironment[
+            "OKOU_GOOGLE_" + server.toUpperCase() + "_MCP_ONLY"
+          ],
+        ).toBe(enabled ? "1" : undefined);
+      };
+      await checkEditor("docs", docs);
+      await checkEditor("sheets", sheets);
       for (const api of [0, 1, 2]) {
         await accept(directAuth("google-drive", api), [drive ? 424 : 200]);
       }
@@ -1915,9 +1946,13 @@ describe("FW-6: Test OAuth token resolution", () => {
         [FeatureSwitchKey.GoogleOAuthRemediation]: !gmail,
         [FeatureSwitchKey.GoogleDriveOAuthRemediation]: !drive,
         [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: !slides,
+        [FeatureSwitchKey.GoogleDocsOAuthRemediation]: !docs,
+        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]: !sheets,
       });
       await accept(directAuth("google-drive"), [drive ? 200 : 424]);
       await accept(directAuth("google-drive", 3), [slides ? 200 : 424]);
+      await accept(directAuth("google-docs"), [docs ? 200 : 424]);
+      await accept(directAuth("google-sheets"), [sheets ? 200 : 424]);
       await accept(directAuth("gmail"), [gmail ? 200 : 424]);
     },
   );

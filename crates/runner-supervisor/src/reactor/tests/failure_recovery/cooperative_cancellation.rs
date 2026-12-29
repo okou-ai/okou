@@ -142,7 +142,7 @@ async fn cooperative_failure_classification_preserves_completion_and_retirement(
             .await
             .unwrap();
         let cancellation =
-            wait_cancel_handle(&env.cancel_tokens, run_id, Duration::from_secs(5)).await;
+            wait_cancel_handle(&env.run_registry, run_id, Duration::from_secs(5)).await;
         cancellation.request_cooperative_user_cancellation().await;
 
         let completion = env

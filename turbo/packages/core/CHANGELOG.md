@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1058.0](https://github.com/okou-ai/okou/compare/core-v8.1057.1...core-v8.1058.0) (2026-12-29)
+
+
+### Features
+
+* **app:** toggle the right panel from desktop chat headers ([#61094](https://github.com/okou-ai/okou/issues/61094)) ([da07d7f](https://github.com/okou-ai/okou/commit/da07d7fd0a45b3d19ede669aa3f8bcdc0937c1c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.122.0
+
 ## [8.1057.1](https://github.com/okou-ai/okou/compare/core-v8.1057.0...core-v8.1057.1) (2026-12-29)
 
 

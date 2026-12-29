@@ -584,6 +584,40 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             }
         }
 
+    private fun ConnectorUiState.selectedPolicy(id: String) =
+        selectedAccountContent?.single { it.id == id }?.policy
+
+    private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
+        await { it.connected.data?.get(Target.Builtin("slack")) != null }
+        startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
+        fixture.reauthorizeCalendar()
+    }
+
+    private fun withHeldAccountList(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, release: () -> Unit) -> Unit,
+    ) =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.prepareCalendarRepair(fixture)
+            val captured = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            fixture.onAccountListReply = {
+                captured.signalAndAwait { release.await() }
+            }
+            try {
+                model.checkAuthorization()
+                withTimeout(10.seconds) { captured.await() }
+                fixture.onAccountListReply = null
+                model.setOpen(false)
+                exercise(fixture, model, release::countDown)
+            } finally {
+                fixture.onAccountListReply = null
+                release.countDown()
+            }
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
     private suspend fun ConnectorModel.openCalendarPermissions() {
         setOpen(true, loadBrowse = false)
         select(calendarTarget)
@@ -641,6 +675,272 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertAllNull(cleared.permissions.data, cleared.permissionGrants.data)
         }
     }
+
+    @Test
+    fun failedCatalogAndGrantsWaitForANewEventAfterTheLastAttempt() =
+        refreshDuringLastPermissionAttempt(fails = true)
+
+    @Test
+    fun queuedChangesRefreshCatalogAndGrantsOnceAfterTheLastAttemptSucceeds() =
+        refreshDuringLastPermissionAttempt(fails = false)
+
+    private fun refreshDuringLastPermissionAttempt(fails: Boolean) = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.openCalendarPermissions()
+            // Both reads share the test clock. Hold them before either final request reaches HTTP.
+            val attempts = mutableListOf<Long>()
+            val lastAttempt = CompletableDeferred<Unit>()
+            fixture.onToken = {
+                attempts += currentTime
+                if (currentTime < 18_000L) throw httpError(429, retryAfter = 9)
+                lastAttempt.await()
+            }
+            model.showPermissions()
+            advanceTimeBy(1_000)
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            advanceTimeBy(17_000)
+            runCurrent()
+            val budget = listOf(0L, 0L, 9_000L, 9_000L, 18_000L, 18_000L)
+            assertEquals(budget, attempts)
+            repeat(2) { changes.emit(ConnectorPermissionInvalidation.Refresh) }
+            runCurrent()
+
+            fixture.onToken = { attempts += currentTime }
+            if (fails) {
+                lastAttempt.completeExceptionally(httpError(429, retryAfter = 9))
+                runCurrent()
+                val settled = model.uiState.value
+                assertEquals(ConnectorReadFailure.Sustained, settled.permissions.failure)
+                assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+                assertAllNull(settled.permissions.startedAt, settled.permissionGrants.startedAt)
+                assertEquals(budget, attempts)
+
+                advanceTimeBy(1_000)
+                changes.emit(ConnectorPermissionInvalidation.Refresh)
+            } else {
+                lastAttempt.complete(Unit)
+            }
+
+            val recovered =
+                model.uiState.first {
+                    it.permissions.confirmedAt != null && it.permissionGrants.confirmedAt != null
+                }
+            assertAllNull(recovered.permissions.failure, recovered.permissionGrants.failure)
+            val next = if (fails) 19_000L else 18_000L
+            assertEquals(budget + listOf(next, next), attempts)
+            // Grants reach HTTP at warm-up, on a successful third attempt and on the fresh read.
+            assertEquals(if (fails) 2 else 3, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
+    fun lateAccountRepliesFromTheSameResyncDoNotRetryFailedGrants() = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.openCalendarPermissions()
+            // A workspace resync refreshes both accounts and permissions. Hold the account reads.
+            val accounts = CompletableDeferred<Unit>()
+            fixture.onToken = { accounts.await() }
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            runCurrent()
+            fixture.onToken = null
+            fixture.firewallGrantReadStatus = 503
+            // Queue a change while the third grants failure is still on the wire.
+            val lastAttempt = RequestBarrier()
+            fixture.onPermissionReadReply = {
+                if (fixture.firewallReads.size == 4) lastAttempt.hold()
+            }
+            lastAttempt.run {
+                changes.emit(ConnectorPermissionInvalidation.Refresh)
+                lastAttempt.await()
+                fixture.onPermissionReadReply = null
+                changes.emit(ConnectorPermissionInvalidation.Refresh)
+                runCurrent()
+            }
+            val failed = model.uiState.first { it.permissionGrants.failure != null }
+            assertNotNull(failed.connected.startedAt)
+            assertNotNull(failed.accounts.startedAt)
+            assertEquals(4, fixture.firewallReads.size) // Warm-up and three failed attempts.
+
+            fixture.firewallGrantReadStatus = null
+            accounts.complete(Unit)
+            model.uiState.first { it.connected.startedAt == null && it.accounts.startedAt == null }
+            runCurrent()
+            val settled = model.uiState.first { it.permissionGrants.startedAt == null }
+            assertAllNull(settled.connected.failure, settled.accounts.failure)
+            assertTrue(settled.canEditPermissions)
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+            assertEquals(4, fixture.firewallReads.size)
+
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            model.uiState.first { it.permissionGrants.confirmedAt != null }
+            assertEquals(5, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
+    fun lateAccountListDoesNotRetryGrantsDeniedWithTheSameOverviewAccounts() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
+            model.setOpen(true, loadBrowse = false)
+            model.await { it.connected.data?.get(calendarTarget) != null }
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(calendarTarget)
+                model.await { it.detail.data?.hasPermissions == true }
+                fixture.firewallGrantReadStatus = 403
+                model.showPermissions()
+                val denied = model.await {
+                    it.permissionGrants.failure == ConnectorReadFailure.Unavailable
+                }
+                assertNotNull(denied.accounts.startedAt)
+                assertNull(denied.accounts.data)
+                assertEquals(1, fixture.firewallReads.size)
+                fixture.firewallGrantReadStatus = null
+            }
+
+            val settled = model.await { it.accounts.data != null }
+            assertEquals(ConnectorPermissionAccess.Denied, settled.permissionAccess)
+            assertNull(settled.permissionGrants.data)
+            assertEquals(1, fixture.firewallReads.size)
+
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val recovered = model.await { it.permissionGrants.data != null }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+    }
+
+    @Test
+    fun reauthorizationRechecksDeniedGrantsWhenOverviewArrivesFirst() =
+        checkExternalReauthorization(overviewFirst = true)
+
+    @Test
+    fun reauthorizationRechecksDeniedGrantsWhenAccountsArriveFirst() =
+        checkExternalReauthorization(overviewFirst = false)
+
+    private fun checkExternalReauthorization(overviewFirst: Boolean) =
+        withDeniedCalendarGrants { fixture, model ->
+            val grants = LatchGate()
+            fixture.onPermissionReadReply = grants::hold
+            withLatch({ gate ->
+                if (overviewFirst) fixture.accountsReplyGate = gate
+                else fixture.overviewReplyGate = gate
+            }) {
+                releaseLatches(grants.release) {
+                    fixture.reauthorizeCalendar()
+                    model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+                    grants.started.awaitReady()
+                    val pending = model.uiState.value
+                    assertNotNull(pending.permissionGrants.startedAt)
+                    assertEquals(ConnectorPermissionAccess.Denied, pending.permissionAccess)
+                }
+                val recovered = model.await { it.permissionGrants.data != null }
+                assertTrue(recovered.canEditPermissions)
+            }
+            model.await { it.connected.startedAt == null && it.accounts.startedAt == null }
+            assertEquals(2, fixture.firewallReads.size)
+        }
+
+    @Test
+    fun lateDetailDenialCannotClearReauthorizedGrants() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            val detail = LatchGate()
+            fixture.detailReplyStarted = detail.started
+            fixture.detailReplyGate = detail.release
+            releaseLatches(detail.release) {
+                fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+                model.invalidateTarget(calendarTarget)
+                detail.started.awaitReady()
+                fixture.detailReplyGate = null
+                fixture.unavailableCatalogSlugs = emptySet()
+                fixture.reauthorizeCalendar()
+                fixture.setFirewallGrant(CONNECTOR_CALENDAR, OTHER_CONNECTOR_ENDPOINTS, "deny")
+                model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+                model.await {
+                    it.permissionGrants.data?.containsKey(OTHER_CONNECTOR_ENDPOINTS) == true
+                }
+            }
+            val settled = model.await { it.detail.startedAt == null }
+            assertTrue(settled.canEditPermissions)
+            assertNotNull(settled.permissionGrants.data)
+        }
+
+    @Test
+    fun reauthorizationRestoresPermissionsAfterDetailDenial() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+            model.invalidateTarget(calendarTarget)
+            val denied = model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
+            assertAllNull(denied.permissions.data, denied.permissionGrants.data)
+
+            fixture.unavailableCatalogSlugs = emptySet()
+            fixture.reauthorizeCalendar()
+            model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+            val recovered = model.await {
+                it.detail.data != null &&
+                    it.permissions.data != null &&
+                    it.permissionGrants.data != null
+            }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+
+    @Test
+    fun reauthorizationUnblocksGrantsAfterCatalogDenial() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            fixture.denyPermissionReads = true
+            model.showPermissions()
+            model.await { it.permissions.failure == ConnectorReadFailure.Unavailable }
+
+            fixture.denyPermissionReads = false
+            fixture.reauthorizeCalendar()
+            model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+            val recovered = model.await {
+                it.permissions.data != null && it.permissionGrants.data != null
+            }
+            assertTrue(recovered.canEditPermissions)
+        }
+
+    @Test
+    fun confirmedAuthorizationInTheSameModelRechecksDeniedGrants() =
+        withDeniedCalendarGrants { fixture, model ->
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
+            fixture.reauthorizeCalendar()
+            model.checkAuthorization()
+            model.awaitAuthorized()
+            val recovered = model.await { it.permissionGrants.data != null }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+
+    private fun withDeniedCalendarGrants(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            fixture.firewallGrantReadStatus = 403
+            model.showPermissions()
+            model.await {
+                it.permissions.data != null &&
+                    it.permissionGrants.failure == ConnectorReadFailure.Unavailable
+            }
+            fixture.firewallGrantReadStatus = null
+            exercise(fixture, model)
+        }
 
     @Test
     fun successfulResetKeepsTheCatalogDeadlineAndConfirmedGrants() =
@@ -807,37 +1107,6 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertEquals(2, fixture.firewallReads.size)
         }
     }
-
-    private fun ConnectorUiState.selectedPolicy(id: String) =
-        selectedAccountContent?.single { it.id == id }?.policy
-
-    private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
-        await { it.connected.data?.get(Target.Builtin("slack")) != null }
-        startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
-        fixture.reauthorizeCalendar()
-    }
-
-    private fun withHeldAccountList(
-        exercise: suspend (ConnectorApiFixture, ConnectorModel, release: () -> Unit) -> Unit,
-    ) =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            model.prepareCalendarRepair(fixture)
-            val captured = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            fixture.onAccountListReply = {
-                captured.signalAndAwait { release.await() }
-            }
-            try {
-                model.checkAuthorization()
-                withTimeout(10.seconds) { captured.await() }
-                fixture.onAccountListReply = null
-                model.setOpen(false)
-                exercise(fixture, model, release::countDown)
-            } finally {
-                fixture.onAccountListReply = null
-                release.countDown()
-            }
-        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

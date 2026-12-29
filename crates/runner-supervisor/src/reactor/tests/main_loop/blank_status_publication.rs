@@ -119,7 +119,7 @@ async fn claim_while_blank_publication_is_held(origin: PublicationOrigin, wait: 
         .handle
         .wait_run_claim_in_flight(run_id, Duration::from_secs(2))
         .await;
-    let registered_while_held = env.cancel_tokens.handle(run_id).await.is_some();
+    let registered_while_held = env.run_registry.handle(run_id).await.is_some();
     let owned_while_held = budget.allocated().2 > 0;
 
     // Retain cleanup on the expected unchanged-runtime failure as well.

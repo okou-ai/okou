@@ -65,7 +65,7 @@ async fn temporary_http_statuses_warn_once_per_sustained_episode_and_reset_on_re
             tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let mut server = Server::new().await;
         let controller = server.controller();
-        let registry = RunCancellationRegistry::new();
+        let registry = RunControlRegistry::new();
         let run_id = RunId::new_v4();
         let first_dispatch = Instant::now();
         let registration = bounded(observe(&controller, &registry, run_id)).await;
@@ -142,7 +142,7 @@ async fn delayed_first_receipt_keeps_dispatch_cadence_and_delivers_cancellation(
     }))
     .await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
 
     let first_dispatch = Instant::now();
@@ -188,7 +188,7 @@ async fn isolated_bad_gateway_recovers_and_delivers_cancellation_without_warning
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
     let first = server.next().await;
@@ -225,7 +225,7 @@ async fn other_http_statuses_remain_immediate_warnings_without_delivering_cancel
             tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let mut server = Server::new().await;
         let controller = server.controller();
-        let registry = RunCancellationRegistry::new();
+        let registry = RunControlRegistry::new();
         let run_id = RunId::new_v4();
         let registration = observe(&controller, &registry, run_id).await;
         let first = server.next().await;
@@ -249,7 +249,7 @@ async fn forbidden_during_a_temporary_episode_warns_before_the_degradation_thres
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let run_id = RunId::new_v4();
     let registration = observe(&controller, &registry, run_id).await;
     let first = server.next().await;

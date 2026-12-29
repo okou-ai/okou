@@ -108,7 +108,7 @@ async fn later_claim_while_activation_waits(wait: ActivationWait) {
                     .is_some_and(|e| e.contains("session_id"))
             );
             assert_eq!(env.handle.completion_in_flight(), 1);
-            assert!(env.cancel_tokens.handle(first).await.is_some());
+            assert!(env.run_registry.handle(first).await.is_some());
         }
     }
 
@@ -118,7 +118,7 @@ async fn later_claim_while_activation_waits(wait: ActivationWait) {
         .handle
         .wait_run_claim_in_flight(later, Duration::from_secs(2))
         .await;
-    let registered_while_held = env.cancel_tokens.handle(later).await.is_some();
+    let registered_while_held = env.run_registry.handle(later).await.is_some();
 
     // A valid old-runtime failure must still settle all accepted ownership.
     write_release.add_permits(1);
@@ -144,7 +144,7 @@ async fn later_claim_while_activation_waits(wait: ActivationWait) {
         {
             assert_eq!(completion.sandbox_id, Some(sandbox_id));
         }
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(10)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(10)).await;
         assert_eq!(
             env.handle
                 .completions

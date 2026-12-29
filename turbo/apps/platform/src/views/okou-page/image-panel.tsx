@@ -49,6 +49,7 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
     return (
       <Panel aria-busy={loading}>
         <ThreadPanelHeader
+          image
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
@@ -74,9 +75,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
-      imagePosition={
-        thumbnails && `${thumbnails.index + 1} / ${thumbnails.images.length}`
-      }
       imageThumbnails={
         thumbnails && (
           <ImageThumbnails {...thumbnails} threadId={location.threadId} />
@@ -134,6 +132,9 @@ function ImageThumbnails({
   const move = useSet(navigateGallery$);
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
+      <span role="status" className="sr-only">
+        {index + 1} / {images.length}
+      </span>
       <ScrollArea.Viewport
         focusable={false}
         className={cn(

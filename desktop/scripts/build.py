@@ -268,7 +268,7 @@ ELECTRON_SHA256 = "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79
 CHAT_APP = "Contents/Helpers/Okou Chat.app"
 
 
-def stage_chat(app, identifier):
+def stage_chat(app, identifier, version):
     cache = ROOT / ".cache"
     cache.mkdir(exist_ok=True)
     archive = cache / ELECTRON_ARCHIVE
@@ -292,7 +292,10 @@ def stage_chat(app, identifier):
             shutil.copyfile(Path(tmp) / license_name, resources / license_name)
     (resources / "default_app.asar").unlink()
     (resources / "app").mkdir()
-    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs"):
+    package = json.loads((ROOT / "Chat/package.json").read_text())
+    package.update(productName=app.stem, version=version)
+    (resources / "app/package.json").write_text(json.dumps(package))
+    for name in ("main.cjs", "preload.cjs", "policy.cjs", "context-menu.cjs", "application-menu.cjs"):
         shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
     shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
     for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:
@@ -302,8 +305,10 @@ def stage_chat(app, identifier):
         info["CFBundleIdentifier"] = identifier + ".chat" + suffix
         if bundle == chat:
             info.update(
-                CFBundleName="Okou Chat",
-                CFBundleDisplayName="Okou Chat",
+                CFBundleName=app.stem,
+                CFBundleDisplayName=app.stem,
+                CFBundleShortVersionString=version,
+                CFBundleVersion=version,
                 LSUIElement=True,
                 NSMicrophoneUsageDescription="Record voice messages when you use the microphone in chat.",
             )
@@ -385,7 +390,7 @@ def build(version, development, output):
     stage_ripgrep(app)
     stage_okou_node(app)
     stage_agent_tools(app)
-    stage_chat(app, identifier)
+    stage_chat(app, identifier, version)
     build_screen(app, "arm64")
     stage_chrome_extension(app, development)
     symbols = app.parent / "dSYMs"
@@ -494,6 +499,10 @@ def verify(app, version, development):
     verify_chrome_extension(app, development, info["OkouChromeExtensionID"])
     assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
     chat = app / CHAT_APP / "Contents"
+    chat_info = plistlib.loads((chat / "Info.plist").read_bytes())
+    assert chat_info["CFBundleDisplayName"] == name
+    assert chat_info["CFBundleShortVersionString"] == version
+    assert chat_info["LSUIElement"] is True
     assert (chat / "Resources/app/main.cjs").is_file()
     assert (chat / "Frameworks/Electron Framework.framework/Electron Framework").is_file()
     run("lipo", chat / "MacOS/Electron", "-verify_arch", "arm64")

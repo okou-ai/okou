@@ -2,8 +2,8 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
-import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -40,7 +40,7 @@ internal class ConnectorPermissionsController(
     private val catalogRead: CoalescedRead<ConnectorPermissionCatalog> =
         CoalescedRead(
             scope = scope,
-            canRead = ::canReadCatalog,
+            canRead = { canReadCatalog(mutableState.value) },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { current ->
@@ -56,6 +56,7 @@ internal class ConnectorPermissionsController(
                 val slug = mutableState.value.slug ?: return@CoalescedRead null
                 service.firewall.catalog(slug)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { catalog ->
                 if (catalogRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -119,6 +120,7 @@ internal class ConnectorPermissionsController(
                 permissionGrantsInvalidated = false
                 service.firewall.grants(slug)
             },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { grants ->
                 if (grantsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -136,6 +138,8 @@ internal class ConnectorPermissionsController(
             },
             onFailure = { error, denied ->
                 val slug = mutableState.value.slug ?: return@CoalescedRead
+                // A terminal failure also settles changes queued during the last attempt.
+                permissionGrantsInvalidated = false
                 if (error is ApiFailure.Http && error.status == 404) {
                     onMissingPermissionAccounts(ConnectorTarget.Builtin(slug))
                     return@CoalescedRead
@@ -204,28 +208,23 @@ internal class ConnectorPermissionsController(
     }
 
     fun refresh() {
+        // Keep the request if the account list has not loaded yet.
+        if (mutableState.value.selectedAccountContent.isNullOrEmpty()) {
+            permissionGrantsInvalidated = true
+        }
         // Check the prior denial before a catalog read can complete and resume grants.
         grantsRead.join()
         catalogRead.join()
     }
 
-    private fun canReadCatalog(): Boolean {
-        val state = mutableState.value
-        return permissionsRequested &&
-            canLoad() &&
-            state.slug != null &&
-            state.detail.failure != ConnectorReadFailure.Unavailable &&
-            state.detail.data?.hasPermissions != false
-    }
+    private fun canReadCatalog(state: ConnectorUiState): Boolean =
+        permissionsRequested && canLoad() && state.canReadPermissionCatalog
 
     private fun canReadGrants(): Boolean {
         val state = mutableState.value
         val slug = state.slug ?: return false
-        return permissionsRequested &&
-            canLoad() &&
+        return canReadCatalog(state) &&
             !state.selectedAccountContent.isNullOrEmpty() &&
-            state.detail.data?.hasPermissions != false &&
-            state.detail.failure != ConnectorReadFailure.Unavailable &&
             state.permissions.failure != ConnectorReadFailure.Unavailable &&
             permissionWriteJobs[slug]?.isActive != true
     }
@@ -272,18 +271,32 @@ internal class ConnectorPermissionsController(
         }
     }
 
+    fun onAccountChanged(target: ConnectorTarget) {
+        val state = mutableState.value
+        if (state.target != target) return
+        // Retire any pre-change response. Either account read can unblock the new request.
+        grantsRead.cancel(keepScheduledRetry = true)
+        permissionGrantsInvalidated = true
+        if (catalogRead.running || state.permissions.failure != null) {
+            catalogRead.replace(keepScheduledRetry = true)
+        }
+    }
+
+    fun syncDetailAccess(previous: ConnectorUiState) {
+        // A detail denial blocked the catalog when the refresh started.
+        if (!previous.canReadPermissionCatalog) catalogRead.join()
+    }
+
     fun syncAccountAccess() {
         val state = mutableState.value
         val slug = state.slug ?: return
-        when (state.permissionAccess) {
-            ConnectorPermissionAccess.Editable ->
-                if (!state.permissionGrants.confirmedAt.isFreshMemorySnapshot()) grantsRead.join()
-            ConnectorPermissionAccess.Unconnected,
-            ConnectorPermissionAccess.Pending -> forgetGrants(slug)
-            ConnectorPermissionAccess.Denied ->
-                if (state.selectedAccountContent.isNullOrEmpty()) {
-                    forgetGrants(slug)
-                }
+        if (state.selectedAccountContent.isNullOrEmpty()) {
+            forgetGrants(slug)
+            return
+        }
+        val grants = state.permissionGrants
+        if (permissionGrantsInvalidated || (grants.data == null && grants.failure == null)) {
+            grantsRead.join()
         }
     }
 

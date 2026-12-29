@@ -70,6 +70,12 @@
     "total": "कुल टोकन"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "सभी आर्टिफ़ैक्ट",
+      "gitChanges": "Git के बदलाव",
+      "openChat": "किसी चैट को यहाँ खोलने के लिए {{modifier}} दबाकर साइडबार में उस चैट पर क्लिक करें।",
+      "title": "दाएँ पैनल में खोलें"
+    },
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",
@@ -1610,7 +1616,7 @@
       },
       "back": "सभी क्षमताएँ",
       "build": {
-        "description": "अपने कंप्यूटर के किसी फ़ोल्डर में Okou के साथ कोड लिखें।",
+        "description": "अपने कंप्यूटर के किसी फ़ोल्डर में Okou के साथ कोड लिखें। अपने कार्यक्षेत्र से बाहर निकले बिना स्थानीय फ़ाइलें संपादित करें, टर्मिनल कमांड चलाएँ और बदलाव शिप करें।",
         "title": "कोड लिखें"
       },
       "capabilities": "Okou क्या कर सकता है?",
@@ -2649,6 +2655,7 @@
     },
     "taskChips": {
       "colorPlay": "रंगों का खेल",
+      "imageModel": "इमेज मॉडल",
       "inMotion": "गतिमान दृश्य",
       "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
@@ -2660,7 +2667,9 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "shortPresentation": "स्लाइड",
       "signatureStyles": "चुनिंदा शैलियाँ",
+      "switchTask": "टास्क बदलें",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",
@@ -2669,6 +2678,7 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "taskSettings": "{{task}} की सेटिंग",
       "visualization": {
         "allCharts": "सभी चार्ट",
         "back": "चार्ट के विकल्पों पर वापस जाएँ",
@@ -4434,6 +4444,7 @@
       "backToWorkflows": "वर्कफ़्लो पर वापस जाएँ",
       "disabledAt": "{{time}} को रोका गया",
       "enable": "चालू करें",
+      "enabledTitle": "ऑटोमेशन चालू किया गया",
       "loadFailed": "यह ऑटोमेशन लोड नहीं हो सका",
       "loadingAutomation": "ऑटोमेशन लोड हो रहा है",
       "otherWorkspace": "यह ऑटोमेशन {{workspace}} में है। इसे देखने के लिए वर्कस्पेस बदलें।",
@@ -4451,12 +4462,12 @@
     },
     "creditExpiry": {
       "acknowledge": "ठीक है",
-      "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
       "expiresAt": "समाप्ति का समय",
       "expiringCredits": "समाप्त होने वाले क्रेडिट",
       "lastDay": "खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे",
       "week": "खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे"
     },
+    "dismissFailed": "रिमाइंडर बंद नहीं हो सका। फिर से कोशिश करें।",
     "retry": "फिर कोशिश करें"
   },
   "friendReferrals": {
@@ -6299,6 +6310,8 @@
         "disconnectDescription": "इससे खाता Okou से हट जाएगा। इससे प्रदाता की आपकी सदस्यता रद्द नहीं होगी।",
         "disconnecting": "डिस्कनेक्ट हो रहा है…",
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
+        "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
+        "globalReset": "ग्लोबल रीसेट",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",
@@ -6314,6 +6327,7 @@
           "week": "सप्ताह",
           "weekShort": "स"
         },
+        "usageUpdatesOnUse": "इस खाते का इस्तेमाल करने पर उपयोग की जानकारी अपने आप अपडेट हो जाती है।",
         "useAccount": "उपयोग करें"
       },
       "picker": {
@@ -6881,7 +6895,6 @@
     "accessHint": "चुनें कि Okou कितनी देर तक इस Mac का इस्तेमाल कर सकता है।",
     "accessibility": "ऐक्सेसिबिलिटी",
     "accessibilityHint": "Okou को क्लिक करने, टाइप करने और स्क्रॉल करने की अनुमति दें।",
-    "account": "खाता",
     "addProfile": "प्रोफ़ाइल जोड़ें",
     "antigravity": "Antigravity",
     "awakeHint": "Okou चलने के दौरान डिस्प्ले को स्लीप मोड में जाने से रोकें।",

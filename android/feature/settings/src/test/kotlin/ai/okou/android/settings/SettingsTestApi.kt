@@ -17,6 +17,7 @@ internal class SettingsTestApi(
 
 internal fun runSettingsApiTest(
     respond: (RecordedRequest) -> MockResponse?,
+    readOrgMembers: suspend () -> List<WorkspaceMemberProfile> = { emptyList() },
     block: suspend TestScope.(SettingsTestApi) -> Unit,
 ) =
     FixtureHttpsServer().use { https ->
@@ -31,7 +32,7 @@ internal fun runSettingsApiTest(
         val identity =
             WorkspaceIdentity(origin.toString(), "user-a", "session-a", "org-a", "member")
         server.testApiTransport(tokens = { "fixture-token" }).use { transport ->
-            CanonicalWorkspaceSettingsService(transport, origin).use { service ->
+            CanonicalWorkspaceSettingsService(transport, origin, readOrgMembers).use { service ->
                 runTest { block(SettingsTestApi(identity, service)) }
             }
         }
@@ -50,4 +51,9 @@ internal inline fun TestScope.runStep(action: () -> Unit) {
 internal fun TestScope.advanceAndRun(millis: Long) {
     advanceTimeBy(millis)
     runCurrent()
+}
+
+internal inline fun TestScope.expectAfter(millis: Long, expectation: () -> Unit) {
+    advanceAndRun(millis)
+    expectation()
 }

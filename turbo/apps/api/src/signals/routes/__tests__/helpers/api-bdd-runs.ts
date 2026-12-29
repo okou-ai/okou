@@ -24,7 +24,6 @@ import {
 } from "@okouai/api-contracts/contracts/cron";
 import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts/model-providers";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
   runsCancelContract,
@@ -79,9 +78,6 @@ export type RunModel = zInfer<
 >["models"][number]["model"];
 type RunnerHeartbeatBody = zInfer<
   (typeof runnersHeartbeatContract.heartbeat)["body"]
->;
-type RunnerRealtimeTokenBody = zInfer<
-  (typeof runnerRealtimeTokenContract.create)["body"]
 >;
 
 interface ClerkUserProfile {
@@ -1076,20 +1072,6 @@ export function createRunsApi(context: TestContext) {
       return { token: token.body.access_token };
     },
 
-    async requestRunnerRealtimeTokenAs(
-      authorization: string | undefined,
-      body: RunnerRealtimeTokenBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 500)[],
-    ) {
-      return await accept(
-        runApp(context)(runnerRealtimeTokenContract).create({
-          headers: authorization === undefined ? {} : { authorization },
-          body,
-        }),
-        statuses,
-      );
-    },
-
     /** Stores the member's model preference, used when a run names no model. */
     async updateUserModelPreference(
       actor: ApiTestUser,
@@ -1277,20 +1259,6 @@ export function createRunsApi(context: TestContext) {
         runApp(context)(runnersHeartbeatContract).heartbeat({
           headers: runnerHeaders(validAuth),
           body: body as RunnerHeartbeatBody,
-        }),
-        statuses,
-      );
-    },
-
-    async requestRunnerRealtimeToken(
-      validAuth: boolean,
-      body: RunnerRealtimeTokenBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 500)[],
-    ) {
-      return await accept(
-        runApp(context)(runnerRealtimeTokenContract).create({
-          headers: runnerHeaders(validAuth),
-          body,
         }),
         statuses,
       );

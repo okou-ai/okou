@@ -58,6 +58,7 @@ LS_TREE_PATHS = (
     ".github/workflows/android-release-apk.yml",
     ".github/actions/detect-release",
     ".github/actions/setup-r2-sccache",
+    ".github/actions/validate-android-wrapper",
     ".github/scripts/artifacts",
     ".github/scripts/download-verified.sh",
     ".github/scripts/r2_cache_core.py",
@@ -88,6 +89,7 @@ REQUIRED_SINGLETON_JOBS = {
         "Verify generated Android palette",
         "Select Android checks",
         "Verify Android CI reuse script",
+        "Validate Gradle Wrapper",
     ),
     "module-tests": (
         "Run Spotless and module tests",

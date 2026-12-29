@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -11,7 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
+internal class CreditRealtimeTest : SettingsModelTestFixture() {
     private val changes = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
     private val usage = WorkspaceSettingsRealtimeInvalidation(creditUsage = true)
     private val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
@@ -19,8 +18,8 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     private val member = WorkspaceMemberProfile("user-1", "alex@example.com", "Alex")
 
     private fun TestScope.creditModel(
-        api: ChatListApiFixture,
-        service: WorkspaceSession,
+        api: SettingsTestApi,
+        service: WorkspaceSettingsService,
         readAdmin: suspend () -> Boolean = { true },
     ) =
         settings(
@@ -35,7 +34,8 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         runStep { changes.emit(change) }
     }
 
-    private inner class CreditService(delegate: WorkspaceSession) : WorkspaceSession by delegate {
+    private inner class CreditService(delegate: WorkspaceSettingsService) :
+        WorkspaceSettingsService by delegate {
         var profile = member
         var packReads = 0
         var billingReads = 0
@@ -73,7 +73,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun usageRefreshesBothBalancesWithoutRefreshingTheDirectoryOrAccounts() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val service = CreditService(api.service)
             var roleReads = 0
             val model =
@@ -104,7 +104,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun queuedDirectoryRefreshSurvivesMovingFromBalanceToMemberBalances() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val service = CreditService(api.service)
             val model = creditModel(api, service)
             val balance = model.creditBalance.state
@@ -128,7 +128,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun memberBalancesRetainProfilesUntilOneTrailingReadAndClearThemOnDemotion() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val service = CreditService(api.service)
             var admin = true
             val model = creditModel(api, service) { admin }
@@ -158,7 +158,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         }
 
     @Test
-    fun resyncDuringBalanceRoleLookupCannotUseTheOlderGrant() = withSettingsSession { api ->
+    fun resyncDuringBalanceRoleLookupCannotUseTheOlderGrant() = withSettingsApi { api, _ ->
         val service = CreditService(api.service)
         var admin = true
         var awaitRole: suspend () -> Unit = {}
@@ -184,7 +184,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     }
 
     @Test
-    fun billingRetryAfterResyncRechecksRoleWhileDirectoryIsBusy() = withSettingsSession { api ->
+    fun billingRetryAfterResyncRechecksRoleWhileDirectoryIsBusy() = withSettingsApi { api, _ ->
         val service = CreditService(api.service)
         val directory = gate()
         service.awaitDirectory = { directory.await() }
@@ -207,7 +207,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     }
 
     @Test
-    fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsSession { api ->
+    fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsApi { api, _ ->
         val service = CreditService(api.service)
         var admin = true
         val model = creditModel(api, service) { admin }
@@ -228,7 +228,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun demotionDiscardsLateDirectoryAndQueuedUpdatesWhilePersonalCreditsKeepRefreshing() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val service = CreditService(api.service)
             var admin = true
             val model = creditModel(api, service) { admin }
@@ -254,13 +254,13 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
     @Test
     fun usageRefreshesOnlyTheForegroundTabAndResyncRechecksTeamAccess() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             val personalReads = mutableListOf<Triple<ModelUsageRange, String, Int>>()
             var teamReads = 0
             var admin = true
             var profile = member
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun orgMembers() = listOf(profile)
 
                     override suspend fun usageRecord(

@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
@@ -428,9 +428,7 @@ function createPickObjects() {
           signal,
         ),
       );
-      requestIO().join(
-        set(notifyRunningChatRunOfPendingInput$, claim.chatThreadId, signal),
-      );
+      requestIO().join(set(wakeThreadInput$, claim.chatThreadId, signal));
     },
   );
 

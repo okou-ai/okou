@@ -19,7 +19,7 @@ export function shouldDispatchCancelSideEffects(
   return (
     !result.alreadyCancelled ||
     result.cancellationRecoveryCompleted !== null ||
-    result.runnerCancellationChanged
+    result.runnerStopMode !== null
   );
 }
 
@@ -45,16 +45,11 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
-    if (
-      result.runnerCancellationChanged &&
-      (result.alreadyCancelled || result.previousStatus === "running") &&
-      result.runnerGroup &&
-      result.runnerCancellationMode
-    ) {
+    if (result.runnerStopMode !== null) {
       requestIO().join(
         requireRunnerControl(
           [result],
-          { path: "runs/cancel", mode: result.runnerCancellationMode },
+          { path: "runs/cancel", mode: result.runnerStopMode },
           signal,
         ),
       );

@@ -37,9 +37,12 @@
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a
    viewport breakpoint keeps the full-width layout in a box that cannot hold
-   it. This is the composer's width rule: below it every control is an icon,
-   above it the controls that have a label show one. */
+   it. Task labels adapt further to the room left by the other controls. */
 @custom-variant composer-wide (@container composer (width >= 600px));
+
+/* Separate task pickers once the task itself has room for the extra gaps,
+   labels and chevrons, including beside a long project or model name. */
+@custom-variant task-wide (@container task (width >= 25rem));
 
 /* The project and default action fit together before the full model name does. */
 @custom-variant composer-scope-inline (@container composer (width >= 490px));

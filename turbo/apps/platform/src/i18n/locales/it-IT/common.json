@@ -71,6 +71,12 @@
     "total": "Token totali"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Tutti gli artefatti",
+      "gitChanges": "Modifiche Git",
+      "openChat": "Tieni premuto {{modifier}} e fai clic su una chat nella barra laterale per aprirla qui.",
+      "title": "Apri nel pannello di destra"
+    },
     "pwaNavigation": {
       "back": "Indietro",
       "backToChats": "Torna alle chat",
@@ -1624,7 +1630,7 @@
       },
       "back": "Tutte le funzionalità",
       "build": {
-        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
+        "description": "Scrivi codice con Okou in una cartella del tuo computer. Modifica file locali, esegui comandi da terminale e rilascia senza lasciare il tuo spazio di lavoro.",
         "title": "Sviluppa"
       },
       "capabilities": "Cosa può fare Okou?",
@@ -2688,6 +2694,7 @@
     },
     "taskChips": {
       "colorPlay": "Giochi di colore",
+      "imageModel": "Modello di immagine",
       "inMotion": "In movimento",
       "motionBadge": "Animato",
       "presentationTemplates": "Modelli di presentazione",
@@ -2699,7 +2706,9 @@
         "previousPage": "Pagina precedente",
         "website": "Modelli sito web"
       },
+      "shortPresentation": "Slide",
       "signatureStyles": "Stili d’autore",
+      "switchTask": "Cambia attività",
       "tasks": {
         "document": "Documento",
         "image": "Immagine",
@@ -2708,6 +2717,7 @@
         "website": "Sito",
         "workflow": "Workflow"
       },
+      "taskSettings": "Impostazioni di {{task}}",
       "visualization": {
         "allCharts": "Tutti i grafici",
         "back": "Torna alle opzioni dei grafici",
@@ -4480,6 +4490,7 @@
       "backToWorkflows": "Torna ai workflow",
       "disabledAt": "In pausa dal {{time}}",
       "enable": "Attiva",
+      "enabledTitle": "Automazione attivata",
       "loadFailed": "Impossibile caricare questa automazione",
       "loadingAutomation": "Caricamento dell’automazione",
       "otherWorkspace": "Questa automazione si trova in {{workspace}}. Cambia area di lavoro per visualizzarla.",
@@ -4498,12 +4509,12 @@
     },
     "creditExpiry": {
       "acknowledge": "Capito",
-      "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
       "expiresAt": "Scadenza",
       "expiringCredits": "Crediti in scadenza",
       "lastDay": "I crediti acquistati scadono entro 24 ore",
       "week": "I crediti acquistati scadono entro 7 giorni"
     },
+    "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
     "retry": "Riprova"
   },
   "friendReferrals": {
@@ -6353,6 +6364,8 @@
         "disconnectDescription": "Questa azione rimuove l'account da Okou. Non annulla l'abbonamento con il provider.",
         "disconnecting": "Disconnessione…",
         "disconnectTitle": "Disconnettere {{account}}?",
+        "estimatedUsage": "Stima in attesa dei dati di utilizzo di Codex.",
+        "globalReset": "Ripristino globale",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
         "noAccounts": "Nessun account collegato.",
@@ -6368,6 +6381,7 @@
           "week": "Settimana",
           "weekShort": "S"
         },
+        "usageUpdatesOnUse": "I dati di utilizzo si aggiornano quando usi questo account.",
         "useAccount": "Usa"
       },
       "picker": {
@@ -6938,7 +6952,6 @@
     "accessHint": "Scegli per quanto tempo Okou può usare questo Mac.",
     "accessibility": "Accessibilità",
     "accessibilityHint": "Consenti a Okou di fare clic, digitare e scorrere.",
-    "account": "Account",
     "addProfile": "Aggiungi profilo",
     "antigravity": "Antigravity",
     "awakeHint": "Impedisci che lo schermo vada in stop mentre Okou è in esecuzione.",

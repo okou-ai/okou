@@ -1,9 +1,11 @@
 "use strict";
-const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const { installApplicationMenu } = require("./application-menu.cjs");
 const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
+  accountRequest,
   computerRequest,
   connectorHandoff,
   settingsMenuItem,
@@ -15,13 +17,11 @@ const {
   acceptsIdentity,
   previewAPI,
   canNavigate,
-  commandWAction,
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
 
 app.enableSandbox();
-app.setName("Okou Chat");
 app.setPath("userData", path.join(app.getPath("appData"), "Okou Chat"));
 
 const preferences = {
@@ -195,46 +195,17 @@ async function openChat(config, lines) {
     wantsSettings = true;
     show();
   };
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      {
-        label: "Okou",
-        submenu: [
-          settingsMenuItem(openSettings),
-          { type: "separator" },
-          {
-            label: "Quit Chat",
-            accelerator: "Command+Q",
-            click: () => finish("closed"),
-          },
-        ],
-      },
-      { role: "editMenu" },
-      {
-        label: "View",
-        submenu: [
-          refreshMenuItem(contents, origin, BrowserWindow),
-          { role: "resetZoom" },
-          { role: "zoomIn" },
-          { role: "zoomOut" },
-          { role: "togglefullscreen" },
-        ],
-      },
-      {
-        role: "windowMenu",
-        submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
-      },
-    ]),
-  );
-
   installContextMenu(win, origin, () => ready && !exiting, require("electron"));
-  contents.on("before-input-event", (event, input) => {
-    if (!ready || exiting) return;
-    const action = commandWAction(input, contents, origin);
-    if (!action) return;
-    event.preventDefault();
-    if (action === "home") contents.send("chat:home");
-    if (action === "close") win.close();
+
+  // The host starts us as an agent and grants the Dock and menu together.
+  // Reopening from the Dock must reuse the verified, possibly hidden window.
+  app.on("activate", (_, hasVisibleWindows) => {
+    if (!ready || exiting || (hasVisibleWindows && !win.isMinimized())) return;
+    wantsWindow = true;
+    show();
+  });
+  app.on("browser-window-focus", () => {
+    if (!exiting) process.stdout.write("focus\n");
   });
   win.on("close", (event) => {
     if (exiting) return;
@@ -246,10 +217,20 @@ async function openChat(config, lines) {
   let computer;
   const sendComputer = () => {
     if (ready && !exiting && computer && internal(contents.getURL(), origin)) {
+      updateMenu(computer);
       contents.send("chat:computer", computer);
     }
   };
   lines.on("line", (line) => {
+    if (line === "chat-menu") {
+      app.setActivationPolicy("regular");
+      return;
+    }
+    if (line === "native-menu") {
+      app.setActivationPolicy("accessory");
+      process.stdout.write("native-menu\n");
+      return;
+    }
     if (line === "settings") {
       openSettings();
       return;
@@ -297,6 +278,13 @@ async function openChat(config, lines) {
       setVersion(null);
     }
   });
+  const updateMenu = installApplicationMenu(win, origin, {
+    ready: () => ready && !exiting,
+    settings: settingsMenuItem(openSettings),
+    refresh: refreshMenuItem(contents, origin, BrowserWindow),
+    updates: () => process.stdout.write('{"action":"updates"}\n'),
+    quit: () => finish("closed"),
+  });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
     if (!trusted(event) || exiting) return false;
     if (!acceptsIdentity(config, userId, orgId)) {
@@ -324,6 +312,11 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
+  ipcMain.on("chat:account", (event, action, organizationId) => {
+    if (exiting || !ready || !trusted(event)) return;
+    const request = accountRequest(action, config.orgId, organizationId);
+    if (request) process.stdout.write(JSON.stringify(request) + "\n");
+  });
   ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
     if (exiting || !ready || !trusted(event)) return;
     const request = computerRequest(action, connectionId, sessionId);
@@ -336,7 +329,7 @@ async function openChat(config, lines) {
 
 async function start() {
   await app.whenReady();
-  app.dock?.hide();
+  app.setActivationPolicy("accessory");
   if (process.argv.includes("--smoke-test")) {
     setTimeout(fail, 15000).unref();
     const win = new BrowserWindow({

@@ -30,6 +30,7 @@ private val GOOGLE_NATIVE_CONNECTOR_SLUGS: Set<String> =
         "google-maps",
         "google-meet",
         "google-play",
+        "google-postmaster",
         "google-search-console",
         "google-sheets",
         "youtube",

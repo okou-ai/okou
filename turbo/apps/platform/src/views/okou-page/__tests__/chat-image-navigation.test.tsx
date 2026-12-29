@@ -1064,6 +1064,28 @@ test("one image action group lets the user quote and enlarge independently", asy
   ).resolves.toBeInTheDocument();
 });
 
+test("The chat panel toggle leaves image dialogs dismissible", async () => {
+  twoImageChat();
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: {
+      [FeatureSwitchKey.WorkspacePanelToggle]: true,
+      [FeatureSwitchKey.ImagePreviewMode]: true,
+    },
+  });
+  click(await findNamedLink("Preview quay.png"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "quay.png preview",
+  });
+  click(await findNamedButton("Close artifact", dialog));
+  await expect(findNamedButton("Toggle right panel")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(dialog).not.toBeInTheDocument();
+});
+
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
   await chatWithImageActions();
   click(await findNamedButton("View image"));
@@ -1246,7 +1268,8 @@ test("the panel jumps across a reply and keeps the selected thumbnail in sync wi
     "true",
   );
   expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
-  expect(panel.getByText("3 / 3")).toBeInTheDocument();
+  expect(panel.getByRole("heading", { name: "third.png" })).toBeInTheDocument();
+  expect(panel.getByText("3 / 3")).toHaveRole("status");
   const selected = location.search;
   await userEvent.keyboard("{ArrowLeft}");
   const canvas = await panel.findByRole("group", {

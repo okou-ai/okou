@@ -139,9 +139,13 @@ function commandWAction(input, contents, origin) {
     input.key.toLowerCase() !== "w"
   )
     return null;
+  const action = chatCloseAction(contents, origin);
+  return action && input.isAutoRepeat ? "ignore" : action;
+}
+
+function chatCloseAction(contents, origin) {
   const url = contents.getURL();
   if (!internal(url, origin)) return null;
-  if (input.isAutoRepeat) return "ignore";
   return new URL(url).pathname === "/" ? "close" : "home";
 }
 
@@ -178,6 +182,21 @@ function isNewVersion(html, current) {
     /<meta\s+name=["']okou-app-version["']\s+content=["']([\d.]+)["']/i,
   )?.[1];
   return !!version && !!current && version !== current;
+}
+
+// The current workspace comes from the verified handoff, never the page.
+function accountRequest(action, currentOrgId, organizationId) {
+  if (action === "signOut" && organizationId === undefined) {
+    return { action, currentOrgId };
+  }
+  if (
+    action !== "switchWorkspace" ||
+    typeof organizationId !== "string" ||
+    !/^org_[A-Za-z0-9]{1,64}$/.test(organizationId) ||
+    organizationId === currentOrgId
+  )
+    return null;
+  return { action, currentOrgId, organizationId };
 }
 
 function validId(id) {
@@ -306,6 +325,7 @@ function refreshMenuItem(contents, origin, BrowserWindow) {
 }
 
 module.exports = {
+  accountRequest,
   connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,
@@ -319,6 +339,7 @@ module.exports = {
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  chatCloseAction,
   commandWAction,
   canRefresh,
   isNewVersion,

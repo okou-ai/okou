@@ -80,11 +80,7 @@ const deleteAndCleanUp$ = command(
     // The deleted thread no longer identifies the cancelled Runs in live discovery.
     await sendRunnerControl(
       result.cancelledRuns.filter((run) => {
-        return (
-          run.runnerGroup &&
-          run.runnerCancellationChanged &&
-          (run.alreadyCancelled || run.previousStatus === "running")
-        );
+        return run.runnerStopMode !== null;
       }),
       { path: "runs/browser/invalidate", instanceId: null },
       signal,

@@ -530,6 +530,7 @@ function SignOutItem({
   const { t } = useTranslation();
   return (
     <DropdownMenuItem
+      data-mac-account="signOut"
       onClick={() => {
         return onAccountAction("signout");
       }}
@@ -589,7 +590,7 @@ export function useAccountActions(
 
   const handleAccountAction = (action: AccountAction) => {
     if (action === "signout") {
-      if (managedByDesktop()) {
+      if (managedByDesktop("signOut")) {
         return;
       }
       const sessionId = clerk?.session?.id;
