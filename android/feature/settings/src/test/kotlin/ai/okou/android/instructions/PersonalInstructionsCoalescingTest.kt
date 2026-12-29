@@ -163,25 +163,6 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             assertEquals(2, service.reads)
         }
 
-        fun PersonalInstructionsModel.queueRefreshDuringFinalAttempt(
-            start: PersonalInstructionsModel.() -> Unit,
-        ): CompletableDeferred<PersonalInstructions> {
-            val last = deferred()
-            val rateLimited: suspend () -> PersonalInstructions = {
-                throw httpError(429, retryAfter = 9)
-            }
-            queueReads(rateLimited, rateLimited, { last.await() }, { service.saved })
-            runStep { start() }
-            for (attempt in 1..2) {
-                advanceTimeBy(9_000)
-                assertEquals(attempt, service.reads)
-                runCurrent()
-            }
-            assertEquals(3, service.reads)
-            refreshFromForeground()
-            return last
-        }
-
         fun connect(authorized: () -> Boolean = { true }): BoundConnection {
             val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
             val connection = PersonalInstructionsOwner.Connection(service, scope, authorized, {})
@@ -649,50 +630,6 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         }
 
     @Test
-    fun exhaustedColdReadSettlesDespiteQueuedRefreshAndAllowsALaterEvent() = withHarness {
-        val (_, model) = window()
-        val last = model.queueRefreshDuringFinalAttempt { open() }
-        last.failNow(httpError(429, retryAfter = 9))
-
-        assertEquals(3, service.reads)
-        assertEquals(InstructionsRequest.None, model.state.request)
-        assertEquals(InstructionsRead.Failed, model.state.read)
-        assertNull(model.state.initialReadStartedAt)
-
-        advance(1_000)
-        runStep { model.refreshFromForeground() }
-        assertEquals(4, service.reads)
-        assertEquals(InstructionsRead.Ready, model.state.read)
-        assertEquals(service.saved, model.state.saved)
-    }
-
-    @Test
-    fun exhaustedWarmReadKeepsContentAndReportsFailureDespiteQueuedRefresh() = withHarness {
-        val (_, model) = openWindow()
-        val last = model.queueRefreshDuringFinalAttempt { refreshFromForeground() }
-        last.failNow(httpError(429, retryAfter = 9))
-
-        assertEquals(3, service.reads)
-        assertEquals(InstructionsRequest.None, model.state.request)
-        assertEquals(InstructionsRead.RefreshFailed, model.state.read)
-        assertEquals(service.saved, model.state.saved)
-        assertNotNull(model.state.refreshFailure)
-    }
-
-    @Test
-    fun successfulFinalAttemptStillRunsTheQueuedRefresh() = withHarness {
-        val (_, model) = window()
-        val last = model.queueRefreshDuringFinalAttempt { open() }
-        service.updateSaved("Latest", "v3")
-        last.completeVersion("Before the notice", "v2")
-
-        assertEquals(4, service.reads)
-        assertEquals(InstructionsRequest.None, model.state.request)
-        assertEquals(InstructionsRead.Ready, model.state.read)
-        assertEquals("Latest", model.state.content)
-    }
-
-    @Test
     fun siblingRefreshDuringRetryBackoffKeepsThreeAttemptBudgetAndStillHandsOffOnInterrupt() =
         withHarness {
             val (storeA, windowA) = openWindow()
@@ -1111,5 +1048,77 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
         runStep { owner.open(connB, restoring = false) }
         assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+    }
+}
+
+internal class PersonalInstructionsRetryCoalescingTest : PersonalInstructionsModelTestFixture() {
+    private fun InstructionsEnv.queueRefreshDuringFinalAttempt(
+        model: PersonalInstructionsModel,
+        start: PersonalInstructionsModel.() -> Unit,
+    ): CompletableDeferred<PersonalInstructions> {
+        service.reads = 0
+        service.read = { throw httpError(429, retryAfter = 9) }
+        model.start()
+        runCurrent()
+        advanceTimeBy(9_000)
+        assertEquals(1, service.reads)
+        runCurrent()
+        assertEquals(2, service.reads)
+
+        val last = service.holdRead()
+        advanceTimeBy(9_000)
+        assertEquals(2, service.reads)
+        runCurrent()
+        assertEquals(3, service.reads)
+        model.refreshFromForeground()
+        service.read = { service.saved }
+        return last
+    }
+
+    private fun InstructionsEnv.failFinalAttempt(last: CompletableDeferred<PersonalInstructions>) {
+        val _ = last.completeExceptionally(httpError(429, retryAfter = 9))
+        runCurrent()
+        assertEquals(3, service.reads)
+    }
+
+    @Test
+    fun exhaustedColdReadSettlesDespiteQueuedRefreshAndAllowsALaterEvent() = check {
+        val model = create()
+        val last = queueRefreshDuringFinalAttempt(model) { open() }
+        failFinalAttempt(last)
+        assertEquals(InstructionsRequest.None, model.state.request)
+        assertEquals(InstructionsRead.Failed, model.state.read)
+        assertNull(model.state.initialReadStartedAt)
+
+        advance(1_000)
+        model.refreshFromForeground()
+        runCurrent()
+        assertEquals(4, service.reads)
+        assertEquals(InstructionsRead.Ready, model.state.read)
+        assertEquals(service.saved, model.state.saved)
+    }
+
+    @Test
+    fun exhaustedWarmReadKeepsContentAndReportsFailureDespiteQueuedRefresh() = check {
+        val model = openModel()
+        val last = queueRefreshDuringFinalAttempt(model) { refreshFromForeground() }
+        failFinalAttempt(last)
+        assertEquals(InstructionsRequest.None, model.state.request)
+        assertEquals(InstructionsRead.RefreshFailed, model.state.read)
+        assertEquals(service.saved, model.state.saved)
+        assertNotNull(model.state.refreshFailure)
+    }
+
+    @Test
+    fun successfulFinalAttemptStillRunsTheQueuedRefresh() = check {
+        val model = create()
+        val last = queueRefreshDuringFinalAttempt(model) { open() }
+        service.updateSaved("Latest", "v3")
+        last.completeNow(service.saved.copy(content = "Before the notice", version = "v2"))
+
+        assertEquals(4, service.reads)
+        assertEquals(InstructionsRequest.None, model.state.request)
+        assertEquals(InstructionsRead.Ready, model.state.read)
+        assertEquals("Latest", model.state.content)
     }
 }
