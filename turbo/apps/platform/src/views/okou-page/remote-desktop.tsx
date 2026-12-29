@@ -11,7 +11,6 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Button,
   Card,
-  ToggleButton,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -160,45 +159,6 @@ function DesktopPrompt({
         </Button>
       )}
     </div>
-  );
-}
-
-function DesktopControl({
-  signals,
-  active,
-}: {
-  readonly signals: DesktopSignals;
-  readonly active: boolean;
-}) {
-  const { t } = useTranslation();
-  const toggle = useSet(signals.toggle$);
-  return (
-    <ToggleButton
-      aria-label={t(($) => {
-        return $.remoteDesktop.input;
-      })}
-      title={
-        active
-          ? t(($) => {
-              return $.remoteDesktop.release;
-            })
-          : t(($) => {
-              return $.remoteDesktop.control;
-            })
-      }
-      selected={active}
-      onClick={toggle}
-      className={cn(
-        "size-8 shrink-0 justify-center p-0",
-        !active ? "border-transparent bg-transparent" : "hover:bg-primary/20",
-      )}
-    >
-      <MousePointer2
-        size={16}
-        aria-hidden
-        className={cn(active && "fill-current")}
-      />
-    </ToggleButton>
   );
 }
 
@@ -563,6 +523,7 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
+  const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const catalog = useGet(signals.displays$);
@@ -594,7 +555,11 @@ export function RemoteDesktop({
         <RemoteSessionBar
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
+          onToggle={toggle}
           statistics={<DesktopStatistics signals={signals} />}
+          resolution={
+            <CaptureResolution signals={signals} connectionId={connectionId} />
+          }
           menu={
             <DesktopMenu
               connectionId={connectionId}
@@ -604,20 +569,13 @@ export function RemoteDesktop({
             />
           }
         >
-          <div className="flex items-center gap-2">
-            <CaptureResolution signals={signals} connectionId={connectionId} />
-            <DesktopControl
-              signals={signals}
-              active={phase === "controlling"}
-            />
-            {embedded && (
-              <Button size="sm" variant="outline" onClick={onClose}>
-                {t(($) => {
-                  return $.remoteDesktop.disconnect;
-                })}
-              </Button>
-            )}
-          </div>
+          {embedded && (
+            <Button size="sm" variant="outline" onClick={onClose}>
+              {t(($) => {
+                return $.remoteDesktop.disconnect;
+              })}
+            </Button>
+          )}
         </RemoteSessionBar>
       )}
       <div className="ph-no-capture relative min-h-0 flex-1 overflow-hidden">
