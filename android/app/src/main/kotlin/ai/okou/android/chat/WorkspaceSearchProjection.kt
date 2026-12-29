@@ -46,20 +46,26 @@ internal class WorkspaceSearchProjection(
         threadsByRecency: List<ConfirmedChat>,
         recentlyOpened: List<String>,
         untitled: String,
-    ): List<ConfirmedChat> =
-        when {
-            !showChats -> emptyList()
-            keyword.isEmpty() -> recentSearchChats(threadsByRecency, recentlyOpened)
-            else ->
-                threadsByRecency.filter {
-                    it.hidden != true &&
-                        it.searchTitle(untitled).contains(keyword, ignoreCase = true)
-                }
+    ): SearchChatMatches {
+        if (!showChats) return SearchChatMatches(emptyList())
+        if (keyword.isEmpty()) {
+            return SearchChatMatches(recentSearchChats(threadsByRecency, recentlyOpened))
         }
+
+        val rows = mutableListOf<ConfirmedChat>()
+        var total = 0
+        for (chat in threadsByRecency) {
+            if (chat.hidden == true) continue
+            if (!chat.searchTitle(untitled).contains(keyword, ignoreCase = true)) continue
+            total++
+            if (!grouped || total <= GroupedSearchResultLimit) rows += chat
+        }
+        return SearchChatMatches(rows, total)
+    }
 
     fun groups(
         list: ChatListUiState,
-        chats: List<ConfirmedChat>,
+        chats: SearchChatMatches,
         messages: SearchMessageGroups,
         topMatches: List<SearchItem>,
     ): List<SearchItem> = buildList {
@@ -71,9 +77,10 @@ internal class WorkspaceSearchProjection(
                 list.listPhase != ChatReadPhase.Loading
         addGroup(
             WorkspaceSearchType.Chats,
-            chats,
+            chats.rows,
             grouped,
-            count = if (chatsSettled) SearchCount(chats.size) else null,
+            more = chats.total > chats.rows.size,
+            count = if (chatsSettled) SearchCount(chats.total) else null,
             item = { SearchItem.Chat(it) },
         )
         addGroup(
@@ -107,6 +114,8 @@ internal class WorkspaceSearchProjection(
         }
     }
 }
+
+internal data class SearchChatMatches(val rows: List<ConfirmedChat>, val total: Int = rows.size)
 
 internal data class SearchMessageGroups(
     val rows: List<SearchItem.Message>,

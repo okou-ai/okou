@@ -521,7 +521,14 @@ private fun SearchResults(
     val activeRecents =
         if (keyword.isEmpty() && projection.showChats) recentlyOpened else emptyList()
     val chats =
-        remember(list.threadsByRecency, activeRecents, keyword, untitled, projection.showChats) {
+        remember(
+            list.threadsByRecency,
+            activeRecents,
+            keyword,
+            untitled,
+            projection.showChats,
+            projection.grouped,
+        ) {
             projection.chats(list.threadsByRecency, activeRecents, untitled)
         }
     val messageHits = projection.messageHits
