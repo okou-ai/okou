@@ -20,6 +20,30 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+## Add a host from an MCP client
+
+Use `remote_enroll` when the user asks to add a specific Linux or macOS
+computer. The MCP client needs `okou:remote:read` and `okou:remote:connect`.
+Run the commands as the intended user on that computer. If the client has
+no shell there, the user can run the commands locally.
+
+1. Call `remote_enroll` with `{}`. Run `inspect` to install the CLI if needed
+   and check its status. Skip login for an enrolled host.
+2. On a new host, run `login` and keep it running. Show the user the link
+   and code from `okou-node login`. They must approve with the same account
+   and organization. Stop on denial, expiry or failure. The host credential
+   stays on the computer.
+3. Pass only the `Host ID` from `status --verbose` to `remote_enroll` as
+   `{"hostId":"<uuid>"}`. After verifying ownership, the tool returns
+   `install` for a newly enrolled host. Run it once on the same computer.
+4. Check local status for a connected background service and repeat the
+   call with the same Host ID to verify `online`. A container may be online
+   only while the foreground process runs. For an offline existing host,
+   check `okou-node doctor` before making changes.
+
+Enrollment grants no Control or Network access. Follow the connection
+flow below to request those permissions.
+
 ## Connect from an MCP client
 
 Use this mode on the computer running Claude Code or Codex. It needs an

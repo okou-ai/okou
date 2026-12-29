@@ -4,6 +4,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string, number } from "zod";
+import {
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { mcpDialerContract } from "@okouai/api-contracts/contracts/mcp-connect";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -11,6 +15,8 @@ import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { mcpServerRoutes } from "../mcp-server";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi } from "./helpers/api-bdd";
@@ -48,6 +54,7 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
     result: {
       tools: [
         { name: "remote_setup" },
+        { name: "remote_enroll" },
         { name: "remote_list" },
         { name: "remote_request_access" },
         { name: "remote_connect" },
@@ -57,9 +64,18 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
     },
   });
   const legacy = await mcp.rpc(issue(), "tools/list");
+  expect(JSON.stringify(legacy)).not.toContain("remote_enroll");
   expect(JSON.stringify(legacy)).not.toContain("remote_connect");
   expect(JSON.stringify(legacy)).not.toContain("connector_request");
   const token = issue({ scope: "user:org:read okou:remote:read" });
+  for (const grant of [
+    token,
+    issue({ scope: "user:org:read okou:remote:connect" }),
+  ]) {
+    await expect(
+      mcp.rpc(grant, "tools/call", { name: "remote_enroll", arguments: {} }),
+    ).resolves.toHaveProperty("error");
+  }
   await expect(mcp.call(token, "remote_setup")).resolves.toMatchObject({
     structuredContent: { install: expect.stringContaining("--install-only") },
   });
@@ -69,6 +85,148 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
       arguments: { deviceId: randomUUID(), challenge, service: "control" },
     }),
   ).resolves.toHaveProperty("error");
+});
+
+async function enrollNode() {
+  const owner = bdd.user();
+  if (!owner.orgId) {
+    throw new Error("Missing test organization");
+  }
+  const issue = mcp.authorize(owner);
+  const token = issue({ scope });
+  const hosts = setupApp({ context, routes: computerUseRoutes })(
+    computerUseSessionHostsContract,
+  );
+  const body = {
+    installationId: randomUUID(),
+    hostName: "Dev Box",
+    appVersion: "1.54.2",
+    osVersion: "Linux",
+    supportedCapabilities: [
+      NODE_TUNNEL_V3_CAPABILITY,
+      "node.v3.presence.v1",
+      "node.service.v1",
+    ],
+    permissions: { accessibility: false, screenRecording: false },
+  };
+  server.use(
+    http.get(
+      `https://api.clerk.com/v1/organizations/${owner.orgId}/memberships`,
+      () => {
+        return HttpResponse.json({
+          data: [{ public_user_data: { user_id: owner.userId } }],
+        });
+      },
+    ),
+  );
+  await accept(
+    hosts.enroll({ headers: { authorization: `Bearer ${token}` }, body }),
+    [403],
+  );
+  const login = issue({
+    client_id: "okou_node",
+    scope: "user:org:read okou:gateway:host",
+  });
+  const enrolled = await accept(
+    hosts.enroll({ headers: { authorization: `Bearer ${login}` }, body }),
+    [200],
+  );
+  const { hostId, hostCredential } = enrolled.body;
+  return {
+    owner: { ...owner, orgId: owner.orgId },
+    token,
+    hostId,
+    hostCredential,
+    body,
+  };
+}
+
+test("only the matching account and organization can verify a new host, until revocation", async () => {
+  const { owner, hostId } = await enrollNode();
+  for (const actor of [
+    bdd.user({ orgId: owner.orgId }),
+    bdd.user({ userId: owner.userId }),
+  ]) {
+    const other = mcp.authorize(actor)({ scope });
+    expect(
+      (await mcp.call(other, "remote_enroll", { hostId })).isError,
+    ).toBeTruthy();
+  }
+  const token = mcp.authorize(owner)({ scope });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  await accept(
+    devices.delete({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: hostId },
+    }),
+    [204],
+  );
+  expect(
+    (await mcp.call(token, "remote_enroll", { hostId })).isError,
+  ).toBeTruthy();
+});
+
+test("enrollment preserves service approvals and never suggests reinstalling a disconnected host", async () => {
+  const { owner, token, hostId, hostCredential, body } = await enrollNode();
+  const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+    deviceNodeContract,
+  );
+  const verified = await mcp.call(token, "remote_enroll", { hostId });
+  expect(verified.structuredContent).toMatchObject({
+    status: "install_required",
+    deviceId: hostId,
+    install: expect.stringContaining(hostId),
+  });
+  expect(JSON.stringify(verified)).not.toContain(hostCredential);
+  const headers = { authorization: `Bearer ${hostCredential}` };
+  const registered = await accept(nodes.register({ headers, body }), [200]);
+  serveAblyPresence(context, registered.body.v3Channel, owner.userId);
+  const online = await mcp.call(token, "remote_enroll", { hostId });
+  expect(online.structuredContent).toMatchObject({
+    status: "online",
+    deviceId: hostId,
+  });
+  expect(online.structuredContent).not.toHaveProperty("install");
+  expect(
+    (await mcp.call(token, "remote_list")).structuredContent,
+  ).toMatchObject({
+    devices: [
+      {
+        deviceId: hostId,
+        control: { action: "ask" },
+        network: { action: "ask" },
+      },
+    ],
+  });
+  await accept(
+    nodes.unregister({
+      headers,
+      body: {
+        hostId,
+        connectionGeneration: registered.body.connectionGeneration,
+      },
+    }),
+    [200],
+  );
+  const offline = await mcp.call(token, "remote_enroll", { hostId });
+  expect(offline.structuredContent).toMatchObject({ status: "offline" });
+  expect(offline.structuredContent).not.toHaveProperty("install");
+});
+
+test("enrollment rejects existing desktop connections and credential input", async () => {
+  const owner = bdd.user();
+  const { hostId } =
+    await createComputerUseBddApi(context).startComputerUseHost(owner);
+  const token = mcp.authorize(owner)({ scope });
+  for (const input of [
+    { hostId },
+    { hostCredential: "unexpected" },
+    { hostId: "Dev Box" },
+  ]) {
+    expect(
+      (await mcp.call(token, "remote_enroll", input)).isError,
+    ).toBeTruthy();
+  }
 });
 
 test("checks the actual account and catalog policy before injecting a credential, and never follows a redirect", async () => {

@@ -33,6 +33,11 @@ const post = { method: "POST", headers: authHeadersSchema, responses } as const;
 
 // Only the authenticated, in-process MCP route slice mounts these operations.
 export const mcpConnectContract = initContract().router({
+  enroll: {
+    ...post,
+    path: "/internal/mcp/remote/enroll",
+    body: object({ hostId: uuid().optional() }).strict(),
+  },
   list: {
     ...post,
     path: "/internal/mcp/remote/list",
