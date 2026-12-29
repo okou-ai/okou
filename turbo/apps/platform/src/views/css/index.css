@@ -44,6 +44,10 @@
 /* The project and default action fit together before the full model name does. */
 @custom-variant composer-scope-inline (@container composer (width >= 490px));
 
+/* The avatar and gap need 46px outside the centered 900px message column.
+   At 960px of content width, the 30px margin and 24px padding leave 8px clear. */
+@custom-variant transcript-wide (@container transcript (width >= 960px));
+
 /* The run activity panel sits in the chat pane's right margin. The pane keeps
    the centered 900px transcript and composer, so each margin needs room for
    the 320px panel plus 16px clearance on each side of it. */

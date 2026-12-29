@@ -2632,7 +2632,7 @@ function formatCompactDuration(totalSeconds: number): string {
 const RUN_SECTION_LABEL_CLASS =
   "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
-  "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
+  "grid grid-cols-1 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start";
 
 function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
   const fullDateFormat = useGet(fullDateFormat$);
@@ -2704,7 +2704,7 @@ function RunSectionDividerRow({
       aria-live={announce ? "polite" : undefined}
       className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {avatarColumn && <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden transcript-wide:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -3525,7 +3525,7 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
         ) : avatarColumn ? (
-          <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
+          <Skeleton className="h-7 w-7 transcript-wide:h-9 transcript-wide:w-9 shrink-0 transcript-wide:mt-0.5 rounded-xl" />
         ) : null}
         <div className="flex flex-col gap-2">
           <Skeleton
@@ -5470,7 +5470,9 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
+        <div
+          className={cn("min-w-0", avatarColumn && "transcript-wide:pl-[46px]")}
+        >
           {messages}
         </div>
       </div>
@@ -6650,7 +6652,7 @@ function WorkflowUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
           <MessageAnnotation renderPart={renderPart} />
@@ -6844,7 +6846,7 @@ function PagedUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
           {annotationPart ? (
@@ -7202,7 +7204,7 @@ function AssistantGroupLayout({
             <OkouMessageAvatar
               size={36}
               animated={animateAvatar}
-              className="size-7 @[900px]:size-9"
+              className="size-7 transcript-wide:size-9"
             />
           </MyOkouAvatarButton>
         ) : null}
@@ -7849,7 +7851,7 @@ function PagedGroupActions({
   }
   return (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS}>
-      <div className="hidden @[900px]:block" />
+      <div className="hidden transcript-wide:block" />
       {actions}
     </div>
   );
