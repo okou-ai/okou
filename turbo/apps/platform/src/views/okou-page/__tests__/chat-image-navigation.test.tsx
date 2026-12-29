@@ -1246,7 +1246,8 @@ test("the panel jumps across a reply and keeps the selected thumbnail in sync wi
     "true",
   );
   expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
-  expect(panel.getByText("3 / 3")).toBeInTheDocument();
+  expect(panel.getByRole("heading", { name: "third.png" })).toBeInTheDocument();
+  expect(panel.getByText("3 / 3")).toHaveRole("status");
   const selected = location.search;
   await userEvent.keyboard("{ArrowLeft}");
   const canvas = await panel.findByRole("group", {
