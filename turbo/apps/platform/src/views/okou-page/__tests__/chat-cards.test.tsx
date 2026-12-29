@@ -127,7 +127,7 @@ function targets(url: string) {
   });
 }
 
-test("a second account keeps its instructions and opens the original confirmation, independent of the default", async () => {
+test("Connect opens the original confirmation and keeps the second account hint even with a default", async () => {
   context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
     return respond(200, {
       connectors: [
@@ -184,7 +184,7 @@ test("a second account keeps its instructions and opens the original confirmatio
     [bare, second],
   ] as const) {
     expect(card).toHaveTextContent("Connect account");
-    const link = within(card).getByText("Open in browser");
+    const link = within(card).getByText("Connect", { selector: "a" });
     expect(link).toHaveAttribute("href", destination);
     expect(link).toHaveAttribute("target", "_blank");
   }
@@ -220,10 +220,9 @@ test("a confirmation uses the verified provider even with a misleading label and
     );
     expect(missing.querySelector("svg.lucide-link-2")).toBeInTheDocument();
   });
-  expect(within(missing).getByText("Open in browser")).toHaveAttribute(
-    "href",
-    expired,
-  );
+  expect(
+    within(missing).getByText("Connect", { selector: "a" }),
+  ).toHaveAttribute("href", expired);
 });
 
 test("ambiguous confirmation attempts are unavailable and other origins remain links", async () => {

@@ -224,7 +224,7 @@ private struct MessageRenderUnitView: View {
           icon: ConnectorConfirmationLogo(
             attemptID: attemptID, approvals: message.loadsActions ? message.approvals : nil),
           subtitle: nil,
-          status: String(localized: "Open in browser"))
+          status: String(localized: "Connect"))
       }
       .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
       .accessibilityIdentifier("connector-action-card")

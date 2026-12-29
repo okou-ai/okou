@@ -1805,7 +1805,6 @@
     },
     "connectorConfirmation": {
       "description": "계속하기 전에 계정과 권한을 확인하세요.",
-      "open": "브라우저에서 열기",
       "title": "계정 연결"
     },
     "connectors": {

@@ -852,10 +852,10 @@ function ConnectorConfirmationCard({
           href={signals.originalUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className={buttonVariants()}
+          className={cn(buttonVariants(), "shrink-0 px-3")}
         >
           {t(($) => {
-            return $.chat.connectorConfirmation.open;
+            return $.connectors.actions.connect;
           })}
         </a>
       </ChatActionCardBody>

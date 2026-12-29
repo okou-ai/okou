@@ -1824,7 +1824,6 @@
     },
     "connectorConfirmation": {
       "description": "Controlla l’account e le autorizzazioni prima di continuare.",
-      "open": "Apri nel browser",
       "title": "Collega account"
     },
     "connectors": {

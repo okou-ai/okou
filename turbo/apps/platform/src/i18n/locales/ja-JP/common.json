@@ -1805,7 +1805,6 @@
     },
     "connectorConfirmation": {
       "description": "続行する前にアカウントと権限を確認してください。",
-      "open": "ブラウザで開く",
       "title": "アカウントを接続"
     },
     "connectors": {

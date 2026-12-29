@@ -1805,7 +1805,6 @@
     },
     "connectorConfirmation": {
       "description": "Periksa akun dan izin sebelum melanjutkan.",
-      "open": "Buka di browser",
       "title": "Hubungkan akun"
     },
     "connectors": {

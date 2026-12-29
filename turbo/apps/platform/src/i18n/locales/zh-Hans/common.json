@@ -1805,7 +1805,6 @@
     },
     "connectorConfirmation": {
       "description": "继续前，请核对账号和权限。",
-      "open": "在浏览器中打开",
       "title": "连接账号"
     },
     "connectors": {

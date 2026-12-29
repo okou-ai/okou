@@ -1824,7 +1824,6 @@
     },
     "connectorConfirmation": {
       "description": "Vérifiez le compte et les autorisations avant de continuer.",
-      "open": "Ouvrir dans le navigateur",
       "title": "Connecter un compte"
     },
     "connectors": {

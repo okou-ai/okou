@@ -1824,7 +1824,6 @@
     },
     "connectorConfirmation": {
       "description": "Revisa la cuenta y los permisos antes de continuar.",
-      "open": "Abrir en el navegador",
       "title": "Conectar cuenta"
     },
     "connectors": {

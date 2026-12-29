@@ -273,7 +273,7 @@ private fun ConnectorConfirmationCard(
             else {
                 { ConnectorConfirmationLogo(visual) }
             },
-        status = stringResource(UiR.string.okou_action_open_in_browser),
+        status = stringResource(ConnectorsR.string.connector_connect_button),
         testTag = "connector-conversation-card",
         modifier = modifier,
         focusRequester = focus,

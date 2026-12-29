@@ -451,8 +451,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         text(label).assertIsDisplayed()
         assertUnavailableCards(1)
         val cards = compose.onAllNodes(clickableText("Connect account")).assertCountEquals(2)
-        cards[0].assert(hasText("Open in browser", substring = true)).performClick()
-        cards[1].performClick()
+        cards[0].assert(hasText("Connect")).performClick()
+        cards[1].assert(hasText("Connect")).performClick()
         assertEquals(
             listOf(first, TrustedPlatformUrls.defaultWebOrigin + second),
             openedLinks.webUrls(),

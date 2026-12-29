@@ -76,8 +76,8 @@ decision. A failed check blocks continuation. On access loss remove account
 details and form fields immediately, keeping only controls to finish or cancel
 pending verification. Restored access requires a fresh action.
 
-For a connection that already has a browser confirmation link, show
-`Connect account` with `Open in browser`. Show the connector’s own logo in
+For a connection that already has a browser confirmation link, use the
+standard `Connect` action under `Connect account`. Show the connector’s own logo in
 the card’s icon slot. Resolve it from the signed-in user's pending request
 in this workspace. Never infer a provider from the message text or a default
 account. Keep the `link` glyph if the request or its logo is unavailable.
