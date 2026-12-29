@@ -2108,6 +2108,56 @@ test("a new session browses the current computer and uses the selected folder na
   });
 });
 
+test("a blank session name skips ended and live names on the device", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    onStream: stream.resolve,
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("tab", /Agent.*one/));
+  click(await findFastControl("menuitem", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const name = within(dialog).getByLabelText(/Session name/);
+  const folder = within(dialog).getByLabelText("Working folder");
+  const publish = await stream.promise;
+  const catalog = agentCatalog("idle");
+  const home = {
+    name: "home",
+    agent: "codex",
+    cwd: "~",
+    state: "ended",
+    resumable: true,
+  };
+  const longName = "a".repeat(32);
+  catalog.sessions.push(
+    home,
+    { ...home, name: "home-2", agent: "claude", state: "idle" },
+    { ...home, name: longName, cwd: `~/${longName}` },
+  );
+  await publish(catalog);
+  await waitFor(() => {
+    expect(name).toHaveAttribute("placeholder", "home-3");
+  });
+  await fill(folder, `~/${longName}`);
+  expect(name).toHaveAttribute("placeholder", `${"a".repeat(30)}-2`);
+  await fill(folder, "~");
+  click(within(dialog).getByText("Start session"));
+  await expect(
+    findFastControl("tab", /Agent.*home-3/),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+});
+
 test("installing an agent opens a preselected session with optional browser sign-in", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
@@ -2125,7 +2175,15 @@ test("installing an agent opens a preselected session with optional browser sign
           type: "agents",
           canSetup: true,
           agents: [],
-          sessions: [],
+          sessions: [
+            {
+              name: "home",
+              agent: "codex",
+              cwd: "~",
+              state: "ended",
+              resumable: true,
+            },
+          ],
         });
       } else if (request.type === "setup") {
         await install.promise;
@@ -2161,7 +2219,7 @@ test("installing an agent opens a preselected session with optional browser sign
     { type: "list" },
     { type: "setup", action: "install", agent: "claude" },
     { type: "setup", action: "login", agent: "claude" },
-    { type: "start", agent: "claude", name: "home", cwd: "~" },
+    { type: "start", agent: "claude", name: "home-2", cwd: "~" },
   ]);
 });
 

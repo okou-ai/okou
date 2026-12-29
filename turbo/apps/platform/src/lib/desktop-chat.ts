@@ -14,8 +14,6 @@ export interface MacSettings {
     readonly compatible: boolean;
   }[];
   readonly chromeNotice?: string;
-  readonly email: string;
-  readonly workspace: string;
   readonly antigravity: boolean;
   readonly syncing: boolean;
   readonly syncMessage?: string;
@@ -58,8 +56,6 @@ export type MacPanel =
   | "recordingSettings"
   | "installChrome"
   | "stopAllProfiles"
-  | "confirmWorkspace"
-  | "confirmSignOut"
   | "confirmSync";
 
 export interface DesktopComputerBridge {
@@ -128,10 +124,13 @@ export async function verifyDesktopSession(
 }
 
 /** Switching the host workspace can stop live work. Only Native may do it. */
-export function managedByDesktop(): boolean {
+export function managedByDesktop(
+  ...request: Parameters<Desktop["manageAccount"]>
+): boolean {
   if (!window.okouDesktop) {
     return false;
   }
-  window.okouDesktop.manageAccount();
+  // Older helpers ignore arguments and open their existing account panel.
+  window.okouDesktop.manageAccount(...request);
   return true;
 }

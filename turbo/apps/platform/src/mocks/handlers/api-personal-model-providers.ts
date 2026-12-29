@@ -5,6 +5,7 @@ import {
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { http, HttpResponse } from "msw";
 import { mockApi } from "../msw-contract.ts";
 
 // Mock personal model providers data — empty by default
@@ -28,6 +29,9 @@ export function resetMockPersonalModelProviders(): void {
 }
 
 export const apiPersonalModelProvidersHandlers = [
+  http.get("https://codex-reset.com/api/forecast", () => {
+    return HttpResponse.json({ last_reset_at: null });
+  }),
   mockApi(personalSubscriptionsContract.get, ({ params, respond }) => {
     const provider = mockPersonalModelProviders.find((candidate) => {
       return candidate.id === params.id;

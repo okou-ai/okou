@@ -6323,6 +6323,8 @@
         "disconnectDescription": "इससे खाता Okou से हट जाएगा। इससे प्रदाता की आपकी सदस्यता रद्द नहीं होगी।",
         "disconnecting": "डिस्कनेक्ट हो रहा है…",
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
+        "estimatedUsage": "Codex से इस्तेमाल की जानकारी मिलने तक यह एक अनुमान है।",
+        "globalReset": "ग्लोबल रीसेट",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",
@@ -6338,6 +6340,7 @@
           "week": "सप्ताह",
           "weekShort": "स"
         },
+        "usageUpdatesOnUse": "इस खाते का इस्तेमाल करने पर उपयोग की जानकारी अपने आप अपडेट हो जाती है।",
         "useAccount": "उपयोग करें"
       },
       "picker": {
@@ -6905,7 +6908,6 @@
     "accessHint": "चुनें कि Okou कितनी देर तक इस Mac का इस्तेमाल कर सकता है।",
     "accessibility": "ऐक्सेसिबिलिटी",
     "accessibilityHint": "Okou को क्लिक करने, टाइप करने और स्क्रॉल करने की अनुमति दें।",
-    "account": "खाता",
     "addProfile": "प्रोफ़ाइल जोड़ें",
     "antigravity": "Antigravity",
     "awakeHint": "Okou चलने के दौरान डिस्प्ले को स्लीप मोड में जाने से रोकें।",

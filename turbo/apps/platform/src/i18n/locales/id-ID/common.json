@@ -6295,6 +6295,8 @@
         "disconnectDescription": "Akun ini akan dihapus dari Okou. Langganan Anda dengan penyedia layanan tidak akan dibatalkan.",
         "disconnecting": "Memutuskan…",
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
+        "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
+        "globalReset": "Reset global",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "noAccounts": "Belum ada akun terhubung.",
@@ -6310,6 +6312,7 @@
           "week": "Minggu",
           "weekShort": "M"
         },
+        "usageUpdatesOnUse": "Data penggunaan diperbarui saat Anda menggunakan akun ini.",
         "useAccount": "Gunakan"
       },
       "picker": {
@@ -6875,7 +6878,6 @@
     "accessHint": "Pilih berapa lama Okou dapat menggunakan Mac ini.",
     "accessibility": "Aksesibilitas",
     "accessibilityHint": "Izinkan Okou mengeklik, mengetik, dan menggulir.",
-    "account": "Akun",
     "addProfile": "Tambahkan profil",
     "antigravity": "Antigravity",
     "awakeHint": "Cegah layar tertidur saat Okou berjalan.",

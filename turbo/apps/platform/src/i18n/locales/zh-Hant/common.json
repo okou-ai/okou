@@ -6295,6 +6295,8 @@
         "disconnectDescription": "中斷連線後，Okou 會移除這個帳號。你向服務商訂閱的方案不會取消。",
         "disconnecting": "正在中斷連線…",
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
+        "estimatedUsage": "Codex 尚未回報最新用量，目前顯示的是估算值。",
+        "globalReset": "全域重設",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "noAccounts": "尚未連結任何帳號。",
@@ -6310,6 +6312,7 @@
           "week": "本週",
           "weekShort": "週"
         },
+        "usageUpdatesOnUse": "使用此帳號時，用量會自動更新。",
         "useAccount": "使用"
       },
       "picker": {
@@ -6875,7 +6878,6 @@
     "accessHint": "選擇允許 Okou 使用這部 Mac 的時間。",
     "accessibility": "輔助使用",
     "accessibilityHint": "允許 Okou 點按、輸入和捲動。",
-    "account": "帳號",
     "addProfile": "新增個人資料",
     "antigravity": "Antigravity",
     "awakeHint": "執行 Okou 時防止顯示器進入睡眠。",

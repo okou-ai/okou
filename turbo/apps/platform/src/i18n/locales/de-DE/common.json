@@ -6323,6 +6323,8 @@
         "disconnectDescription": "Das Konto wird aus Okou entfernt. Dein Abo beim Anbieter wird dadurch nicht gekündigt.",
         "disconnecting": "Verbindung wird getrennt…",
         "disconnectTitle": "{{account}} trennen?",
+        "estimatedUsage": "Schätzung, bis Codex die Nutzung meldet.",
+        "globalReset": "Globale Zurücksetzung",
         "loadError": "Deine Konten konnten nicht geladen werden.",
         "loadingAccounts": "Konten werden geladen…",
         "noAccounts": "Keine Konten verbunden.",
@@ -6338,6 +6340,7 @@
           "week": "Woche",
           "weekShort": "W"
         },
+        "usageUpdatesOnUse": "Die Nutzung wird automatisch aktualisiert, wenn du dieses Konto verwendest.",
         "useAccount": "Verwenden"
       },
       "picker": {
@@ -6905,7 +6908,6 @@
     "accessHint": "Lege fest, wie lange Okou diesen Mac verwenden darf.",
     "accessibility": "Bedienungshilfen",
     "accessibilityHint": "Erlaube Okou, zu klicken, zu tippen und zu scrollen.",
-    "account": "Konto",
     "addProfile": "Profil hinzufügen",
     "antigravity": "Antigravity",
     "awakeHint": "Verhindere den Ruhezustand des Displays, solange Okou läuft.",
