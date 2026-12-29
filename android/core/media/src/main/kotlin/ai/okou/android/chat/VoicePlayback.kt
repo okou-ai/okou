@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -34,6 +35,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -47,19 +49,32 @@ class VoicePlayback(
     internal val sentVoiceSeconds: (String) -> Int? = { null },
     internal val resolve: suspend (String) -> VoicePlaybackSource,
 ) {
-    private class Capture(val owner: Any)
+    private object Capture
 
     private var active by mutableStateOf<Any?>(null)
+    private var mountedPlayers by mutableIntStateOf(0)
 
     val isRecording: Boolean
-        get() = active is Capture
+        get() = active === Capture
 
-    fun beginCapture(owner: Any) {
-        active = Capture(owner)
+    suspend fun <T> withCapture(record: suspend () -> T): T {
+        check(!isRecording)
+        active = Capture
+        try {
+            // Changing the selection schedules disposal. The recorder can start on IO immediately.
+            if (mountedPlayers > 0) snapshotFlow { mountedPlayers }.first { it == 0 }
+            return record()
+        } finally {
+            active = null
+        }
     }
 
-    fun endCapture(owner: Any) {
-        if ((active as? Capture)?.owner === owner) active = null
+    @Composable
+    internal fun TrackPlayerLifetime() {
+        DisposableEffect(this) {
+            mountedPlayers++
+            onDispose { mountedPlayers-- }
+        }
     }
 
     fun stopPlayback() {
@@ -184,6 +199,8 @@ private fun VoicePlayer(
                     stop()
                 }
             }
+            // Effects dispose in reverse order. Release the player before admitting the microphone.
+            playback.TrackPlayerLifetime()
             val controller =
                 rememberArtifactMediaPlayer(
                     content = content,

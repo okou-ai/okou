@@ -14,10 +14,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Rule
@@ -107,6 +111,21 @@ class VoicePlaybackTest {
             }
         }
 
+    private fun startCapture(playback: VoicePlayback): Job {
+        var playersAtStart = -1
+        val recording = compose.runOnIdle {
+            compose.activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                playback.withCapture<Unit> {
+                    // Sample at microphone start, before the test waits for the UI to settle.
+                    playersAtStart = players.activeCount
+                    awaitCancellation()
+                }
+            }
+        }
+        compose.runOnIdle { assertEquals(0, playersAtStart) }
+        return recording
+    }
+
     @Test
     fun recordedDurationSurvivesAnInaccuratePlayerEstimate() {
         players.defaultDurationMs = 704_000L
@@ -194,11 +213,10 @@ class VoicePlaybackTest {
     fun recordingStopsHistoryPlaybackAndOnlyAnExplicitRetryResolvesAgain() =
         withMessage(listOf(first)) { playback ->
             playFirstAndAwaitPlayback()
-            val capture = Any()
-            compose.runOnIdle { playback.beginCapture(capture) }
+            val capture = startCapture(playback)
             play().assertIsNotEnabled()
             assertEquals(0, players.activeCount)
-            compose.runOnIdle { playback.endCapture(capture) }
+            compose.runOnIdle { capture.cancel() }
             play().assertIsEnabled()
             assertEquals(listOf(first), resolved)
             playFirstAndAwaitPlayback()
@@ -209,6 +227,24 @@ class VoicePlaybackTest {
             assertEquals(listOf(first, first, first), resolved)
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
             play().assertIsEnabled()
+            assertEquals(0, players.activeCount)
+        }
+
+    @Test
+    fun cancellingCaptureBeforePlayerDisposalNeverStartsRecording() =
+        withMessage(listOf(first)) { playback ->
+            playFirstAndAwaitPlayback()
+            var started = false
+            compose.runOnIdle {
+                val capture =
+                    compose.activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        playback.withCapture { started = true }
+                    }
+                assertTrue(playback.isRecording)
+                capture.cancel()
+            }
+            play().assertIsEnabled()
+            assertFalse(started)
             assertEquals(0, players.activeCount)
         }
 
@@ -289,13 +325,12 @@ class VoicePlaybackTest {
         assertEquals(listOf(second), resolved)
         clips[0].performClick()
         awaitPlaying(local.name)
-        val capture = Any()
-        compose.runOnIdle { playback.beginCapture(capture) }
+        val capture = startCapture(playback)
         clips[0].assertIsNotEnabled()
         clips[1].assertIsNotEnabled()
         assertEquals(0, players.activeCount)
         assertEquals(1, players.maxActiveCount)
-        compose.runOnIdle { playback.endCapture(capture) }
+        compose.runOnIdle { capture.cancel() }
         clips[0].assertIsEnabled()
         clips[1].assertIsEnabled()
         assertEquals(listOf(second), resolved)
