@@ -323,6 +323,8 @@ function PersonalProviderAccountsTable({
   );
 }
 
+const CODEX_RESET_URL = "https://codex-reset.com/";
+
 function PersonalProviderAccountTable({
   group,
   onConnect,
@@ -385,12 +387,12 @@ function PersonalProviderAccountTable({
                   </time>
                 </span>
                 <a
-                  href="https://codex-reset.com/"
+                  href={CODEX_RESET_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline underline-offset-2"
                 >
-                  codex-reset.com
+                  {new URL(CODEX_RESET_URL).hostname}
                 </a>
               </p>
             )}
