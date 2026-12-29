@@ -37,6 +37,8 @@ import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
 const TEST_GET_STARTED_REWARDS = {
+  presentation: { amount: 200, limit: 1, target: "user" },
+  website: { amount: 200, limit: 1, target: "user" },
   connector: { amount: 100, limit: 10, target: "user" },
   slack: { amount: 2000, limit: 1, target: "org" },
   imessage: { amount: 1000, limit: 1, target: "user" },
@@ -1130,4 +1132,53 @@ test("dismissing a loading menu keeps focus and applies the newer progress witho
   });
   expect(entry).toHaveFocus();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test.each([
+  ["presentation", "Create a presentation", "group", "Presentation templates"],
+  ["website", "Build a website", "region", "Website examples"],
+] as const)(
+  "opens the %s creation tools from the rewards menu",
+  async (key, title, role, label) => {
+    serve(rewards(["presentation", "website", "checkin"]));
+    await home();
+    await open();
+    const row = await quest(key);
+    expect(row).toHaveTextContent(title);
+    expect(row).toHaveTextContent("+200");
+    expect(screen.queryByText("Connect a connector")).not.toBeInTheDocument();
+    click(row);
+    await expect(
+      screen.findByRole(role, { name: label }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+test("shows the creation catalog with the remaining balance and settled credits", async () => {
+  const data = rewards([
+    "presentation",
+    "website",
+    "imessage",
+    "slack",
+    "workflow",
+    "checkin",
+  ]);
+  for (const key of ["imessage", "slack", "workflow"] as const) {
+    const amount = key === "workflow" ? 200 : 50;
+    Object.assign(record(data, key), {
+      rewardAmount: amount,
+      earnedCredits: amount,
+      completedCount: 1,
+      claimedCount: 1,
+      canEarnMore: false,
+    });
+  }
+  serve(data);
+  await home();
+  const entry = await open();
+  expect(entry).toHaveTextContent("3/6");
+  await screen.findByText("500 to go");
+  await expect(quest("workflow")).resolves.toHaveTextContent("+200");
+  await expect(quest("slack")).resolves.toHaveTextContent("+50");
+  await expect(quest("imessage")).resolves.toHaveTextContent("+50");
 });

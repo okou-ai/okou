@@ -2133,6 +2133,10 @@
           "unit": "每位成员"
         },
         "pendingState": "{{amount}} 待发放",
+        "presentation": {
+          "action": "制作",
+          "name": "制作 PPT"
+        },
         "rewardsNote": "完成符合奖励条件的任务后，积分通常会在 10 分钟内到账。任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
         "slack": {
           "action": "添加",
@@ -2143,6 +2147,10 @@
         "streak": "连续 {{amount}} 天",
         "title": "获得更多积分",
         "toGo": "还差 {{amount}}",
+        "website": {
+          "action": "创建",
+          "name": "创建网站"
+        },
         "workflow": {
           "action": "搭建",
           "description": "把重复的任务变成可复用的技能",

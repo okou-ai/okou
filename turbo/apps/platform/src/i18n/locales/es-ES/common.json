@@ -2155,6 +2155,10 @@
           "unit": "por miembro"
         },
         "pendingState": "{{amount}} pendientes",
+        "presentation": {
+          "action": "Crear",
+          "name": "Crear una presentación"
+        },
         "rewardsNote": "Los créditos suelen abonarse en los 10 minutos siguientes a la finalización de una tarea con recompensa. Las recompensas de tareas caducan 7 días después de recibirlas. El registro diario se reinicia a las 00:00 UTC. Las de Slack van a la organización; las demás, a tu saldo personal.",
         "slack": {
           "action": "Añadir",
@@ -2165,6 +2169,10 @@
         "streak": "Racha de {{amount}} días",
         "title": "Consigue más créditos",
         "toGo": "Faltan {{amount}}",
+        "website": {
+          "action": "Crear",
+          "name": "Crear un sitio web"
+        },
         "workflow": {
           "action": "Crear",
           "description": "Convierte una tarea repetida en una habilidad reutilizable",

@@ -2155,6 +2155,10 @@
           "unit": "par membre"
         },
         "pendingState": "{{amount}} en attente",
+        "presentation": {
+          "action": "Créer",
+          "name": "Créer une présentation"
+        },
         "rewardsNote": "Les crédits sont généralement versés dans les 10 minutes qui suivent la réalisation d’une tâche éligible. Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
         "slack": {
           "action": "Ajouter",
@@ -2165,6 +2169,10 @@
         "streak": "{{amount}} jours d’affilée",
         "title": "Obtenir plus de crédits",
         "toGo": "Encore {{amount}}",
+        "website": {
+          "action": "Créer",
+          "name": "Créer un site web"
+        },
         "workflow": {
           "action": "Créer",
           "description": "Transformez une tâche répétitive en compétence réutilisable",

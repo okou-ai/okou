@@ -641,6 +641,8 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const openCapability = useSet(signals.taskChips.home.openCapability$);
+  const pageSignal = useGet(pageSignal$);
   const landingReady = useGet(forkLandingReady$);
   const markLanding = useSet(markForkLanding$);
   return (
@@ -648,7 +650,11 @@ export function CapabilityHomePage({
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
           <ChristmasOfferEntry />
-          <GetStartedEntry />
+          <GetStartedEntry
+            onCreate={(kind) => {
+              detach(openCapability(kind, pageSignal), Reason.DomCallback);
+            }}
+          />
         </ChatPageHeader>
       }
       footer={

@@ -173,6 +173,15 @@ export const getStartedTaskInvitationAuthorityEventSchema = object({
 }).strict();
 
 export const getStartedTaskSourceEventSchema = union([
+  object({
+    version: literal(8),
+    id: uuid(),
+    environment,
+    type: literal("artifact.created"),
+    ...linkedSourceOwnership,
+    kind: zEnum(["presentation", "website"]),
+    artifactId: uuid(),
+  }).strict(),
   getStartedTaskOAuthEventSchema,
   getStartedTaskLinkEventSchema,
   getStartedTaskInvitationEventSchema,

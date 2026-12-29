@@ -2138,6 +2138,10 @@
           "unit": "per member"
         },
         "pendingState": "{{amount}} pending",
+        "presentation": {
+          "action": "Create",
+          "name": "Create a presentation"
+        },
         "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
@@ -2148,6 +2152,10 @@
         "streak": "{{amount}}-day streak",
         "title": "Get more credits",
         "toGo": "{{amount}} to go",
+        "website": {
+          "action": "Build",
+          "name": "Build a website"
+        },
         "workflow": {
           "action": "Build",
           "description": "Turn a repeat task into a reusable skill",

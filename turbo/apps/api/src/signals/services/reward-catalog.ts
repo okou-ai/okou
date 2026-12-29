@@ -15,9 +15,16 @@ import {
 } from "../external/provider-response-cache";
 import { getStripeClient } from "../external/stripe-client";
 
+// The progress badge and publication path must never depend on Stripe availability.
+export function artifactRewardsEnabled() {
+  return env("OKOU_ARTIFACT_REWARDS") === "true";
+}
+
 const taskLimit = number().int().positive().max(2_147_483_647);
 const taskLimits = object({
-  connector: taskLimit,
+  connector: taskLimit.optional(),
+  presentation: taskLimit.optional(),
+  website: taskLimit.optional(),
   slack: taskLimit,
   imessage: taskLimit,
   workflow: taskLimit,
@@ -30,14 +37,35 @@ const rewardCatalogSchema = object({
   validityDays: number().int().min(1).max(365),
   limits: taskLimits,
   rewards: object({
-    connector: credits,
+    connector: credits.optional(),
+    presentation: credits.optional(),
+    website: credits.optional(),
     slack: credits,
     imessage: credits,
     workflow: credits,
     invite: credits,
     checkin: credits,
   }).strict(),
-}).strict();
+})
+  .strict()
+  .refine(({ rewards, limits }) => {
+    if (rewards.connector !== undefined) {
+      return (
+        rewards.presentation === undefined &&
+        rewards.website === undefined &&
+        limits.connector !== undefined &&
+        limits.presentation === undefined &&
+        limits.website === undefined
+      );
+    }
+    return (
+      rewards.presentation !== undefined &&
+      rewards.website !== undefined &&
+      limits.presentation === 1 &&
+      limits.website === 1 &&
+      limits.connector === undefined
+    );
+  }, "Expected either connector or both one-time creation rewards");
 export type RewardCatalog = ZodInfer<typeof rewardCatalogSchema>;
 
 /** Each published catalog is a separate Product. Never edit a published version in place. */
@@ -66,7 +94,15 @@ function parseRewardCatalog(
     limits: JSON.parse(string().parse(m.task_limits)),
     validityDays: integer("validity_days"),
     rewards: {
-      connector: integer("connector_credits"),
+      ...(m.connector_credits !== undefined
+        ? { connector: integer("connector_credits") }
+        : {}),
+      ...(m.presentation_credits !== undefined
+        ? { presentation: integer("presentation_credits") }
+        : {}),
+      ...(m.website_credits !== undefined
+        ? { website: integer("website_credits") }
+        : {}),
       slack: integer("slack_credits"),
       imessage: integer("imessage_credits"),
       workflow: integer("workflow_credits"),
@@ -89,14 +125,16 @@ export const configuredRewardCatalog$ = command(
     const stored = rewardCatalogSchema.safeParse(
       await set(readProviderResponse$, key, signal),
     );
-    if (stored.success) {
-      return stored.data;
-    }
-    const catalog = parseRewardCatalog(
-      await getStripeClient().products.retrieve(id),
-      id,
-    );
+    const catalog = stored.success
+      ? stored.data
+      : parseRewardCatalog(await getStripeClient().products.retrieve(id), id);
     signal.throwIfAborted();
+    if ((catalog.rewards.website !== undefined) !== artifactRewardsEnabled()) {
+      throw new Error("Reward catalog does not match active tasks");
+    }
+    if (stored.success) {
+      return catalog;
+    }
     await set(
       storeProviderResponse$,
       {

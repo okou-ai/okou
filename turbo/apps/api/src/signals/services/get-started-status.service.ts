@@ -45,7 +45,7 @@ import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import { checkinDays, checkinStatus } from "./daily-check-in.service";
 import { getStartedUtcDay } from "./get-started-rewards.service";
-import type { RewardCatalog } from "./reward-catalog";
+import { artifactRewardsEnabled, type RewardCatalog } from "./reward-catalog";
 
 const summary = object({
   groups: array(
@@ -104,7 +104,19 @@ function linkChecks({ userId, orgId, admin }: TaskIdentity) {
 }
 
 function visibleKeys({ admin, showInvites }: TaskIdentity, phoneDone: boolean) {
-  return getStartedQuestKeySchema.options.filter((key) => {
+  const creation = artifactRewardsEnabled();
+  const keys: GetStartedQuestKey[] = creation
+    ? [
+        "presentation",
+        "website",
+        "imessage",
+        "slack",
+        "workflow",
+        "invite",
+        "checkin",
+      ]
+    : ["connector", "slack", "imessage", "workflow", "invite", "checkin"];
+  return keys.filter((key) => {
     return (
       (key !== "invite" || (admin && showInvites)) &&
       (key !== "slack" || admin) &&
@@ -234,6 +246,7 @@ function completedTasks({ paid, facts }: TaskSources) {
         db
           .select({
             questKey: sql`case ${kind}
+            when 'artifact.created' then ${event}->>'kind'
             when 'connector.oauth-authorized' then 'connector'
             when 'slack.oauth-authorized' then 'slack'
             when 'imessage.identity-linked' then 'imessage'
@@ -242,6 +255,7 @@ function completedTasks({ paid, facts }: TaskSources) {
               payments.questKey,
             ),
             rewardKey: sql`case ${kind}
+            when 'artifact.created' then (${event}->>'kind')||':'||(${event}->>'userId')
             when 'connector.oauth-authorized' then 'connector:'||(${event}->>'userId')||':'||
               case when ${event}->'connector'->>'kind'='custom' then 'custom' else 'builtin:'||(${event}->'connector'->>'connectorSlug') end
             when 'slack.oauth-authorized' then 'slack:'||(${event}->>'workspaceId')
@@ -255,6 +269,7 @@ function completedTasks({ paid, facts }: TaskSources) {
           .where(
             and(
               inArray(kind, [
+                "artifact.created",
                 "connector.oauth-authorized",
                 "slack.oauth-authorized",
                 "imessage.identity-linked",
@@ -418,6 +433,9 @@ export const readGetStartedProgress$ = command(
               ? eq(tasks.orgId, identity.orgId)
               : eq(tasks.userId, userId),
             eq(eventType, kind),
+            kind === "artifact.created"
+              ? eq(sql`${tasks.input}->>'kind'`, key)
+              : undefined,
             key === "invite"
               ? ne(
                   sql`${tasks.input}->>'userId'`,
@@ -466,6 +484,8 @@ export const readGetStartedProgress$ = command(
     const [done] = await db
       .select({
         connector: completed("connector", "connector.oauth-authorized"),
+        presentation: completed("presentation", "artifact.created"),
+        website: completed("website", "artifact.created"),
         workflow: completed("workflow", "workflow.run-completed"),
         slack: admin
           ? anyMatch(
@@ -595,6 +615,10 @@ export const readGetStartedStatus$ = command(
       });
     const quests = visibleKeys(identity, phoneDone).map((key) => {
       const limit = key === "checkin" ? null : catalog.limits[key];
+      const rewardAmount = catalog.rewards[key];
+      if (limit === undefined || rewardAmount === undefined) {
+        throw new Error("Missing terms for visible task");
+      }
       const group = row.groups.find((g) => {
         return g.key === key;
       });
@@ -610,7 +634,7 @@ export const readGetStartedStatus$ = command(
             );
       return {
         key,
-        rewardAmount: catalog.rewards[key],
+        rewardAmount,
         rewardTarget: key === "slack" ? ("org" as const) : ("user" as const),
         limit,
         claimedCount: group?.paid ?? 0,

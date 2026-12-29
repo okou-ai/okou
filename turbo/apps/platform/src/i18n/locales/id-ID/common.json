@@ -2133,6 +2133,10 @@
           "unit": "per anggota"
         },
         "pendingState": "{{amount}} tertunda",
+        "presentation": {
+          "action": "Buat",
+          "name": "Buat presentasi"
+        },
         "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
@@ -2143,6 +2147,10 @@
         "streak": "Beruntun {{amount}} hari",
         "title": "Dapatkan lebih banyak kredit",
         "toGo": "Kurang {{amount}}",
+        "website": {
+          "action": "Buat",
+          "name": "Buat situs web"
+        },
         "workflow": {
           "action": "Buat",
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",

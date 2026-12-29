@@ -18,6 +18,8 @@ const c = initContract();
 
 export const getStartedQuestKeySchema = zEnum([
   "connector",
+  "presentation",
+  "website",
   "slack",
   "imessage",
   "workflow",
