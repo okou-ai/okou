@@ -2132,7 +2132,10 @@ function HeaderAutomationSidebar({
         })}
         onClose={onClose}
       />
-      <PanelBody className="px-4 py-4">
+      <PanelBody
+        className="px-4 py-4"
+        contentClassName={isEmpty && !loading ? "grid" : undefined}
+      >
         {loading ? (
           <div className="grid gap-3">
             <Skeleton className="h-36 rounded-lg" />

@@ -54,7 +54,7 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
           })}
           onClose={close}
         />
-        <PanelBody className="flex">
+        <PanelBody scrollable={false} className="flex">
           {!loading && (
             <p className="m-auto text-sm text-muted-foreground">
               {t(($) => {

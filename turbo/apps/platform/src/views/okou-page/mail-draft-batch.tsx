@@ -332,7 +332,7 @@ function MailDraftBatchRows({
       <PanelBody
         ref={rowsRef}
         data-testid="mail-draft-batch-scroll"
-        className="overscroll-contain px-4 [scrollbar-gutter:stable]"
+        className="overscroll-contain px-4"
       >
         {visible.map((member) => {
           return member.element;

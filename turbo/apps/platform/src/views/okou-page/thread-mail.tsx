@@ -293,6 +293,11 @@ function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
     <PanelBody
       ref={filtered.state === "hasData" ? listRef : undefined}
       className="overscroll-contain px-2 py-3"
+      contentClassName={
+        mails.state === "hasData" && mails.data.length === 0
+          ? "grid"
+          : undefined
+      }
     >
       {filtered.state === "hasError" ? (
         <div

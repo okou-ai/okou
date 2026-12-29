@@ -64,7 +64,10 @@ export function ArtifactCatalogSidebar() {
             })}
             onClose={close}
           />
-          <PanelBody className="flex items-center justify-center p-6 text-sm text-muted-foreground">
+          <PanelBody
+            scrollable={false}
+            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
+          >
             {detail.state === "loading" ? (
               <Loader2 size={20} className="animate-spin" />
             ) : (

@@ -180,7 +180,7 @@ function UnavailableMailDraftSidebar({
             </PanelTitle>
           </PanelHeader>
         ))}
-      <PanelBody className="flex items-center justify-center px-6 text-center">
+      <PanelBody contentClassName="flex items-center justify-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
           {typeof message === "string" ? (
             <p className="text-sm text-muted-foreground">{message}</p>

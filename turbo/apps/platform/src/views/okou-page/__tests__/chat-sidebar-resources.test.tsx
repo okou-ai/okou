@@ -381,6 +381,34 @@ function reportPage(catalog: readonly ArtifactSummary[], cursor?: string) {
   };
 }
 
+test("Scrolling the artifacts panel after Back appends the next page and keeps earlier reports", async () => {
+  const { panel } = await setupOverflowResources(context, 6, {
+    withLinks: false,
+    mock(catalog) {
+      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+        return respond(200, reportPage(catalog, query.cursor));
+      });
+    },
+  });
+  click(within(panel).getByText("report-1.pdf").closest("button")!);
+  click(await findFastControl("button", "Back to all artifacts"));
+  const gallery = within(await screen.findByTestId("thread-sidebar-artifacts"));
+  const first = await gallery.findByText("report-1.pdf");
+  const viewport = first.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  )!;
+  Object.defineProperties(viewport, {
+    clientHeight: { configurable: true, value: 500 },
+    scrollHeight: { configurable: true, value: 2000 },
+  });
+  expect(gallery.getByRole("heading", { name: "Artifacts 4+" })).toBeVisible();
+  viewport.scrollTop = 1400;
+  fireEvent.scroll(viewport);
+  await gallery.findByText("report-6.pdf");
+  expect(gallery.getByText("report-1.pdf")).toBeVisible();
+  expect(gallery.getByRole("heading", { name: "Artifacts 6" })).toBeVisible();
+});
+
 test("chat-resources-catalog-009 All 10 distinct reports survive pagination, collapse and re-expansion", async () => {
   const { panel } = await setupOverflowResources(context, 10, {
     mock(catalog) {

@@ -336,7 +336,7 @@ function LoadingChanges() {
 function CleanChanges() {
   const { t } = useTranslation();
   return (
-    <PanelBody role="status" className="flex">
+    <PanelBody role="status" focusable="native" contentClassName="flex">
       <ChatPanelEmptyState
         className="m-auto px-4 pb-14 pt-4"
         title={t(($) => {

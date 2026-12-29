@@ -274,7 +274,8 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   await userEvent.setup({ delay: null }).click(first);
   await press("Sent", list());
   const link = await findFastControl("link", "Open email: Proposal 12", list());
-  const area = link.closest<HTMLElement>(".overflow-y-auto")!;
+  const viewport = '[data-slot="scroll-area-viewport"]';
+  const area = link.closest<HTMLElement>(viewport)!;
   area.scrollTop = 180;
   fireEvent.scroll(area);
   const url = new URL(link.getAttribute("href")!, location.href);
@@ -300,7 +301,7 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
     "Open email: Proposal 12",
     list(),
   );
-  expect(restored.closest(".overflow-y-auto")?.scrollTop).toBe(180);
+  expect(restored.closest(viewport)?.scrollTop).toBe(180);
   await press("All", list());
   await expect(
     within(list()).findByRole("checkbox", { name: "Select email: Proposal 1" }),

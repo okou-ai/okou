@@ -183,7 +183,10 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
         onBack={backToArtifacts}
         onClose={close}
       />
-      <PanelBody className="flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
+      <PanelBody
+        scrollable={false}
+        className="flex items-center justify-center px-6 text-center text-sm text-muted-foreground"
+      >
         {t(($) => {
           return $.artifacts.sidebar.unavailable;
         })}
@@ -207,7 +210,10 @@ function ThreadSharedArtifactDetail({
   return (
     <Panel>
       <ThreadPanelHeader title={title} onBack={onBack} onClose={onClose} />
-      <PanelBody className="flex items-center justify-center p-6">
+      <PanelBody
+        scrollable={false}
+        className="flex items-center justify-center p-6"
+      >
         <a
           href={`/share/threads/${encodeURIComponent(sharedThreadId)}`}
           target="_blank"
@@ -254,7 +260,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
           onBack={backToArtifacts}
           onClose={close}
         />
-        <PanelBody className="px-4 py-4">
+        <PanelBody scrollable={false} className="px-4 py-4">
           <Skeleton className="h-full w-full" />
         </PanelBody>
       </Panel>

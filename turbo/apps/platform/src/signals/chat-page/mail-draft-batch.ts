@@ -313,7 +313,9 @@ function createBatchScrollEndRef(
 ) {
   return onRef(
     command(({ get, set }, marker: HTMLDivElement, signal: AbortSignal) => {
-      const viewport = marker.parentElement;
+      const viewport = marker.closest<HTMLDivElement>(
+        '[data-slot="scroll-area-viewport"]',
+      );
       if (!viewport) {
         return;
       }

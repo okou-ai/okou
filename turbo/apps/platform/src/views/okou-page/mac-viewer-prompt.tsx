@@ -39,7 +39,7 @@ export function MacViewerPrompt({
       !sessionId ||
       mac?.supportsTerminalSession);
   return (
-    <PanelBody className="flex flex-col items-center justify-center gap-3 p-5">
+    <PanelBody contentClassName="flex flex-col items-center justify-center gap-3 p-5">
       <PanelTitle className="max-w-full text-base">
         {device?.displayName}
       </PanelTitle>

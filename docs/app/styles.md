@@ -1451,8 +1451,11 @@ can expand in place. It already renders `Panel` and preserves the mounted view.
   Pass destinations to `PanelOpenWindow` as links and native commands as
   callbacks. The owner decides what closing a panel does to a live session.
 - Keep filters below the header and fixed actions in `PanelFooter`.
-  `PanelBody` scrolls lists. Set `scrollable={false}` for a child-owned
-  viewport. Browser tabs and chat keep their specialized controls.
+  `PanelBody` uses the shared `ScrollArea` for lists. Refs, scroll handlers and
+  `className` target the viewport. Use `contentClassName` for inner layout and
+  `focusable="native"` for non-interactive content that can overflow. Set
+  `scrollable={false}` for static content or a child-owned viewport. Browser
+  tabs and chat keep their specialized controls.
 
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve

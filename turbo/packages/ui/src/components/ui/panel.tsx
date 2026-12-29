@@ -3,6 +3,7 @@ import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "./button";
+import { ScrollArea, ScrollBar } from "./scroll-area";
 import { TooltipHint } from "./tooltip";
 
 /** The host owns the split width and divider. Keep the original landmark and ref. */
@@ -256,22 +257,48 @@ export function PanelClose(props: ControlProps) {
   );
 }
 
-/** A list scrolls here. A viewer or editor owns its own viewport. */
+/** Refs and scroll handlers target the viewport. Viewers own their own scrolling. */
 export function PanelBody({
   scrollable = true,
+  focusable = false,
   className,
+  contentClassName,
+  children,
   ...props
-}: ComponentProps<"div"> & { scrollable?: boolean }) {
+}: Omit<ComponentProps<"div">, "tabIndex"> & {
+  scrollable?: boolean;
+  focusable?: false | "native";
+  contentClassName?: string;
+}) {
+  const layout = "min-h-0 min-w-0 flex-1";
+  if (!scrollable) {
+    return (
+      <div
+        data-slot="panel-body"
+        className={cn(layout, "overflow-hidden", className)}
+        {...props}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
-    <div
-      data-slot="panel-body"
-      className={cn(
-        "min-h-0 min-w-0 flex-1",
-        scrollable ? "overflow-y-auto" : "overflow-hidden",
-        className,
-      )}
-      {...props}
-    />
+    <ScrollArea.Root className={layout}>
+      <ScrollArea.Viewport
+        {...props}
+        focusable={focusable}
+        className={cn("absolute inset-0", className)}
+      >
+        <ScrollArea.Content
+          data-slot="panel-body"
+          className={cn("min-h-full", contentClassName)}
+          style={{ minWidth: 0 }}
+        >
+          {children}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar />
+    </ScrollArea.Root>
   );
 }
 
