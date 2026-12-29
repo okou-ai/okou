@@ -1609,6 +1609,18 @@
       "uncertainDescription": "O navegador pode ter recebido as informações. Peça ao agente para verificar o resultado."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Quem pode testar minha versão beta?",
+          "creators": "Quais criadores alcançam meu público?",
+          "customers": "Quem compraria meu produto?",
+          "launch": "Onde posso divulgar o lançamento?",
+          "pilots": "Quais equipes topariam um projeto piloto?",
+          "switching": "Quem quer trocar de ferramenta?"
+        },
+        "prompt": "{{task}} Primeiro, pergunte o que estou criando e para quem. Depois, apresente uma lista curta com um link e uma justificativa para cada sugestão.",
+        "title": "Encontrar usuários"
+      },
       "back": "Todos os recursos",
       "build": {
         "description": "Programe com o Okou em uma pasta no seu computador.",
@@ -1621,20 +1633,12 @@
         "documentFormats": "Documento · PDF · Planilha",
         "title": "Criar"
       },
-      "earlyUsers": {
-        "items": {
-          "beta": "Quem pode testar minha versão beta?",
-          "creators": "Quais criadores alcançam meu público?",
-          "customers": "Quem pode ser meu primeiro cliente?",
-          "launch": "Onde posso divulgar o lançamento?",
-          "pilots": "Quais equipes topariam um projeto piloto?",
-          "switching": "Quem quer trocar de ferramenta?"
-        },
-        "prompt": "{{task}} Primeiro, pergunte o que estou criando e para quem. Depois, apresente uma lista curta com um link e uma justificativa para cada sugestão.",
-        "title": "Encontrar os primeiros usuários"
-      },
       "explore": "Ver exemplos",
       "research": {
+        "builder": {
+          "description": "Veja o que gera tráfego para produtos como o seu.",
+          "traffic": "Comparar as fontes de tráfego de produtos como o meu"
+        },
         "description": "Tráfego, anúncios, produtos e temas",
         "items": {
           "ads": "Explorar peças publicitárias",

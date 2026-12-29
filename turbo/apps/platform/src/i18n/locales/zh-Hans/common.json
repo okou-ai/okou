@@ -1590,6 +1590,18 @@
       "uncertainDescription": "浏览器可能已收到这些信息。请让代理检查结果。"
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "谁愿意参加内测？",
+          "creators": "我的目标用户都关注哪些创作者？",
+          "customers": "谁会买我的产品？",
+          "launch": "新产品可以发到哪些社区？",
+          "pilots": "哪些团队适合先试用？",
+          "switching": "谁正想换掉手头的工具？"
+        },
+        "prompt": "{{task}}先问问我在做什么产品、给谁用，再列出合适的候选，逐一附上推荐理由和来源链接。",
+        "title": "找用户"
+      },
       "back": "返回全部功能",
       "build": {
         "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
@@ -1602,20 +1614,12 @@
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
       },
-      "earlyUsers": {
-        "items": {
-          "beta": "谁愿意参加内测？",
-          "creators": "我的目标用户都关注哪些创作者？",
-          "customers": "谁会成为我的第一批客户？",
-          "launch": "新产品可以发到哪些社区？",
-          "pilots": "哪些团队适合先试用？",
-          "switching": "谁正想换掉手头的工具？"
-        },
-        "prompt": "{{task}}先问问我在做什么产品、给谁用，再列出合适的候选，逐一附上推荐理由和来源链接。",
-        "title": "找早期用户"
-      },
       "explore": "查看示例",
       "research": {
+        "builder": {
+          "description": "看看同类产品的流量都来自哪些渠道。",
+          "traffic": "对比同类产品的流量来源"
+        },
         "description": "分析流量和广告，调研产品和话题",
         "items": {
           "ads": "分析广告创意",

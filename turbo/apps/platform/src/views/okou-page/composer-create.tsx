@@ -38,7 +38,7 @@ const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
   workflow: Route,
-  earlyUsers: UserRoundSearch,
+  audience: UserRoundSearch,
   search: UserRoundSearch,
   research: Telescope,
 } as const;
@@ -110,8 +110,8 @@ function ComposerSelectedTask({
       },
       { returnObjects: true },
     ),
-    earlyUsers: t(($) => {
-      return $.chat.capabilityHome.earlyUsers.title;
+    audience: t(($) => {
+      return $.chat.capabilityHome.audience.title;
     }),
     search: t(($) => {
       return $.chat.capabilityHome.search.title;

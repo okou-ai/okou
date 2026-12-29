@@ -1590,6 +1590,18 @@
       "uncertainDescription": "Browser mungkin telah menerima informasi. Minta agen untuk memeriksa hasilnya."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Siapa yang bisa mencoba versi beta saya?",
+          "creators": "Kreator mana yang menjangkau target audiens saya?",
+          "customers": "Siapa yang mau membeli produk saya?",
+          "launch": "Di mana saya bisa mengumumkan peluncuran produk?",
+          "pilots": "Tim mana yang tertarik ikut uji coba?",
+          "switching": "Siapa yang ingin beralih ke alat lain?"
+        },
+        "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
+        "title": "Cari pengguna"
+      },
       "back": "Semua kemampuan",
       "build": {
         "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
@@ -1602,20 +1614,12 @@
         "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"
       },
-      "earlyUsers": {
-        "items": {
-          "beta": "Siapa yang bisa mencoba versi beta saya?",
-          "creators": "Kreator mana yang menjangkau target audiens saya?",
-          "customers": "Siapa calon pelanggan pertama saya?",
-          "launch": "Di mana saya bisa mengumumkan peluncuran produk?",
-          "pilots": "Tim mana yang tertarik ikut uji coba?",
-          "switching": "Siapa yang ingin beralih ke alat lain?"
-        },
-        "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
-        "title": "Cari pengguna awal"
-      },
       "explore": "Lihat contoh",
       "research": {
+        "builder": {
+          "description": "Cari tahu dari mana trafik produk seperti milik Anda berasal.",
+          "traffic": "Bandingkan sumber trafik produk seperti milik saya"
+        },
         "description": "Trafik web, iklan, produk, dan topik",
         "items": {
           "ads": "Jelajahi materi iklan",

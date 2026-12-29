@@ -24,7 +24,7 @@ import type {
 
 export type HomeWorkflowKind = "scheduled" | "triggers" | "advanced";
 export type HomeExploreCard = "search" | "research";
-export type HomeExploreKind = HomeExploreCard | "earlyUsers";
+export type HomeExploreKind = HomeExploreCard | "audience";
 export type HomeCapability = HomeExploreCard | "create" | "workflow";
 type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
 
@@ -229,7 +229,7 @@ function createHomeSwapCommand(
       switch (change.kind) {
         case "find-people": {
           set(cards.research.click$, "find_people");
-          set(home.openExplore$, "earlyUsers");
+          set(home.openExplore$, "audience");
           break;
         }
         case "explore": {

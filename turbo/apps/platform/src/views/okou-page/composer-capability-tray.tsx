@@ -65,6 +65,7 @@ import {
 import {
   CREATE_TASKS,
   isExploreTask,
+  useBuilderHome,
   WORKFLOW_KINDS,
 } from "./composer-capabilities.ts";
 import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
@@ -78,7 +79,7 @@ const PEOPLE_SUGGESTIONS = [
   { id: "affiliates", Icon: Link2 },
 ] as const;
 
-const EARLY_USER_SUGGESTIONS = [
+const AUDIENCE_SUGGESTIONS = [
   { id: "customers", Icon: Users },
   { id: "creators", Icon: Handshake },
   { id: "beta", Icon: FlaskConical },
@@ -480,6 +481,7 @@ function HomeExploreSuggestions({
     },
     { returnObjects: true },
   );
+  const builderHome = useBuilderHome(signals);
   const prepare = useSet(signals.taskChips.home.prepareExplore$);
   const viewSignal = useViewSignal();
   const suggestions =
@@ -487,12 +489,16 @@ function HomeExploreSuggestions({
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
           return { id, title: copy.search.items[id], Icon };
         })
-      : kind === "earlyUsers"
-        ? EARLY_USER_SUGGESTIONS.map(({ id, Icon }) => {
-            return { id, title: copy.earlyUsers.items[id], Icon };
+      : kind === "audience"
+        ? AUDIENCE_SUGGESTIONS.map(({ id, Icon }) => {
+            return { id, title: copy.audience.items[id], Icon };
           })
         : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
-            return { id, title: copy.research.items[id], Icon };
+            const title =
+              builderHome && id === "traffic"
+                ? copy.research.builder.traffic
+                : copy.research.items[id];
+            return { id, title, Icon };
           });
   return (
     <section

@@ -1595,6 +1595,18 @@
       "uncertainDescription": "Der Browser hat die Informationen möglicherweise erhalten. Bitte den Agenten, das Ergebnis zu prüfen."
     },
     "capabilityHome": {
+      "audience": {
+        "items": {
+          "beta": "Wer könnte meine Beta testen?",
+          "creators": "Welche Creator erreichen meine Zielgruppe?",
+          "customers": "Wer würde mein Produkt kaufen?",
+          "launch": "Wo kann ich mein Produkt vorstellen?",
+          "pilots": "Welche Teams kämen für einen Pilotversuch infrage?",
+          "switching": "Wer möchte wechseln?"
+        },
+        "prompt": "{{task}} Frag mich zuerst, was ich entwickle und für wen. Gib mir dann eine kurze Liste mit je einem Link und einer Begründung.",
+        "title": "Nutzer finden"
+      },
       "back": "Alle Funktionen",
       "build": {
         "description": "Programmiere mit Okou in einem Ordner auf deinem Computer.",
@@ -1607,20 +1619,12 @@
         "documentFormats": "Dokument · PDF · Tabelle",
         "title": "Erstellen"
       },
-      "earlyUsers": {
-        "items": {
-          "beta": "Wer könnte meine Beta testen?",
-          "creators": "Welche Creator erreichen meine Zielgruppe?",
-          "customers": "Wer könnten meine ersten Kunden sein?",
-          "launch": "Wo kann ich mein Produkt vorstellen?",
-          "pilots": "Welche Teams kämen für einen Pilotversuch infrage?",
-          "switching": "Wer möchte wechseln?"
-        },
-        "prompt": "{{task}} Frag mich zuerst, was ich entwickle und für wen. Gib mir dann eine kurze Liste mit je einem Link und einer Begründung.",
-        "title": "Erste Nutzer finden"
-      },
       "explore": "Beispiele ansehen",
       "research": {
+        "builder": {
+          "description": "Woher kommt der Traffic ähnlicher Produkte?",
+          "traffic": "Traffic-Quellen ähnlicher Produkte vergleichen"
+        },
         "description": "Traffic, Werbung, Produkte und Themen",
         "items": {
           "ads": "Werbemotive erkunden",
