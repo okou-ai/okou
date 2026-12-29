@@ -174,7 +174,7 @@ pub(super) async fn start(
     let signal = match signals.signal_source {
         SignalSource::Real(signals) => SignalController::spawn(
             ctx.provider.cancel.clone(),
-            ctx.provider.cancel_tokens.clone(),
+            ctx.provider.run_registry.clone(),
             signals,
             ctx.shared.parking_gate.clone(),
         ),
@@ -259,7 +259,7 @@ pub(super) async fn start(
                 }
                 ingress.enable_run_wss(
                     ctx.shared.active_runs.clone(),
-                    ctx.provider.cancel_tokens.clone(),
+                    ctx.provider.run_registry.clone(),
                 );
                 startup.resources.ingress = Some(ingress);
             }
@@ -368,7 +368,7 @@ pub(super) async fn start(
         handle_stopping_signal(
             "startup status persistence failure",
             &ctx.provider.cancel,
-            &ctx.provider.cancel_tokens,
+            &ctx.provider.run_registry,
             &startup.signal.lifecycle,
         )
         .await;

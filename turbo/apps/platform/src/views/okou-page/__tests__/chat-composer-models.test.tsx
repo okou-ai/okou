@@ -166,7 +166,7 @@ test("auto-model-accounts-002 the confirmed list publishes the Claude identity a
   const confirmed = await providerGroup("Claude");
   expect(confirmed.getByText("member1@example.test")).toBeVisible();
   expect(confirmed.getByText("Connected")).toBeVisible();
-  expect(confirmed.button("Connect account")).toBeEnabled();
+  expect(confirmed.queryByText("Connect account")).toBeNull();
   const other = await providerGroup("ChatGPT (Codex)");
   expect(other.getByText("No accounts connected.")).toBeVisible();
   expect(other.button("Connect account")).toBeEnabled();
@@ -185,12 +185,15 @@ test("auto-model-accounts-005 the Codex section directly displays the device cod
 test("auto-model-accounts-006 a full Claude group leaves room to connect a ChatGPT account", async () => {
   context.mocks.data.personalModelProviders(
     Array.from({ length: 10 }, (_, i) => {
-      return personalAccount("Claude", i + 1);
+      return personalAccount("Claude", i + 1, {
+        hideAccountIdentity: true,
+        accountEmail: null,
+      });
     }),
   );
   await models();
   const full = await providerGroup("Claude");
-  await full.findByText("member10@example.test");
+  await full.findByLabelText("Use: Account 10");
   expect(full.button("Connect account")).toBeDisabled();
   const empty = await providerGroup("ChatGPT (Codex)");
   expect(empty.getByText("No accounts connected.")).toBeVisible();

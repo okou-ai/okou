@@ -71,6 +71,12 @@
     "total": "Tokens totales"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "Todos los artefactos",
+      "gitChanges": "Cambios de Git",
+      "openChat": "Mantén pulsada la tecla {{modifier}} y haz clic en un chat de la barra lateral para abrirlo aquí.",
+      "title": "Abrir en el panel derecho"
+    },
     "pwaNavigation": {
       "back": "Volver",
       "backToChats": "Volver a los chats",
@@ -1624,7 +1630,7 @@
       },
       "back": "Todas las funciones",
       "build": {
-        "description": "Programa con Okou en una carpeta de tu ordenador.",
+        "description": "Programa con Okou en una carpeta de tu ordenador. Edita archivos locales, ejecuta comandos de terminal y entrega sin salir de tu espacio de trabajo.",
         "title": "Desarrollar"
       },
       "capabilities": "¿Qué puede hacer Okou?",
@@ -6358,6 +6364,8 @@
         "disconnectDescription": "Se quitará esta cuenta de Okou. Tu suscripción con el proveedor no se cancelará.",
         "disconnecting": "Desconectando…",
         "disconnectTitle": "¿Desconectar {{account}}?",
+        "estimatedUsage": "Estimación hasta que Codex informe del uso.",
+        "globalReset": "Restablecimiento global",
         "loadError": "No se pudieron cargar tus cuentas.",
         "loadingAccounts": "Cargando cuentas…",
         "noAccounts": "No hay cuentas conectadas.",
@@ -6373,6 +6381,7 @@
           "week": "Semana",
           "weekShort": "S"
         },
+        "usageUpdatesOnUse": "Los datos de uso se actualizan al usar esta cuenta.",
         "useAccount": "Usar"
       },
       "picker": {
@@ -6943,7 +6952,6 @@
     "accessHint": "Elige cuánto tiempo puede usar Okou este Mac.",
     "accessibility": "Accesibilidad",
     "accessibilityHint": "Permite a Okou hacer clic, escribir y desplazarse.",
-    "account": "Cuenta",
     "addProfile": "Añadir perfil",
     "antigravity": "Antigravity",
     "awakeHint": "Evita que la pantalla entre en reposo mientras se ejecuta Okou.",

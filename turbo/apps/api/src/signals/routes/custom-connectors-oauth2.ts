@@ -76,7 +76,7 @@ import {
   mcpAutomaticOAuthIssuerMatches,
 } from "../services/mcp-automatic-oauth.service";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
-import { publishBestEffortConnectorRuntimeWakeups$ } from "../services/connector-runtime-wakeup.service";
+import { wakeConnectorRuntimesBestEffort$ } from "../services/connector-runtime-wakeup.service";
 import {
   getCustomConnectorById,
   type CustomConnectorRow,
@@ -426,7 +426,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
     if (result.kind === "stored") {
       await set(publishCustomConnectorChanged$, args, args.connectorId);
     }
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
+    await set(wakeConnectorRuntimesBestEffort$, {
       scope: { orgId: args.orgId, userId: args.userId },
       targets: [{ kind: "custom", customConnectorId: args.connectorId }],
     });

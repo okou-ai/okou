@@ -152,11 +152,12 @@ export function WorkspaceMenuItems({
         return (
           <DropdownMenuItem
             key={membership.organization.id}
+            data-mac-account={membership.organization.id}
             onClick={() => {
-              if (managedByDesktop()) {
-                return;
+              const id = membership.organization.id;
+              if (!managedByDesktop("switchWorkspace", id)) {
+                onSwitch(id);
               }
-              onSwitch(membership.organization.id);
             }}
             className="min-w-0 gap-3 px-3"
           >

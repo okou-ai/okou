@@ -184,6 +184,21 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
+// The current workspace comes from the verified handoff, never the page.
+function accountRequest(action, currentOrgId, organizationId) {
+  if (action === "signOut" && organizationId === undefined) {
+    return { action, currentOrgId };
+  }
+  if (
+    action !== "switchWorkspace" ||
+    typeof organizationId !== "string" ||
+    !/^org_[A-Za-z0-9]{1,64}$/.test(organizationId) ||
+    organizationId === currentOrgId
+  )
+    return null;
+  return { action, currentOrgId, organizationId };
+}
+
 function validId(id) {
   return (
     typeof id === "string" &&
@@ -338,6 +353,7 @@ function refreshMenuItem(contents, origin, BrowserWindow) {
 }
 
 module.exports = {
+  accountRequest,
   connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,

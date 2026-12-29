@@ -8,6 +8,7 @@ public struct DesktopChatRequest: Decodable, Sendable {
     case saveChromeName, stopChromeProfile, stopAllChrome, revealChrome, goOnline, goOffline
     case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
     case confirmWorkspace, confirmSignOut, confirmSync
+    case switchWorkspace, signOut
   }
 
   public let action: Action
@@ -16,11 +17,24 @@ public struct DesktopChatRequest: Decodable, Sendable {
   public let connectionId: String?
   public let agentName: String?
   public let sessionId: String?
+  public let currentOrgId: String?
+  public let organizationId: String?
 
   public static func parse(_ line: String) -> Self? {
     guard line.utf8.count <= 320,
       let request = try? JSONDecoder().decode(Self.self, from: Data(line.utf8))
     else { return nil }
+    if request.action == .switchWorkspace || request.action == .signOut {
+      guard let current = request.currentOrgId, current.wholeMatch(of: /org_[A-Za-z0-9]{1,64}/) != nil
+      else { return nil }
+      if request.action == .switchWorkspace {
+        guard let target = request.organizationId, target != current,
+          target.wholeMatch(of: /org_[A-Za-z0-9]{1,64}/) != nil
+        else { return nil }
+      } else if request.organizationId != nil { return nil }
+    } else if request.currentOrgId != nil || request.organizationId != nil {
+      return nil
+    }
     if [.renameProfile, .stopProfile, .saveChromeName, .stopChromeProfile].contains(request.action) {
       guard let profile = request.profileId, UUID(uuidString: profile) != nil else { return nil }
     } else if request.profileId != nil {

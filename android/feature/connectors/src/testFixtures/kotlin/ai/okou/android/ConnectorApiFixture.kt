@@ -684,6 +684,8 @@ class ConnectorApiFixture(
 
     fun removeAccount(id: String): Unit = synchronized(accounts) { accounts.remove(id) }
 
+    fun clearAccounts(): Unit = synchronized(accounts) { accounts.clear() }
+
     fun setFirewallGrant(
         slug: String,
         permission: String,

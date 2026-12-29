@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { findBrandGuide } from "@okouai/core/brand-guide-templates";
@@ -2085,7 +2085,7 @@ const publishEnqueuedNormalSend$ = command(
       (picked.value.kind === "launched" || picked.value.kind === "org-full");
     if (!claimed) {
       await bestEffort(
-        set(notifyRunningChatRunOfPendingInput$, input.chatThreadId, signal),
+        set(wakeThreadInput$, input.chatThreadId, signal),
         signal,
       );
     }

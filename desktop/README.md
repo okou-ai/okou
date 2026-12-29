@@ -8,8 +8,8 @@ uses Clerk's native macOS SDK.
 
 With `desktopWebChat` enabled for the verified workspace, foreground launch,
 Dock reopen and **Open Okou** go straight to one sandboxed chat window.
-Closing chat leaves the host running. Sign-in, workspace changes, required
-updates and startup recovery stay native. With the switch off, Desktop keeps
+Closing chat leaves the host running. Sign-in, required updates and startup
+recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
 In the chat window, Command-W returns to the home page (`/`). On the home
@@ -19,13 +19,17 @@ Dock entry, and macOS controls menu bar visibility in full screen. Command-Q
 in chat quits just the chat window. Use **Quit Okou** in the status menu to
 stop the host as well.
 
+Choose a workspace in the upper-left menu to switch directly. Desktop checks
+membership, drains the previous host and opens the verified workspace. A Mac
+that was manually offline stays offline. **Sign out** in the avatar menu signs
+out of Desktop and closes chat. Neither action opens the native settings panel.
+
 Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
 chat account menu. The first visit opens **App → General** just below
 **Personal**. Later visits resume the last section in the same chat session.
 
 - **General** shows this Mac’s status, online and offline controls, the
-  keep-awake switch, command logs, available subscription sync, account
-  controls, version and updates.
+  keep-awake switch, command logs, available subscription sync, version and updates.
 - **Computer use** shows agent access and macOS permissions, even before
   registration. The access menu uses the same device policy and identity
   checks as Remote devices.
@@ -41,9 +45,10 @@ Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
 Confirm going online or offline and stopping Chrome tasks inside Settings.
 Electron requires a trusted activation of the matching control and profile.
-Older chat clients still request a native prompt.
-Only a trusted click can change the keep-awake preference. Chat receives
-display state over the private pipe. It never receives native session credentials.
+Older chat clients still request a native prompt. Account actions require a
+trusted activation of the matching menu item. Only a trusted click can change
+the keep-awake preference. Chat receives display state over the private pipe.
+It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web

@@ -70,6 +70,12 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "すべてのアーティファクト",
+      "gitChanges": "Git の変更",
+      "openChat": "{{modifier}} キーを押しながらサイドバーのチャットをクリックすると、ここに開きます。",
+      "title": "右パネルで開く"
+    },
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",
@@ -1605,7 +1611,7 @@
       },
       "back": "すべての機能",
       "build": {
-        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
+        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。ローカルファイルの編集やターミナル実行まで、ワークスペースを離れずに進められます。",
         "title": "開発"
       },
       "capabilities": "Okou でできること",
@@ -6276,6 +6282,8 @@
         "disconnectDescription": "Okou とこのアカウントの接続を解除します。ご利用のサービスのサブスクリプションは解約されません。",
         "disconnecting": "接続を解除中…",
         "disconnectTitle": "{{account}}の接続を解除しますか？",
+        "estimatedUsage": "Codex から最新の使用量が届くまで、推定値を表示します。",
+        "globalReset": "一斉リセット",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",
         "noAccounts": "接続済みのアカウントはありません。",
@@ -6291,6 +6299,7 @@
           "week": "週",
           "weekShort": "週"
         },
+        "usageUpdatesOnUse": "このアカウントを使うと、使用量が自動で更新されます。",
         "useAccount": "使用"
       },
       "picker": {
@@ -6856,7 +6865,6 @@
     "accessHint": "Okou がこの Mac を操作できる時間を選択します。",
     "accessibility": "アクセシビリティ",
     "accessibilityHint": "Okou にクリック、入力、スクロールを許可します。",
-    "account": "アカウント",
     "addProfile": "プロフィールを追加",
     "antigravity": "Antigravity",
     "awakeHint": "Okou の実行中はディスプレイをスリープさせません。",

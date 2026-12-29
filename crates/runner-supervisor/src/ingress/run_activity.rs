@@ -54,7 +54,7 @@ mod tests {
     use async_trait::async_trait;
     use runner_host::runner_process_identity::RunnerProcessIdentity;
     use runner_lifecycle::active_runs::ActiveRuns;
-    use runner_provider::RunCancellationRegistry;
+    use runner_provider::RunControlRegistry;
     use sandbox::GuestActivityReader;
     use tokio::sync::Notify;
     use uuid::Uuid;
@@ -104,7 +104,7 @@ mod tests {
         .await
         .unwrap();
         let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
-        let cancellations = RunCancellationRegistry::new();
+        let cancellations = RunControlRegistry::new();
         let run = RunId::new_v4();
         let _active_guard = active_runs.register(run, None, "vm0/default".into());
         runtime.enable_run_wss(active_runs.clone(), cancellations);

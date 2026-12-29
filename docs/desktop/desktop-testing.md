@@ -37,6 +37,11 @@ These checks do not prove interactive login, permissions, or remote commands.
 Use the actual packaged app for these cases:
 
 - Signed-out users complete native sign-in and workspace selection.
+- With chat enabled in two workspaces, switch in both directions from the chat
+  workspace menu. Verify the selected workspace opens without a second picker
+  or native settings, and that a manually offline Mac stays offline. Check
+  **App → General** has no Account section. Use **Sign out** in the avatar
+  menu and verify that the desktop login screen replaces chat.
 - With Safari and Chrome each set as the default browser, sign in to the Web
   app in a normal window first. Start Desktop sign-in from a signed-out profile
   and verify that the browser prompts for a separate sign-in. With

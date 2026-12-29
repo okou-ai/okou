@@ -42,7 +42,7 @@ use runner_lifecycle::idle_pool::{
 };
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
-use runner_provider::RunCancellationRegistration;
+use runner_provider::RunRegistration;
 use runner_types::ids::RunId;
 
 // Pending can still mean active execution. Only a matching completion report
@@ -98,7 +98,7 @@ pub struct FinalizingSelectionResources<'a> {
 
 pub struct FinalizingSelectionRequest<'a> {
     pub run_id: RunId,
-    pub cancellation: &'a RunCancellationRegistration,
+    pub cancellation: &'a RunRegistration,
     pub handoff_context: &'a mut FinalizingHandoffContext,
     pub profile_name: &'a str,
     pub vcpu: u32,
@@ -147,7 +147,7 @@ enum FallbackIdleLookup {
 
 struct FinalizingWait<'a> {
     run_id: RunId,
-    cancellation: &'a RunCancellationRegistration,
+    cancellation: &'a RunRegistration,
     handoff_context: &'a mut FinalizingHandoffContext,
     profile_name: &'a str,
     device_rate_limits: &'a Option<DeviceRateLimits>,
@@ -157,7 +157,7 @@ struct FinalizingWait<'a> {
 struct FinalizingFallback<'a> {
     source_run_id: RunId,
     run_id: RunId,
-    cancellation: &'a RunCancellationRegistration,
+    cancellation: &'a RunRegistration,
     reuse_key: &'a str,
     profile_name: &'a str,
     vcpu: u32,
@@ -518,7 +518,7 @@ async fn receive_finalizing_handoff(
     request: &mut ActiveRunHandoffRequest,
     run_id: RunId,
     predecessor_run_id: RunId,
-    cancellation: &RunCancellationRegistration,
+    cancellation: &RunRegistration,
 ) -> FinalizingWaitOutcome {
     let cancel = cancellation.token();
     let candidate = tokio::select! {
@@ -694,7 +694,7 @@ fn fallback_idle_resource(
 }
 
 async fn reserve_fallback_idle(
-    cancellation: &RunCancellationRegistration,
+    cancellation: &RunRegistration,
     reuse_key: &str,
     profile_name: &str,
     device_rate_limits: &Option<sandbox::DeviceRateLimits>,
@@ -732,7 +732,7 @@ async fn reserve_fallback_idle(
 }
 
 async fn accept_fallback_idle(
-    cancellation: &RunCancellationRegistration,
+    cancellation: &RunRegistration,
     reservation: ReservedIdleActivation,
     ctx: FinalizingSelectionResources<'_>,
 ) -> Result<ReservedIdleActivation, Box<ExecutionFailure>> {

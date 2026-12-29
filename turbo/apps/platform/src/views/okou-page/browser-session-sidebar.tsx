@@ -1,3 +1,4 @@
+import { WorkspacePanelToggle } from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
@@ -62,21 +63,24 @@ function BrowserSessionActions({
         />
       }
       close={
-        <PanelClose
-          onClick={() => {
-            if (viewSignal.aborted) {
-              return;
-            }
-            detach(
-              closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
-              Reason.DomCallback,
-              "close thread browser sidebar",
-            );
-          }}
-          aria-label={t(($) => {
-            return $.browserSession.close;
-          })}
-        />
+        <>
+          <PanelClose
+            onClick={() => {
+              if (viewSignal.aborted) {
+                return;
+              }
+              detach(
+                closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
+                Reason.DomCallback,
+                "close thread browser sidebar",
+              );
+            }}
+            aria-label={t(($) => {
+              return $.browserSession.close;
+            })}
+          />
+          <WorkspacePanelToggle pressed />
+        </>
       }
     />
   );

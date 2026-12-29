@@ -11,16 +11,16 @@ fn token_debug_redacts_credentials_and_preserves_metadata() {
         timestamp: 1_700_000_000_000,
         nonce: "diagnostic-nonce".to_string(),
         mac: request_mac.to_string(),
-        capability: r#"{"runner-group:*":["subscribe"]}"#.to_string(),
+        capability: r#"{"events:*":["subscribe"]}"#.to_string(),
         ttl: Some(3_600_000),
-        client_id: Some("runner-client".to_string()),
+        client_id: Some("test-client".to_string()),
     };
 
     let request_debug = format!("{request:?}");
     assert!(request_debug.contains("TokenRequest"));
     assert!(request_debug.contains("mac: \"[redacted]\""));
     assert!(request_debug.contains("key_name: \"public-key-name\""));
-    assert!(request_debug.contains("runner-group:*"));
+    assert!(request_debug.contains("events:*"));
     assert!(!request_debug.contains(request_mac));
 
     let bearer_token = "token-details-bearer-secret";
@@ -28,15 +28,15 @@ fn token_debug_redacts_credentials_and_preserves_metadata() {
         token: bearer_token.to_string(),
         expires: 1_700_003_600_000,
         issued: 1_700_000_000_000,
-        capability: Some(r#"{"runner-group:*":["subscribe"]}"#.to_string()),
-        client_id: Some("runner-client".to_string()),
+        capability: Some(r#"{"events:*":["subscribe"]}"#.to_string()),
+        client_id: Some("test-client".to_string()),
     };
 
     let details_debug = format!("{details:?}");
     assert!(details_debug.contains("TokenDetails"));
     assert!(details_debug.contains("token: \"[redacted]\""));
     assert!(details_debug.contains("expires: 1700003600000"));
-    assert!(details_debug.contains("client_id: Some(\"runner-client\")"));
+    assert!(details_debug.contains("client_id: Some(\"test-client\")"));
     assert!(!details_debug.contains(bearer_token));
 }
 
@@ -55,7 +55,7 @@ fn auth_debug_redacts_access_token_directly_and_when_nested() {
     let message = ProtocolMessage {
         action: action::AUTH,
         auth: Some(auth),
-        channel: Some("runner-group:diagnostic".to_string()),
+        channel: Some("events:diagnostic".to_string()),
         ..Default::default()
     };
 
@@ -63,7 +63,7 @@ fn auth_debug_redacts_access_token_directly_and_when_nested() {
     assert!(message_debug.contains("ProtocolMessage"));
     assert!(message_debug.contains("auth: Some(AuthDetails"));
     assert!(message_debug.contains("access_token: \"[redacted]\""));
-    assert!(message_debug.contains("runner-group:diagnostic"));
+    assert!(message_debug.contains("events:diagnostic"));
     assert!(!message_debug.contains(access_token));
 }
 
@@ -105,7 +105,7 @@ fn protocol_error_debug_redacts_auth_query_params_directly_and_when_nested() {
 fn connection_debug_redacts_top_level_and_nested_keys() {
     let nested_connection_key = "nested-connection-key-secret";
     let details = ConnectionDetails {
-        client_id: Some("runner-client".to_string()),
+        client_id: Some("test-client".to_string()),
         connection_key: Some(nested_connection_key.to_string()),
         connection_state_ttl: Some(120_000),
         max_idle_interval: Some(15_000),
@@ -138,7 +138,7 @@ fn connection_debug_redacts_top_level_and_nested_keys() {
         2
     );
     assert!(message_debug.contains("connection_id: Some(\"public-connection-id\")"));
-    assert!(message_debug.contains("client_id: Some(\"runner-client\")"));
+    assert!(message_debug.contains("client_id: Some(\"test-client\")"));
     assert!(!message_debug.contains(top_level_connection_key));
     assert!(!message_debug.contains(nested_connection_key));
 }

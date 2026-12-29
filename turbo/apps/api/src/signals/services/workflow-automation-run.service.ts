@@ -1,4 +1,4 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { skipUnfundedCron$ } from "./workflow-schedule-queue.service";
@@ -688,9 +688,7 @@ export const runWorkflowAutomationNow$ = command(
           signal,
         ),
       );
-      requestIO().join(
-        set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
-      );
+      requestIO().join(set(wakeThreadInput$, chatThreadId, signal));
     }
     return workflowEnqueueResult(claimsScheduleOccurrence, enqueued);
   },

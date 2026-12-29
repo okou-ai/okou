@@ -70,6 +70,12 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "panelStart": {
+      "allArtifacts": "全部成果",
+      "gitChanges": "Git 变更",
+      "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
+      "title": "在右侧打开"
+    },
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -1605,7 +1611,7 @@
       },
       "back": "返回全部功能",
       "build": {
-        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。直接编辑本地文件、运行终端命令，无需离开工作区即可交付。",
         "title": "开发"
       },
       "capabilities": "Okou 能做什么",
@@ -6276,6 +6282,8 @@
         "disconnectDescription": "断开连接后，Okou 会移除这个账号。你在服务商处的订阅不会被取消。",
         "disconnecting": "正在断开…",
         "disconnectTitle": "要断开与 {{account}} 的连接吗？",
+        "estimatedUsage": "Codex 尚未上报最新用量，当前显示的是估算值。",
+        "globalReset": "全局重置",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",
         "noAccounts": "还没有连接任何账号。",
@@ -6291,6 +6299,7 @@
           "week": "本周",
           "weekShort": "周"
         },
+        "usageUpdatesOnUse": "使用此账号时，用量会自动更新。",
         "useAccount": "使用"
       },
       "picker": {
@@ -6856,7 +6865,6 @@
     "accessHint": "选择允许 Okou 使用这台 Mac 的时长。",
     "accessibility": "辅助功能",
     "accessibilityHint": "允许 Okou 点击、输入和滚动。",
-    "account": "账户",
     "addProfile": "添加个人资料",
     "antigravity": "Antigravity",
     "awakeHint": "运行 Okou 时防止显示器进入睡眠。",

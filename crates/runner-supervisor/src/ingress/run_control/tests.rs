@@ -10,7 +10,7 @@ use runner_provider::{
     ApiProvider, ApiProviderConfig, BrowserControl, BuiltinFirewallCatalogCachePaths,
     ConnectorRuntimeRegistry, ConnectorRuntimeRegistryTransaction,
     ConnectorRuntimeSyncRegistration, HttpClient, HttpClientConfig, JobProvider, ProviderResult,
-    RunCancellationRegistry, decode_execution_publication,
+    RunControlRegistry, decode_execution_publication,
 };
 use runner_types::types::ConnectorRuntimeTargetRegistration;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ struct Harness {
     id: Uuid,
     socket: PathBuf,
     provider: Arc<ApiProvider>,
-    registry: RunCancellationRegistry,
+    registry: RunControlRegistry,
     server: RawHttpTestServer,
 }
 
@@ -51,7 +51,7 @@ impl Harness {
         .await
         .unwrap();
         let server = RawHttpTestServer::spawn(actions).await;
-        let registry = RunCancellationRegistry::new();
+        let registry = RunControlRegistry::new();
         let provider = ApiProvider::new(
             HttpClient::new(HttpClientConfig {
                 api_url: server.url(),
@@ -89,19 +89,26 @@ impl Harness {
             .enable_run_control(self.provider.run_control().unwrap());
     }
 
-    async fn bind(&self, run: RunId) -> runner_provider::ActiveInputSource {
+    async fn with_runs(count: usize) -> Self {
+        Self::start(
+            (0..count)
+                .map(|_| RawHttpAction::Respond(json_response("503 Unavailable", "{}")))
+                .collect(),
+        )
+        .await
+    }
+
+    async fn bind(&mut self, run: RunId) -> runner_provider::ActiveInputSource {
         let mut publication: Value = serde_json::from_str(PUBLICATION).unwrap();
         publication["runId"] = json!(run);
         publication["reuseKey"] = json!("thread:test");
         let context =
             decode_execution_publication(&serde_json::to_vec(&publication).unwrap()).unwrap();
-        self.provider
-            .bind_supplied(context)
-            .await
-            .unwrap()
-            .into_parts()
-            .2
-            .unwrap()
+        let input = self.provider.bind_supplied(context).await.unwrap();
+        // Let the initial reconciliation read reach the server before shutdown.
+        let request = self.server.next_request("initial cancellation read").await;
+        assert!(request.starts_with(&format!("GET /api/runners/runs/{run}/cancellation?")));
+        input.into_parts().2.unwrap()
     }
 
     fn wire(&self, path: &str, body: &str) -> String {
@@ -166,8 +173,9 @@ async fn shared_wire_examples_and_batch_limits() {
 
 #[tokio::test]
 async fn validate_everything_before_waking_the_reader() {
-    let h = Harness::start(vec![]).await;
+    let mut h = Harness::with_runs(1).await;
     let run = RunId::new_v4();
+    let registration = h.registry.register(run).await.unwrap();
     let mut input = h.bind(run).await;
     let body = json!({"runIds":[run]}).to_string();
     let raw = h.wire("active-input", &body);
@@ -206,20 +214,61 @@ async fn validate_everything_before_waking_the_reader() {
             .0,
         200
     );
-    timeout(Duration::from_secs(2), input.wait_until_next_read())
-        .await
-        .unwrap();
+    assert!(
+        timeout(Duration::from_secs(2), input.wait_until_next_read())
+            .await
+            .unwrap()
+    );
+    assert!(registration.unregister().await);
+    assert_eq!(
+        futures_util::poll!(Box::pin(input.wait_until_next_read())),
+        std::task::Poll::Ready(false)
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn active_input_batches_coalesce_until_each_addressed_reader_resumes() {
+    let mut h = Harness::with_runs(3).await;
+    h.enable();
+    let target = RunId::new_v4();
+    let busy = RunId::new_v4();
+    let other = RunId::new_v4();
+    let mut registrations = Vec::new();
+    for run in [target, busy, other] {
+        registrations.push(h.registry.register(run).await.unwrap());
+    }
+    let mut input = h.bind(target).await;
+    let mut reading = h.bind(busy).await;
+    let mut idle = h.bind(other).await;
+    let mut waiting = Box::pin(input.wait_until_next_read());
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+
+    for _ in 0..3 {
+        let mut ids = vec![target, busy];
+        ids.resize_with(RUNNER_CONTROL_MAX_RUNS as usize, RunId::new_v4);
+        assert_eq!(
+            h.post("active-input", json!({"runIds": ids})).await,
+            json!({"unresolvedRunIds":[]})
+        );
+    }
+    assert_eq!(futures_util::poll!(waiting), std::task::Poll::Ready(true));
+    assert_eq!(
+        futures_util::poll!(Box::pin(reading.wait_until_next_read())),
+        std::task::Poll::Ready(true)
+    );
+    for reader in [&mut input, &mut reading, &mut idle] {
+        assert!(futures_util::poll!(Box::pin(reader.wait_until_next_read())).is_pending());
+    }
+    for registration in registrations {
+        registration.unregister().await;
+    }
     h.finish().await;
 }
 
 #[tokio::test]
 async fn cancellation_is_registration_scoped_coalesced_and_joined() {
-    let mut h = Harness::start(
-        (0..3)
-            .map(|_| RawHttpAction::Respond(json_response("503 Unavailable", "{}")))
-            .collect(),
-    )
-    .await;
+    let mut h = Harness::with_runs(3).await;
     let a = RunId::new_v4();
     let b = RunId::new_v4();
     let revoked = CancellationToken::new();
@@ -234,9 +283,6 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     let second = h.registry.register(b).await.unwrap();
     let gate = first.handle().transfer_guard().await;
     let _input = h.bind(a).await;
-    // Each bind starts a reconciliation read. Let the fixture capture its headers
-    // before unregister or shutdown can cancel the request mid-write.
-    h.server.next_request("initial read for a").await;
     for mode in ["cooperative", "hard", "cooperative", "hard"] {
         assert_eq!(
             h.post("cancel", json!({"runIds":[a,b],"mode":mode})).await,
@@ -245,7 +291,6 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     }
     // b received its push between registration and observer attachment.
     let mut input = h.bind(b).await;
-    h.server.next_request("initial read for b").await;
     timeout(
         Duration::from_secs(2),
         second.handle().signals().hard().cancelled(),
@@ -266,16 +311,17 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     assert!(revoked.is_cancelled());
     assert!(!first.token().is_cancelled());
     h.post("active-input", json!({"runIds":[b]})).await;
-    timeout(Duration::from_secs(2), input.wait_until_next_read())
-        .await
-        .unwrap();
+    assert!(
+        timeout(Duration::from_secs(2), input.wait_until_next_read())
+            .await
+            .unwrap()
+    );
 
     timeout(Duration::from_secs(2), first.unregister())
         .await
         .unwrap();
     let replacement = h.registry.register(a).await.unwrap();
     let _input = h.bind(a).await;
-    h.server.next_request("replacement read for a").await;
     drop(gate);
     h.post("cancel", json!({"runIds":[a],"mode":"cooperative"}))
         .await;

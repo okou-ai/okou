@@ -23,7 +23,6 @@ import {
 const expectedBindings = [
   "runners::builtin_firewalls::RESPONSE",
   "runners::execution_publication::CONTEXT",
-  "runners::realtime::token::RESPONSE",
   "runners::runs::by_run_id::cancellation::RESPONSE",
   "runners::runs::by_run_id::connector_runtime::sync::RESPONSE",
   "runners::runs::by_run_id::steerable_inputs::next::RESPONSE",
@@ -71,7 +70,6 @@ describe("Rust decode-path bindings", () => {
     expect(first).toContain('DecodePathField::new("networkPolicyRefreshes"');
     expect(first).toContain('DecodePathField::new("modelCatalog"');
     expect(first).toContain('DecodePathField::new("catalogDigest"');
-    expect(first).toContain('DecodePathField::new("keyName"');
     expect(first).toContain('DecodePathField::new("eventId"');
   });
 

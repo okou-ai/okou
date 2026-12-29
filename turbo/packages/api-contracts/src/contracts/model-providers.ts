@@ -134,6 +134,7 @@ export const modelProviderResponseSchema = object({
   // logical model route retained for compatibility with existing settings.
   modelProviderId: uuid().optional(),
   isActive: boolean().optional(),
+  hideAccountIdentity: boolean().optional(),
   type: modelProviderTypeSchema,
   framework: modelProviderFrameworkSchema,
   createdAt: string(),

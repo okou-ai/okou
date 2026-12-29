@@ -47,7 +47,6 @@ enum OkouWidgetMood: String {
 /// What one widget entry shows: the chats by state, in the order the widget lists them.
 struct OkouWidgetModel {
   let snapshot: OkouWidgetSnapshot
-  let date: Date
   let needs: [OkouWidgetChat]
   let working: [OkouWidgetChat]
   let finished: [OkouWidgetChat]
@@ -56,7 +55,6 @@ struct OkouWidgetModel {
 
   init(snapshot: OkouWidgetSnapshot, date: Date) {
     self.snapshot = snapshot
-    self.date = date
     var needs: [OkouWidgetChat] = []
     var working: [OkouWidgetChat] = []
     var finished: [OkouWidgetChat] = []
@@ -120,17 +118,6 @@ struct OkouWidgetModel {
   }
 }
 
-/// Short relative times for a row's trailing edge: "Just now", "4m", "2h", "Mon".
-enum OkouWidgetTime {
-  static func short(_ date: Date, now: Date) -> String {
-    let seconds = now.timeIntervalSince(date)
-    if seconds < 60 { return String(localized: "Just now") }
-    if seconds < 3600 { return "\(Int(seconds / 60))m" }
-    if seconds < 86_400 { return "\(Int(seconds / 3600))h" }
-    return date.formatted(.dateTime.weekday(.abbreviated))
-  }
-}
-
 /// Links into the App (`OkouWidgetLinks` there): a chat, a new chat, or voice input.
 enum OkouWidgetLink {
   private static let scheme =
@@ -174,6 +161,7 @@ extension OkouWidgetSnapshot {
         Chat(
           id: "e", title: "请求与Okou互动", emoji: nil, state: .draft, isPinned: false,
           activityAt: now.addingTimeInterval(-7200))
-      ])
+      ]
+    ).published(at: now)
   }
 }
