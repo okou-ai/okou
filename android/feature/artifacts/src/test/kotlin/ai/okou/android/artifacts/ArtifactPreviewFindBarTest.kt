@@ -313,7 +313,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun escapeConsumesKeyDownAndKeyUpWithoutLeakingToParentAndImeSearchFlushesQuery() {
+    fun escapeClosesFindWithoutLeakingKeyDownOrKeyUpToParent() {
         var parentObservedEscape = false
         val controller =
             renderTextFindPreview(
@@ -328,7 +328,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                     },
             )
         openFindAndType(controller, query = "alpha")
-        findInput().performImeAction()
         compose.awaitText("1 / 2")
         findInput().performKeyInput { pressKey(Key.Escape) }
         compose.waitUntil(5_000) { !controller.isOpen }
@@ -413,16 +412,25 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun imeSearchWithPendingEditSearchesNewQueryInsteadOfNavigatingStaleMatches() {
+    fun imeSearchAppliesPendingEditImmediatelyThenNavigatesTheNewMatches() {
         val controller =
-            renderTextFindPreview(pageKey = "ime-pending", text = "alpha one alpha two beta")
+            renderTextFindPreview(pageKey = "ime-pending", text = "alpha alpha beta beta beta")
         openFindAndType(controller, query = "alpha")
         compose.awaitText("1 / 2")
-        findInput().performTextReplacement("beta")
-        findInput().performImeAction()
-        compose.awaitText("1 / 1")
-        assertEquals("beta", controller.debouncedQuery)
-        assertEquals(0, controller.activeMatchIndex)
+        val input = findInput()
+        // The delayed search would eventually show the same results even if Search did nothing.
+        compose.mainClock.autoAdvance = false
+        try {
+            input.performTextReplacement("beta")
+            assertEquals("alpha", controller.debouncedQuery)
+            input.performImeAction()
+            assertEquals("beta", controller.debouncedQuery)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.awaitText("1 / 3")
+        input.performImeAction()
+        compose.awaitText("2 / 3")
     }
 
     @Test
