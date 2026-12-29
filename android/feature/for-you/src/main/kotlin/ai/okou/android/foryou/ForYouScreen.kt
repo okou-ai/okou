@@ -300,6 +300,11 @@ fun ForYouScreen(
     ForYouShown(model, card?.id, resumed)
     key(model) { ForYouHaptics(state) }
     val cardNotice = state.notice
+    // The heading delivers the confirmation unless a refresh removed it before this frame.
+    val confirmedOnCard = card is ForYouCard.Automation && card.enableConfirmed
+    if (confirmedOnCard && cardNotice != null && !cardNotice.value.isFailure) {
+        SideEffect { model.dismissNotice(cardNotice) }
+    }
     val readError =
         state.refreshFailure?.let { failure ->
             val message = stringResource(failure.value)
@@ -316,7 +321,7 @@ fun ForYouScreen(
                 PaneFeedbackError(notice.order) { ForYouFeedbackMessage(model, snackbar, notice) }
             }
     PaneFeedback(errors = listOf(readError, actionError), snackbar = snackbar) {
-        ForYouFeedbackMessage(model, snackbar, cardNotice)
+        if (!confirmedOnCard) ForYouFeedbackMessage(model, snackbar, cardNotice)
     }
     fun act(id: String, action: ForYouAction) {
         if (isCurrentDestination()) model.act(id, action)

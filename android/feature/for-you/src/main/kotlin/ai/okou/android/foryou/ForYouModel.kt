@@ -638,15 +638,12 @@ class ForYouModel(
                     }
                     if (authorized()) {
                         if (enabledAutomation != null) {
-                            mutable.update { state ->
-                                state.copy(
-                                    cards =
-                                        state.cards?.map {
-                                            if (it.id == card.id) enabledAutomation else it
-                                        },
-                                    confirmationRevision = state.confirmationRevision + 1,
-                                )
-                            }
+                            val latest = mutable.value
+                            val cards =
+                                latest.cards?.map {
+                                    if (it.id == card.id) enabledAutomation else it
+                                }
+                            confirm(latest.copy(cards = cards), R.string.for_you_automation_enabled)
                             return@launch
                         }
                         if (sendingDirection) {
@@ -856,14 +853,18 @@ class ForYouModel(
         requireCurrent()
         responsesReady.await().finish(card.id, retainReceipt)
         val next = pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
+        confirm(next, message)
+        refreshSummary()
+        currentCoroutineContext().ensureActive()
+        deckDirty = true
+    }
+
+    private fun confirm(next: ForYouState, message: Int?) {
         mutable.value =
             next.copy(
                 confirmationRevision = next.confirmationRevision + 1,
                 notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
             )
-        refreshSummary()
-        currentCoroutineContext().ensureActive()
-        deckDirty = true
     }
 
     private fun announce(message: Int, cardId: String? = null) {

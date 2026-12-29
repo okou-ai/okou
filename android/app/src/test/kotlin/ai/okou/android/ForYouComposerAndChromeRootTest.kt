@@ -88,6 +88,31 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     }
 
     @Test
+    fun enableConfirmationSurvivesRemovalBeforeTheNextFrame() {
+        val scheduleRequests = openPausedAutomation()
+        val request = LatchGate()
+        feed.beforeDismiss = { request.hold() }
+        feed.failDismiss = true
+        val enable = text(str(ForYouR.string.for_you_enable)).performScrollTo().clickAction()
+        val model = onIdle { forYouModel() }
+        compose.runWithManualClock {
+            releaseLatches(request.release) {
+                onIdle { assertTrue(enable()) }
+                waitUntilMainIdle { request.started.count == 0L }
+                // The feed can report removal before the dismissal response reaches the app.
+                feed.empty = true
+                reloadFeed()
+            }
+            waitUntilMainIdle { model.state.value.cardIds?.isEmpty() == true }
+        }
+        awaitText(str(ForYouR.string.for_you_empty))
+        awaitText(str(ForYouR.string.for_you_automation_enabled))
+        assertHaptic(HapticFeedbackConstants.CONFIRM)
+        assertEquals(listOf("read", "enable"), scheduleRequests)
+        assertEquals(listOf(pauseEvent), feed.dismissals)
+    }
+
+    @Test
     fun confirmedEnableSurvivesRefreshAndOnlyDismissalIsRetried() {
         val scheduleRequests = openPausedAutomation()
         feed.failDismiss = true
@@ -121,12 +146,19 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         tag("for_you_card_title").assertTextContains(confirmation)
         text("Interview summary").assertIsDisplayed()
         enable.assertDoesNotExist()
+        assertNoSnackbar()
+
+        dismiss.assertIsEnabled().scrollAndClick()
+        awaitText(str(ForYouR.string.for_you_action_failed))
+        assertHaptic(HapticFeedbackConstants.REJECT)
+        tag("for_you_card_title").assertTextContains(confirmation)
+        enable.assertDoesNotExist()
         feed.failDismiss = false
         dismiss.assertIsEnabled().scrollAndClick()
         awaitCardTitle(str(ForYouR.string.for_you_automation_paused))
         enable.assertIsEnabled()
         assertEquals(listOf("read", "enable"), scheduleRequests)
-        assertEquals(listOf(pauseEvent, pauseEvent), feed.dismissals)
+        assertEquals(List(3) { pauseEvent }, feed.dismissals)
     }
 
     private fun assertHaptic(expected: Int) = onIdle {
