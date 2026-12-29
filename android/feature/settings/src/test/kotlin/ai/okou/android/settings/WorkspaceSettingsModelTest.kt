@@ -7,21 +7,18 @@ import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.*
 import ai.okou.android.settings.ModelAccountActivation as Activation
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
-import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.*
 import org.junit.Assert.*
 
-internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() {
+internal class WorkspaceSettingsModelTest : SettingsModelTestFixture() {
     private val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
 
     private val WorkspaceSettingsModel.ui
@@ -35,11 +32,11 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun failedRefreshRetainsConfirmedEmptyAccountsAndReportsOnlyForThisVisit() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             var fail = false
             var pendingRead: CompletableDeferred<Unit>? = null
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         pendingRead?.await()
                         if (fail) throw httpError(400)
@@ -118,7 +115,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val cache = settingsCache()
         val store = newStore()
         val m = settings(api, store = store, cache = cache)
-        expectCurrent { assertEquals(0, fixture.accountReads.get()) }
+        runCurrent()
+        assertEquals(0, fixture.accountReads.get())
         val accounts = checkNotNull(m.openAccounts().accounts.value)
         val alt = accounts.single { it.id == Acct.alternateAccount }
         assertEquals(listOf(Period.Week), alt.quotas().map { it.period })
@@ -180,7 +178,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val activationGate = SuspendGate()
         val rereadGate = SuspendGate()
         val service =
-            object : WorkspaceSession by api.service {
+            object : WorkspaceSettingsService by api.service {
                 override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                     if (fixture.accountReads.get() != 0) rereadGate.hold()
                     return api.service.recoverySubscriptions()
@@ -219,7 +217,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val confirmed = api.service.recoverySubscriptions()
         var reads = 0
         val service =
-            object : WorkspaceSession by api.service {
+            object : WorkspaceSettingsService by api.service {
                 override suspend fun recoverySubscriptions() =
                     when (++reads) {
                         1 -> confirmed
@@ -239,7 +237,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         fixture.activationStatus = 400
         m.activate(Acct.alternateAccount)
         val _ = m.await { it.actionFailures.isNotEmpty() }
-        expectCurrent { assertEquals("plus", m.accts.value?.first()?.planType) }
+        runCurrent()
+        assertEquals("plus", m.accts.value?.first()?.planType)
         assertEquals(3, reads)
         assertEquals(listOf(Acct.alternateAccount), fixture.activations)
     }
@@ -268,82 +267,84 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
-    fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
-        api.installSettings()
-        val models = DefaultModelApiFixture(api)
-        var disconnected = false
-        val service =
-            object : WorkspaceSession by api.service {
-                override suspend fun recoverySubscriptions() =
-                    if (disconnected) ModelAccountSubscriptions(emptyList())
-                    else api.service.recoverySubscriptions()
+    fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() =
+        withSettingsApi { api, settingsFixture ->
+            val models = DefaultModelApiFixture(settingsFixture.commands)
+            var disconnected = false
+            val service =
+                object : WorkspaceSettingsService by api.service {
+                    override suspend fun recoverySubscriptions() =
+                        if (disconnected) ModelAccountSubscriptions(emptyList())
+                        else api.service.recoverySubscriptions()
+                }
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
+            val defaults = m.defaultModel
+            fun navigate(page: Dest?) {
+                m.visible(page, fromSettings = true)
+                defaults.showSettings(page)
             }
-        val m = realtimeSettings(api, service, invalidations)
-        val defaults = m.defaultModel
-        fun navigate(page: Dest?) {
-            m.visible(page, fromSettings = true)
-            defaults.showSettings(page)
+
+            defaults.foreground(true)
+            navigate(null)
+            val _ = defaults.state.first { it.record?.lastRefreshMillis != null }
+            navigate(Dest.Overview)
+            assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+            navigate(Dest.ModelAccounts)
+            val _ = m.uiState.first { !it.accounts.value.isNullOrEmpty() }
+
+            // The account notice can precede the server's default selection repair.
+            disconnected = true
+            models.onlyAuto = true
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+            val _ = m.uiState.first { it.accounts.value?.isEmpty() == true }
+            models.selectAutoElsewhere()
+            navigate(Dest.Overview)
+            val refreshed = defaults.state.first { it.options?.choices?.isEmpty() == true }
+            assertEquals("auto", refreshed.selectedModel)
         }
 
-        defaults.foreground(true)
-        navigate(null)
-        val _ = defaults.state.first { it.record?.lastRefreshMillis != null }
-        navigate(Dest.Overview)
-        assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
-        navigate(Dest.ModelAccounts)
-        val _ = m.uiState.first { !it.accounts.value.isNullOrEmpty() }
-
-        // The account notice can precede the server's default selection repair.
-        disconnected = true
-        models.onlyAuto = true
-        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
-        val _ = m.uiState.first { it.accounts.value?.isEmpty() == true }
-        models.selectAutoElsewhere()
-        navigate(Dest.Overview)
-        val refreshed = defaults.state.first { it.options?.choices?.isEmpty() == true }
-        assertEquals("auto", refreshed.selectedModel)
-    }
-
     @Test
-    fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
-        // Waiting for HTTP inside runTest can advance virtual time to the next periodic sync.
-        val fixture = DefaultModelApiFixture(api)
-        var catalog = api.service.userModels()
-        fixture.selectAutoElsewhere()
-        val updated = api.service.userModels()
-        var modelReads = 0
-        val service =
-            object : WorkspaceSession by api.service {
-                override suspend fun userModels() = catalog.also { modelReads++ }
-            }
-        val m = realtimeSettings(api, service, invalidations)
+    fun conversationRealtimeInvalidationUsesSingleModelsRead() =
+        withSettingsApi { api, settingsFixture ->
+            // Waiting for HTTP inside runTest can advance virtual time to the next periodic sync.
+            val fixture = DefaultModelApiFixture(settingsFixture.commands)
+            var catalog = api.service.userModels()
+            fixture.selectAutoElsewhere()
+            val updated = api.service.userModels()
+            var modelReads = 0
+            val service =
+                object : WorkspaceSettingsService by api.service {
+                    override suspend fun userModels() = catalog.also { modelReads++ }
+                }
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
 
-        m.defaultModel.foreground(true)
-        m.defaultModel.showSettings(null)
-        m.defaultModel.showConversation(true)
-        val _ =
-            m.defaultModel.state.first {
-                it.options != null && it.record?.lastRefreshMillis != null
-            }
-        expectCurrent { assertEquals(1, modelReads) }
-        assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
+            m.defaultModel.foreground(true)
+            m.defaultModel.showSettings(null)
+            m.defaultModel.showConversation(true)
+            val _ =
+                m.defaultModel.state.first {
+                    it.options != null && it.record?.lastRefreshMillis != null
+                }
+            runCurrent()
+            assertEquals(1, modelReads)
+            assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
-        catalog = updated
-        runStep { invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true)) }
-        assertEquals(2, modelReads)
-        assertEquals("auto", m.defaultModel.state.value.selectedModel)
-    }
+            catalog = updated
+            runStep { invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true)) }
+            assertEquals(2, modelReads)
+            assertEquals("auto", m.defaultModel.state.value.selectedModel)
+        }
 
     @Test
     fun returningToChatResumesAPreferenceReadCancelledByCreditBalance() =
-        withSettingsSession { api ->
-            val fixture = DefaultModelApiFixture(api)
+        withSettingsApi { api, settingsFixture ->
+            val fixture = DefaultModelApiFixture(settingsFixture.commands)
             val initial = api.service.userModels()
             fixture.selectAutoElsewhere()
             val updated = api.service.userModels()
             var reads = 0
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun userModels(): UserModelCatalog =
                         when (++reads) {
                             1 -> initial
@@ -352,13 +353,15 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                 }
             val notices = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val defaults = realtimeSettings(api, service, notices).defaultModel
+            val defaults =
+                settings(api, service = service, realtimeInvalidations = notices).defaultModel
             defaults.foreground(true)
             defaults.showSettings(null)
             defaults.showConversation(true)
             assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
             notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
-            expectCurrent { assertEquals(2, reads) }
+            runCurrent()
+            assertEquals(2, reads)
 
             defaults.showConversation(false)
             runStep { defaults.showSettings(Dest.CreditBalance) }
@@ -383,7 +386,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             val activateGate = SuspendGate()
             val resetGate = SuspendGate()
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         val read = ++accountReads
                         if (read == 2) {
@@ -408,7 +411,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         return api.service.resetSubscription(accountId, idempotencyKey)
                     }
                 }
-            val m = realtimeSettings(api, service, invalidations)
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
 
             val _ = m.openAccounts()
             assertEquals(1, accountReads)
@@ -454,10 +457,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         vararg events: WorkspaceSettingsRealtimeInvalidation,
     ) = runStep { for (event in events) flow.emit(event) }
 
-    private fun ChatListApiFixture.withAccountReads(
+    private fun SettingsTestApi.withAccountReads(
         read: suspend () -> ModelAccountSubscriptions,
-    ): WorkspaceSession =
-        object : WorkspaceSession by service {
+    ): WorkspaceSettingsService =
+        object : WorkspaceSettingsService by service {
             override suspend fun recoverySubscriptions() = read()
         }
 
@@ -472,7 +475,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             val workspace = unnamed.copy(workspaceName = "Personal")
             var accounts = listOf(original)
             val service = api.withAccountReads { ModelAccountSubscriptions(accounts) }
-            val model = realtimeSettings(api, service, invalidations)
+            val model = settings(api, service = service, realtimeInvalidations = invalidations)
             showAndRun(model, Dest.ModelAccounts)
 
             suspend fun refresh(next: ModelAccountSubscription?) {
@@ -515,7 +518,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     private suspend fun TestScope.assertCached(
-        api: ChatListApiFixture,
+        api: SettingsTestApi,
         seed: ModelAccountSubscriptions,
         cache: WorkspaceSettingsCache,
         expected: List<ModelAccountSubscription>?,
@@ -581,7 +584,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         realtimeInvalidations = changes,
                     )
                 val _ = model.openAccounts()
-                expectCurrent { assertEquals(1, reads) }
+                runCurrent()
+                assertEquals(1, reads)
                 invalidate(changes, billing)
                 assertEquals(2, reads)
                 if (!duringRetry) {
@@ -661,7 +665,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 }
             }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val m = realtimeSettings(api, service, invalidations)
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
             showAndRun(m, Dest.ModelAccounts)
             assertEquals(1, reads)
 
@@ -804,17 +808,17 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 }
 
-internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture() {
+internal class WorkspaceSettingsResyncTest : SettingsModelTestFixture() {
     private val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
 
     @Test
     fun resyncRecoversObservedSubscriptionsAndSwitchesAndLeavesHiddenPagesIdle() =
-        withSettingsSession { api ->
+        withSettingsApi { api, _ ->
             var emailReads = 0
             var optionReads = 0
             var labReads = 0
             val service =
-                object : WorkspaceSession by api.service {
+                object : WorkspaceSettingsService by api.service {
                     override suspend fun emailSubscription(): EmailSubscription {
                         if (++emailReads == 1) throw httpError(400)
                         return EmailSubscription(
@@ -834,7 +838,7 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
                         return LabFeatureSwitchCatalog(emptyList())
                     }
                 }
-            val m = realtimeSettings(api, service, invalidations)
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
             val resync = WorkspaceSettingsRealtimeInvalidation(resync = true)
             runStep {
                 m.showConversation(true)
@@ -860,9 +864,9 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
         }
 
     @Test
-    fun resyncRefreshesOpenProactiveSettings() = withSettingsSession { api ->
-        val fixture = api.installProactiveSettings()
-        val m = realtimeSettings(api, api.service, invalidations)
+    fun resyncRefreshesOpenProactiveSettings() = withSettingsApi { api, settingsFixture ->
+        val fixture = settingsFixture.installProactiveSettings()
+        val m = settings(api, realtimeInvalidations = invalidations)
         val proactive = checkNotNull(m.proactive)
         proactive.show()
         val morning = proactive.morningBrief.state

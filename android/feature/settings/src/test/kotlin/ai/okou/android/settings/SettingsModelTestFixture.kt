@@ -4,9 +4,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.httpError
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.state.SettingsDestination as Dest
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.File
@@ -23,6 +23,7 @@ internal abstract class SettingsModelTestFixture {
 
     internal fun withSettingsApi(
         configure: SettingsApiFixture.() -> Unit = {},
+        immediateMain: Boolean = false,
         block: suspend TestScope.(SettingsTestApi, SettingsApiFixture) -> Unit,
     ) {
         val fixture = SettingsApiFixture().apply(configure)
@@ -38,7 +39,10 @@ internal abstract class SettingsModelTestFixture {
                 )
             },
         ) { api ->
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            Dispatchers.setMain(
+                if (immediateMain) UnconfinedTestDispatcher(testScheduler)
+                else StandardTestDispatcher(testScheduler),
+            )
             try {
                 block(api, fixture)
             } finally {
@@ -81,6 +85,8 @@ internal abstract class SettingsModelTestFixture {
         admin: Boolean = false,
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSettingsService = api.service,
+        identity: WorkspaceIdentity = api.identity,
+        defaultModelStore: DefaultModelStore = temporary.modelStore(backgroundScope),
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
@@ -90,12 +96,10 @@ internal abstract class SettingsModelTestFixture {
     ): WorkspaceSettingsModel {
         val factory = viewModelFactory {
             initializer {
-                val prefs =
-                    PreferenceDataStoreFactory.create(scope = backgroundScope) { settingsFile() }
                 WorkspaceSettingsModel(
                     service,
-                    api.identity,
-                    DefaultModelStore(prefs, backgroundScope),
+                    identity,
+                    defaultModelStore,
                     admin,
                     readWorkspaceAdmin,
                     authorized,

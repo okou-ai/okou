@@ -36,21 +36,6 @@ private fun jsonObj(vararg pairs: Pair<String, JsonElement>) = JsonObject(pairs.
 
 private fun jp(value: String) = JsonPrimitive(value)
 
-private fun withDefaultModel(
-    block: suspend TestScope.(SettingsTestApi, DefaultModelApiFixture) -> Unit,
-) {
-    val fixture = DefaultModelApiFixture(MockApiCommands())
-    runSettingsApiTest({ fixture.commands.commandResponse(it) }) { api -> block(api, fixture) }
-}
-
-private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
-    DefaultModelStore(
-        PreferenceDataStoreFactory.create(scope = scope) {
-            newFolder().resolve("default-model.preferences_pb")
-        },
-        scope,
-    )
-
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
     val settings = preference.getValue("modelSettings").jsonObject
     val updated = JsonObject(settings + (model to jsonObj("effort" to jp(effort))))
