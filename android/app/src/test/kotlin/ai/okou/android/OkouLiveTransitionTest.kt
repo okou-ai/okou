@@ -415,6 +415,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             object : ForYouService {
                 override suspend fun unreadCount() = 0L
 
+                override suspend fun reflection(): String? = null
+
                 override suspend fun cards() = ForYouCards(emptyList())
 
                 override suspend fun markRead(id: String) = Unit

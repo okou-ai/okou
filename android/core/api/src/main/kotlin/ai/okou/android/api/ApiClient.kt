@@ -92,6 +92,8 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
 
+    suspend fun forYouReflection() = read { forYouReflection(it) }.value?.content
+
     suspend fun forYouCards() = read { forYouCards(it) }
 
     suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }

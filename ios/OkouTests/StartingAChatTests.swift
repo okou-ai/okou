@@ -136,6 +136,36 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertEqual(service.state.value.withLock { $0.accepted.count }, 1)
   }
 
+  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
+    let responses = Mutex([
+      #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#, "null"
+    ])
+    let service = AttachmentFlowFixture(
+      feed: { request in
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
+        {
+          return .init(body: #"{"items":[]}"#)
+        }
+        guard matchesChatRequest(request, method: "GET", path: "/api/feed/reflection"),
+          let body = responses.withLock({ values -> String? in
+            values.isEmpty ? nil : values.removeFirst()
+          })
+        else { throw URLError(.unsupportedURL) }
+        return .init(body: body)
+      })
+    let app = await open(service)
+    let feed = app.forYou
+    await feed.beginVisit()
+    await feed.loadReflection()
+    XCTAssertEqual(feed.deck.reflection, "First line\nSecond line")
+    await feed.loadReflection()
+    XCTAssertNil(feed.deck.reflection)
+    await feed.loadReflection()
+    XCTAssertNil(feed.error)
+    XCTAssertTrue(feed.deck.loaded)
+  }
+
   func testForYouDirectionRetriesTheSameMessageWithoutBrowserOverrides() async throws {
     let service = AttachmentFlowFixture(
       failSend: true,

@@ -59,7 +59,7 @@ test("agent-suggestions-039 the empty For you destination reports zero remaining
   expect(location.pathname).toBe("/for-you");
 });
 
-test("A personal reflection opens after the last For You card is handled", async () => {
+test("The last For You card reveals the full letter in place of the completion message", async () => {
   const item = proposal("Review the launch");
   feed([item]);
   const content = "You often start by asking who will read the result.";
@@ -77,10 +77,23 @@ test("A personal reflection opens after the last For You card is handled", async
   const card = await activeCard(item);
   expect(screen.queryByText("How Okou sees you")).toBeNull();
   click(await findFastControl("button", "Won't do", card));
-  const toggle = await screen.findByText("How Okou sees you");
-  expect(screen.getByText(content)).not.toBeVisible();
-  click(toggle);
+  await screen.findByRole("heading", { name: "How Okou sees you" });
+  expect(screen.queryByText("All caught up")).toBeNull();
   expect(screen.getByText(content)).toBeVisible();
+});
+
+test("An empty feed without a reflection keeps the completion message", async () => {
+  feed([]);
+  context.mocks.api(feedContract.reflection, ({ respond }) => {
+    return respond(200, null);
+  });
+  await setupPage({
+    context,
+    path: "/for-you",
+    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
+  });
+  await screen.findByText("All caught up");
+  expect(screen.queryByText("How Okou sees you")).toBeNull();
 });
 
 function proposal(title: string, priority = 10): SuggestionCard {

@@ -80,12 +80,29 @@ final class ForYouStore {
       if let direction, !result.contains(where: { $0.id == direction.cardID }) { closeDirection() }
       updateDeck {
         $0.cards = result
+        if !result.isEmpty { $0.reflection = nil }
         $0.position = previous.flatMap { id in result.firstIndex { $0.id == id } } ?? 0
         $0.loaded = true
         $0.error = nil
       }
     } catch is CancellationError {
     } catch { self.error = error.localizedDescription }
+  }
+
+  /// The optional letter belongs only to the completed visit. Its absence or a failed
+  /// read must leave the way back to chats available.
+  func loadReflection() async {
+    guard deck.loaded, deck.cards.isEmpty, deck.error == nil else { return }
+    let text: String?
+    do {
+      text = try await feed.reflection()
+    } catch is CancellationError {
+      return
+    } catch {
+      text = nil
+    }
+    guard !Task.isCancelled, deck.cards.isEmpty, deck.error == nil else { return }
+    updateDeck { $0.reflection = text }
   }
 
   func read(_ id: String) async {
@@ -333,6 +350,7 @@ extension ForYouStore {
     var cards: [ForYouCard] = []
     var position = 0
     var loaded = false
+    var reflection: String?
     var busy = false
     var error: String?
     var notice: Notice?
@@ -349,6 +367,7 @@ extension ForYouStore {
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.cards == rhs.cards && lhs.position == rhs.position && lhs.loaded == rhs.loaded
         && lhs.busy == rhs.busy && lhs.error == rhs.error && lhs.notice == rhs.notice
+        && lhs.reflection == rhs.reflection
         && lhs.handled == rhs.handled && lhs.direction === rhs.direction
     }
   }

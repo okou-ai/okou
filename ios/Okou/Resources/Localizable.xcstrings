@@ -1658,6 +1658,43 @@
         }
       }
     },
+    "How Okou sees you": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "So sieht dich Okou" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cómo te ve Okou" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Comment Okou vous voit" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou की नज़र में आप" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dirimu di mata Okou" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Come ti vede Okou" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou から見たあなた" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou가 바라본 내 모습" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Como o Okou vê você" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Okou 眼中的你" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Okou 眼中的你" }
+        }
+      }
+    },
     "All caught up": {
       "localizations": {
         "zh-Hans": {
