@@ -65,9 +65,9 @@ test("unified Home keeps Build across refreshes without developer onboarding", a
   expect(research).toHaveTextContent(
     "See what drives traffic to products like yours.",
   );
-  click(await findFastControl("button", "Find users", research));
+  click(await findFastControl("button", "Find customers", research));
   const audience = await screen.findByRole("region", {
-    name: "Find users",
+    name: "Find customers",
   });
   const question = "Who could test my beta?";
   click(await findFastControl("button", question, audience));

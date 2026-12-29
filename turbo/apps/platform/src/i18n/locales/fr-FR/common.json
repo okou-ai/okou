@@ -1619,7 +1619,7 @@
           "switching": "Qui veut changer d’outil ?"
         },
         "prompt": "{{task}} Demande-moi d’abord ce que je crée et pour qui. Propose ensuite une courte liste avec un lien et une explication pour chaque suggestion.",
-        "title": "Trouver des utilisateurs"
+        "title": "Trouver des clients"
       },
       "back": "Toutes les fonctionnalités",
       "build": {

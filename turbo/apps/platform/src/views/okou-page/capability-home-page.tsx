@@ -137,7 +137,7 @@ const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
  * Each card opens its suggestions from anywhere on its surface. On Home,
- * Research also hosts Find users, so both actions have explicit labels.
+ * Research also hosts Find customers, so both actions have explicit labels.
  */
 function ExploreCapabilityCard({
   signals,

@@ -1600,7 +1600,7 @@
           "switching": "Siapa yang ingin beralih ke alat lain?"
         },
         "prompt": "{{task}} Tanyakan dulu apa yang saya buat dan untuk siapa. Lalu berikan daftar singkat beserta tautan dan alasan untuk setiap pilihan.",
-        "title": "Cari pengguna"
+        "title": "Cari pelanggan"
       },
       "back": "Semua kemampuan",
       "build": {

@@ -1605,7 +1605,7 @@
           "switching": "Who’s looking to switch?"
         },
         "prompt": "{{task}} First ask what I’m building and who it’s for. Then share a shortlist with a link and a reason for each match.",
-        "title": "Find users"
+        "title": "Find customers"
       },
       "back": "All capabilities",
       "build": {

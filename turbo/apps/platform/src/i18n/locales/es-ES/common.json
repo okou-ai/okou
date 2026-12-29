@@ -1619,7 +1619,7 @@
           "switching": "¿Quién quiere cambiar de herramienta?"
         },
         "prompt": "{{task}} Primero pregúntame qué estoy creando y para quién. Luego dame una lista breve con un enlace y un motivo por cada opción.",
-        "title": "Buscar usuarios"
+        "title": "Buscar clientes"
       },
       "back": "Todas las funciones",
       "build": {

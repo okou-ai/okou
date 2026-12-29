@@ -1605,7 +1605,7 @@
           "switching": "Wer möchte wechseln?"
         },
         "prompt": "{{task}} Frag mich zuerst, was ich entwickle und für wen. Gib mir dann eine kurze Liste mit je einem Link und einer Begründung.",
-        "title": "Nutzer finden"
+        "title": "Kunden finden"
       },
       "back": "Alle Funktionen",
       "build": {

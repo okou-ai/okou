@@ -1619,7 +1619,7 @@
           "switching": "Quem quer trocar de ferramenta?"
         },
         "prompt": "{{task}} Primeiro, pergunte o que estou criando e para quem. Depois, apresente uma lista curta com um link e uma justificativa para cada sugestão.",
-        "title": "Encontrar usuários"
+        "title": "Encontrar clientes"
       },
       "back": "Todos os recursos",
       "build": {
