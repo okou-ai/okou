@@ -7120,6 +7120,7 @@ data class Indicators(
     val `threads`: Map<String, IndicatorsThreadsValue>,
     val `unreadAt`: Map<String, String>,
     val `unreadComplete`: Boolean? = null,
+    val `recentThreadIds`: List<String>? = null,
 )
 
 @Serializable

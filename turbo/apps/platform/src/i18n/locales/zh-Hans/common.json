@@ -132,8 +132,8 @@
         "workflows": "工作流",
         "works": "渠道"
       },
-      "recents": "最近打开",
-      "recentsEmpty": "暂无最近打开的对话",
+      "recents": "最近对话",
+      "recentsEmpty": "暂无最近对话",
       "resizeChatList": "调整聊天列表宽度",
       "resizeRecents": "调整最近打开区域的高度",
       "searchWorkspace": "搜索工作区",

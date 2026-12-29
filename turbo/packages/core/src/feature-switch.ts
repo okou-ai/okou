@@ -89,7 +89,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.ThreadRecents]: {
     maintainer: "ethan@okou.ai",
-    description: "Show recently opened chats below the chat list.",
+    description:
+      "Show chats below the chat list in order of when their last run ended.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

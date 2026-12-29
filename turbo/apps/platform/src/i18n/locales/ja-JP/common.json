@@ -132,8 +132,8 @@
         "workflows": "ワークフロー",
         "works": "連携先"
       },
-      "recents": "最近開いたチャット",
-      "recentsEmpty": "最近開いたチャットはありません",
+      "recents": "最近のチャット",
+      "recentsEmpty": "最近のチャットはありません",
       "resizeChatList": "チャットリストのサイズを変更する",
       "resizeRecents": "最近開いたチャットの高さを変更",
       "searchWorkspace": "ワークスペースを検索",

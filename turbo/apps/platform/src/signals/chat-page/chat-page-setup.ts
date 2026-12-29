@@ -11,8 +11,6 @@ import {
 } from "./chat-thread-panes.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import { recordBootstrapThreadMetadataTiming$ } from "../../lib/posthog.ts";
-import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
-import { recordThreadVisit$ } from "./thread-recents.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 
 const resolveLeftThreadMeta$ = createThreadMetaLookup();
@@ -37,7 +35,7 @@ function chatEventIdFromHash(hash: string): string | null {
 
 const setupResolvedLeftThread$ = command(
   async (
-    { get, set },
+    { set },
     threadId: string,
     initialEventId: string | null,
     signal: AbortSignal,
@@ -51,12 +49,7 @@ const setupResolvedLeftThread$ = command(
     });
     const { meta } = resolution;
     if (meta) {
-      await Promise.all([
-        set(setupLeftThread$, meta, initialEventId, signal),
-        get(threadRecentsEnabled$)
-          ? set(recordThreadVisit$, threadId, signal)
-          : undefined,
-      ]);
+      await set(setupLeftThread$, meta, initialEventId, signal);
       signal.throwIfAborted();
       return;
     }
