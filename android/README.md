@@ -293,6 +293,16 @@ Reopening the store after either step fails keeps old data hidden.
 If the marker cannot be written, protection for any remaining data lasts until
 the application-owned store closes. Older app builds ignore these markers.
 
+Chat resource catalogs and related chats have separate pending removal records
+under the same private chat cache directory. Before deleting Room rows, the
+store records the affected workspace, chat or artifact IDs. A failed delete
+keeps matching snapshots out of subsequent reads, including after a restart.
+An unreadable record blocks its workspace dataset until cleanup. A confirmed
+save removes any affected old pages in the same transaction before the store
+retires the record. Unaffected chats keep their normal warm reopen path.
+If neither the record nor the Room deletion can be committed, protection lasts
+only for the lifetime of the open store. Older builds ignore these records.
+
 The missing screen remembers a denial across navigation. On reopen,
 check the cache for fresh history saved by a later authorized background
 sync. Show it immediately, refresh from its cursor and keep it visible

@@ -84,6 +84,8 @@ internal constructor(
     private val readingLock = Mutex()
     private val removalDirectory = directory.resolve("history-removals")
     @Volatile private var removals = HistoryRemovals(removalDirectory)
+    @Volatile private var catalogRemovals = ChatResourceRemovals(directory, "catalog")
+    @Volatile private var relatedRemovals = ChatResourceRemovals(directory, "related")
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
     @Volatile private var databaseEpoch = 0L
@@ -152,6 +154,12 @@ internal constructor(
                 connection.deferredTransaction { read(db.chats()) }
             }
         }
+
+    private suspend fun <T> ChatCacheDatabase.writeTransaction(
+        write: suspend (ChatCacheDao) -> T,
+    ): T = useWriterConnection { connection ->
+        connection.immediateTransaction { write(chats()) }
+    }
 
     private fun resetCorruptDatabase() {
         Log.w("ChatCacheStore", "Recreating a corrupt chat cache database")
@@ -227,6 +235,8 @@ internal constructor(
                 // Files may be restored while the store is closed. Rebuild the removal
                 // index lazily from the same files that the next user will open.
                 removals = HistoryRemovals(removalDirectory)
+                catalogRemovals = ChatResourceRemovals(directory, "catalog")
+                relatedRemovals = ChatResourceRemovals(directory, "related")
             }
         }
 
@@ -282,6 +292,10 @@ internal constructor(
             get() = this@ChatCacheStore.databaseEpoch
 
         private fun leaseActive() = !retired && active.get() === this
+
+        private fun checkActive() {
+            if (!leaseActive()) throw CancellationException("Chat cache owner retired")
+        }
 
         private fun current() = leaseActive() && authorized()
 
@@ -342,10 +356,15 @@ internal constructor(
             decode: (ChatArtifactCatalogRecord, List<ChatArtifactItemRecord>) -> T,
         ): T? =
             withContext(dispatcher) {
+                val pending = catalogRemovals.snapshot(key)
                 readSnapshot(this@Lease) { dao ->
+                    if (pending.covers(threadId)) return@readSnapshot null
                     val catalog = dao.artifactCatalog(key, threadId)
                     if (catalog?.authorization != authorization) return@readSnapshot null
-                    decode(catalog, dao.artifactItems(key, threadId))
+                    val items = dao.artifactItems(key, threadId)
+                    if (pending.artifacts.isNotEmpty() && items.any { it.id in pending.artifacts })
+                        return@readSnapshot null
+                    decode(catalog, items)
                 }
             }
 
@@ -357,63 +376,69 @@ internal constructor(
             records: (scope: String, start: Int) -> List<ChatArtifactItemRecord>,
         ) {
             withContext(dispatcher) {
-                persist(
-                    clear = { it.deleteArtifactCatalog(key, threadId) },
-                    saved = {},
-                ) { dao ->
-                    val stored = dao.artifactCatalog(key, threadId)
-                    val previousSize =
-                        if (
-                            appendedTo != null &&
-                                stored?.authorization == authorization &&
-                                stored.confirmedAt == appendedTo.confirmedAt &&
-                                stored.nextCursor == appendedTo.nextCursor
+                catalogRemovals.save(key, threadId) { pending ->
+                    persist(
+                        clear = { it.deleteArtifactCatalog(key, threadId) },
+                        saved = {},
+                    ) { dao ->
+                        if (pending.all) dao.deleteArtifactCatalogs(key)
+                        else if (pending.artifacts.isNotEmpty())
+                            dao.invalidatePages(pending.artifacts)
+                        val stored =
+                            if (appendedTo != null && !pending.covers(threadId))
+                                dao.artifactCatalog(key, threadId)
+                            else null
+                        val previousSize =
+                            if (
+                                appendedTo != null &&
+                                    stored?.authorization == authorization &&
+                                    stored.confirmedAt == appendedTo.confirmedAt &&
+                                    stored.nextCursor == appendedTo.nextCursor
+                            )
+                                appendedTo.size
+                            else {
+                                dao.deleteArtifactCatalog(key, threadId)
+                                0
+                            }
+                        dao.putArtifactCatalog(
+                            ChatArtifactCatalogRecord(
+                                key,
+                                threadId,
+                                authorization,
+                                confirmedAt,
+                                nextCursor,
+                            ),
                         )
-                            appendedTo.size
-                        else {
-                            dao.deleteArtifactCatalog(key, threadId)
-                            0
-                        }
-                    dao.putArtifactCatalog(
-                        ChatArtifactCatalogRecord(
-                            key,
-                            threadId,
-                            authorization,
-                            confirmedAt,
-                            nextCursor,
-                        ),
-                    )
-                    dao.putArtifactItems(records(key, previousSize))
-                    true
+                        dao.putArtifactItems(records(key, previousSize))
+                        true
+                    }
                 }
             }
         }
 
-        internal suspend fun invalidateArtifactCatalogs(ids: Set<String>) {
-            withContext(dispatcher) {
-                persist(clear = {}, saved = {}) { dao ->
-                    ids.chunked(500).forEach { dao.invalidateArtifactCatalogs(key, it) }
-                    true
-                }
-            }
+        private suspend fun ChatCacheDao.invalidatePages(ids: Set<String>) {
+            ids.chunked(500).forEach { invalidateArtifactCatalogs(key, it) }
         }
 
-        internal suspend fun deleteArtifactCatalog(threadId: String?) {
-            withContext(dispatcher) {
-                persist(clear = {}, saved = {}) { dao ->
-                    if (threadId == null) dao.deleteArtifactCatalogs(key)
-                    else dao.deleteArtifactCatalog(key, threadId)
-                    true
-                }
+        internal suspend fun invalidateArtifactCatalogs(ids: Set<String>) =
+            removeResources(catalogRemovals, ResourceRemovals(artifacts = ids)) {
+                it.invalidatePages(ids)
             }
-        }
+
+        internal suspend fun deleteArtifactCatalog(threadId: String?) =
+            removeResources(catalogRemovals, ResourceRemovals(threads = setOf(threadId))) {
+                if (threadId == null) it.deleteArtifactCatalogs(key)
+                else it.deleteArtifactCatalog(key, threadId)
+            }
 
         internal suspend fun <T> readRelatedResources(
             threadId: String,
             serializer: KSerializer<T>,
         ): T? =
             withContext(dispatcher) {
+                val pending = relatedRemovals.snapshot(key)
                 readDatabase(this@Lease) { db ->
+                    if (pending.covers(threadId)) return@readDatabase null
                     val row = db.chats().relatedResources(key, threadId)
                     if (row?.authorization != authorization) return@readDatabase null
                     try {
@@ -450,11 +475,18 @@ internal constructor(
             data: T,
         ) {
             withContext(dispatcher) {
-                persist(clear = { it.deleteRelatedResources(key, threadId) }, saved = {}) { dao ->
-                    val payload = OkouPersistenceJson.encodeToString(serializer, data)
-                    val record = ChatRelatedResourceRecord(key, threadId, authorization, payload)
-                    dao.putRelatedResources(record)
-                    true
+                relatedRemovals.save(key, threadId) { pending ->
+                    persist(
+                        clear = { it.deleteRelatedResources(key, threadId) },
+                        saved = {},
+                    ) { dao ->
+                        if (pending.all) dao.deleteRelatedResources(key, null)
+                        val payload = OkouPersistenceJson.encodeToString(serializer, data)
+                        val record =
+                            ChatRelatedResourceRecord(key, threadId, authorization, payload)
+                        dao.putRelatedResources(record)
+                        true
+                    }
                 }
             }
         }
@@ -463,7 +495,7 @@ internal constructor(
             withContext(dispatcher) {
                 workflowsLock.withLock {
                     if (data == null) {
-                        if (!leaseActive()) throw CancellationException("Chat cache owner retired")
+                        checkActive()
                         workflowsFile.evict()
                     } else {
                         workflowsFile.writeCurrent(serializer, data)
@@ -472,12 +504,29 @@ internal constructor(
             }
         }
 
-        internal suspend fun deleteRelatedResources(threadId: String?) {
-            withContext(dispatcher) {
-                persist(clear = {}, saved = {}) { dao ->
-                    dao.deleteRelatedResources(key, threadId)
-                    true
+        internal suspend fun deleteRelatedResources(threadId: String?) =
+            removeResources(relatedRemovals, ResourceRemovals(threads = setOf(threadId))) {
+                it.deleteRelatedResources(key, threadId)
+            }
+
+        // Denial can revoke authorization before eviction. Accept only the active lease and
+        // finish its removal before a replacement can read or write this dataset.
+        private suspend fun removeResources(
+            removals: ChatResourceRemovals,
+            target: ResourceRemovals,
+            delete: suspend (ChatCacheDao) -> Unit,
+        ) {
+            try {
+                removals.remove(key, target, dispatcher, ::checkActive) {
+                    writeLock.withLock {
+                        withDatabase(create = true) { db -> db.writeTransaction(delete) }
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The exclusion remains in force. Let the caller evict independent resources.
+                Log.w("ChatCacheStore", "Could not delete withdrawn chat resources")
             }
         }
 
@@ -1185,15 +1234,13 @@ internal constructor(
                         caller.ensureActive()
                         checkCurrent()
                         withContext(NonCancellable) {
-                            val didWrite = db.useWriterConnection { connection ->
-                                connection.immediateTransaction {
-                                    caller.ensureActive()
-                                    checkCurrent()
-                                    val changed = write(db.chats())
-                                    caller.ensureActive()
-                                    checkCurrent()
-                                    changed
-                                }
+                            val didWrite = db.writeTransaction { dao ->
+                                caller.ensureActive()
+                                checkCurrent()
+                                val changed = write(dao)
+                                caller.ensureActive()
+                                checkCurrent()
+                                changed
                             }
                             if (didWrite) {
                                 try {
