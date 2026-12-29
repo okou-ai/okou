@@ -189,13 +189,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.HostedSiteAccountSwitch]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Choose an account already signed in to this browser when a website denies access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactUploadFormat]: {
     maintainer: "bingjie@okou.ai",
     description:
