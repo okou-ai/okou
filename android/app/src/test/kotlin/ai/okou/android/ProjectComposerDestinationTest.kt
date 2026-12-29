@@ -61,6 +61,27 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         awaitConversation { editor?.uiState?.value?.journal != null }
     }
 
+    private fun openProjectDraft(name: String) {
+        awaitLabel(name).performSemanticsAction(SemanticsActions.OnLongClick)
+        node(hasText("New chat") and inTag("workspace_popup")).assertDisplayedAndClick()
+    }
+
+    private fun sessionState() = onIdle { compose.activity.sessionModel().uiState.value }
+
+    private fun activeChats() =
+        sessionState().let {
+            checkNotNull(it.ready?.chats ?: (it.opening as? OpeningWorkspace.Authorized)?.chats)
+        }
+
+    private fun holdCreatedReceipts() {
+        val fixture = app.fixture
+        val sendGate = app.sendGate
+        fixture.beforeInputStatusReturn = { sendGate.await() }
+        fixture.beforeHistoryReturn = { threadId ->
+            if (fixture.created.any { it.str("clientThreadId") == threadId }) sendGate.await()
+        }
+    }
+
     private fun openNewProjectEditor() {
         hint.performClick()
         newProject.assertDisplayedAndClick()
@@ -92,6 +113,35 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertEquals(composerBounds.left, targetBounds.left)
         assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
         assertTrue(targetBounds.right <= composerBounds.right)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun firstSendConfirmationKeepsSettingsOpenAndHandsOffTheDraftOnReturn() {
+        val current = app
+        holdCreatedReceipts()
+        current.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
+        startComposer { openProjectDraft("Research") }
+        val chats = activeChats()
+        input.performTextInput("Start a Project chat")
+        send.assertEnabledAndClick()
+        awaitConversation { current.fixture.inputs.size == 1 }
+        val threadId = current.fixture.created.single().str("clientThreadId")
+        onIdle { chats.refreshList() }
+        awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
+
+        val followUp = "Keep this while in Settings"
+        input.performTextInput(followUp)
+        val settings = hasText("Settings") and hasClickAction().not()
+        desc("Settings").clickAndExpect { waitExists(settings) }
+        current.sendGate.signalAndAwait {
+            awaitConversation { editor?.uiState?.value?.entry(Target(threadId))?.receipt != null }
+        }
+        node(settings).assertIsDisplayed()
+
+        clickBackAndExpect { waitExists(hasContentDescription("Send") and isEnabled()) }
+        input.assertTextContains(followUp)
+        tag("conversation").assertIsDisplayed()
     }
 
     @Test

@@ -926,11 +926,16 @@ internal fun WorkspaceNavigationEffects(
             }
         }
     }
-    LaunchedEffect(targets.firstSend, targets.provisionalChat, state.hasPendingNotification) {
+    LaunchedEffect(
+        targets.firstSend,
+        targets.provisionalChat,
+        hub.workspaceActive,
+        state.hasPendingNotification,
+    ) {
+        // Settings keeps the underlying draft target. Resume the handoff on return.
+        if (!state.hub.workspaceActive || state.hasPendingNotification) return@LaunchedEffect
         val live = state.models.composer?.uiState?.value ?: return@LaunchedEffect
-        if (state.hasPendingNotification || (incomingShare != null && live.canReceiveShare)) {
-            return@LaunchedEffect
-        }
+        if (incomingShare != null && live.canReceiveShare) return@LaunchedEffect
         // Navigation and the receipt can both change between composition and this effect.
         val send = targets.liveFirstSend(state.target, live) ?: return@LaunchedEffect
         chrome.conversations.open(send.threadId)
