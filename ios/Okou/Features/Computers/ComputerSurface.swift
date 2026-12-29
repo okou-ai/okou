@@ -15,16 +15,16 @@ final class ComputerOrientation {
   static var followsSystemRotation: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
   typealias Failure = @Sendable (any Error) -> Void
-  typealias Request =
+  typealias GeometryRequest =
     @MainActor (UIWindowScene, UIInterfaceOrientationMask, @escaping Failure) -> Void
 
-  private let request: Request
+  private let requestGeometryUpdate: GeometryRequest
   private weak var viewer: UIView?
   private weak var landscapeWindow: UIWindow?
   private var requestID: UUID?
 
   init(
-    request: @escaping Request = { scene, mask, failure in
+    requestGeometryUpdate: @escaping GeometryRequest = { scene, mask, failure in
       #if DEBUG || STAGING
         if ComputerPicturePreview.enabled,
           ProcessInfo.processInfo.arguments.contains("--computer-deny-rotation")
@@ -36,7 +36,7 @@ final class ComputerOrientation {
       scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask), errorHandler: failure)
     }
   ) {
-    self.request = request
+    self.requestGeometryUpdate = requestGeometryUpdate
   }
 
   func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
@@ -65,7 +65,7 @@ final class ComputerOrientation {
     let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
     // UIKit can report denial off the main queue. A MainActor callback would
     // trap at entry before it could dispatch recovery to the main queue.
-    request(scene, mask) { @Sendable [weak self, weak window] _ in
+    requestGeometryUpdate(scene, mask) { @Sendable [weak self, weak window] _ in
       DispatchQueue.main.async { [weak self, weak window] in
         guard let self, self.requestID == id else { return }
         let view = self.viewer
