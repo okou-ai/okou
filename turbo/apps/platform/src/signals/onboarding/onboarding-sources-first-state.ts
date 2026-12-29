@@ -156,7 +156,9 @@ export const restoreSourcesFirstDraft$ = command(
         : null,
     );
 
-    // Older clients saved the built-in tools page just before the first task.
+    // Older App builds can still save the tools step. Remove this mapping
+    // once the App floor and rollback targets exclude those writers and
+    // their last possible draft has expired (seven days). See #61003.
     const savedStep = remote?.snapshot?.step ?? null;
     const step = savedStep === "capabilities" ? "ready" : savedStep;
     set(internalDraftIdentity$, identity);
