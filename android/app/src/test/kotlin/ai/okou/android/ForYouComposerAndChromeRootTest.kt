@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
-import ai.okou.android.chat.findAndroidComposeView
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.composer.R as ComposerR
@@ -13,6 +12,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
+import androidx.core.view.allViews
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
@@ -130,8 +130,15 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     }
 
     private fun assertHaptic(expected: Int) = onIdle {
-        val view = findAndroidComposeView(compose.activity.window.decorView)
-        assertEquals(expected, shadowOf(view).lastHapticFeedbackPerformed())
+        // Compose sends feedback through the host view selected for this window.
+        val outcomes =
+            compose.activity.window.decorView.allViews
+                .map { shadowOf(it).lastHapticFeedbackPerformed() }
+                .filter {
+                    it == HapticFeedbackConstants.CONFIRM || it == HapticFeedbackConstants.REJECT
+                }
+                .toList()
+        assertEquals(listOf(expected), outcomes)
     }
 
     private fun openPausedAutomation(failEnable: Boolean = false): List<String> {
