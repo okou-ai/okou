@@ -5,7 +5,7 @@ use std::time::Duration;
 use guest_contracts::active_input::{ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input};
 use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::{sync::watch, time::Instant};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tracing::Level;
 use tracing_subscriber::prelude::*;
@@ -21,8 +21,8 @@ use runner_provider::ApiClient;
 use runner_provider::http::{HttpClient, HttpClientConfig};
 use runner_provider::local_queue::{self, ActiveInputEntry, LocalQueue};
 use runner_provider::{
-    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputReaders, ActiveInputSource,
-    identified_active_input_payload_len, local_active_input_event_id,
+    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputSource, identified_active_input_payload_len,
+    local_active_input_event_id,
 };
 use runner_types::ids::RunId;
 use runner_types::types::SandboxReuseResult;
@@ -51,7 +51,7 @@ fn next_request_path(run_id: RunId) -> String {
 struct ApiRun {
     run_id: RunId,
     server: RawHttpTestServer,
-    readers: ActiveInputReaders,
+    wake: watch::Sender<()>,
     cancel: CancellationToken,
     overrides: Arc<sandbox_mock::MockSandboxOverrides>,
     wait_gate: Arc<tokio::sync::Notify>,
@@ -64,7 +64,6 @@ impl ApiRun {
         control_outcomes: Vec<sandbox::ProcessControlOutcome>,
     ) -> Self {
         let server = RawHttpTestServer::spawn(actions).await;
-        let readers = ActiveInputReaders::default();
         let cancel = CancellationToken::new();
         let dir = tempfile::tempdir().unwrap();
         let config = test_executor_config(dir.path()).await;
@@ -78,7 +77,7 @@ impl ApiRun {
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
         let ctx = minimal_context();
         let run_id = ctx.run_id;
-        let source = api_active_input_source(server.url(), run_id, &readers);
+        let (source, wake) = api_active_input_source(server.url(), run_id);
         let controls = RunControls::new(cancel.clone(), Some(source));
         let task = tokio::spawn(async move {
             let _dir = dir;
@@ -102,7 +101,7 @@ impl ApiRun {
         Self {
             run_id,
             server,
-            readers,
+            wake,
             cancel,
             overrides,
             wait_gate,
@@ -119,7 +118,7 @@ impl ApiRun {
     }
 
     async fn wake(&mut self) {
-        self.readers.wake(&[self.run_id]);
+        self.wake.send_replace(());
         self.expect_read().await;
     }
 
@@ -188,8 +187,7 @@ fn local_queue_with_job(group_dir: &Path, run_id: RunId) -> LocalQueue {
 fn api_active_input_source(
     api_url: String,
     run_id: RunId,
-    readers: &ActiveInputReaders,
-) -> ActiveInputSource {
+) -> (ActiveInputSource, watch::Sender<()>) {
     ActiveInputSource::api(
         ApiClient::new(
             HttpClient::new(HttpClientConfig {
@@ -203,7 +201,6 @@ fn api_active_input_source(
         ),
         run_id,
         "sandbox-token".to_string(),
-        readers,
     )
 }
 
@@ -460,9 +457,8 @@ async fn run_in_sandbox_recovers_a_missed_input_wake_on_the_next_targeted_wake()
     // Guest delivery confirms the first HTTP read finished before the clock advances.
     run.expect_control_calls(1).await;
 
-    // Neither elapsed time nor a hint for another Run triggers a read.
+    // Elapsed time alone must not trigger another read.
     advance_timer_phase(Duration::from_secs(10 * 60)).await;
-    run.readers.wake(&[RunId::new_v4()]);
     run.expect_idle().await;
 
     run.wake().await;
@@ -728,7 +724,7 @@ async fn assert_uncertain_delivery_is_suppressed(outcome: sandbox::ProcessContro
             .next_request_before(deadline, "initial read")
             .await?;
         for description in ["duplicate", "empty queue"] {
-            run.readers.wake(&[run.run_id]);
+            run.wake.send_replace(());
             run.server
                 .next_request_before(deadline, description)
                 .await?;

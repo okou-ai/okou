@@ -215,13 +215,8 @@ impl Batch {
     async fn admit(self, control: &RunControl) -> Result<Vec<RunId>, StatusCode> {
         let mut unresolved = Vec::new();
         match self.action {
-            Action::Cancel(mode) => {
-                let handles = control.cancellations.handles_for(&self.runs).await;
-                for handle in handles.values() {
-                    handle.observe_stop_intent(mode);
-                }
-            }
-            Action::ActiveInput => control.input.wake(&self.runs),
+            Action::Cancel(mode) => control.runs.stop(&self.runs, mode).await,
+            Action::ActiveInput => control.runs.wake_inputs(&self.runs).await,
             Action::Browser(scope) => {
                 if let Some(browser) = &control.browser {
                     for run in self.runs {

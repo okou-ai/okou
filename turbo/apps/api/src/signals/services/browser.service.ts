@@ -28,6 +28,7 @@ import { db$, writeDb$ } from "../external/db";
 import { persistRunReminder$ } from "./run-budget-input.service";
 import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { requireRunnerControl } from "../external/runner-control";
+import { runnerControlRunFields } from "./runner-control.service";
 import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
@@ -1390,12 +1391,7 @@ function browserTakeOver(context$: ReturnType<typeof browserContext>) {
       }
       const { chatThreadId, orgId, userId } = ctx.owner;
       const [run] = await get(db$)
-        .select({
-          runId: activeAgentRuns.runId,
-          hostname: activeAgentRuns.runnerHostname,
-          runnerId: activeAgentRuns.runnerId,
-          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-        })
+        .select(runnerControlRunFields())
         .from(activeAgentRuns)
         .where(
           and(

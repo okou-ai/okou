@@ -19,13 +19,16 @@ import { morningBriefEnrollments } from "@okouai/db/schema/morning-brief-enrollm
 import { nowDate } from "../../lib/time";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
-import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
+import {
+  releasedRunSlots,
+  type ReleasedRunSlot,
+} from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
 import { parseRawRows, pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
-import { object, string, type output } from "zod";
+import { object, string } from "zod";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
-import { notifyRevokedRuns$ } from "./remote-runtime-wakeup.service";
+import { stopRevokedRuns$ } from "./runner-control.service";
 
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
@@ -160,7 +163,10 @@ export const cleanupOrgMemberResources$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
-    await set(notifyRevokedOrgMemberRuns$, revoked, onSlotsReleased, signal);
+    onSlotsReleased(releasedRunSlots(revoked));
+    signal.throwIfAborted();
+    await set(stopRevokedRuns$, revoked, signal);
+    signal.throwIfAborted();
     await set(removeMemberRemoteAccess$, args, signal);
     await set(cleanupMemberMessageIntegrations$, args, signal);
     const currentTime = nowDate();
@@ -252,7 +258,6 @@ export const cleanupOrgMemberResources$ = command(
 
 const revokedMemberRunSchema = object({
   runId: string(),
-  orgId: string(),
   hostname: string().nullable(),
   runnerId: string().nullable(),
   heartbeatGeneration: pgInt8ToSafeIntegerSchema.nullable(),
@@ -266,27 +271,7 @@ const commitOrgMemberRunRevocation$ = command(
     // best-effort runner notification or the remaining member resource cleanup.
     const db = set(writeDb$);
     const query = memberRunRevocationSql(args, nowDate(), nowDate());
-    // The entry records released slots before observing cancellation, as before.
+    // The caller records released slots before observing cancellation.
     return parseRawRows(revokedMemberRunSchema, await db.execute(query));
-  },
-);
-
-const notifyRevokedOrgMemberRuns$ = command(
-  async (
-    { set },
-    cancelled: readonly output<typeof revokedMemberRunSchema>[],
-    onSlotsReleased: (slots: readonly ReleasedRunSlot[]) => void,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    onSlotsReleased(
-      cancelled.flatMap((run) => {
-        return run.releasedOrgId === null
-          ? []
-          : [{ runId: run.runId, orgId: run.releasedOrgId }];
-      }),
-    );
-    signal.throwIfAborted();
-    await set(notifyRevokedRuns$, cancelled, signal);
-    signal.throwIfAborted();
   },
 );

@@ -668,6 +668,17 @@ export interface ReleasedRunSlot {
   readonly orgId: string;
 }
 
+export function releasedRunSlots(
+  runs: readonly {
+    readonly runId: string;
+    readonly releasedOrgId: string | null;
+  }[],
+): ReleasedRunSlot[] {
+  return runs.flatMap(({ runId, releasedOrgId }) => {
+    return releasedOrgId === null ? [] : [{ runId, orgId: releasedOrgId }];
+  });
+}
+
 /**
  * Pure description of the active rows to release and the freed-slot result.
  * Each caller executes it on its own database or existing transaction. Schedule

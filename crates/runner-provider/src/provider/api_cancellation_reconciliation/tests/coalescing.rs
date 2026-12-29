@@ -45,7 +45,7 @@ impl ObservedIntents {
 async fn blocked_gate_does_not_hold_http_capacity_and_hard_coalesces() {
     let mut server = Server::new().await;
     let controller = server.controller();
-    let registry = RunCancellationRegistry::new();
+    let registry = RunControlRegistry::new();
     let blocked_id = RunId::new_v4();
     let blocked = registry.register(blocked_id).await.unwrap();
     let control_id = RunId::new_v4();

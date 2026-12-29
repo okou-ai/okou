@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use guest_contracts::active_input::encoded_active_input_len;
@@ -57,7 +55,8 @@ pub struct LocalQueueActiveInputSource {
 pub struct ApiActiveInputSource {
     api: ApiClient,
     sandbox_token: String,
-    reader: ActiveInputReader,
+    run_id: RunId,
+    pending: watch::Receiver<()>,
 }
 
 pub enum ActiveInputBatch {
@@ -67,77 +66,20 @@ pub enum ActiveInputBatch {
 
 const LOCAL_ACTIVE_INPUT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-#[derive(Clone, Default)]
-pub struct ActiveInputReaders {
-    by_run: Arc<Mutex<HashMap<RunId, watch::Sender<()>>>>,
-}
-
-struct ActiveInputReader {
-    run_id: RunId,
-    wake: watch::Sender<()>,
-    pending: watch::Receiver<()>,
-    registry: ActiveInputReaders,
-}
-
-impl ActiveInputReaders {
-    fn register(&self, run_id: RunId) -> ActiveInputReader {
-        let (wake, pending) = watch::channel(());
-        self.by_run
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(run_id, wake.clone());
-        ActiveInputReader {
-            run_id,
-            wake,
-            pending,
-            registry: self.clone(),
-        }
-    }
-
-    /// The API owns the queue. One pending wake per reader is enough to pull
-    /// its next eligible input, including when a wake arrives during a read.
-    pub fn wake(&self, runs: &[RunId]) {
-        let readers = self.by_run.lock().unwrap_or_else(|e| e.into_inner());
-        for run in runs {
-            if let Some(reader) = readers.get(run) {
-                reader.send_replace(());
-            }
-        }
-    }
-}
-
-impl Drop for ActiveInputReader {
-    fn drop(&mut self) {
-        let mut readers = self
-            .registry
-            .by_run
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if readers
-            .get(&self.run_id)
-            .is_some_and(|current| current.same_channel(&self.wake))
-        {
-            readers.remove(&self.run_id);
-        }
-    }
-}
-
 impl ActiveInputSource {
     pub fn local_queue(queue: LocalQueue, run_id: RunId) -> Self {
         Self::LocalQueue(LocalQueueActiveInputSource { queue, run_id })
     }
 
-    pub fn api(
-        api: ApiClient,
-        run_id: RunId,
-        sandbox_token: String,
-        readers: &ActiveInputReaders,
-    ) -> Self {
-        Self::Api(ApiActiveInputSource {
+    pub fn api(api: ApiClient, run_id: RunId, sandbox_token: String) -> (Self, watch::Sender<()>) {
+        let (wake, pending) = watch::channel(());
+        let source = Self::Api(ApiActiveInputSource {
             api,
+            run_id,
             sandbox_token,
-            reader: readers.register(run_id),
-        })
+            pending,
+        });
+        (source, wake)
     }
 
     pub async fn read(&mut self, next_local_sequence: u64) -> ProviderResult<ActiveInputBatch> {
@@ -157,30 +99,23 @@ impl ActiveInputSource {
                 })?;
                 Ok(ActiveInputBatch::Local(entry))
             }
-            Self::Api(source) => read_api_active_input(source).await,
+            Self::Api(source) => source
+                .api
+                .next_steerable_input(source.run_id, &source.sandbox_token)
+                .await
+                .map(ActiveInputBatch::Api),
         }
     }
 
     /// Local queues poll. API sources wait for a wake for this run.
-    /// The caller owns cancellation.
-    pub async fn wait_until_next_read(&mut self) {
+    /// Returns false when the Run registration closes.
+    pub async fn wait_until_next_read(&mut self) -> bool {
         match self {
-            Self::LocalQueue(_) => tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await,
-            Self::Api(source) => {
-                // The reader owns a sender, so the channel stays open while it waits.
-                let _ = source.reader.pending.changed().await;
+            Self::LocalQueue(_) => {
+                tokio::time::sleep(LOCAL_ACTIVE_INPUT_POLL_INTERVAL).await;
+                true
             }
+            Self::Api(source) => source.pending.changed().await.is_ok(),
         }
     }
 }
-
-async fn read_api_active_input(source: &ApiActiveInputSource) -> ProviderResult<ActiveInputBatch> {
-    source
-        .api
-        .next_steerable_input(source.reader.run_id, &source.sandbox_token)
-        .await
-        .map(ActiveInputBatch::Api)
-}
-
-#[cfg(test)]
-mod tests;

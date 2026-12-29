@@ -5,32 +5,12 @@ import { and, eq, like } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { monotonicNow } from "../../lib/time";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
-import {
-  sendRunnerControl,
-  type RunnerControlRun,
-} from "../external/runner-control";
+import { sendRunnerControl } from "../external/runner-control";
 import { db$ } from "../external/db";
-import { joinAll, safeSync, settle } from "../utils";
+import { safeSync, settle } from "../utils";
+import { runnerControlRunFields } from "./runner-control.service";
 
-const L = logger("RemoteRuntimeWakeup");
-
-/** Both effects use the same committed rows. Neither waits on the other. */
-export const notifyRevokedRuns$ = command(
-  async (
-    _ctx,
-    runs: readonly RunnerControlRun[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await joinAll([
-      sendRunnerControl(
-        runs,
-        { path: "runs/browser/invalidate", instanceId: null },
-        signal,
-      ),
-      sendRunnerControl(runs, { path: "runs/cancel", mode: "hard" }, signal),
-    ]);
-  },
-);
+const L = logger("BrowserInvalidation");
 
 type BrowserInvalidationScope = {
   readonly orgId: string;
@@ -52,12 +32,7 @@ export const invalidateRunnerBrowserBindings$ = command(
     const started = monotonicNow();
     const discovery = await settle(
       get(db$)
-        .select({
-          runId: activeAgentRuns.runId,
-          hostname: activeAgentRuns.runnerHostname,
-          runnerId: activeAgentRuns.runnerId,
-          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-        })
+        .select(runnerControlRunFields())
         .from(activeAgentRuns)
         .where(
           and(

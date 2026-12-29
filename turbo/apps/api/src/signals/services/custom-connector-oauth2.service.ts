@@ -1216,7 +1216,6 @@ const commitAutomaticNoAuthConnection$ = command(
       set(wakeConnectorRuntimesBestEffort$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],
-        dbMode: "write",
       }),
     ]);
     signal.throwIfAborted();

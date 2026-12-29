@@ -7,9 +7,10 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import { sendRunnerControl } from "../external/runner-control";
 import { settle } from "../utils";
+import { runnerControlRunFields } from "./runner-control.service";
 
 const L = logger("ConnectorRuntimeWakeup");
 
@@ -33,44 +34,29 @@ export interface ConnectorRuntimeWakeupArgs {
   readonly targets: readonly ConnectorRuntimeTarget[];
 }
 
-/** Post-commit notification owns its read and never receives a database handle. */
+/** Attempt delivery for the committed mutation before observing cancellation. */
 export const wakeConnectorRuntimes$ = command(
   async (
     { set },
     args: ConnectorRuntimeWakeupArgs,
     signal: AbortSignal,
   ): Promise<void> => {
-    // A committed mutation must attempt its wakeup before observing cancellation.
-    await set(wakeConnectorRuntimesBestEffort$, {
-      ...args,
-      dbMode: "read",
-    });
+    await set(wakeConnectorRuntimesBestEffort$, args);
     signal.throwIfAborted();
   },
 );
 
 /** Best-effort post-commit wakeup without abort propagation. */
 export const wakeConnectorRuntimesBestEffort$ = command(
-  async (
-    { get, set },
-    args: ConnectorRuntimeWakeupArgs & {
-      readonly dbMode?: "read" | "write";
-    },
-  ): Promise<void> => {
+  async ({ get }, args: ConnectorRuntimeWakeupArgs): Promise<void> => {
     const targets = uniqueConnectorRuntimeTargets(args.targets);
     if (targets.length === 0) {
       return;
     }
-    const db = args.dbMode === "read" ? get(db$) : set(writeDb$);
     const { orgId, userId } = args.scope;
     const read = await settle(
-      db
-        .select({
-          runId: activeAgentRuns.runId,
-          hostname: activeAgentRuns.runnerHostname,
-          runnerId: activeAgentRuns.runnerId,
-          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
-        })
+      get(db$)
+        .select(runnerControlRunFields())
         .from(activeAgentRuns)
         .where(
           and(

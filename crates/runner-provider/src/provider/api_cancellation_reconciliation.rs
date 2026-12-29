@@ -24,7 +24,7 @@ use crate::error::{
     ApiFailureKind, ApiRequestContext, ApiTransportCause, ApiTransportError, ProviderError,
 };
 use crate::http::{HttpClient, api_transport_cause};
-use crate::run_cancellation::{RunCancellationHandle, RunCancellationMode as Mode};
+use crate::run_control::{RunCancellationHandle, RunCancellationMode as Mode};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_types::ids::RunId;
 
@@ -47,8 +47,7 @@ struct ReadClient {
     identity: RunnerProcessIdentity,
 }
 
-/// Deliberately content-free: never retain response bodies or bearer tokens in
-/// diagnostics, including errors returned by an old API or a proxy.
+/// Keep response bodies and bearer tokens out of cancellation diagnostics.
 #[derive(Debug, Eq, PartialEq)]
 enum ReadError {
     Prepare,

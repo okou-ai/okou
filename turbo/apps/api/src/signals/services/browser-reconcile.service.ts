@@ -59,7 +59,7 @@ import {
   browserLifetime,
   browserSnapshotPublication,
 } from "./browser-snapshot.service";
-import { invalidateRunnerBrowserBindings$ } from "./remote-runtime-wakeup.service";
+import { invalidateRunnerBrowserBindings$ } from "./browser-invalidation.service";
 
 const BATCH_SIZE = 20;
 // Workers allows at most 6 simultaneous open outbound connections per

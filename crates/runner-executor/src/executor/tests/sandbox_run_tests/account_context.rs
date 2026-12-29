@@ -1,7 +1,7 @@
 use super::*;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths, JobProvider,
-    RunCancellationRegistry,
+    RunControlRegistry,
 };
 use runner_types::types::{ConnectorRuntimeTargetRegistration, FirewallEntry, NetworkPolicy};
 use tokio_util::sync::CancellationToken;
@@ -27,7 +27,7 @@ async fn runtime_account_binding_updates_the_private_guest_context() {
             lock_path: dir.path().join("catalog.lock"),
         },
         CancellationToken::new(),
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
     );
     let handle = provider.connector_runtime_sync_handle();
     config.connector_runtime_sync = Some(handle.clone());

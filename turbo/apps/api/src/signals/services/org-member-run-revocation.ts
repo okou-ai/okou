@@ -218,7 +218,6 @@ export function memberRunRevocationSql(
     member_retained_slots AS (${retained}),
     member_released_slots AS (${released})
     SELECT member_terminal_runs.id AS "runId",
-      member_terminal_runs.org_id AS "orgId",
       member_terminal_runs.runner_hostname AS "hostname",
       member_terminal_runs.runner_id AS "runnerId",
       member_terminal_runs.runner_heartbeat_generation AS "heartbeatGeneration",

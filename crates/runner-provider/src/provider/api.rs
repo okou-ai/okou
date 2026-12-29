@@ -11,14 +11,14 @@ use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
     RunControl,
 };
-use crate::active_input::{ActiveInputReaders, ActiveInputSource};
+use crate::active_input::ActiveInputSource;
 use crate::duration::duration_ms;
 use crate::error::{
     ApiBodyReadError, ApiFailureKind, ApiStatusError, ApiTransportCause, ApiTransportError,
     ProviderError, ProviderResult,
 };
 use crate::http::{ApiRequestBuilder, HttpClient};
-use crate::run_cancellation::RunCancellationRegistry;
+use crate::run_control::RunControlRegistry;
 use api_contracts::generated::{
     constants::runners::{
         BUILTIN_FIREWALL_CATALOG_MAX_BYTES, CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
@@ -200,7 +200,7 @@ impl ApiProvider {
         config: ApiProviderConfig,
         builtin_firewall_catalog_cache_paths: BuiltinFirewallCatalogCachePaths,
         cancel: CancellationToken,
-        cancel_tokens: RunCancellationRegistry,
+        run_registry: RunControlRegistry,
     ) -> Arc<Self> {
         let api = ApiClient::new(http, token);
         let builtin_firewall_catalog_refresh = BuiltinFirewallCatalogRefreshController::new(
@@ -214,7 +214,7 @@ impl ApiProvider {
             config,
             builtin_firewall_catalog_refresh,
             cancel,
-            cancel_tokens,
+            run_registry,
         )
     }
 
@@ -223,11 +223,10 @@ impl ApiProvider {
         config: ApiProviderConfig,
         builtin_firewall_catalog_refresh: BuiltinFirewallCatalogRefreshController,
         cancel: CancellationToken,
-        cancellations: RunCancellationRegistry,
+        runs: RunControlRegistry,
     ) -> Arc<Self> {
         let control = RunControl {
-            cancellations,
-            input: ActiveInputReaders::default(),
+            runs,
             connectors: ConnectorRuntimeSyncHandle::new(api.clone()),
             browser: config.browser_control,
             shutdown: CancellationToken::new(),
@@ -309,18 +308,19 @@ impl JobProvider for ApiProvider {
 
     async fn bind_supplied(&self, context: ExecutionContext) -> ProviderResult<ExecutionJob> {
         let run_id = context.run_id;
-        let source = supports_thread_active_input(context.reuse_key.as_deref()).then(|| {
-            ActiveInputSource::api(
-                self.api.clone(),
-                run_id,
-                context.sandbox_token.clone(),
-                &self.control.input,
-            )
-        });
-        if let Some(handle) = self.control.cancellations.handle(run_id).await {
-            self.cancellation_reconciliation
-                .observe(run_id, handle, context.sandbox_token.clone());
-        }
+        let (source, wake) = supports_thread_active_input(context.reuse_key.as_deref())
+            .then(|| {
+                ActiveInputSource::api(self.api.clone(), run_id, context.sandbox_token.clone())
+            })
+            .unzip();
+        let handle = self
+            .control
+            .runs
+            .bind_supplied(run_id, wake)
+            .await
+            .ok_or_else(|| ProviderError::Internal(format!("Run {run_id} is not registered")))?;
+        self.cancellation_reconciliation
+            .observe(run_id, handle, context.sandbox_token.clone());
         Ok(ExecutionJob::supplied(context, source))
     }
 
@@ -373,7 +373,7 @@ impl JobProvider for ApiProvider {
                 // The API refreshes a held cancelled slot before returning 404.
                 // A missing live slot also returns 404, and a hard stop can be local.
                 if status == StatusCode::NOT_FOUND
-                    && let Some(handle) = self.control.cancellations.handle(run_id).await
+                    && let Some(handle) = self.control.runs.handle(run_id).await
                     && handle.signals().cooperative_user().is_cancelled()
                 {
                     return;

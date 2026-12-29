@@ -1,6 +1,6 @@
 use runner_lifecycle::idle_pool::ParkingGate;
 use runner_lifecycle::lifecycle::{RunnerMode, SoftDrainOutcome};
-use runner_provider::RunCancellationRegistry;
+use runner_provider::RunControlRegistry;
 use runner_supervisor::test_support::SignalController;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -113,7 +113,7 @@ async fn assert_early_signal_buffered(scenario: EarlySignalScenario) {
     let cancel = CancellationToken::new();
     let mut controller = SignalController::spawn(
         cancel.clone(),
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
         signals,
         ParkingGate::new_open(),
     );

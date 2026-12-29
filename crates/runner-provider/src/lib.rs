@@ -12,11 +12,11 @@ mod profile;
 pub mod provider;
 #[cfg(test)]
 mod proxy;
-mod run_cancellation;
+mod run_control;
 
 pub use active_input::{
-    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputBatch, ActiveInputReaders,
-    ActiveInputSource, identified_active_input_payload_len, local_active_input_event_id,
+    ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES, ActiveInputBatch, ActiveInputSource,
+    identified_active_input_payload_len, local_active_input_event_id,
 };
 pub use connector_registry::{
     ConnectorRuntimeFailCloseOutcome, ConnectorRuntimePublication, ConnectorRuntimeRegistry,
@@ -30,9 +30,9 @@ pub use error::{
 };
 pub use http::{HttpClient, HttpClientConfig, normalize_api_base_url};
 pub use provider::*;
-pub use run_cancellation::{
-    DuplicateRunCancellationRegistration, RunCancellationHandle, RunCancellationMode,
-    RunCancellationRegistration, RunCancellationRegistry, RunCancellationSignals,
+pub use run_control::{
+    DuplicateRunRegistration, RunCancellationHandle, RunCancellationMode, RunCancellationSignals,
+    RunControlRegistry, RunRegistration,
 };
 
 #[cfg(test)]

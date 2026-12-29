@@ -86,10 +86,10 @@ const wakeCustomCatalogRuntimes$ = command(
     const wakeups = [];
     for (const [orgId, customConnectorIds] of affectedByOrg) {
       wakeups.push(
-        set(wakeConnectorRuntimesBestEffort$, {
-          ...customCatalogWakeup(orgId, customConnectorIds),
-          dbMode: "read",
-        }),
+        set(
+          wakeConnectorRuntimesBestEffort$,
+          customCatalogWakeup(orgId, customConnectorIds),
+        ),
       );
     }
     await Promise.all(wakeups);
@@ -119,10 +119,7 @@ const wakeBuiltinCatalogRuntimes$ = command(
     async function wakeOrgRuntimes() {
       for (const [orgId, slugs] of pending) {
         const wakeup = builtinCatalogWakeup(orgId, slugs);
-        await set(wakeConnectorRuntimesBestEffort$, {
-          ...wakeup,
-          dbMode: "read",
-        });
+        await set(wakeConnectorRuntimesBestEffort$, wakeup);
       }
     }
     const workerCount = Math.min(4, byOrg.size);

@@ -24,6 +24,7 @@ import {
   requireRunnerControl,
   type RunnerControlRun,
 } from "../external/runner-control";
+import { runnerControlRunFields } from "./runner-control.service";
 import {
   appendCanonicalChatEventsSql,
   chatEventCommandResultSchema,
@@ -178,10 +179,7 @@ export const steerRunsLowOnCredits$ = command(
         + coalesce((${grants}), 0)`;
     const candidates = await db
       .select({
-        runId: activeAgentRuns.runId,
-        hostname: activeAgentRuns.runnerHostname,
-        runnerId: activeAgentRuns.runnerId,
-        heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+        ...runnerControlRunFields(),
         chatThreadId: chatThreads.id,
       })
       .from(activeAgentRuns)

@@ -56,8 +56,8 @@ async fn fast_claim_executes_while_earlier_claim_is_blocked_and_duplicate_is_ski
     );
     shutdown(&env, runner).await;
     wait_budget_count(&budget, 0, Duration::from_secs(10)).await;
-    wait_cancel_token_removed(&env.cancel_tokens, slow, Duration::from_secs(10)).await;
-    wait_cancel_token_removed(&env.cancel_tokens, fast, Duration::from_secs(10)).await;
+    wait_cancel_token_removed(&env.run_registry, slow, Duration::from_secs(10)).await;
+    wait_cancel_token_removed(&env.run_registry, fast, Duration::from_secs(10)).await;
     assert_eq!(env.handle.completions.lock().unwrap().len(), 2);
 }
 
@@ -203,7 +203,7 @@ async fn rejected_parallel_claim_releases_capacity_without_completing_an_unowned
         0
     );
     env.handle.unblock_claim(rejected);
-    wait_cancel_token_removed(&env.cancel_tokens, rejected, Duration::from_secs(10)).await;
+    wait_cancel_token_removed(&env.run_registry, rejected, Duration::from_secs(10)).await;
     push_job(&env, later, "vm0/default", Some(minimal_context(later)));
     assert_eq!(
         env.handle
@@ -306,7 +306,7 @@ async fn hard_stop_joins_parallel_claims_before_provider_shutdown_and_completes_
     .await;
     wait_budget_count(&budget, 0, Duration::from_secs(10)).await;
     for &run_id in &runs {
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(10)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(10)).await;
     }
     assert_eq!(env.handle.completions.lock().unwrap().len(), 2);
     assert!(!env.handle.shutdown_with_claim_in_flight());
@@ -331,9 +331,8 @@ async fn discovery_end_settles_parallel_claims_without_hard_cancellation() {
                 .await
         );
     }
-    let first_token = wait_cancel_token(&env.cancel_tokens, runs[0], Duration::from_secs(10)).await;
-    let second_token =
-        wait_cancel_token(&env.cancel_tokens, runs[1], Duration::from_secs(10)).await;
+    let first_token = wait_cancel_token(&env.run_registry, runs[0], Duration::from_secs(10)).await;
+    let second_token = wait_cancel_token(&env.run_registry, runs[1], Duration::from_secs(10)).await;
 
     // Close the actual discovery channel while retaining the claim controls.
     env.handle.discover_tx = tokio::sync::mpsc::unbounded_channel().0;
@@ -379,7 +378,7 @@ async fn discovery_end_settles_parallel_claims_without_hard_cancellation() {
     .await;
     wait_budget_count(&budget, 0, Duration::from_secs(10)).await;
     for &run_id in &runs {
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(10)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(10)).await;
     }
     assert_eq!(env.handle.completions.lock().unwrap().len(), 2);
     assert!(!env.handle.shutdown_with_claim_in_flight());
@@ -417,7 +416,7 @@ async fn completed_claims_progress_without_reactor_polling_and_recover_on_result
             .unwrap();
         assert_ne!(completion.exit_code, 0);
         assert!(completion.sandbox_id.is_none());
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(10)).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(10)).await;
     }
     wait_budget_count(&budget, 0, Duration::from_secs(10)).await;
     assert_eq!(env.handle.completions.lock().unwrap().len(), 2);
@@ -447,7 +446,7 @@ async fn dropped_reactor_keeps_claim_alive_and_recovers_its_unconsumed_success()
         .unwrap();
     assert_ne!(completion.exit_code, 0);
     assert!(completion.sandbox_id.is_none());
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, Duration::from_secs(10)).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, Duration::from_secs(10)).await;
     wait_budget_count(&budget, 0, Duration::from_secs(10)).await;
     assert_eq!(env.handle.claim_candidates().len(), 1);
     assert_eq!(env.handle.completions.lock().unwrap().len(), 1);

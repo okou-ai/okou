@@ -54,13 +54,13 @@ use crate::resource_activation::{
 use crate::resource_budget::BudgetLease;
 use crate::telemetry::JobTelemetry;
 use runner_provider::ExecutionJob;
-use runner_provider::RunCancellationRegistration;
+use runner_provider::RunRegistration;
 use runner_types::ids::RunId;
 use runner_types::types::SandboxReuseResult;
 
 pub(super) struct FinalizingActivationRequest {
     pub(super) job: ExecutionJob,
-    pub(super) cancellation: RunCancellationRegistration,
+    pub(super) cancellation: RunRegistration,
     pub(super) handoff_context: FinalizingHandoffContext,
     pub(super) preferred_home_source: Option<RunId>,
     pub(super) accepted_at: Instant,
@@ -91,7 +91,7 @@ enum FinalizingActivation {
 
 struct FinalizingPreparation<'a> {
     job: &'a ExecutionJob,
-    cancellation: &'a RunCancellationRegistration,
+    cancellation: &'a RunRegistration,
     handoff_context: &'a mut FinalizingHandoffContext,
     profile_name: &'a str,
     vcpu: u32,
@@ -520,11 +520,11 @@ async fn prepare_finalizing_resource(
 /// emit that telemetry.
 async fn complete_without_sandbox(
     job: ExecutionJob,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     failure: ExecutionFailure,
     diagnostics: Option<FinalizingDiagnostics>,
     ctx: &SpawnContext,
-) -> RunCancellationRegistration {
+) -> RunRegistration {
     let (context, completion_auth, active_input_source) = job.into_parts();
     drop(active_input_source);
     let telemetry = diagnostics.map(|diagnostics| {

@@ -1270,12 +1270,7 @@ async fn deferred_run_heartbeat_keeps_refreshing_after_user_cancellation() {
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
     let run_id = RunId::new_v4();
-    let registration = provider
-        .control
-        .cancellations
-        .register(run_id)
-        .await
-        .unwrap();
+    let registration = provider.control.runs.register(run_id).await.unwrap();
     let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
 
     let (((), events), ()) = tokio::join!(
@@ -1310,12 +1305,7 @@ async fn deferred_run_heartbeat_reports_unconfirmed_rejections_and_transport_fai
     .await;
     let provider = api_provider_for_test(server.url(), CancellationToken::new());
     let run_id = RunId::new_v4();
-    let registration = provider
-        .control
-        .cancellations
-        .register(run_id)
-        .await
-        .unwrap();
+    let registration = provider.control.runs.register(run_id).await.unwrap();
     let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
 
     for hard_stop in [false, true] {
@@ -1881,6 +1871,6 @@ fn api_provider_for_test(api_url: String, cancel: CancellationToken) -> Arc<ApiP
         },
         BuiltinFirewallCatalogRefreshController::disabled(),
         cancel,
-        RunCancellationRegistry::new(),
+        RunControlRegistry::new(),
     )
 }

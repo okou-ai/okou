@@ -112,7 +112,7 @@ async fn draining_runner_handles_http_controls_for_an_active_run() {
             lock_path: root.join("catalog.lock"),
         },
         env.cancel.clone(),
-        env.cancel_tokens.clone(),
+        env.run_registry.clone(),
     );
     Arc::get_mut(&mut config.exec_config)
         .unwrap()
@@ -195,7 +195,7 @@ async fn draining_runner_handles_http_controls_for_an_active_run() {
     .expect("updated connector account must reach the Guest");
     sync.assert_calls(1);
 
-    let handle = env.cancel_tokens.handle(run_id).await.unwrap();
+    let handle = env.run_registry.handle(run_id).await.unwrap();
     assert_eq!(
         post("cancel", json!({"runIds":[run_id],"mode":"hard"})).await,
         accepted
@@ -204,7 +204,7 @@ async fn draining_runner_handles_http_controls_for_an_active_run() {
         .await
         .unwrap();
     gate.release_one();
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, WAIT).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, WAIT).await;
     peer.shutdown().await;
     shutdown(&env, runner).await;
 }

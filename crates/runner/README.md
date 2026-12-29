@@ -170,6 +170,9 @@ generation never redirects work to a new owner. Inspect the API's
 `Runner control delivery incomplete` warnings for residual failures.
 HTTP admission does not confirm execution.
 
+The Runner registers each Run once. Its cancellation handle and any input
+reader share that registration until the Run is unregistered.
+
 - Cancellation uses the owner captured at the committed transition, even when
   it released the active slot. The Runner still checks cancellation every 30 s.
   Chat deletion and access revocation independently invalidate Browser bindings

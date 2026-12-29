@@ -35,7 +35,7 @@ import {
   declareSteeredInput$,
   loadNextSteerableInput$,
 } from "../services/active-input-delivery.service";
-import { notifyRunningChatRunOfPendingInput$ } from "../services/pending-input-notification.service";
+import { wakeThreadInput$ } from "../services/runner-input.service";
 import {
   connectorRunnerFirewallCatalog$,
   connectorRunnerFirewallCatalogETag$,
@@ -450,11 +450,7 @@ const declareSteeredInputInner$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await set(
-        notifyRunningChatRunOfPendingInput$,
-        result.chatThreadId,
-        signal,
-      );
+      await set(wakeThreadInput$, result.chatThreadId, signal);
       signal.throwIfAborted();
     }
     return { status: 200 as const, body: { outcome: "steered" as const } };
