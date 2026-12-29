@@ -59,9 +59,6 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         text(label).performSemanticsAction(SemanticsActions.OnLongClick)
     }
 
-    protected fun visibleItem(key: Any) =
-        chatListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-
     protected fun requireVisibleItem(key: Any) =
         chatListState.layoutInfo.visibleItemsInfo.first { it.key == key }
 
@@ -444,11 +441,6 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
     protected fun assertMonotonic(message: String, values: List<Dp>, check: (Dp, Dp) -> Boolean) =
         assertTrue(message, values.zipWithNext().all { (a, b) -> check(a, b) })
 
-    protected fun assertMonotonicStep(message: String, values: List<Dp>, shrinking: Boolean): Unit =
-        assertMonotonic("$message: $values", values) { a, b ->
-            if (shrinking) a >= b && a - b <= 24.dp else a <= b && b - a <= 24.dp
-        }
-
     protected fun assertMonotonicReturn(positions: List<Dp>, check: (List<Dp>) -> Unit = {}) {
         val returning = positions.drop(positions.indexOf(positions.min()))
         assertMonotonic("Unexpected reversal: $positions", returning) { a, b -> a <= b }
@@ -575,5 +567,3 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
 
 /** How far a full swipe travels, as a share of the row: past the half where it commits. */
 internal const val FULL_SWIPE_SHARE = 0.85f
-/** A drag from beside a list row's edge that clears half of a 400 dp window's row. */
-internal const val FULL_DRAG_DP = 300

@@ -38,14 +38,6 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         assertEquals(initial.width.value, dragged.width.value, 0.5f)
     }
 
-    fun assertContracts(page: Node, edge: Int = NavigationEvent.EDGE_LEFT) {
-        val initial = page.fetchSemanticsNode().boundsInRoot
-        start(edge)
-        val dragged = page.fetchSemanticsNode().boundsInRoot
-        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
-        assertTrue(diagnostic, dragged.width < initial.width)
-    }
-
     fun cancel() = compose.runOnIdle { input.backCancelled() }
 
     fun commit() = compose.runOnIdle { input.backCompleted() }

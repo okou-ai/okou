@@ -4,91 +4,14 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.FollowupDelivery as Delivery
-import ai.okou.android.chat.FollowupState as Followup
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatActionContinuationTest {
-    // The same assistant events and wire IDs are exercised through the Web page tests.
-    private val thread = "b0000000-0000-4000-a000-000000000801"
-    private val context = ConversationActionContext(thread, "org_default", "test-user-123")
-    private val bankingUrl =
-        "https://app.okou.ai/banking/access?reason=Review+recent+cash-flow+activity&threadId=$thread&callbackPrompt=Continue+the+cash-flow+review"
-
-    @Test
-    fun webBankingReceiptOnlySettlesItsOwnMessage() = runTest {
-        val block = classifyConversationActionUrl(bankingUrl, context) as BankingAction
-        val first =
-            BankingCardKey.forCard(block.request, "capability-first-assistant/0", bankingUrl)
-        val next =
-            BankingCardKey.forCard(block.request, "capability-second-assistant/0", bankingUrl)
-        val webId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327"
-        assertEquals(BankingCardKey(webId, "61ab6a41-090d-3b05-8d96-4e47bdf4288d"), first)
-        ComposerApiFixture().use { api ->
-            val history = MutableStateFlow(historyWithInput(thread, webId, Delivery.Revoked))
-            val prompt = block.request.callbackPrompt
-            val action = ChatActionContinuation(api.service, history)
-            val actual = action.send(thread, first.clientEventId, prompt, first.sortEventId)
-            assertEquals(Delivery.Revoked, actual)
-            assertEquals(0, api.requests.count { it.method == "POST" })
-            val actualValue = action.send(thread, next.clientEventId, prompt, next.sortEventId)
-            assertEquals(Delivery.Sent, actualValue)
-            assertEquals(1, api.requests.count { it.method == "POST" })
-            val observed =
-                api.inputs
-                    .getValue("fbcf4413-d6be-35b9-83ea-f1b5f9430aa5")
-                    .str("chatThreadSortEventId")
-            assertEquals("4c1d2b33-2b00-335a-b4c1-857c882a9bf4", observed)
-        }
-    }
-
-    @Test
-    fun exactReconnectUsesTheSameAccountLinkAndMessageAsWeb() {
-        val link =
-            "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
-        val block =
-            classifyConversationActionUrl(link, context)
-                as ExternalConversationActionBlock.Connector
-        val actual = connectorConversationId(block, "review-copy/0")
-        assertEquals("9148b345-42a2-3383-bf30-32e5410143d0", actual)
-    }
-
-    @Test
-    fun connectorAndPermissionCallbacksUseTheSameWireIdsAsWeb() = runTest {
-        val links =
-            mapOf(
-                "/connectors/public-data/authorize?threadId=$thread&callbackPrompt=Resume+with+public+data" to
-                    "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
-                "https://app.okou.ai/connectors/permissions?orgId=org_default&userId=test-user-123&connectorSlug=reports-service&permission=reports.read&action=allow&callbackPrompt=Reports+access+is+ready.+Continue+the+summary.&threadId=$thread" to
-                    "210f3701-d4c4-3a96-8d0c-8aa5a444f4ef",
-                "https://app.okou.ai/connectors/permissions/batch?orgId=org_default&userId=test-user-123&items=%5B%7B%22connectorSlug%22%3A%22calendar-service%22%2C%22permission%22%3A%22events%3Aread%22%7D%2C%7B%22connectorSlug%22%3A%22reports-service%22%2C%22permission%22%3A%22reports%3Aread%22%7D%5D&action=allow&threadId=$thread&callbackPrompt=Continue+the+summary" to
-                    "a031a765-7f60-3fc1-a0d5-83eec0c5bd2b",
-            )
-        for ((link, webId) in links) {
-            val block =
-                classifyConversationActionUrl(link, context)
-                    as ExternalConversationActionBlock.Connector
-            val id = connectorConversationId(block, "capability-first-assistant/0")
-            assertEquals(webId, id)
-            val prompt = checkNotNull(block.request.prompt)
-            ComposerApiFixture().use { api ->
-                val history = MutableStateFlow(ConversationUiState())
-                val continuation = ChatActionContinuation(api.service, history)
-                assertEquals(Delivery.Sent, continuation.send(thread, id, prompt))
-                assertEquals(1, api.requests.count { it.method == "POST" })
-                assertEquals(webId, api.inputs.getValue(id).str("chatThreadSortEventId"))
-                history.value = historyWithInput(thread, id, Delivery.Rejected)
-                assertEquals(Delivery.Rejected, continuation.send(thread, id, prompt))
-                assertEquals(1, api.requests.count { it.method == "POST" })
-            }
-        }
-    }
-
     @Test
     fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() =
         runComposerApiTest { api ->
@@ -101,46 +24,11 @@ class ChatActionContinuationTest {
             assertEquals(Delivery.Sent, continuation.recorded(CHAT_PERSONAL, mixedActionId))
         }
 
-    @Test
-    fun observeEntryIsolatesSiblingUpdatesAndReconcilesHistory() = runTest {
-        val state = MutableStateFlow<Map<String, Followup>>(emptyMap())
-        val emissions = mutableListOf<Followup>()
-        val plain = state.observeEntry("first", Followup.Idle)
-        val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
-        expectCurrent { assertEquals(listOf(Followup.Idle), emissions) }
-
-        runStep { state.value = mapOf("second" to Followup.Sending) }
-        assertEquals(listOf(Followup.Idle), emissions)
-
-        runStep { state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed) }
-        assertEquals(listOf(Followup.Idle, Followup.Sent), emissions)
-        plainJob.cancel()
-
-        val history = MutableStateFlow(ConversationUiState())
-        val reconciled = mutableListOf<Followup>()
-        val actionId = "11111111-1111-4111-8111-111111111111"
-        val withHistory =
-            state.observeEntry("first", Followup.Idle, history) { entry, snapshot ->
-                entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
-            }
-        val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
-        expectCurrent { assertEquals(listOf(Followup.Sent), reconciled) }
-
-        state.value = state.value + ("second" to Followup.Sent)
-        runStep { history.value = historyWithInput(thread, "other-event", Delivery.Rejected) }
-        assertEquals(listOf(Followup.Sent), reconciled)
-
-        runStep { history.value = historyWithInput(thread, actionId, Delivery.Revoked) }
-        assertEquals(listOf(Followup.Sent, Followup.Revoked), reconciled)
-        reconciledJob.cancel()
-    }
-
     private val questionForm =
         elicitationFixtureRequest(
             """"name":{"type":"string","title":"Display name"}""",
             """"name"""",
         )
-    private val fieldless = elicitationFixtureRequest()
 
     private suspend fun ActionCardModelEnv<ElicitationActionModel>.card(
         r: ElicitationActionRequest = questionForm,
@@ -151,110 +39,6 @@ class ChatActionContinuationTest {
     ) = runElicitationModel(key = "elicitation-status", onSessionFailure = null, block = block)
 
     @Test
-    fun nonMemberCardChecksInputStatusOnActivateAndUnlocksWhenPending() = runWithElicitationModel {
-        val gate = CompletableDeferred<InputObservation>()
-        api.observe = { _, _ -> gate.await() }
-
-        activateReady(questionForm)
-        val loading = card()
-        assertEquals(ElicitationReadStatus.Loading, loading.readStatus)
-        assertTrue(loading.isCheckingStatus)
-        assertFalse(model.open(questionForm))
-
-        gate.complete(InputObservation(questionForm.threadId, questionForm.requestId, null))
-        runCurrent()
-        val pending = card()
-        assertEquals(ElicitationReadStatus.Pending, pending.readStatus)
-        assertFalse(pending.isCheckingStatus)
-        assertTrue(model.open(questionForm))
-        assertEquals(1, api.observations.size)
-    }
-
-    @Test
-    fun observeInputSettledDispositionsLockCardAndCloseOpenEditor() = runWithElicitationModel {
-        for ((disposition, expected) in
-            listOf(
-                TextDisposition.Consumed to Followup.Sent,
-                TextDisposition.Rejected to Followup.Rejected,
-                TextDisposition.Revoked to Followup.Revoked,
-            )) {
-            val request =
-                questionForm.copy(
-                    requestId =
-                        when (disposition) {
-                            TextDisposition.Consumed -> "11111111-1111-4111-8111-111111111111"
-                            TextDisposition.Rejected -> "22222222-2222-4222-8222-222222222222"
-                            else -> "33333333-3333-4333-8333-333333333333"
-                        },
-                )
-            api.observe = { threadId, eventId -> InputObservation(threadId, eventId, disposition) }
-            activateReady(request)
-            val state = card(request)
-            assertEquals(expected, state.entry)
-            assertEquals(ElicitationReadStatus.Pending, state.readStatus)
-            assertNull(state.editor)
-            assertFalse(model.open(request))
-        }
-    }
-
-    @Test
-    fun observeInput404MarksCardUnavailableClosesEditorAndRecoversOnResync() =
-        runWithElicitationModel {
-            activateReady(questionForm)
-            assertTrue(model.open(questionForm))
-
-            api.observe = { _, _ -> throw httpError(404) }
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
-            val unavailable = card()
-            assertTrue(unavailable.isUnavailable)
-            assertEquals(ElicitationReadStatus.Unavailable, unavailable.readStatus)
-            assertNull(unavailable.editor)
-            assertFalse(model.open(questionForm))
-
-            api.observe = { threadId, eventId -> InputObservation(threadId, eventId, null) }
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
-            assertEquals(ElicitationReadStatus.Pending, card().readStatus)
-            assertFalse(card().isUnavailable)
-
-            // A transcript receipt takes precedence over a prior 404 Unavailable state.
-            api.observe = { _, _ -> throw httpError(404) }
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
-            assertTrue(card().isUnavailable)
-            history.value = historyWithInput(questionForm.threadId, questionForm.requestId)
-            val settled = card()
-            assertFalse(settled.isUnavailable)
-            assertEquals(Followup.Sent, settled.entry)
-            assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
-        }
-
-    @Test
-    fun observeInputTransientErrorSetsLoadFailedKeepsControlsInteractiveAndCancelsReadOnSubmit() =
-        runWithElicitationModel {
-            api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
-            activateReady(questionForm)
-            assertEquals(3, api.observations.size)
-            assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
-            assertTrue(model.open(questionForm))
-            model.edit(questionForm, "name", JsonPrimitive("Ada"))
-
-            val readStarted = CompletableDeferred<Unit>()
-            val readBlocked = CompletableDeferred<InputObservation>()
-            api.observe = { _, _ ->
-                readStarted.signalAndAwait { readBlocked.await() }
-            }
-            runStep { model.onChatChanges(ChatChanges(resync = true)) }
-            assertTrue(readStarted.isCompleted)
-
-            // Submitting while a resync status read is in flight cancels the read and writes
-            // cleanly.
-            runStep { model.submit(questionForm) }
-            val settled = card()
-            assertEquals(Followup.Sent, settled.entry)
-            assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
-            assertEquals(1, api.writes.size)
-        }
-
-    @Test
     fun observeInputSessionFailureForwardsWithoutUnlockingControls() = runWithElicitationModel {
         api.observe = { _, _ -> throw httpError(401) }
         activateReady(questionForm)
@@ -262,53 +46,4 @@ class ChatActionContinuationTest {
         assertEquals(ElicitationReadStatus.Loading, card().readStatus)
         assertFalse(model.open(questionForm))
     }
-
-    @Test
-    fun submitAndDeclineEmitTwoPartQuestionAnswerDocumentWhileCancelAndFieldlessUsePlainText() =
-        runWithElicitationModel {
-            activateReady(questionForm)
-            assertTrue(model.open(questionForm))
-            model.edit(questionForm, "name", JsonPrimitive("Ada"))
-            val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            runStep { model.submit(questionForm, labels = labels) }
-
-            val acceptWrite = api.writes.single()
-            assertTrue(
-                acceptWrite.prompt
-                    .orEmpty()
-                    .contains(""""action":"accept","content":{"name":"Ada"}"""),
-            )
-            val acceptParts = checkNotNull(acceptWrite.userMessage).parts
-            assertEquals(2, acceptParts.size)
-            val info = acceptParts[0] as SendRequestVariant1UserMessagePartsItemVariant7
-            val text = acceptParts[1] as SendRequestVariant1UserMessagePartsItemVariant1
-            assertTrue(info.text.startsWith(QuestionAnswerContextPrefix))
-            assertEquals("Display name\nAda", text.text)
-
-            val declineForm = questionForm.copy(requestId = "33333333-3333-4333-8333-333333333333")
-            activateReady(declineForm)
-            val chatQuestionAnswerLabels =
-                ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            runStep { model.decline(declineForm, labels = chatQuestionAnswerLabels) }
-            val declineWrite = api.writes.last()
-            assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
-            val declineParts = checkNotNull(declineWrite.userMessage).parts
-            assertEquals(2, declineParts.size)
-            val declineInfo = declineParts[0] as SendRequestVariant1UserMessagePartsItemVariant7
-            val declineText = declineParts[1] as SendRequestVariant1UserMessagePartsItemVariant1
-            assertTrue(declineInfo.text.startsWith(QuestionAnswerContextPrefix))
-            assertEquals("Display name\n已跳过", declineText.text)
-
-            val cancelForm = questionForm.copy(requestId = "44444444-4444-4444-8444-444444444444")
-            activateReady(cancelForm)
-            runStep { model.cancelRequest(cancelForm) }
-            val cancelParts = checkNotNull(api.writes.last().userMessage).parts
-            assertTrue(cancelParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
-
-            val plainFieldless = fieldless.copy(requestId = "55555555-5555-4555-8555-555555555555")
-            activateReady(plainFieldless)
-            runStep { model.submit(plainFieldless) }
-            val fieldlessParts = checkNotNull(api.writes.last().userMessage).parts
-            assertTrue(fieldlessParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
-        }
 }

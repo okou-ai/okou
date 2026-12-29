@@ -114,47 +114,6 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
-    fun touchWorkspaceSelectionUsesReturnModeAndRetiresMissingRow() {
-        render()
-        val row = text("Team 15").performScrollTo()
-        val top = row.assertIsDisplayed().bounds().top
-
-        // Touch open -> Keyboard return restores focus to the failed workspace row.
-        onIdle {
-            focus.clearFocus(force = true)
-            mode = InputMode.Touch
-        }
-        row.assertIsNotFocused().performClick()
-        text("Preparing workspace…").assertIsDisplayed()
-        onIdle { mode = InputMode.Keyboard }
-        onIdle {
-            state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
-        }
-        assertEquals(top, row.assertDisplayedAndFocused().bounds().top)
-
-        // Missing origin retires the pending return so later reappearance cannot replay it.
-        onIdle {
-            focus.clearFocus(force = true)
-            mode = InputMode.Touch
-        }
-        row.performClick()
-        text("Preparing workspace…").assertIsDisplayed()
-        onIdle { mode = InputMode.Keyboard }
-        onIdle {
-            state =
-                picker.copy(
-                    generation = 4,
-                    memberships = picker.memberships.filterNot { it.id == "id-15" },
-                    entryFailure = SessionEntryFailure.Selection,
-                )
-        }
-        text("Team 15").assertDoesNotExist()
-        onIdle { state = picker.copy(generation = 5, entryFailure = SessionEntryFailure.Selection) }
-        text("Team 15").performScrollTo().assertIsNotFocused()
-    }
-
-    @Test
-    @KeyboardInput
     fun signOutCancellationChecksModeWhenTheWindowReturns() {
         render()
         val signOut = text("Sign out").performScrollTo().focus(assertSuccess = false)

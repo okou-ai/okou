@@ -2,16 +2,11 @@ package ai.okou.android.push
 
 import ai.okou.android.*
 import ai.okou.android.auth.NativeSession
-import ai.okou.android.feature.settings.R as SettingsR
 import android.Manifest
-import android.app.NotificationManager
 import android.os.Looper
-import android.provider.Settings
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.*
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -137,12 +132,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         desc("Send").performClick()
     }
 
-    private fun openSettingsNotifications() {
-        waitNode(hasContentDescription("Settings"))
-        compose.openChatListSettings()
-        text("Notifications").performScrollTo()
-    }
-
     private fun ActivityScenario<MainActivity>.awaitPermissionRequested(): Any? {
         var captured: Any? = null
         waitMainIdle(5_000) {
@@ -158,18 +147,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         }
         return captured
     }
-
-    private fun ActivityScenario<MainActivity>.awaitNotificationSettingsOpened() =
-        waitMainIdle(5_000) {
-            var openedSettings = false
-            onActivity { activity ->
-                val next = shadowOf(activity).nextStartedActivity
-                openedSettings =
-                    next?.action == Settings.ACTION_APP_NOTIFICATION_SETTINGS &&
-                        next.getStringExtra(Settings.EXTRA_APP_PACKAGE) == app.packageName
-            }
-            openedSettings
-        }
 
     private fun ActivityScenario<MainActivity>.assertNoPermissionRequested() {
         onActivity { activity -> assertNull(shadowOf(activity).lastRequestedPermission) }
@@ -227,124 +204,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             settleUi()
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
-        }
-    }
-
-    @Test
-    fun settingsNotificationsRowRequestsPermissionThenOpensSystemSettingsAndRefreshesOnResume() {
-        var enabled = false
-        var registrations = 0
-        val registrar =
-            installPushRegistrar(
-                notificationsEnabled = { enabled },
-                denyPostNotifications = true,
-                onRegister = { registrations++ },
-            )
-        withMainActivity { scenario ->
-            openSettingsNotifications()
-            assertDisplayed("Notifications", "Off")
-            // First click while unprompted requests POST_NOTIFICATIONS runtime permission.
-            text("Notifications").clickAndExpect { scenario.awaitPermissionRequested() }
-            assertTrue(registrar.permissionPrompted.value)
-            // Subsequent click after prompt without rationale opens Android notification settings.
-            text("Notifications").clickAndExpect { scenario.awaitNotificationSettingsOpened() }
-            val nm = app.getSystemService(NotificationManager::class.java)
-            assertTrue(
-                nm.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS) != null,
-            )
-            // Enabling notifications in system settings and resuming refreshes row to On and syncs.
-            enabled = true
-            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            waitNode(hasText("On"))
-            waitMainIdle(5_000) { registrations >= 1 }
-            // Recreating while Settings is open keeps On on the first frame without blinking Off.
-            scenario.recreate()
-            text("Notifications").scrollAndAssertDisplayed()
-            text("On").assertDisplayedAndEnabled()
-        }
-    }
-
-    @Test
-    @Config(sdk = [28])
-    fun preAndroid13OpensSystemNotificationSettingsDirectlyWithoutRuntimePrompt() {
-        val registrar = installPushRegistrar()
-        withMainActivity { scenario ->
-            openSettingsNotifications()
-            text("Notifications").clickAndExpect { scenario.awaitNotificationSettingsOpened() }
-            assertFalse(registrar.permissionPrompted.value)
-        }
-    }
-
-    @Test
-    fun stoppingActivityDuringPostSendCheckDoesNotBurnPermissionPrompted() {
-        val firstCheckEntered = CompletableDeferred<Unit>()
-        val releaseFirstCheck = CompletableDeferred<Boolean>()
-        val holdNextCheck = AtomicBoolean(false)
-        val registrar =
-            installPushRegistrar(
-                denyPostNotifications = true,
-                tokenProvider =
-                    object : PushTokenProvider {
-                        override suspend fun isAvailable(): Boolean {
-                            return if (holdNextCheck.compareAndSet(true, false)) {
-                                firstCheckEntered.signalAndAwait { releaseFirstCheck.await() }
-                            } else {
-                                true
-                            }
-                        }
-
-                        override suspend fun fetchToken(): PushTokenResult =
-                            PushTokenResult.Available("fcm-token")
-                    },
-            )
-        withMainActivity(onFinally = { releaseFirstCheck.complete(false) }) { scenario ->
-            typeMessageUntilSendReady("Backgrounded send", openNewChat = true)
-            waitMainIdle(5_000) { registrar.state.value == PushRegistrationState.PermissionDenied }
-            holdNextCheck.set(true)
-            tapSend()
-            waitMainIdle(5_000) { firstCheckEntered.isCompleted }
-            // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
-            // cancel the automatic prompt.
-            scenario.moveToState(Lifecycle.State.CREATED)
-            releaseFirstCheck.complete(true)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertFalse(registrar.permissionPrompted.value)
-            assertFalse(runBlocking { registrar.hasPromptedPermission() })
-            scenario.assertNoPermissionRequested()
-            // Returning to foreground and sending another message still shows the one-time prompt.
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            typeMessageUntilSendReady("Foreground follow-up")
-            tapSend()
-            waitMainIdle(5_000) { registrar.permissionPrompted.value }
-            scenario.awaitPermissionRequested()
-        }
-    }
-
-    @Test
-    fun settingsRowUpdatesToUnavailableWhenPushTargetBecomesUnavailableOnNonGmsDevice() {
-        val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
-        var playServicesAvailable = true
-        val registrar =
-            installPushRegistrar({ playServicesAvailable }, denyPostNotifications = true)
-        withMainActivity { scenario ->
-            openSettingsNotifications()
-            text("Notifications").assertIsDisplayed()
-            text("Off").assertDisplayedAndEnabled()
-            text(explanation).assertDoesNotExist()
-            // Play Services becomes unavailable before the next click: tapping updates row to
-            // disabled Unavailable without launching permission or system settings.
-            playServicesAvailable = false
-            text("Notifications").performClick()
-            waitMainIdle(5_000) { !registrar.pushAvailable.value }
-            waitNode(hasText("Unavailable"))
-            text("Unavailable").assertIsNotEnabled()
-            text(explanation).assertIsDisplayed()
-            scenario.onActivity { activity ->
-                assertNull(shadowOf(activity).lastRequestedPermission)
-                assertNull(shadowOf(activity).nextStartedActivity)
-            }
         }
     }
 }

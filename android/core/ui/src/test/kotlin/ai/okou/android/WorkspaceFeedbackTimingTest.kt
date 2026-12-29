@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,39 +12,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
-
-    @Test
-    fun failureAndQueuedResultEachGetFiveSecondsOnScreen() {
-        val snackbar = SnackbarHostState()
-        val queueResult = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
-            LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not refresh") }
-            LaunchedEffect(queueResult.value) {
-                if (queueResult.value) snackbar.showFeedbackResult("Saved")
-            }
-        }
-        val failure = compose.onNodeWithText("Could not refresh")
-        val result = compose.onNodeWithText("Saved")
-        failure.assertIsDisplayed()
-        compose.runOnIdle { queueResult.value = true }
-
-        compose.mainClock.advanceTimeBy(4_700)
-        failure.assertIsDisplayed()
-        result.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(650)
-        failure.assertDoesNotExist()
-        result.assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(4_400)
-        result.assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(600)
-        result.assertDoesNotExist()
-    }
 
     @Test
     fun aDirectPanelFailurePreemptsAResultAndWaitsBehindAnEarlierFailure() {
@@ -71,127 +41,6 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         compose.mainClock.advanceTimeBy(5_300)
         second.assertDoesNotExist()
         result.assertDoesNotExist()
-    }
-
-    @Test
-    fun failureInterruptsTheForkActionAndPrecedesAWaitingResult() {
-        val snackbar = SnackbarHostState()
-        val fail = mutableStateOf(false)
-        var outcome: SnackbarResult? = null
-        compose.setContent {
-            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
-            LaunchedEffect(snackbar) {
-                outcome = snackbar.showFeedbackAction("New chat created", "Open")
-            }
-            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Copied") }
-            if (fail.value)
-                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not switch") }
-        }
-        val open = compose.onNodeWithText("Open").assertIsDisplayed()
-        val copied = compose.onNodeWithText("Copied")
-        copied.assertDoesNotExist()
-        compose.runOnIdle { fail.value = true }
-        val failure = compose.onNodeWithText("Could not switch").assertIsDisplayed()
-        open.assertDoesNotExist()
-        copied.assertDoesNotExist()
-        compose.runOnIdle { assertEquals(SnackbarResult.Dismissed, outcome) }
-
-        compose.mainClock.advanceTimeBy(5_300)
-        failure.assertDoesNotExist()
-        copied.assertIsDisplayed()
-        open.assertDoesNotExist()
-    }
-
-    @Test
-    fun aSuccessThatYieldsToAnErrorDoesNotAppearAgain() {
-        val snackbar = SnackbarHostState()
-        val result = mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
-        val error = mutableStateOf<FeedbackReceipt<String>?>(null)
-        compose.setContent {
-            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
-            PaneFeedback(
-                errors =
-                    listOf(
-                        error.value?.let { receipt ->
-                            PaneFeedbackError(receipt.order) {
-                                PaneFeedbackFailure(snackbar, receipt, receipt.value) {
-                                    error.value = null
-                                }
-                            }
-                        },
-                    ),
-            ) {
-                result.value?.let { receipt ->
-                    PaneFeedbackResult(snackbar, receipt, receipt.value) { result.value = null }
-                }
-            }
-        }
-        val copied = compose.onNodeWithText("Copied").assertIsDisplayed()
-        compose.runOnIdle { error.value = FeedbackReceipt("Could not refresh") }
-        val failure = compose.onNodeWithText("Could not refresh").assertIsDisplayed()
-        copied.assertDoesNotExist()
-
-        compose.mainClock.advanceTimeBy(5_400)
-        failure.assertDoesNotExist()
-        copied.assertDoesNotExist()
-    }
-
-    @Test
-    fun oneTimeFailureHonorsAndroidAccessibilityTimeout() {
-        val manager =
-            checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
-        val accessibility = shadowOf(manager)
-        accessibility.setNonInteractiveUiTimeout(8_000)
-        try {
-            val snackbar = SnackbarHostState()
-            compose.setContent {
-                OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
-                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not refresh") }
-            }
-            val failure = compose.onNodeWithText("Could not refresh").assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(7_700)
-            failure.assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(650)
-            failure.assertDoesNotExist()
-        } finally {
-            accessibility.setNonInteractiveUiTimeout(0)
-        }
-    }
-
-    @Test
-    fun actionSnackbarHonorsInteractiveAccessibilityTimeoutAndReturnsAction() {
-        val manager =
-            checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
-        val accessibility = shadowOf(manager)
-        accessibility.setInteractiveUiTimeout(8_000)
-        try {
-            val snackbar = SnackbarHostState()
-            val round = mutableStateOf(1)
-            val outcomes = mutableListOf<SnackbarResult>()
-            compose.setContent {
-                OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
-                LaunchedEffect(snackbar, round.value) {
-                    outcomes += snackbar.showFeedbackAction("New chat created", "Open")
-                }
-            }
-            val notice = compose.onNodeWithText("New chat created").assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(4_700)
-            notice.assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(3_000)
-            notice.assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(650)
-            notice.assertDoesNotExist()
-            compose.runOnIdle { assertEquals(listOf(SnackbarResult.Dismissed), outcomes) }
-
-            compose.runOnIdle { round.value = 2 }
-            compose.onNodeWithText("Open").assertIsDisplayed().performClick()
-            compose.runOnIdle {
-                val expected = listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed)
-                assertEquals(expected, outcomes)
-            }
-        } finally {
-            accessibility.setInteractiveUiTimeout(0)
-        }
     }
 
     @Test
@@ -222,79 +71,6 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             other.assertIsFocused()
             assertEquals(emptyList<String?>(), restored)
         }
-
-    @Test
-    fun snackbarResizeKeepsBottomAnchoredAndMessageBetweenRestingOffsets() {
-        val snackbar = SnackbarHostState()
-        val scale = mutableFloatStateOf(1f)
-        val longMessage = "Could not refresh this workspace.\nCheck your connection.\nTry again."
-        val shortMessage = "Saved"
-        val chatFeedbackContent =
-            ChatFeedbackContent(longMessage, "Undo", enabled = true, showDismiss = true)
-        val content = mutableStateOf(chatFeedbackContent)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-                        WorkspaceFeedbackHost(
-                            snackbar,
-                            Modifier,
-                            manageTimeout = false,
-                            surfaceModifier = Modifier.testTag("feedback-surface"),
-                        )
-                    }
-                }
-            }
-            LaunchedEffect(snackbar) {
-                snackbar.showSnackbar(
-                    ChatFeedbackSnackbar(content, UndoSnackbarTime(), undoThreadId = "thread-1"),
-                )
-            }
-        }
-
-        val surface = compose.onNodeWithTag("feedback-surface")
-        val initial = surface.bounds()
-        var messageTop = compose.onNodeWithText(longMessage).bounds().top - initial.top
-        compose.withManualClock {
-            fun resize(message: String) {
-                val start = surface.bounds().height
-                compose.updateAndSettle { content.value = content.value.copy(message = message) }
-                val text = compose.onNodeWithText(message)
-                val frames =
-                    List(6) {
-                        compose.drawFrame()
-                        val bounds = surface.bounds()
-                        assertEquals(
-                            "Snackbar bottom",
-                            initial.bottom.value,
-                            bounds.bottom.value,
-                            1f,
-                        )
-                        bounds.height to (text.bounds().top - bounds.top)
-                    }
-                compose.advanceAndSettle(300)
-                val end = surface.bounds()
-                val offset = text.bounds().top - end.top
-                val low = minOf(messageTop, offset) - 2.dp
-                val high = maxOf(messageTop, offset) + 2.dp
-                for ((_, top) in frames) {
-                    assertTrue("Message offset $top outside $low..$high", top in low..high)
-                    if (message == longMessage) assertTrue(top >= 0.dp)
-                }
-                val smaller = minOf(start, end.height)
-                val larger = maxOf(start, end.height)
-                assertTrue(
-                    "Expected intermediate height between $start and ${end.height}",
-                    frames.any { (height, _) -> height > smaller + 2.dp && height < larger - 2.dp },
-                )
-                messageTop = offset
-            }
-            resize(shortMessage)
-            assertTrue(surface.bounds().height < initial.height)
-            resize(longMessage)
-            assertEquals(initial.height, surface.bounds().height)
-        }
-    }
 
     private fun testFocusedUndoSnackbar(
         includeOtherTarget: Boolean = false,

@@ -65,7 +65,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
-    FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
     FeatureSwitchKey.ComposerRoundControls,
@@ -96,6 +95,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ImagePanelThumbnails, "released"],
     [FeatureSwitchKey.ChatForms, "released"],
     [FeatureSwitchKey.SmoothMailDraftExpansion, "released"],
+    [FeatureSwitchKey.AppStoreConnect, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -119,6 +119,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ComposerVoiceOnly,
     FeatureSwitchKey.ChallengeTemplates,
+    FeatureSwitchKey.GooglePostmasterConnector,
   ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {

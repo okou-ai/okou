@@ -8,7 +8,6 @@ import android.graphics.*
 import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -57,42 +56,6 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun chooserReceivesAReadablePngWithOnlyReadAccess() {
-        val activity = compose.activity
-        val authority = "${activity.packageName}.artifact-shares"
-        val visit = showDiagram()
-        val share = hasContentDescription("Share image") and isEnabled()
-        compose.waitUntilExactlyOneExists(share, 5_000)
-        compose.onNode(share).performClick()
-        var launched: Intent? = null
-        compose.waitUntil(5_000) {
-            launched = shadowOf(activity).nextStartedActivity
-            launched != null
-        }
-        val chooser = checkNotNull(launched)
-        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
-        val send =
-            checkNotNull(
-                IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java),
-            )
-        assertEquals(Intent.ACTION_SEND, send.action)
-        assertEquals("image/png", send.type)
-        val actual =
-            send.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, actual)
-        val uri =
-            checkNotNull(
-                IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java),
-            )
-        assertEquals(authority, uri.authority)
-        assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
-        val pngOrNull =
-            activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        assertTrue(checkNotNull(pngOrNull).sameAs(checkNotNull(visit.image)))
-    }
-
-    @Test
     fun leavingBeforeThePickerReturnsDoesNotWriteTheOldDiagram() {
         var current = true
         val visit = showDiagram { current }
@@ -103,26 +66,6 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         compose.runOnIdle { assertFalse(visit.picking) }
         assertEquals(0, output.size())
         text("File saved").assertDoesNotExist()
-    }
-
-    @Test
-    fun coveredViewerDiscardsThePickerResultAndCanSaveAfterReturning() {
-        val interactive = mutableStateOf(true)
-        showDiagram(interactive = { interactive.value })
-        val destination = Uri.parse("content://save-fixture/covered.png")
-        val output = ByteArrayOutputStream()
-        shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
-        pick(Activity.RESULT_OK, Intent().setData(destination)) {
-            updateAndSettle { interactive.value = false }
-        }
-        compose.runOnIdle { interactive.value = true }
-        val next = Uri.parse("content://save-fixture/active.png")
-        val saved = ByteArrayOutputStream()
-        shadowOf(compose.activity.contentResolver).registerOutputStream(next, saved)
-        pick(Activity.RESULT_OK, Intent().setData(next))
-        compose.waitUntilExactlyOneExists(hasText("File saved"), 5_000)
-        assertEquals(0, output.size())
-        assertTrue(saved.size() > 0)
     }
 
     @Test

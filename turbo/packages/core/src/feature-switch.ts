@@ -218,13 +218,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.DesktopOnboarding]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Connect a subscription and open a local project during Mac setup.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
     description:
@@ -338,14 +331,19 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description:
       "Manage Apple app listings, TestFlight builds, reviews and releases.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ChromeWebStoreOAuth]: {
     maintainer: "lancy@okou.ai",
     description: "Sign in with Google to manage Chrome Web Store extensions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GooglePostmasterConnector]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
+    enabled: false,
   },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",

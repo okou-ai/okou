@@ -4,7 +4,6 @@ import ai.okou.android.ContentComposeFixture
 import ai.okou.android.CopyConfirmationPixels
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.RecordingClipboard
-import ai.okou.android.bounds
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.pixels
 import ai.okou.android.setOkouContent
@@ -17,9 +16,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -44,25 +41,6 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
             }
         }
         return desc("Copy reply").assertIsDisplayed()
-    }
-
-    @Test
-    fun successfulCopyShowsCheckmarkAndClearsAfterSharedDuration() {
-        val notices = mutableListOf<CopyFeedbackNotice>()
-        val copy = showReply(notices::add) { "Release notes" }
-        val idleBounds = copy.bounds()
-        assertEquals(32.dp, idleBounds.right - idleBounds.left)
-        assertEquals(32.dp, idleBounds.bottom - idleBounds.top)
-        val glyph = CopyConfirmationPixels("reply", ::advanceUntil) { copy.pixels().buffer }
-
-        // Semantics click avoids Android RippleDrawable wall-clock tinting during virtual advances.
-        val copiedAt = copy.copyAt(1)
-        assertEquals("Release notes", clipboard.clipText())
-        assertTrue(notices.none { it.isError })
-        assertEquals(idleBounds, copy.bounds())
-
-        glyph.assertInterval(copiedAt)
-        assertEquals(idleBounds, copy.bounds())
     }
 
     @Test

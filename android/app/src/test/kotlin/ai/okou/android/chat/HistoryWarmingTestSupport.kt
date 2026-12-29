@@ -37,8 +37,6 @@ internal class TestGate(count: Int = 1) {
     fun awaitEnteredBlocking() = assertTrue(entered.await(5, TimeUnit.SECONDS))
 
     fun open() = release.countDown()
-
-    fun awaitAnswered() = assertTrue(answered.await(5, TimeUnit.SECONDS))
 }
 
 internal suspend fun withGate(

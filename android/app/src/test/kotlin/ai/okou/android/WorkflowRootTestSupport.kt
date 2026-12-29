@@ -19,12 +19,6 @@ internal fun WorkflowRootTestFixture.openSearch(query: String) {
     tag("chat_search_query").performTextInput(query)
 }
 
-internal fun WorkflowRootTestFixture.useInChat(expectedDraft: String? = null) {
-    tag("workflow_use").performClick()
-    val input = awaitTag("message_input")
-    if (expectedDraft != null) input.assertTextContains(expectedDraft)
-}
-
 internal fun WorkflowRootTestFixture.awaitTag(name: String) = awaitAnyMatch(hasTestTag(name))
 
 internal fun WorkflowRootTestFixture.awaitText(label: String) = awaitAnyMatch(hasText(label))

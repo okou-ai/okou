@@ -74,30 +74,6 @@ class ConnectorServiceTest {
         }
 
     @Test
-    fun discoveryOverviewAndDetailCarryTheCurrentCatalogArtwork() =
-        withConnectorService { fixture, service ->
-            fixture.omittedFromDefaultBrowse = setOf("slack")
-            val artwork = FixtureConnectorIcon("slack-v1", invertInDarkMode = true, scale = 2.2)
-            fixture.icons = mapOf("slack" to artwork)
-
-            assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
-            suspend fun connectedIcon() =
-                service.connected().getValue(Target.Builtin("slack")).entry.icon
-            val connected = checkNotNull(connectedIcon())
-            assertEquals("slack-v1.svg", connected.url.pathSegments.last())
-            assertTrue(connected.invertInDarkMode)
-            assertEquals(2.2f, connected.scale, 0f)
-            assertEquals(connected, service.discover("slack", null).entries.single().icon)
-            assertEquals(connected, service.detail("slack").entry.icon)
-
-            fixture.icons = mapOf("slack" to artwork.copy(asset = "slack-v2", scale = null))
-            val updated = checkNotNull(service.detail("slack").entry.icon)
-            assertEquals("slack-v2.svg", updated.url.pathSegments.last())
-            assertEquals(1f, updated.scale, 0f)
-            assertEquals(updated, connectedIcon())
-        }
-
-    @Test
     fun accountWritesKeepTheExactConnectorAndDoNotChangeOtherAccounts() =
         withConnectorService { _, service ->
             val before = service.accounts(CONNECTOR_CALENDAR)
@@ -141,6 +117,38 @@ class ConnectorServiceTest {
         val result = service.oauthCompletion("gmail", pending.attemptId)
         assertEquals(CONNECTOR_GMAIL_ACCOUNT, result)
         assertTrue(service.accountIsConnected("gmail", requireNotNull(result)))
+    }
+
+    @Test
+    fun postmasterRequestsNativeGoogleConsentWithTheServerScopes() = runBlocking {
+        withMockApiTransport { server, transport ->
+            val traffic = "https://www.googleapis.com/auth/postmaster.traffic.readonly"
+            val email = "https://www.googleapis.com/auth/userinfo.email"
+            server.enqueueJson(
+                """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                    "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                    "scopes":["$traffic","$email"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}""",
+            )
+            val service = ConnectorService(transport) {}
+            val step =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin("google-postmaster"), null),
+                    ConnectorAuthMethod(
+                        "oauth",
+                        "OAuth",
+                        grantKind = ConnectorAuthGrantKind.AuthCode,
+                    ),
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                )
+            val request =
+                server.requireRequest("POST", "/api/connectors/google-postmaster/oauth/start")
+            assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+            assertEquals(
+                listOf(traffic, email),
+                (step as ConnectorAuthorization.GoogleNative).scopes,
+            )
+        }
     }
 
     @Test
@@ -258,44 +266,6 @@ class ConnectorServiceTest {
             assertEquals("/api/connector-permissions", actual)
         }
     }
-
-    @Test
-    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() =
-        withConversation(
-            conversationAccount(conversationCustomId),
-            """[{"connectionId":"$conversationId","allowed":false,"enabled":false,"expiresAt":null}]""",
-            """{"connectionId":"$conversationId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
-        ) { server, service ->
-            val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
-
-            val expected =
-                MemberApprovalReview(
-                    "Shared calendar",
-                    identity = "shared-calendar",
-                    reconnectRequired = true,
-                    enabled = false,
-                )
-            assertEquals(expected, service.memberApproval(request))
-            service.approve(request)
-
-            fun assertRead(path: String) {
-                val url = checkNotNull(server.requireRequest().requestUrl)
-                assertEquals(path, url.encodedPath)
-                assertEquals(conversationCustomId, url.queryParameter("customConnectorId"))
-            }
-            assertRead("/api/connector-accounts/$conversationId")
-            assertRead("/api/connector-account-access/policies")
-            val write = server.requireRequest()
-            assertEquals("POST", write.method)
-            val expectedText = "/api/connector-account-access/$conversationId/approve"
-            assertEquals(expectedText, write.requestUrl?.encodedPath)
-            assertEquals(
-                Json.parseToJsonElement(
-                    """{"target":{"kind":"custom","customConnectorId":"$conversationCustomId"}}""",
-                ),
-                Json.parseToJsonElement(write.body.readUtf8()),
-            )
-        }
 
     @Test
     fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() =

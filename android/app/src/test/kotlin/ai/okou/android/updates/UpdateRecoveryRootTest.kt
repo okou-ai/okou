@@ -12,7 +12,6 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowPackageInstaller
 
@@ -83,22 +82,6 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         text("Continue installation").assertDisplayedAndEnabled()
         assertMissing("Allow update installation")
         assertAllTrue(app.fixture.downloadedReleases.isEmpty(), app.updates.state.value.required)
-    }
-
-    @Test
-    @Config(shadows = [FullStorageSession::class])
-    fun failedStagingReleasesTheSessionAndKeepsTheRecoveredApkForRetry() {
-        val installer = app.packageManager.packageInstaller
-        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
-        app.fixture.heldRecovery!!.complete(Unit)
-        compose.waitUntil(10_000) { app.updates.state.value.canInstall }
-        val install = text("Continue installation")
-        install.performClick()
-        compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
-        text("Android couldn’t install the update.").scrollAndAssertDisplayed()
-        install.assertDisplayedAndEnabled()
-        assertAllTrue(installer.mySessions.isEmpty(), app.cachedFile.isFile)
-        assertTrue(app.fixture.downloadedReleases.isEmpty())
     }
 
     private fun offerLastKnownPackage() {

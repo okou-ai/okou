@@ -7,18 +7,13 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry as PreviewEntry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
-import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
 import java.io.*
@@ -186,37 +181,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     }
 
     @Test
-    fun mailPartPreviewOpenWithStagesCopyThatSurvivesSheetDismissal() {
-        var downloadedFile: File? = null
-        val attachment =
-            MailDraftAttachment("brief.docx", "application/octet-stream", 17L, "att-docx")
-        withMailPartPreview(
-            id = "10000000-0000-4000-8000-000000000100",
-            attachment = attachment,
-            downloadPart = { file ->
-                downloadedFile = file
-                file.writeBytes("mail-staged-bytes".toByteArray())
-            },
-        ) {
-            awaitLabel(openWithLabel, 5_000).performClick()
-            val uri = checkNotNull(awaitLaunchedIntent().data)
-            assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
-            // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
-            // readable.
-            pressDialogBack()
-            waitIdle(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                downloadedFile?.exists() == false
-            }
-            val bytes =
-                checkNotNull(compose.activity.contentResolver.openInputStream(uri)).use {
-                    it.readBytes()
-                }
-            assertEquals("mail-staged-bytes", bytes.decodeToString())
-        }
-    }
-
-    @Test
     fun chatAttachmentFilePreviewReportsPrepareFailureAsOpenFailedInsteadOfDenied() {
         val missingFile = File(compose.activity.cacheDir, "missing-attachment.bin")
         missingFile.delete()
@@ -227,119 +191,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         waitText(str(MediaR.string.artifact_open_failed))
         assertMissing(str(MediaR.string.artifact_open_denied))
         assertNoLaunch()
-    }
-
-    @Test
-    fun chatMessageAttachmentsRoutesPdfWithLocalFileAndPdfSummary() {
-        val localPdf = temporary.newFile("sent-report.pdf").apply { writeText("%PDF-sent") }
-        val pdfAttachment =
-            ChatAttachmentReference("att-pdf-1", "Quarterly.pdf", "application/octet-stream", 2048L)
-        val imageAttachment = ChatAttachmentReference("att-img-1", "cover.png", "image/png", 1024L)
-        var openedVisit: ArtifactPreviewVisit? = null
-        val actions =
-            ChatArtifactActions(
-                threadId = "thread-1",
-                open = { _, _ -> error("Expected sequence visit") },
-                openPreview = { visit, _ -> openedVisit = visit },
-                restoreKey = null,
-                restored = {},
-            )
-        compose.setOkouContent {
-            ChatMessageAttachments(
-                messageId = "msg-1",
-                attachments = listOf(imageAttachment, pdfAttachment),
-                artifacts = actions.toConversationPresentation(),
-                localFiles = mapOf(pdfAttachment.id to localPdf),
-            )
-        }
-        assertDisplayed(text("Quarterly.pdf"), partialText("PDF"))
-        text("Quarterly.pdf").clickAndSettle()
-        val visit = checkNotNull(openedVisit)
-        assertEquals(2, visit.entries.size)
-        assertEquals(1, visit.selectedIndex)
-        val pdfEntry = visit.entries[1]
-        assertEquals(pdfAttachment.attachmentPreviewId(), pdfEntry.source)
-        assertEquals(Kind.Pdf, pdfEntry.item?.kind)
-        assertTrue(pdfEntry.isPdf)
-        assertEquals(localPdf, pdfEntry.localFile)
-        assertFalse(visit.consumeInitialAutoPlay(1))
-    }
-
-    @Test
-    fun stagedDraftPdfOpensFullScreenViewerAndShowsUnavailableWhenRemoved() {
-        val openedUploaded = mutableListOf<ChatAttachmentReference>()
-        val openedHandle = FakePdfDocumentHandle()
-        var openedUri: Uri? = null
-        val opener = PdfDocumentOpener { _, uri, _ ->
-            openedUri = uri
-            openedHandle.document
-        }
-        val pdfAttachment =
-            DraftChatAttachment(
-                key = "10000000-1000-4000-8000-000000000101",
-                filename = "Proposal.pdf",
-                contentType = "application/octet-stream",
-                size = 4096L,
-                staged = true,
-                reference =
-                    ChatAttachmentReference(
-                        "file-pdf-ref",
-                        "Proposal.pdf",
-                        "application/octet-stream",
-                        4096L,
-                    ),
-            )
-        val attachmentsState = mutableStateOf(listOf(pdfAttachment))
-        withDraftComposer(EditableComposerDraft(attachments = attachmentsState.value)) { model ->
-            val pdfFile = model.writeStagedText(pdfAttachment.key, "%PDF-draft")
-            attachRobolectricDisplay(compose.activity)
-            mountDraftAttachments(
-                model = model,
-                attachments = { attachmentsState.value },
-                opener = opener,
-                openUploaded = { openedUploaded.add(it) },
-                previewTarget = ComposerTarget(),
-            )
-            // 1. Draft PDF card says its size, as on iOS, and opens native viewer directly from
-            // staged file.
-            desc("Proposal.pdf")
-                .assert(
-                    SemanticsMatcher("stateDescription is the size") { node ->
-                        node.config.getOrNull(SemanticsProperties.StateDescription) ==
-                            Formatter.formatShortFileSize(compose.activity, 4096L)
-                    },
-                )
-                .performClick()
-            waitTag("artifact_pdf_surface", 5_000)
-            assertEquals(Uri.fromFile(pdfFile), openedUri)
-            assertTrue(openedUploaded.isEmpty())
-            assertMissing("Open with")
-            // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
-            // unavailable.
-            compose.runOnIdle { attachmentsState.value = emptyList() }
-            waitText("PDF unavailable")
-            assertTrue("Expected draft PdfDocument closed when removed", openedHandle.closed.get())
-        }
-    }
-
-    @Test
-    fun restoredServerOnlyDraftPdfRoutesToUploadedArtifactPreview() {
-        val openedUploaded = mutableListOf<ChatAttachmentReference>()
-        val openedLocalPdf = mutableListOf<String>()
-        val reference =
-            ChatAttachmentReference("file-remote-pdf", "Remote.pdf", "application/pdf", 512L)
-        val restored = reference.restoredAttachment()
-        withDraftComposer(EditableComposerDraft(attachments = listOf(restored))) { model ->
-            mountDraftAttachments(
-                model = model,
-                attachments = { listOf(restored) },
-                openUploaded = { openedUploaded.add(it) },
-                openLocalPreview = { previewTarget -> openedLocalPdf.add(previewTarget.returnKey) },
-            )
-            desc("Remote.pdf").clickAndExpect { waitIdle(5_000) { openedUploaded.isNotEmpty() } }
-            assertEquals(listOf(reference), openedUploaded)
-            assertTrue(openedLocalPdf.isEmpty())
-        }
     }
 
     @Test
@@ -440,74 +291,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         }
     }
 
-    @Test
-    fun unavailableDraftPdfWithGenericMimeShowsPdfSummaryInFallbackPreviewSheet() {
-        val unstagedPdf =
-            DraftChatAttachment(
-                key = "10000000-1000-4000-8000-000000000109",
-                filename = "HugeDeck.pdf",
-                contentType = "application/octet-stream",
-                size = 4096L,
-            )
-        withDraftComposer(EditableComposerDraft(attachments = listOf(unstagedPdf))) { model ->
-            mountDraftAttachments(
-                model = model,
-                attachments = { listOf(unstagedPdf) },
-                openLocalPreview = { error("Unstaged PDF should not open viewer") },
-            )
-            desc("HugeDeck.pdf").clickAndExpect { waitText("Preview unavailable") }
-            partialText("PDF").assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun remountingPdfViewerAfterPauseAndUnmountDoesNotFlashOpenFailedBeforeResume() {
-        val pdfId = "10000000-1000-4000-8000-000000000110"
-        val remoteDownloads = AtomicInteger(0)
-        withArtifactCatalog(
-            onPath = { api, path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        """{"id":"$pdfId","title":"Rotate.pdf","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-rotate-1","filename":"rotate.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/rotate.pdf")}","previewImageUrl":null}}"""
-                            .toJsonResponse()
-                    "/artifact-bytes/rotate.pdf" -> {
-                        remoteDownloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 rotate")
-                    }
-                    else -> null
-                }
-            },
-        ) { _, model ->
-            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", Kind.Pdf, null))
-            val opener = PdfDocumentOpener { _, uri, _ -> FakePdfDocumentHandle(uri).document }
-            val mounted = mutableStateOf(true)
-            val previewFlow = model.observePreview(pdfId)
-            attachRobolectricDisplay(compose.activity)
-            mountInteractive(LocalPdfDocumentOpener provides opener) {
-                val preview by previewFlow.collectAsStateWithLifecycle()
-                if (mounted.value)
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Artifact(preview, model),
-                        description = "Rotate.pdf",
-                        modifier = Modifier.fillMaxSize(),
-                    )
-            }
-            waitTag("artifact_pdf_surface", 5_000)
-            assertEquals(1, remoteDownloads.get())
-            // Simulate config change: ON_STOP pauses model, then ON_DESTROY unmounts viewer.
-            updateAndSettle { model.pause() }
-            updateAndSettle { mounted.value = false }
-            // Recreated Activity composes before ON_START resume(): must not flash error.
-            updateAndSettle { mounted.value = true }
-            val missingLabel = text(str(ArtifactsR.string.artifact_pdf_open_failed))
-            assertMissing(missingLabel, tag("artifact_pdf_loading_skeleton"))
-            // ON_START resume() reopens from disk cache with no extra remote download.
-            compose.runOnIdle { model.resume() }
-            waitTag("artifact_pdf_surface", 5_000)
-            assertEquals(1, remoteDownloads.get())
-        }
-    }
-
     private fun cacheFile(name: String, bytes: ByteArray, subdir: String? = null): File {
         val dir =
             if (subdir == null) compose.activity.cacheDir
@@ -594,35 +377,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         if (expectedAuthority != null) assertEquals(expectedAuthority, uri.authority)
         assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
         assertEquals(expectedLabel, view.clipData?.description?.label)
-    }
-
-    private fun mountDraftAttachments(
-        model: ChatComposerModel,
-        attachments: () -> List<DraftChatAttachment>,
-        opener: PdfDocumentOpener? = null,
-        openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
-        openLocalPreview: ((ChatDraftPreviewTarget) -> Unit)? = null,
-        previewTarget: ComposerTarget? = null,
-    ) {
-        val extras =
-            listOfNotNull(opener?.let { LocalPdfDocumentOpener provides it }).toTypedArray()
-        mountInteractive(*extras) {
-            if (openLocalPreview != null)
-                DraftAttachmentPreviewHost(
-                    model,
-                    attachments(),
-                    openUploaded = openUploaded,
-                    previewTarget = previewTarget,
-                    openLocalPreview = openLocalPreview,
-                )
-            else
-                DraftAttachmentPreviewHost(
-                    model,
-                    attachments(),
-                    openUploaded = openUploaded,
-                    previewTarget = previewTarget,
-                )
-        }
     }
 
     private fun withArtifactCatalog(

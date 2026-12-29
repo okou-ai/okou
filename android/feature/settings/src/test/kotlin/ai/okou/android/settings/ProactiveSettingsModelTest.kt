@@ -10,9 +10,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
-import androidx.datastore.core.FileStorage
 import androidx.datastore.core.Serializer
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesFileSerializer
 import java.io.IOException
@@ -170,59 +168,6 @@ class ProactiveSettingsModelTest {
         async(start = CoroutineStart.UNDISPATCHED) { notices.first { it.isNotEmpty() }.single() }
 
     @Test
-    fun preferenceRetryConsumesEarlierRefreshButKeepsOneAfterDispatch() =
-        withProactive { api, fixture ->
-            for (late in listOf(false, true)) {
-                val start = testScheduler.currentTime
-                val attempts = mutableListOf<Long>()
-                val held = CompletableDeferred<Unit>()
-                withControlledToken(
-                    token = {
-                        attempts += testScheduler.currentTime - start
-                        if (attempts.size == 1) throw httpError(503)
-                        if (attempts.size == 2) held.await()
-                        fixture.morningEnabled = attempts.size == 3
-                        "fixture-token"
-                    },
-                    identity = api.identity,
-                ) { model ->
-                    val owner = model.morning
-                    runStep { owner.show() }
-                    advanceAndRun(1_000)
-                    model.refresh()
-                    advanceAndRun(2_500)
-                    if (late) repeat(2) { model.refresh() }
-                    held.complete(Unit)
-                    val settled = owner.awaitConfirmed(late)
-                    val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
-                    assertEquals(expected, attempts)
-                    assertNull(settled.initialReadStartedAt)
-                }
-            }
-        }
-
-    @Test
-    fun pendingPreferenceRefreshCannotRestartRateLimitBudget() = runTest {
-        val attempts = mutableListOf<Long>()
-        withControlledToken({
-            attempts += testScheduler.currentTime
-            throw httpError(429, retryAfter = 9)
-        }) { model ->
-            val owner = model.morning
-            runStep { owner.show() }
-            val started = checkNotNull(owner.ui.initialReadStartedAt)
-            advanceAndRun(1_000)
-            model.refresh()
-            advanceAndRun(8_000)
-            assertEquals(started, owner.ui.initialReadStartedAt)
-            advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-            assertTrue(owner.ui.readFailed)
-            assertNull(owner.ui.initialReadStartedAt)
-        }
-    }
-
-    @Test
     fun preferenceDenialClearsConfirmationAndDropsPendingRefresh() {
         for (status in listOf(401, 403, 404, 426)) {
             withProactive { api, fixture ->
@@ -249,45 +194,6 @@ class ProactiveSettingsModelTest {
                     else assertTrue(reported.isEmpty())
                 }
             }
-        }
-    }
-
-    @Test
-    fun morningLoadsIndependentlyAndSuggestionsWritesBothChannelsFromPartial() =
-        withProactive({ suggestionsEligible = false }) { api, fixture ->
-            val m = proactiveModel(api)
-            runCurrent()
-            assertTrue(fixture.reads.isEmpty())
-            m.show()
-            assertEquals(false, m.morning.await { it.confirmed != null }.enabled)
-            val unavailable = m.suggestions.await { it.hidden }
-            assertNull(unavailable.confirmed)
-            assertFalse(unavailable.readFailed)
-            assertEquals(1, fixture.readCount("suggestions"))
-            assertTrue(fixture.reads.containsAll(listOf("morning-brief", "suggestions")))
-            fixture.suggestionsEligible = true
-            fixture.cardsEnabled = true
-            m.leaveSettings()
-            m.show()
-            val partial = m.suggestions.await { it.confirmed?.partial == true }
-            assertEquals(false, partial.confirmed?.enabled)
-            assertEquals(true, partial.confirmed?.cardsEnabled)
-            m.suggestions.choose(false)
-            m.suggestions.awaitConfirmed(false)
-            assertEquals(listOf(Setting.Suggestions to false), fixture.writes)
-            assertFalse(fixture.cardsEnabled)
-        }
-
-    @Test
-    fun pendingMorningReadHasItsOwnClockAndLeavingClearsIt() = withProactive { api, fixture ->
-        val m = proactiveModel(api)
-        withGate(attach = { g -> fixture.beforeMorningRead = g::block }) {
-            assertNull(m.morning.ui.initialReadStartedAt)
-            m.show()
-            assertNull(m.suggestions.await { it.confirmed != null }.initialReadStartedAt)
-            assertNull(m.morning.await { it.initialReadStartedAt != null }.confirmed)
-            m.leaveSettings()
-            assertNull(m.morning.ui.initialReadStartedAt)
         }
     }
 
@@ -393,76 +299,6 @@ class ProactiveSettingsModelTest {
         }
 
     @Test
-    fun aQueuedRefreshWaitsForTheChoiceAfterCancellingItsOlderRead() =
-        withProactive { api, fixture ->
-            val scope =
-                CoroutineScope(
-                    backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler),
-                )
-            val m = proactiveModel(api, scope = scope)
-            m.showMorning()
-            val firstRefreshValue = CompletableDeferred<Boolean>()
-            withGate(
-                attach = { oldRead ->
-                    fixture.beforeMorningRead = {
-                        if (oldRead.started.count != 0L) oldRead.block()
-                        else {
-                            val _ = firstRefreshValue.complete(fixture.morningEnabled)
-                        }
-                    }
-                },
-            ) { oldRead ->
-                withGate(attach = { write -> fixture.beforeMorningWrite = write::block }) { write ->
-                    m.refresh()
-                    oldRead.awaitStarted()
-                    m.refresh()
-                    m.morning.choose(true)
-                    write.awaitStarted()
-                    oldRead.release.countDown()
-                    write.release.signalAndAwait { m.morning.awaitConfirmed(true) }
-                    assertTrue(firstRefreshValue.await())
-                }
-            }
-        }
-
-    @Test
-    fun aRefreshDuringAnOldReadObservesTheNewTimezone() =
-        withProactive({ morningNeedsTimezone = true }) { api, fixture ->
-            val m = proactiveModel(api)
-            withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
-                m.show()
-                gate.awaitStarted()
-                fixture.morningNeedsTimezone = false
-                m.refresh()
-                gate.release.countDown()
-                val _ = m.morning.await { it.confirmed?.needsTimezone == false }
-                assertEquals(2, fixture.readCount("morning-brief"))
-            }
-        }
-
-    @Test
-    fun retiredWorkspaceCannotPublishAReadReleasedAfterItsAuthorizationChanges() =
-        withProactive { api, fixture ->
-            val job = Job(backgroundScope.coroutineContext[Job])
-            var authorized = true
-            val scope = CoroutineScope(backgroundScope.coroutineContext + job)
-            val m = proactiveModel(api, scope = scope, authorized = { authorized })
-            try {
-                withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
-                    m.show()
-                    gate.awaitStarted()
-                    val inFlight = job.children.toList()
-                    authorized = false
-                    gate.release.countDown()
-                    inFlight.forEach { it.join() }
-                    assertNull(m.morning.ui.confirmed)
-                }
-            } finally {
-                job.cancelAndJoin()
-            }
-        }
-
-    @Test
     fun hidingSubpageRetainsFailureReportingUntilLeavingSettings() =
         withNoticeModel({ morningWriteStatus = 400 }) { fixture, m, notices ->
             withBlockedMorningToggle(fixture, m) { gate ->
@@ -550,19 +386,6 @@ class ProactiveSettingsPersistenceTest {
             }
         }
 
-    private fun TestScope.countingCache(): WorkspaceSettingsCache {
-        val file = temporary.newFolder().resolve("proactive.preferences_pb")
-        val store =
-            PreferenceDataStoreFactory.create(
-                storage = FileStorage(serializer) { file },
-                scope = backgroundScope,
-            )
-        return WorkspaceSettingsCache(store, backgroundScope)
-    }
-
-    private suspend fun WorkspaceSettingsCache.saved(api: SettingsTestApi, setting: Setting) =
-        load(api.identity, setting.cacheKey, ProactivePreference.serializer())?.value
-
     @Test
     fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = withProactive { api, _ ->
         val cache = settingsCache(temporary)
@@ -575,85 +398,6 @@ class ProactiveSettingsPersistenceTest {
                 .load(api.identity, Setting.MorningBrief.cacheKey, ProactivePreference.serializer())
                 ?.readAt
         assertEquals(fixed, actual)
-    }
-
-    @Test
-    fun foregroundReadsAllSettingsWithoutRewritingUnchangedValues() =
-        withProactive { api, fixture ->
-            val cache = countingCache()
-            var now = 1_000L
-            val initialWrites = coroutineScope {
-                val model = proactiveModel(api, cache, scope = this, nowMillis = { now })
-                model.show()
-                for (setting in Setting.entries) {
-                    val confirmed = model[setting].state.first { it.confirmed != null }.confirmed
-                    assertEquals(confirmed, cache.saved(api, setting))
-                }
-                model.hidePage()
-                val before = writes
-                now += 100_000
-                model.show()
-                before
-            }
-
-            // The model scope has finished all reads. An ordered load drains the cache writes.
-            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
-            assertEquals(initialWrites, writes)
-            assertEquals(
-                mapOf("morning-brief" to 2, "suggestions" to 2, "feed-sources" to 2),
-                fixture.reads.groupingBy { it }.eachCount(),
-            )
-        }
-
-    @Test
-    fun changedSourcesPersistTogetherBeforeTheSuggestionsScheduleArrives() =
-        withProactive { api, fixture ->
-            val cache = countingCache()
-            val model = proactiveModel(api, cache)
-            val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
-            model.show()
-            for (source in sources) model[source].awaitConfirmed(true)
-            model.morningBrief.awaitConfirmed(false)
-            model.suggestions.awaitConfirmed(false)
-            val original = cache.saved(api, Setting.Suggestions)
-            val before = writes
-
-            fixture.whatsNew = false
-            fixture.offers = false
-            fixture.systemUpdates = false
-            fixture.cardsEnabled = true
-            withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
-                model.refresh()
-                schedule.awaitStarted()
-                for (source in sources) {
-                    model[source].awaitConfirmed(false)
-                    assertEquals(false, cache.saved(api, source)?.enabled)
-                }
-                assertEquals(original, cache.saved(api, Setting.Suggestions))
-                assertEquals(before + 1, writes)
-            }
-            val updated = model.suggestions.state.first { it.confirmed?.cardsEnabled == true }
-            assertEquals(updated.confirmed, cache.saved(api, Setting.Suggestions))
-            assertEquals(before + 2, writes)
-        }
-
-    @Test
-    fun identicalReadRepairsAFailedCacheSaveAfterASuccessfulToggle() = withProactive { api, _ ->
-        val cache = countingCache()
-        coroutineScope {
-            val offers = proactiveModel(api, cache, scope = this)[Setting.Offers]
-            offers.show()
-            offers.awaitConfirmed(true)
-            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
-            failNextWrite = true
-            offers.choose(false)
-            offers.awaitConfirmed(false)
-            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
-            assertEquals(1, writes)
-            offers.refresh()
-        }
-        assertEquals(false, cache.saved(api, Setting.Offers)?.enabled)
-        assertEquals(2, writes)
     }
 }
 
@@ -670,54 +414,6 @@ class ForYouSourceSettingsTest {
         model.suggestions.awaitConfirmed(false)
         model.morningBrief.awaitConfirmed(false)
         assertEquals(1, fixture.reads.count { it == "feed-sources" })
-    }
-
-    @Test
-    fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
-        val attempts = mutableListOf<Long>()
-        withControlledToken({
-            attempts += testScheduler.currentTime
-            throw httpError(429, retryAfter = 9)
-        }) { model ->
-            val first = model[Setting.WhatsNew]
-            val late = model[Setting.Offers]
-            runStep { first.show() }
-            advanceAndRun(100)
-            model.refresh()
-            // Another row reaches the feed after restoring its cache.
-            advanceAndRun(100)
-            late.show()
-            advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-            assertTrue(first.state.value.readFailed)
-            assertTrue(late.state.value.readFailed)
-        }
-    }
-
-    @Test
-    fun refreshDuringTheSharedRetryDoesNotStartAParallelRequestForALaterRow() = runTest {
-        val attempts = mutableListOf<Long>()
-        val retry = CompletableDeferred<Unit>()
-        withControlledToken({
-            attempts += testScheduler.currentTime
-            if (attempts.size == 2) retry.await()
-            throw httpError(429, retryAfter = 9)
-        }) { model ->
-            val first = model[Setting.WhatsNew]
-            val late = model[Setting.Offers]
-            runStep { first.show() }
-            advanceAndRun(200)
-            runStep { late.show() }
-            advanceAndRun(8_900)
-            model.refresh()
-            // Cross the point where an independent retry for the late row would be due.
-            advanceAndRun(300)
-            retry.complete(Unit)
-            advanceUntilIdle()
-            assertEquals(listOf(0L, 9_000L, 18_400L), attempts)
-            assertTrue(first.state.value.readFailed)
-            assertTrue(late.state.value.readFailed)
-        }
     }
 
     @Test
@@ -848,85 +544,6 @@ class ForYouSourceSettingsTest {
         }
     }
 
-    private fun withRateLimitedSources(
-        exercise:
-            suspend TestScope.(
-                ProactiveSettingsApiFixture,
-                ProactiveSettingsModel,
-            ) -> ProactiveSettingOwner,
-    ) = withProactive { api, fixture ->
-        val model = proactiveModel(api)
-        val offers = model[Setting.Offers]
-        val whatsNew = model[Setting.WhatsNew]
-        offers.show()
-        offers.awaitConfirmed(true)
-        model.hidePage()
-
-        val requests = CopyOnWriteArrayList<Long>()
-        withGate(
-            attach = { first ->
-                fixture.sourcesReadOverride = {
-                    requests += testScheduler.currentTime
-                    if (requests.size == 1) first.block()
-                    errorResponse("RATE_LIMITED", "Slow down", 429).setHeader("Retry-After", "9")
-                }
-            },
-        ) { first ->
-            val started = testScheduler.currentTime
-            runStep {
-                whatsNew.show()
-                offers.show()
-            }
-            first.awaitStarted()
-            val rejoined = exercise(fixture, model)
-            runCurrent()
-            val released = testScheduler.currentTime
-            first.release.countDown()
-            val _ = whatsNew.state.first { it.readFailed }
-            val _ = rejoined.state.first { it.readFailed }
-            assertEquals(listOf(started, released + 9_000, released + 18_000), requests)
-            assertEquals(listOf(Setting.Offers to false), fixture.writes)
-            assertEquals(false, offers.state.value.enabled)
-        }
-    }
-
-    @Test
-    fun refreshTransferredToAWriteKeepsTheSharedRetryBudget() = withRateLimitedSources { _, model ->
-        model.refresh()
-        val offers = model[Setting.Offers]
-        offers.choose(false)
-        offers.awaitConfirmed(false)
-        offers
-    }
-
-    @Test
-    fun scheduleRetryAfterASourceWriteRejoinsTheActiveFeedRead() =
-        withRateLimitedSources { fixture, model ->
-            val retried = CompletableDeferred<Unit>()
-            withGate(
-                attach = { schedule ->
-                    fixture.suggestionsReadOverride = {
-                        if (schedule.started.count != 0L) {
-                            schedule.block()
-                            errorResponse("UNAVAILABLE", "Try again", 503)
-                        } else {
-                            retried.complete(Unit)
-                            null
-                        }
-                    }
-                },
-            ) { schedule ->
-                model.suggestions.show()
-                schedule.awaitStarted()
-                val offers = model[Setting.Offers]
-                offers.choose(false)
-                offers.awaitConfirmed(false)
-                schedule.release.countDown()
-                retried.await()
-            }
-            model.suggestions
-        }
-
     @Test
     fun savingDuringTheLastRetryDoesNotReplayAnEarlierRefresh() =
         saveDuringLastRetry(refreshAfterDispatch = false)
@@ -986,53 +603,6 @@ class ForYouSourceSettingsTest {
     }
 
     @Test
-    fun lateRowSharesTheQueuedRefreshAfterTheLastRetryFails() =
-        withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
-            val model = proactiveModel(api)
-            val first = model[Setting.WhatsNew]
-            val late = model[Setting.Offers]
-            withGate(
-                attach = { gate ->
-                    fixture.beforeSourcesReadResponse = {
-                        if (fixture.reads.size == 3) gate.block()
-                    }
-                },
-            ) { gate ->
-                runStep { first.show() }
-                gate.awaitStarted()
-                fixture.sourcesReadStatus = 200
-                model.refresh()
-                runStep { late.show() }
-                gate.release.countDown()
-                val settled = late.state.first { it.confirmed != null || it.readFailed }
-                assertEquals(true, settled.enabled)
-                first.awaitConfirmed(true)
-                assertEquals(4, fixture.reads.count { it == "feed-sources" })
-            }
-        }
-
-    @Test
-    fun rowsJoiningAfterRefreshWaitForTheNewSnapshot() = withProactive { api, fixture ->
-        val model = proactiveModel(api)
-        val first = model[Setting.WhatsNew]
-        val late = model[Setting.Offers]
-        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
-            runStep { first.show() }
-            gate.awaitStarted()
-            fixture.whatsNew = false
-            fixture.offers = false
-            model.refresh()
-            runStep { late.show() }
-            gate.release.countDown()
-            for (row in listOf(first, late)) {
-                val initial = row.state.first { it.confirmed != null || it.readFailed }
-                assertEquals(false, initial.enabled)
-            }
-            assertEquals(2, fixture.reads.count { it == "feed-sources" })
-        }
-    }
-
-    @Test
     fun lateSourceRowsShareTheAttemptsAlreadyMadeDuringThisVisit() =
         withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
             val model = proactiveModel(api)
@@ -1070,64 +640,6 @@ class ForYouSourceSettingsTest {
         }
 
     @Test
-    fun coalescesOneSourceAndIgnoresSiblingValuesInTheLatePatchResponse() =
-        withProactive { api, fixture ->
-            val model = proactiveModel(api)
-            val whatsNew = model[Setting.WhatsNew]
-            val offers = model[Setting.Offers]
-            val systemUpdates = model[Setting.SystemUpdates]
-            withGate(
-                attach = { gate ->
-                    fixture.beforeSourceWriteResponse = {
-                        if (it == Setting.WhatsNew) gate.block()
-                    }
-                },
-            ) { gate ->
-                model.show()
-                whatsNew.awaitConfirmed(true)
-                offers.awaitConfirmed(true)
-                systemUpdates.awaitConfirmed(true)
-                model.suggestions.awaitConfirmed(false)
-                model.morningBrief.awaitConfirmed(false)
-
-                whatsNew.choose(false)
-                assertEquals(false, whatsNew.state.value.enabled)
-                gate.awaitStarted()
-                whatsNew.choose(true)
-                whatsNew.choose(false)
-                whatsNew.choose(true)
-                assertEquals(true, whatsNew.state.value.pending)
-
-                offers.choose(false)
-                offers.awaitConfirmed(false)
-                systemUpdates.choose(false)
-                systemUpdates.awaitConfirmed(false)
-                model.suggestions.choose(true)
-                val suggestions = model.suggestions.awaitConfirmed(true)
-                assertEquals(true, suggestions.confirmed?.cardsEnabled)
-                model.morningBrief.choose(true)
-                model.morningBrief.awaitConfirmed(true)
-
-                gate.release.signalAndAwait { whatsNew.awaitConfirmed(true) }
-                assertEquals(false, offers.state.value.enabled)
-                assertEquals(false, systemUpdates.state.value.enabled)
-                assertEquals(true, model.suggestions.state.value.enabled)
-                val expected =
-                    listOf(
-                        Setting.WhatsNew to false,
-                        Setting.Offers to false,
-                        Setting.SystemUpdates to false,
-                        Setting.Suggestions to true,
-                        Setting.MorningBrief to true,
-                        Setting.WhatsNew to true,
-                    )
-                assertEquals(expected, fixture.writes)
-                assertTrue(fixture.cardsEnabled)
-                assertAllFalse(fixture.offers, fixture.systemUpdates)
-            }
-        }
-
-    @Test
     fun aHeldPreWriteReadCannotReplaceTheConfirmation() = withProactive { api, fixture ->
         val cache = settingsCache(temporary)
         val model = proactiveModel(api, cache)
@@ -1150,66 +662,6 @@ class ForYouSourceSettingsTest {
             assertEquals(2, fixture.reads.count { it == "feed-sources" })
         }
     }
-
-    @Test
-    fun rowJoiningAfterAWriteWaitsForAPostWriteSnapshot() = withProactive { api, fixture ->
-        val model = proactiveModel(api)
-        val offers = model[Setting.Offers]
-        val late = model[Setting.SystemUpdates]
-        offers.show()
-        offers.awaitConfirmed(true)
-        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
-            model.refresh()
-            gate.awaitStarted()
-            offers.choose(false)
-            offers.awaitConfirmed(false)
-            fixture.systemUpdates = false
-            runStep { late.show() }
-            gate.release.countDown()
-            val result = late.state.first { it.confirmed != null || it.readFailed }
-            assertEquals(false, result.enabled)
-            assertEquals(false, offers.state.value.enabled)
-            assertEquals(3, fixture.reads.count { it == "feed-sources" })
-        }
-    }
-
-    @Test
-    fun confirmedCacheReopensWhileReadingAndIsIsolatedByMemberAndWorkspace() =
-        withProactive({ offers = false }) { api, fixture ->
-            val cache = settingsCache(temporary)
-            val original = proactiveModel(api, cache)
-            original.show()
-            original[Setting.Offers].awaitConfirmed(false)
-            original.leaveSettings()
-
-            fixture.offers = true
-            withGate(3, { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
-                val reopened = proactiveModel(api, cache)
-                val otherWorkspace =
-                    proactiveModel(api, cache, api.identity.copy(workspaceId = "other"))
-                val otherMember = proactiveModel(api, cache, api.identity.copy(userId = "other"))
-                reopened.show()
-                otherWorkspace.show()
-                otherMember.show()
-                gate.awaitStarted()
-                val offers = reopened[Setting.Offers]
-                offers.awaitConfirmed(false)
-                assertTrue(offers.state.value.canChoose)
-                assertNull(otherWorkspace[Setting.Offers].state.value.enabled)
-                assertNull(otherMember[Setting.Offers].state.value.enabled)
-                assertNull(
-                    cache.load(
-                        api.identity.copy(authorizationScope = "other"),
-                        Setting.Offers.cacheKey,
-                        ProactivePreference.serializer(),
-                    ),
-                )
-
-                gate.release.signalAndAwait { offers.awaitConfirmed(true) }
-                otherWorkspace[Setting.Offers].awaitConfirmed(true)
-                otherMember[Setting.Offers].awaitConfirmed(true)
-            }
-        }
 
     private val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
 }

@@ -1223,6 +1223,32 @@ const connectors = [
     ),
   }),
   connector({
+    connectorSlug: "microsoft-365",
+    label: "Microsoft 365",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "microsoft-365",
+        prefix: "MICROSOFT_365",
+        tokenEnvironmentNames: ["MICROSOFT_365_TOKEN", "MICROSOFT_GRAPH_TOKEN"],
+        scopes: [
+          "User.Read",
+          "offline_access",
+          "Files.ReadWrite.All",
+          "Sites.ReadWrite.All",
+        ],
+      }),
+    ],
+    firewall: httpFirewall([
+      bearerApi("https://graph.microsoft.com", "MICROSOFT_365_TOKEN", [
+        {
+          name: "Files.ReadWrite.All",
+          rules: ["ANY /v1.0/drives/{drive-id}/{path*}"],
+        },
+        { name: "Sites.ReadWrite.All", rules: ["ANY /v1.0/sites/{path*}"] },
+      ]),
+    ]),
+  }),
+  connector({
     connectorSlug: "outlook-mail",
     label: "Outlook Mail",
     authMethods: [

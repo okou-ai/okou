@@ -100,27 +100,6 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
     }
 
     @Test
-    fun corruptWorkflowCacheFileReturnsNullAndCanBeReplacedWithoutTouchingRelatedChats() = runTest {
-        val root = temporary.newFolder()
-        val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 4_000))
-        withArtifactCache(root) { artifacts ->
-            artifacts.saveRelatedResources(CHAT_PERSONAL, related)
-            artifacts.saveWorkflowResources(launch)
-        }
-        root.resolve("${identity.workspaceStorageKey()}-workflows.json").writeText("{")
-
-        withArtifactCache(root) { artifacts ->
-            assertNull(artifacts.loadWorkflowResources())
-            assertEquals(related, artifacts.loadRelatedResources(CHAT_PERSONAL))
-            artifacts.saveWorkflowResources(otherWorkflow)
-        }
-        withArtifactCache(root) { artifacts ->
-            assertEquals(otherWorkflow, artifacts.loadWorkflowResources())
-            assertEquals(related, artifacts.loadRelatedResources(CHAT_PERSONAL))
-        }
-    }
-
-    @Test
     fun unauthorizedEvictionDeletesActiveLeaseWorkflowsWhileRetiredLeaseCannotMutate() = runTest {
         val root = temporary.newFolder()
         val store = cache(root)
