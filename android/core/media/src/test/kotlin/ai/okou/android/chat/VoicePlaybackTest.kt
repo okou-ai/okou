@@ -362,6 +362,25 @@ class VoicePlaybackTest {
     }
 
     @Test
+    fun backgroundBeforeTheFirstPlaybackFrameCancelsTheTap() =
+        withMessage(listOf(first)) {
+            val scenario = compose.activityRule.scenario
+            compose.mainClock.autoAdvance = false
+            try {
+                play().performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            play().assertIsEnabled()
+            assertTrue(resolved.isEmpty())
+            assertTrue(players.created.isEmpty())
+            playFirstAndAwaitPlayback()
+            assertEquals(listOf(first), resolved)
+        }
+
+    @Test
     fun backgroundPauseRequiresExplicitResumeAndKeepsThePosition() =
         withMessage(listOf(first)) {
             playFirstAndAwaitPlayback()

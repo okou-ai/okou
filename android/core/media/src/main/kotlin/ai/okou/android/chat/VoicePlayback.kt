@@ -24,7 +24,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.ProgressStateWithTickCount
@@ -138,6 +139,7 @@ private fun VoicePlayer(
 ) {
     val playback = LocalVoicePlayback.current
     val interactive = LocalDestinationInteractive.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
@@ -156,7 +158,10 @@ private fun VoicePlayer(
     fun stop() {
         playback?.stop(owner)
     }
-    DisposableEffect(owner, canPlay) { onDispose { stop() } }
+    // A pause can arrive after the tap but before the first frame that mounts the player.
+    if (canPlay && playback != null) {
+        LifecycleResumeEffect(owner) { onPauseOrDispose { stop() } }
+    }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     var playbackReady = false
     var showLoading = false
@@ -276,10 +281,6 @@ private fun VoicePlayer(
                 }
             }
         }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-            savePosition?.invoke()
-            stop()
-        }
     }
     val elapsedMs = liveTime?.currentPositionMs ?: position.longValue
     val state =
@@ -312,7 +313,9 @@ private fun VoicePlayer(
             } else if (active) {
                 savePosition?.invoke()
                 stop()
-            } else if (playback != null) {
+            } else if (
+                playback != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
                 failed = false
                 playback.play(owner)
             }
