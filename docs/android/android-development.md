@@ -49,11 +49,12 @@ Gradle's task graph alone would permit (such as `A implementation B` paired with
 the appropriate `:core:*` module instead of adding `:feature:*` to `:feature:*`
 dependencies.
 
-Keep shared conversation actions in `:core:action-cards`. It depends on
-`:core:ui` for the design system and the same frame measurement that Markdown
-uses. Feature modules own request parsing and operations. The app supplies the
-authorized continuation that sends follow-ups. This keeps the card library
-independent of feature modules and the chat API.
+Use `:core:action-cards` for shared card UI, visibility tracking and follow-up
+receipts. It uses the design system and frame measurement from `:core:ui`, so
+Markdown can share the same layout without depending on cards. Keep request
+parsing and business operations with their owners in the app and features.
+The app supplies the authorized continuation that sends follow-ups. The card
+library stays independent of feature modules and the chat API.
 
 ## State and Async Work
 
