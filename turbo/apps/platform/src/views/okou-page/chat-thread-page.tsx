@@ -279,7 +279,6 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -3823,7 +3822,6 @@ function ChatConnectorActionConnectModal() {
 function ActiveChatConnectorActionConnectModal() {
   const active = useGet(activeChatConnectorAction$);
   const close = useSet(closeChatConnectorActionConnectDialog$);
-  const customConnectors = useLastResolved(customConnectors$);
   const accountLabelOf = useConnectorAccountLabel();
 
   if (!active) {
@@ -3835,15 +3833,19 @@ function ActiveChatConnectorActionConnectModal() {
   }
 
   if (active.kind === "custom") {
-    const connector = customConnectors?.find((candidate) => {
-      return candidate.slug === active.connectorSlug;
-    });
-    const accountOptions = connector
-      ? defaultCustomConnectorAccountOptions(connector)
-      : null;
-    return connector && accountOptions ? (
+    const { connector, account } = active;
+    const accountOptions = defaultCustomConnectorAccountOptions(
+      connector,
+      account,
+    );
+    return accountOptions ? (
       <CustomConnectorConnectDialog
         connector={connector}
+        accountMode={
+          account
+            ? { kind: "reconnect", connectionId: account.id, account }
+            : { kind: "add" }
+        }
         accountOptions={accountOptions}
         origin={{ kind: "chat-action" }}
       />
@@ -4291,7 +4293,7 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
       <div className="flex h-full min-w-0 flex-col justify-between gap-3 p-3 @[640px]:flex-row @[640px]:items-center">
         <div className="flex min-w-0 items-start gap-2.5 @[640px]:flex-1">
           {icon}
-          <div className="min-w-0">
+          <div className="min-w-0 mac-window:select-text">
             <p
               title={headline}
               className={cn(
@@ -4649,7 +4651,7 @@ function AssistantErrorCard({
         ) : (
           <Icon size={16} className="mt-1 shrink-0 text-brand-text" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 mac-window:select-text">
           <div
             title={pending ? undefined : title}
             className={cn(

@@ -268,8 +268,7 @@ open class TestOkouApplication : OkouApplication() {
     var realtimeService: RealtimeService = TestRealtimeService()
     var composerService: ChatComposerService = TestChatComposerService()
     var journalStore: ComposerJournalStore? = null
-    var recoveryService: ai.okou.android.chat.AssistantRecoveryService =
-        TestAssistantRecoveryService()
+    var recoveryService: AssistantRecoveryService = TestAssistantRecoveryService()
     override val composerJournal
         get() = journalStore ?: super.composerJournal
 
@@ -305,7 +304,7 @@ open class TestOkouApplication : OkouApplication() {
         }
         return object :
             WorkspaceSession,
-            ai.okou.android.chat.AssistantRecoveryService by recoveryService,
+            AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
             ai.okou.android.chat.WorkspaceSearchService by searchService {
 

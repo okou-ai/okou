@@ -1116,6 +1116,9 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       member,
       [200],
     );
+    expect(first.body.linkAttemptId).toBeTypeOf("string");
+    expect(second.body.linkAttemptId).toBeTypeOf("string");
+    expect(second.body.linkAttemptId).not.toBe(first.body.linkAttemptId);
 
     await suite.agentPhone.postAgentPhoneInboundMessage({
       channel: "sms",
@@ -1135,7 +1138,10 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     });
     expectThreePartWelcome(suite.sends.messages.slice(beforeSecond), phone);
     const status = await suite.integrations.getAgentPhoneLinkStatus(member);
-    expect(status.linked).toBeTruthy();
+    expect(status).toMatchObject({
+      linked: true,
+      linkAttemptId: second.body.linkAttemptId,
+    });
     expect(expectLinkedPhoneHandle(status)).toBe(phone);
   });
 
@@ -3662,7 +3668,7 @@ describe("AgentPhone recovery and changed links", () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const phone = await setupLinkedPhoneRun();
       const notice =
-        "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: https://app.okou.test/computers";
+        "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: https://app.okou.test/?pnl_type=queue";
       await phone.deliver("Occupy the only run slot", undefined, phone.handle, {
         channel: "sms",
         conversationId: null,

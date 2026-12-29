@@ -551,8 +551,8 @@ class StructuredUserMessageTest {
         val actual = transcript.messages[1].blocks.userSummaryText()
         assertEquals("Compare Android Core rollout on Mac · Office", actual)
 
-        suspend fun find(query: String) =
-            conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
+        val search = ConversationFindRows(transcript.messages, rows)
+        suspend fun find(query: String) = search.results(false, emptyMap(), query)
         val browse = find("")
         val expectedList = listOf(legacyRefOnly.id, inlineEvent.id, suggestionEvent.id)
         assertEquals(expectedList, browse.map { it.id })
@@ -584,12 +584,15 @@ class StructuredUserMessageTest {
             )
         val projected = message(mixed)
         assertEquals("See Architecture\ndiagram.png", projected.blocks.userSummaryText())
-        val messages = listOf(projected)
-        val hit =
-            conversationFindResults(messages, listOf(mixed), false, emptyMap(), "See Architecture")
-                .single()
+        val search = ConversationFindRows(listOf(projected), listOf(mixed))
+        val hit = search.results(false, emptyMap(), "See Architecture").single()
         assertEquals(mixed.id, hit.id)
         assertEquals("See Architecture", hit.text)
+
+        val attachment = search.results(false, emptyMap(), "diagram").single()
+        assertEquals(mixed.id, attachment.id)
+        assertEquals("diagram.png", attachment.text)
+        assertNull(attachment.passage)
     }
 
     @Test

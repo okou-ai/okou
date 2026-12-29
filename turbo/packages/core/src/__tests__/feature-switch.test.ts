@@ -54,17 +54,20 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.UnifiedBuildHome,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
+    FeatureSwitchKey.ArtifactOpenInGoogleDrive,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
     FeatureSwitchKey.FullBleedPresentationPreview,
+    FeatureSwitchKey.ComposerRoundControls,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -360,6 +363,7 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
   });
 });
 

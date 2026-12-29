@@ -19,9 +19,8 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { Input } from "@okouai/ui/components/ui/input";
-import { useGet, useSet, useLastLoadable } from "ccstate-react";
-import { directedConnectAccounts$ } from "../../../../signals/connectors-page/directed-connect-slug.ts";
-import { connectorAccountSetup } from "../../../../signals/okou-page/settings/connector-accounts.ts";
+import { useGet, useSet } from "ccstate-react";
+import { useConnectorAccountLabel } from "./use-connector-account-label.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
@@ -166,7 +165,7 @@ function BasicAuthHelper({
         </span>
       </summary>
       <div className="mt-2 flex flex-col gap-3 rounded-lg border border-border p-3">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.custom.connect.basicAuthDescription;
           })}
@@ -286,7 +285,10 @@ function CredentialFields({
           </span>
         </div>
         {field.description && (
-          <p id={descriptionId} className="text-xs text-muted-foreground">
+          <p
+            id={descriptionId}
+            className="text-xs text-muted-foreground mac-window:select-text"
+          >
             {field.description}
           </p>
         )}
@@ -352,33 +354,6 @@ interface CustomConnectorSetupState {
   readonly configuredFieldKeys: readonly string[];
 }
 
-function CustomConnectorValuesConnectDialog(
-  props: CustomConnectorConnectDialogProps,
-) {
-  const accounts = useLastLoadable(
-    props.origin.kind === "directed-connect"
-      ? directedConnectAccounts$
-      : connectorAccountSetup.accounts$,
-  );
-  const account =
-    props.accountMode?.kind === "reconnect"
-      ? props.accountMode.account
-      : props.accountMode?.kind === "add"
-        ? undefined
-        : accounts.state === "hasData"
-          ? accounts.data.defaultConnection
-          : undefined;
-  const setup: CustomConnectorSetupState = {
-    setupAvailable:
-      props.accountMode !== undefined ||
-      (accounts.state === "hasData" && accounts.data.available),
-    missingRequiredFields:
-      account?.missingRequiredFields ?? requiredFieldKeys(props.connector),
-    configuredFieldKeys: account?.configuredFieldKeys ?? [],
-  };
-  return <CustomConnectorConnectDialogContent {...props} {...setup} />;
-}
-
 export function CustomConnectorConnectDialog(
   props: CustomConnectorConnectDialogProps,
 ) {
@@ -406,7 +381,21 @@ export function CustomConnectorConnectDialog(
       />
     );
   }
-  return <CustomConnectorValuesConnectDialog key={connector.id} {...props} />;
+  const account =
+    props.accountMode?.kind === "reconnect"
+      ? props.accountMode.account
+      : undefined;
+  return (
+    <CustomConnectorConnectDialogContent
+      key={connector.id}
+      {...props}
+      setupAvailable={props.accountMode?.kind === "add" || !!account}
+      missingRequiredFields={
+        account?.missingRequiredFields ?? requiredFieldKeys(connector)
+      }
+      configuredFieldKeys={account?.configuredFieldKeys ?? []}
+    />
+  );
 }
 
 function useConnectSubmitLabel(
@@ -440,9 +429,9 @@ function useConnectSubmitLabel(
 
 function CustomConnectorConnectHeader({
   connector,
-}: {
-  readonly connector: CustomConnectorResponse;
-}) {
+  accountMode,
+}: Pick<CustomConnectorConnectDialogProps, "connector" | "accountMode">) {
+  const accountLabel = useConnectorAccountLabel();
   const { t } = useTranslation();
   const isSingleSecret =
     connector.authMode === "manual" &&
@@ -468,14 +457,34 @@ function CustomConnectorConnectHeader({
           </DialogTitle>
         </div>
       </DialogHeader>
+      {accountMode?.kind === "reconnect" && accountMode.account && (
+        <p className="text-sm text-muted-foreground mac-window:select-text">
+          {accountLabel(accountMode.account)}
+        </p>
+      )}
       {isSingleSecret && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.custom.connect.description;
           })}
         </p>
       )}
     </>
+  );
+}
+
+function CustomAuthorizationNotice({
+  connector,
+}: Pick<CustomConnectorConnectDialogProps, "connector">) {
+  const { t } = useTranslation();
+  return (
+    <p className="text-sm text-muted-foreground mac-window:select-text">
+      {t(($) => {
+        return connector.authMode === "automatic"
+          ? $.connectors.custom.connect.continueWithAutomatic
+          : $.connectors.custom.connect.continueToProvider;
+      })}
+    </p>
   );
 }
 
@@ -550,7 +559,10 @@ function CustomConnectorConnectDialogContent({
           return $.connectors.actions.close;
         })}
       >
-        <CustomConnectorConnectHeader connector={connector} />
+        <CustomConnectorConnectHeader
+          connector={connector}
+          accountMode={accountMode}
+        />
         <div>
           {connectionLoadable.state === "hasError" && (
             <p role="alert" className="text-sm text-destructive">
@@ -563,13 +575,7 @@ function CustomConnectorConnectDialogContent({
             onSubmit={onSubmit}
           >
             {authorization ? (
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return connector.authMode === "automatic"
-                    ? $.connectors.custom.connect.continueWithAutomatic
-                    : $.connectors.custom.connect.continueToProvider;
-                })}
-              </p>
+              <CustomAuthorizationNotice connector={connector} />
             ) : (
               <CredentialFields
                 connector={connector}

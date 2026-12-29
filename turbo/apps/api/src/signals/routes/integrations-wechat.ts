@@ -1,3 +1,4 @@
+import { publishMemberSignal$ } from "../external/realtime";
 import { bestEffort, settle, tapError } from "../utils";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { randomUUID } from "node:crypto";
@@ -275,6 +276,9 @@ const poll$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   await set(activateWechatConnection$, row.id, generation, signal);
+  signal.throwIfAborted();
+  await set(publishMemberSignal$, auth, "wechat:changed");
+  signal.throwIfAborted();
   return { status: 200 as const, body: { status: "connected" as const } };
 });
 const reconnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -354,6 +358,9 @@ const reconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   await set(activateWechatConnection$, row.id, generation, signal);
+  signal.throwIfAborted();
+  await set(publishMemberSignal$, auth, "wechat:changed");
+  signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
 const cancel$ = command(async ({ get, set }, signal: AbortSignal) => {

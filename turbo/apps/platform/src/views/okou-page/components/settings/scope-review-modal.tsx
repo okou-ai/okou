@@ -1,25 +1,9 @@
+import type { ScopeDiffResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
-import { useLastResolved, useLoadable } from "ccstate-react";
-import { Button } from "@okouai/ui";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@okouai/ui/components/ui/dialog";
+import { useLoadable } from "ccstate-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectorIcon } from "./connector-icons.tsx";
-import {
-  builtinConnectorScopeDiff$,
-  builtinConnectorScopeReviewCatalogItem$,
-  type BuiltinConnectorScopeReviewSelection,
-} from "../../../../signals/okou-page/settings/connectors.ts";
-
-interface ScopeReviewModalProps {
-  selection: BuiltinConnectorScopeReviewSelection;
-  onClose: () => void;
-  onReconnect: (selection: BuiltinConnectorScopeReviewSelection) => void;
-}
+import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/connector-domain.ts";
 
 function ScopeDiffSection({
   label,
@@ -57,100 +41,71 @@ function ScopeDiffSection({
   );
 }
 
-export function ScopeReviewModal({
-  selection,
-  onClose,
-  onReconnect,
-}: ScopeReviewModalProps) {
+export function ScopeChanges({
+  scopeDiff,
+}: {
+  readonly scopeDiff: ScopeDiffResponse;
+}) {
   const { t } = useTranslation();
-  const scopeDiffLoadable = useLoadable(builtinConnectorScopeDiff$);
-  const catalogItem = useLastResolved(builtinConnectorScopeReviewCatalogItem$);
+  return (
+    <>
+      <ScopeDiffSection
+        label={t(($) => {
+          return $.connectors.permissions.scopeReview.added;
+        })}
+        marker="+"
+        toneClassName="text-emerald-600 dark:text-emerald-400"
+        scopes={scopeDiff.addedScopes}
+      />
+      <ScopeDiffSection
+        label={t(($) => {
+          return $.connectors.permissions.scopeReview.removed;
+        })}
+        marker="-"
+        toneClassName="text-red-600 dark:text-red-400"
+        scopes={scopeDiff.removedScopes}
+      />
+    </>
+  );
+}
+
+export function ScopeReview({
+  diff$,
+  children,
+}: {
+  readonly diff$: NonNullable<PlatformConnectorCatalogStatusItem["scopeDiff$"]>;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const scopeDiffLoadable = useLoadable(diff$);
   const scopeDiff =
     scopeDiffLoadable.state === "hasData" ? scopeDiffLoadable.data : null;
-  const connector =
-    catalogItem?.slug === selection.connectorSlug ? catalogItem : undefined;
-
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        return !open && onClose();
-      }}
-    >
-      <DialogContent maxWidth="md" aria-describedby={undefined}>
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex h-5 w-5 shrink-0 items-center justify-center">
-              <ConnectorIcon icon={connector?.icon} size={20} />
-            </div>
-            <DialogTitle>
-              {t(
-                ($) => {
-                  return $.connectors.permissions.scopeReview.title;
-                },
-                { connector: connector?.label ?? selection.connectorSlug },
-              )}
-            </DialogTitle>
-          </div>
-        </DialogHeader>
-
-        {scopeDiffLoadable.state === "loading" ? (
-          <LoadingSkeleton
-            label={t(($) => {
-              return $.connectors.permissions.scopeReview.loading;
-            })}
-            variant="rows"
-          />
-        ) : scopeDiff ? (
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.connectors.permissions.scopeReview.description;
-              })}
-            </p>
-            <ScopeDiffSection
-              label={t(($) => {
-                return $.connectors.permissions.scopeReview.added;
-              })}
-              marker="+"
-              toneClassName="text-emerald-600 dark:text-emerald-400"
-              scopes={scopeDiff.addedScopes}
-            />
-            <ScopeDiffSection
-              label={t(($) => {
-                return $.connectors.permissions.scopeReview.removed;
-              })}
-              marker="-"
-              toneClassName="text-red-600 dark:text-red-400"
-              scopes={scopeDiff.removedScopes}
-            />
-            <div className="flex gap-2 pt-2">
-              <Button
-                type="button"
-                onClick={() => {
-                  return onReconnect(selection);
-                }}
-                className="flex-1"
-              >
-                {t(($) => {
-                  return $.connectors.actions.reconnect;
-                })}
-              </Button>
-              <Button type="button" variant="outline" onClick={onClose}>
-                {t(($) => {
-                  return $.connectors.actions.close;
-                })}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
+    <>
+      {scopeDiffLoadable.state === "loading" ? (
+        <LoadingSkeleton
+          label={t(($) => {
+            return $.connectors.permissions.scopeReview.loading;
+          })}
+          variant="rows"
+        />
+      ) : scopeDiff ? (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground mac-window:select-text">
             {t(($) => {
-              return $.connectors.permissions.scopeReview.failed;
+              return $.connectors.permissions.scopeReview.description;
             })}
           </p>
-        )}
-      </DialogContent>
-    </Dialog>
+          <ScopeChanges scopeDiff={scopeDiff} />
+          {children}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground mac-window:select-text">
+          {t(($) => {
+            return $.connectors.permissions.scopeReview.failed;
+          })}
+        </p>
+      )}
+    </>
   );
 }

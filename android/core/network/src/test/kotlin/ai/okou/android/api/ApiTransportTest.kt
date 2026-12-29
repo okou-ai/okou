@@ -4,9 +4,13 @@ import ai.okou.android.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -254,6 +258,27 @@ class ApiTransportTest {
                 assertEquals(1, server.requestCount)
             } finally {
                 transport.close()
+            }
+        }
+    }
+
+    @Test
+    fun shutdownWaitsForTheResponseCallbackAfterReadCancellation() = runTest {
+        FixtureHttpsServer().use { fixture ->
+            val server = fixture.server
+            server.enqueueBody("ok")
+            transportFor(server).use { transport ->
+                val request = Request.Builder().url(server.url("/items")).build()
+                val callback = RequestBarrier()
+                callback.run {
+                    val read = launch { transport.executeRead(request) { callback.hold() } }
+                    callback.await()
+                    read.cancelAndJoin()
+                    assertThrows(IllegalStateException::class.java) {
+                        transport.closeAndAwaitTermination(Duration.ZERO)
+                    }
+                }
+                transport.closeAndAwaitTermination(5.seconds)
             }
         }
     }

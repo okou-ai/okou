@@ -254,10 +254,7 @@ import {
   workflowAutomationEventAccess$,
 } from "../../signals/workflows-page/workflow-automation-event.ts";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
-import {
-  GoogleCalendarRecoveryDialogs,
-  GoogleCalendarReconnectAction,
-} from "./google-calendar-recovery.tsx";
+import { GoogleCalendarReconnectAction } from "./google-calendar-recovery.tsx";
 
 const AUTOMATION_FIELD_CLASS = "h-8 px-2 text-xs";
 const WORKFLOW_EDIT_TEXTAREA_CLASS = "min-h-24 resize-y";
@@ -713,7 +710,6 @@ export function WorkflowDetailPage() {
       <title>{`${t(($) => {
         return $.workflows.common.workflow;
       })} | ${brandName}`}</title>
-      <GoogleCalendarRecoveryDialogs />
       <WorkflowDetailContent />
     </>
   );
@@ -748,7 +744,7 @@ function WorkflowDetailContent() {
             {workflowTitle(detail)}
           </h1>
           {(!archived || detail.description) && (
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-muted-foreground mac-window:select-text">
               {archived
                 ? detail.description
                 : i18n.t(($) => {
@@ -867,7 +863,7 @@ function DetailHeader({
                     {workflowTitle(detail)}
                   </h1>
                 </WorkflowTooltip>
-                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground">
+                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground mac-window:select-text">
                   /{detail.name}
                 </p>
               </div>
@@ -1845,7 +1841,8 @@ function WorkflowSelectedFileEditor({
           key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}:${canEdit}`}
           initialContent={content}
           onChange={setDraft}
-          disabled={!canEdit || saving}
+          disabled={saving}
+          readOnly={!canEdit}
           footerHint={null}
           surface="canvas"
           ariaLabel={i18n.t(($) => {

@@ -258,15 +258,15 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         self.assertFalse(surface('<hierarchy><node package="ai.okou.android" text=""/></hierarchy>'))
         self.assertFalse(surface('<hierarchy>'))
 
-    def test_relaunch_failure_retains_its_own_evidence(self):
+    def test_platform_launch_timeout_still_requires_fresh_ui_on_each_launch(self):
         run_launch = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run_launch"]
+        component = "ai.okou.android/.MainActivity"
+        emulator = mock.Mock()
+        emulator.poll.return_value = None
 
-        def check_once(_emulator, check, description, seconds):
-            self.assertEqual(seconds, 45)
-            if not check():
-                raise TimeoutError(description)
+        def elapse(seconds):
+            clock.return_value += seconds
 
-        run_launch.__globals__["wait_until"] = check_once
         launches = 0
         screenshot = b"\x89PNG\r\n\x1a\nfixture"
 
@@ -276,7 +276,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, "", "")
             if args[:3] == ("shell", "am", "start"):
                 launches += 1
-                return subprocess.CompletedProcess(args, 0, f"Status: ok\nLaunch: {launches}", "")
+                output = (
+                    f"Status: timeout\nLaunchState: UNKNOWN (-1)\nActivity: {component}\n"
+                    f"WaitTime: {11542 if launches == 1 else 10200}\nComplete\n"
+                )
+                return subprocess.CompletedProcess(args, 0, output, "")
             if args[:1] == ("shell",) and "uiautomator dump" in args[1]:
                 if launches == 2:
                     return subprocess.CompletedProcess(args, 1, "", "UI hierarchy unavailable")
@@ -285,7 +289,6 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 self.assertEqual(launches, 1)
                 xml = '<hierarchy><node package="ai.okou.android" text="Continue to Okou"/></hierarchy>'
                 return subprocess.CompletedProcess(args, 0, xml, "")
-            self.assertEqual(launches, 2)
             self.assertEqual(options["timeout"], 5)
             if args[:2] == ("shell", "dumpsys"):
                 raise subprocess.TimeoutExpired(args, 5)
@@ -293,19 +296,40 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             self.assertFalse(options["text"])
             return subprocess.CompletedProcess(args, 0, screenshot, b"")
 
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, \
+             mock.patch.object(time, "monotonic", return_value=0) as clock, \
+             mock.patch.object(time, "sleep", side_effect=elapse):
             cold_start = Path(temporary) / "cold-start"
             relaunch = Path(temporary) / "relaunch"
-            component = "ai.okou.android/.MainActivity"
-            run_launch(device, None, cold_start, "cold start", (), component, "0.36.0")
+            run_launch(device, emulator, cold_start, "cold start", (), component, "0.36.0", channel="play")
             with self.assertRaisesRegex(TimeoutError, "relaunch auth surface"):
-                run_launch(device, None, relaunch, "relaunch", (), component, "0.36.0")
-            self.assertIn("Launch: 1", (cold_start / "launcher.txt").read_text())
+                run_launch(device, emulator, relaunch, "relaunch", (), component, "0.36.0", channel="play")
+            self.assertEqual(launches, 2)
+            self.assertIn("WaitTime: 11542", (cold_start / "launcher.txt").read_text())
             self.assertIn("Continue to Okou", (cold_start / "ui.xml").read_text())
-            self.assertIn("Launch: 2", (relaunch / "launcher.txt").read_text())
+            outcome = json.loads((cold_start / "launch-outcome.json").read_text())
+            self.assertEqual(outcome["observedSurface"], "signed-out")
+            self.assertIn("WaitTime: 10200", (relaunch / "launcher.txt").read_text())
             self.assertIn("UI hierarchy unavailable", (relaunch / "ui-probe.txt").read_text())
             self.assertFalse((relaunch / "ui.xml").exists())
             self.assertEqual((relaunch / "screen.png").read_bytes(), screenshot)
+
+    def test_launcher_errors_are_fatal_before_the_ui_probe(self):
+        run_launch = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run_launch"]
+        for code, output in ((255, "Status: timeout\n"), (0, "Error: Activity not started\n")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                def device(*args, **options):
+                    if args[:3] == ("shell", "am", "start"):
+                        return subprocess.CompletedProcess(args, code, output, "")
+                    if args[:2] == ("exec-out", "screencap"):
+                        return subprocess.CompletedProcess(args, 0, b"\x89PNG\r\n\x1a\nfixture", b"")
+                    return subprocess.CompletedProcess(args, 0, "", "")
+
+                evidence = Path(temporary) / "cold-start"
+                with self.assertRaisesRegex(RuntimeError, "Launcher failed"):
+                    run_launch(device, None, evidence, "cold start", (), "ai.okou.android/.MainActivity", "0.36.0")
+                self.assertIn(output, (evidence / "launcher.txt").read_text())
+                self.assertTrue((evidence / "screen.png").exists())
 
     def test_required_update_reports_the_recorded_floor_and_respects_the_expected_surface(self):
         run_launch = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run_launch"]

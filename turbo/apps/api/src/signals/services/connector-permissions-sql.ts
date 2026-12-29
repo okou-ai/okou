@@ -1,6 +1,6 @@
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
-import { currentBinding } from "./connector-tool-route";
+import { currentBinding, matchingToolPolicy } from "./connector-tool-route";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -12,6 +12,7 @@ import {
   and,
   count,
   eq,
+  exists,
   gt,
   inArray,
   notInArray,
@@ -85,8 +86,14 @@ function permissionWriteGuard(
     return sql`${account} LIMIT 1`;
   }
   const slug = owner.target.connectorSlug;
+  const unchanged = matchingToolPolicy(
+    slug,
+    approval.catalogHash,
+    connectorCatalog.hash,
+  );
   const active = sql`${account} AND EXISTS (
-    SELECT 1 FROM ${connectorCatalog} WHERE ${currentCatalogSchema} AND ${connectorCatalog.hash}=${approval.catalogHash})`;
+    SELECT 1 FROM ${connectorCatalog} WHERE ${currentCatalogSchema}
+      AND (${connectorCatalog.hash}=${approval.catalogHash} OR ${exists(unchanged)}))`;
   // Only the first answer can grant access. Commit both changes in one statement
   // so a lost response or a later resume can never reapply a revoked permission.
   return sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation}

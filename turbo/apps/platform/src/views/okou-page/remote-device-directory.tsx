@@ -1028,7 +1028,7 @@ function RemoteDeviceDetails({
       }}
     >
       <DialogHeader className="pr-8">
-        <DialogTitle className="min-w-0 break-words">
+        <DialogTitle className="min-w-0 break-words mac-window:select-text">
           {device.displayName}
         </DialogTitle>
       </DialogHeader>
@@ -1173,7 +1173,7 @@ export function OfflineNode({
       </DialogTrigger>
       <DialogContent maxWidth="sm">
         <DialogHeader>
-          <DialogTitle>{name}</DialogTitle>
+          <DialogTitle className="mac-window:select-text">{name}</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-wrap items-center gap-2 text-sm">

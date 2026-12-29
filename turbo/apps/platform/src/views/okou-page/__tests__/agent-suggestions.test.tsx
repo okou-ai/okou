@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -24,6 +23,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
+import { mountMacSelectionStyles } from "../../css/__tests__/mac-selection-fixture.ts";
 import { nowDate } from "../../../lib/time.ts";
 import {
   createChatRunFixtures,
@@ -59,11 +59,13 @@ test("agent-suggestions-039 the empty For you destination reports zero remaining
   expect(location.pathname).toBe("/for-you");
 });
 
-test("The last For You card reveals the full letter in place of the completion message", async () => {
+test("The last For you card shows a placeholder until the full letter arrives", async () => {
   const item = proposal("Review the launch");
   feed([item]);
+  const release = context.mocks.deferred<void>();
   const content = "You often start by asking who will read the result.";
-  context.mocks.api(feedContract.reflection, ({ respond }) => {
+  context.mocks.api(feedContract.reflection, async ({ respond }) => {
+    await release.promise;
     return respond(200, { content, lastUpdatedAt: nowDate().toISOString() });
   });
   context.mocks.api(feedContract.feedback, ({ respond }) => {
@@ -72,25 +74,35 @@ test("The last For You card reveals the full letter in place of the completion m
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
   });
   const card = await activeCard(item);
   expect(screen.queryByText("How Okou sees you")).toBeNull();
-  click(await findFastControl("button", "Won't do", card));
+  const main = within(screen.getByRole("main"));
+  try {
+    click(await findFastControl("button", "Won't do", card));
+    await expect(
+      main.findByRole("status", { name: "Loading" }),
+    ).resolves.toBeVisible();
+  } finally {
+    release.resolve();
+  }
   await screen.findByRole("heading", { name: "How Okou sees you" });
+  expect(main.queryByRole("status", { name: "Loading" })).toBeNull();
   expect(screen.queryByText("All caught up")).toBeNull();
-  expect(screen.getByText(content)).toBeVisible();
+  const letter = screen.getByText(content);
+  expect(letter).toBeVisible();
+  mountMacSelectionStyles(context.signal);
+  expect(getComputedStyle(letter).userSelect).toBe("text");
+  expect(
+    getComputedStyle(screen.getByText("How Okou sees you")).userSelect,
+  ).toBe("text");
 });
 
 test("An empty feed without a reflection keeps the completion message", async () => {
   feed([]);
-  context.mocks.api(feedContract.reflection, ({ respond }) => {
-    return respond(200, null);
-  });
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
   });
   await screen.findByText("All caught up");
   expect(screen.queryByText("How Okou sees you")).toBeNull();

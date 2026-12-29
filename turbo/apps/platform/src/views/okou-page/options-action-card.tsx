@@ -88,7 +88,7 @@ function OptionsHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
+      <h3 className="min-w-0 truncate text-sm font-semibold text-foreground mac-window:select-text">
         {title}
       </h3>
       {options.length > 1 && (
@@ -143,7 +143,11 @@ function OptionsPreview({
       <div className="max-h-80 overflow-y-auto text-sm leading-relaxed">
         <OptionsPreviewMarkdown source={preview} />
       </div>
-      {note && <p className="mt-3 text-xs text-muted-foreground">{note}</p>}
+      {note && (
+        <p className="mt-3 text-xs text-muted-foreground mac-window:select-text">
+          {note}
+        </p>
+      )}
     </div>
   );
 }

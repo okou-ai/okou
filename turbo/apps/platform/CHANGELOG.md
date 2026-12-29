@@ -14,6 +14,81 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1389.0](https://github.com/okou-ai/okou/compare/app-v0.1388.0...app-v0.1389.0) (2026-12-29)
+
+
+### Features
+
+* **app:** remove the built-in tools step from onboarding ([#61003](https://github.com/okou-ai/okou/issues/61003)) ([d485c37](https://github.com/okou-ai/okou/commit/d485c37ec4d0244149cb8ea55ab144f240bf8cb2))
+
+
+### Bug Fixes
+
+* **app:** allow text selection on mac reading surfaces ([#61087](https://github.com/okou-ai/okou/issues/61087)) ([6a33c98](https://github.com/okou-ai/okou/commit/6a33c98932c22d7f21465bee81c285979c4d25de))
+* **app:** dismiss the chat resource list when opening an artifact preview ([#61090](https://github.com/okou-ai/okou/issues/61090)) ([e522786](https://github.com/okou-ai/okou/commit/e522786513c2d75bedfb785fdcfe9ef77cf91ce7))
+* open uploaded artifacts in google drive from the download menu ([#61061](https://github.com/okou-ai/okou/issues/61061)) ([b3de2c1](https://github.com/okou-ai/okou/commit/b3de2c1c192bdaa38bdc59ced7f39505cce81c52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.1
+    * @okouai/core bumped to 8.1057.1
+    * @okouai/ui bumped to 1.38.30
+
+## [0.1388.0](https://github.com/okou-ai/okou/compare/app-v0.1387.0...app-v0.1388.0) (2026-12-29)
+
+
+### Features
+
+* connect messaging integrations from chat and resume the task ([#60833](https://github.com/okou-ai/okou/issues/60833)) ([80a755c](https://github.com/okou-ai/okou/commit/80a755cb1485bf0af1d502fe17f8865caf23d8fe))
+* reward users for creating presentations and websites ([#60896](https://github.com/okou-ai/okou/issues/60896)) ([4cdef8c](https://github.com/okou-ai/okou/commit/4cdef8c8c457116d29a559255b93f6558e7c3105))
+
+
+### Bug Fixes
+
+* align connector authorization and permission reviews across clients ([#60909](https://github.com/okou-ai/okou/issues/60909)) ([b6abcf7](https://github.com/okou-ai/okou/commit/b6abcf7da3239482d52b58840d1fc6b561c26e36)) [#60754](https://github.com/okou-ai/okou/issues/60754)
+* **app:** show a skeleton while the for you letter loads ([#61045](https://github.com/okou-ai/okou/issues/61045)) ([f72f497](https://github.com/okou-ai/okou/commit/f72f49723b8faada313eed149d1521f4af7b5674))
+
+
+### Refactoring
+
+* **app:** retire the hosted site account switching flag ([#61049](https://github.com/okou-ai/okou/issues/61049)) ([b564605](https://github.com/okou-ai/okou/commit/b564605a173428211bbaba4878acc992b5aa9fb1))
+* remove the for you reflection feature switch ([#61004](https://github.com/okou-ai/okou/issues/61004)) ([f15eaaa](https://github.com/okou-ai/okou/commit/f15eaaa1718aa20e40c50f4d8b09c84c1c36ea35))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.0
+    * @okouai/core bumped to 8.1057.0
+    * @okouai/ui bumped to 1.38.29
+
+## [0.1387.0](https://github.com/okou-ai/okou/compare/app-v0.1386.0...app-v0.1387.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add a resizable recents panel below the chat list ([#60963](https://github.com/okou-ai/okou/issues/60963)) ([07b9f02](https://github.com/okou-ai/okou/commit/07b9f02d0a6277169a6c22b1a3b11ac04c9d6b03))
+* **desktop:** show available mac updates in the chat sidebar ([#60999](https://github.com/okou-ai/okou/issues/60999)) ([2122c7a](https://github.com/okou-ai/okou/commit/2122c7af7c2440ec9249050fd0d47a99fd7e9c76))
+
+
+### Bug Fixes
+
+* **app:** keep chat review cards clear and stable after decisions ([#60898](https://github.com/okou-ai/okou/issues/60898)) ([8cb6bc0](https://github.com/okou-ai/okou/commit/8cb6bc0df885d629ab0b1e169501ccd143f2ec2c))
+* **app:** standardize web action icons and enforce shared sizing ([#60993](https://github.com/okou-ai/okou/issues/60993)) ([7668ba7](https://github.com/okou-ai/okou/commit/7668ba76ea46f81df00111c587b80b309db09eac))
+* **app:** upgrade template cover previews to 2x single-pass resolution ([#60970](https://github.com/okou-ai/okou/issues/60970)) ([13a38f1](https://github.com/okou-ai/okou/commit/13a38f139feb7a8e5be7e2293d47cee7f53a7609))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1056.0
+    * @okouai/ui bumped to 1.38.28
+
 ## [0.1386.0](https://github.com/okou-ai/okou/compare/app-v0.1385.0...app-v0.1386.0) (2026-12-29)
 
 

@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.junit.Assert.*
@@ -56,6 +58,124 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         }
         text("No usage in this interval.").assertDoesNotExist()
         desc("Today: 125K tokens").assertIsDisplayed()
+    }
+
+    @Test
+    fun changingLocaleUpdatesTheSelectedDescriptionAndDetailsTogether() {
+        val locales = mutableStateOf(LocaleList("en-US"))
+        val state = ModelUsageState(timezone = "UTC", data = SettingsRead(sampleUsage()))
+        compose.setScaledContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(locales.value)) {
+                ModelUsageContent(workspaceName = "Acme", state = state, onSelectRange = {})
+            }
+        }
+        desc("Today: 125K tokens").performScrollTo().performTouchInput {
+            click(percentOffset(0.2f, 0.5f))
+        }
+        desc("Today: 125K tokens. 09:00: 75K tokens").assertExists()
+        text("75K tokens · Cache 72.7%").assertExists()
+
+        compose.runOnIdle { locales.value = LocaleList("zh-Hans-CN") }
+        desc("今天：12.5万 tokens。09:00：7.5万 tokens").assertExists()
+        text("7.5万 tokens · 缓存 72.7%").assertExists()
+        text("7.5万").assertExists()
+    }
+
+    @Test
+    fun rtlDragSelectsTheLastIntervalAndHighlightKeepsTheSelection() {
+        val state = ModelUsageState(timezone = "UTC", data = SettingsRead(sampleUsage()))
+        compose.setScaledContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.LayoutDirection(LayoutDirection.Rtl),
+            ) {
+                ModelUsageContent(workspaceName = "Acme", state = state, onSelectRange = {})
+            }
+        }
+        desc("Today: 125K tokens").performScrollTo().performTouchInput { swipeLeft() }
+        val selected = desc("Today: 125K tokens. 11:00: 50K tokens")
+        selected.assertExists()
+        val model = compose.onNode(hasText("Claude Sonnet 4") and hasClickAction())
+        model.performScrollTo().performClick().assertIsSelected()
+        selected.assertExists()
+        text("50K tokens · Cache 72.7%").assertExists()
+        model.performClick().assertIsNotSelected()
+    }
+
+    @Test
+    fun keyboardSelectionRestoresChartFocusOnEscapeAndClose() =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            renderUsage(sampleUsage())
+            val chart = desc("Today: 125K tokens")
+            chart.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+            chart.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+            desc("Today: 125K tokens. 09:00: 75K tokens").performKeyInput {
+                pressKey(Key.DirectionRight)
+            }
+            desc("Today: 125K tokens. 10:00: 0 tokens").assertExists()
+            text("0 tokens").assertExists()
+            val close = desc("Close")
+            close.performSemanticsAction(SemanticsActions.RequestFocus)
+            close.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+            chart.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            desc("Today: 125K tokens. 09:00: 75K tokens").assertExists()
+            close.performSemanticsAction(SemanticsActions.RequestFocus)
+            close.assertIsFocused().performClick()
+            chart.assertIsFocused()
+            close.assertDoesNotExist()
+        }
+
+    @Test
+    fun intervalWithOnlyOutputShowsFourModelsAndTheirOverflowWithoutACacheRate() {
+        val models =
+            listOf(40, 30, 20, 17, 10, 8).map { count ->
+                val tokens = count * 1_000.0
+                ModelUsageModelSummary(
+                    "m$count",
+                    "Model $count",
+                    tokens,
+                    0.0,
+                    tokens,
+                    0.0,
+                    0.0,
+                    1.0,
+                )
+            }
+        val usage = sampleUsage()
+        val bucket =
+            usage.buckets
+                .first()
+                .copy(
+                    totalTokens = 125_000.0,
+                    requests = 6.0,
+                    byModel =
+                        models.map {
+                            ModelUsageBucketModel(
+                                it.modelKey,
+                                it.totalTokens,
+                                0.0,
+                                it.outputTokens,
+                                0.0,
+                                0.0,
+                                1.0,
+                            )
+                        },
+                )
+        renderUsage(
+            usage.copy(
+                totals = ModelUsageTotals(125_000.0, 0.0, 125_000.0, 0.0, 0.0, 6.0),
+                models = models,
+                buckets = listOf(bucket),
+            ),
+        )
+        desc("Today: 125K tokens").performScrollTo().performTouchInput { click(center) }
+        desc("Today: 125K tokens. 09:00: 125K tokens").assertExists()
+        text("125K tokens").assertExists()
+        // Only the top four appear in both the detail strip and the full model list.
+        compose.onAllNodesWithText("Model 17").assertCountEquals(2)
+        compose.onAllNodesWithText("Model 10").assertCountEquals(1)
+        text("Other models (2)").performScrollTo().assertIsDisplayed()
+        text("18K").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -152,16 +272,21 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun tokenAndAxisFormattersFollowCompactThresholds() {
-        assertEquals("0", formatTokenCount(0.0, Locale.US))
-        assertEquals("9,999", formatTokenCount(9_999.0, Locale.US))
-        assertEquals("10K", formatTokenCount(10_000.0, Locale.US))
-        assertEquals("12.5K", formatTokenCount(12_500.0, Locale.US))
-        assertEquals("1.2M", formatTokenCount(1_200_000.0, Locale.US))
+        val formats = ModelUsageNumberFormats(Locale.US)
+        assertEquals("0", formats.tokenCount(0.0))
+        assertEquals("9,999", formats.tokenCount(9_999.0))
+        assertEquals("10,000", formats.tokenCount(9_999.5))
+        assertEquals("10K", formats.tokenCount(10_000.0))
+        assertEquals("12.5K", formats.tokenCount(12_500.0))
+        assertEquals("12.6K", formats.tokenCount(12_599.0))
+        assertEquals("1.2M", formats.tokenCount(1_200_000.0))
 
-        assertEquals("0", formatAxisTokenCount(0.0, Locale.US))
-        assertEquals("500", formatAxisTokenCount(500.0, Locale.US))
-        assertEquals("1K", formatAxisTokenCount(1_000.0, Locale.US))
-        assertEquals("2.5K", formatAxisTokenCount(2_500.0, Locale.US))
+        assertEquals("0", formats.axisTokenCount(0.0))
+        assertEquals("500", formats.axisTokenCount(500.0))
+        assertEquals("1,000", formats.axisTokenCount(999.5))
+        assertEquals("1K", formats.axisTokenCount(1_000.0))
+        assertEquals("2.5K", formats.axisTokenCount(2_500.0))
+        assertEquals("2,500", formats.tokenCount(2_500.0))
     }
 
     @Test

@@ -195,11 +195,62 @@ function accountRequest(action, currentOrgId, organizationId) {
   return { action, currentOrgId, organizationId };
 }
 
+function validId(id) {
+  return (
+    typeof id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+  );
+}
+
+// A return can resolve only the original IPC invocation. Never broadcast a
+// ticket to a new document or treat receiving the URL as proof of success.
+function connectorHandoff(shell) {
+  let pending;
+  function settle(request, result) {
+    if (!request || request !== pending) return;
+    pending = undefined;
+    clearTimeout(request.timer);
+    request.resolve(result);
+  }
+  return {
+    active: () => !!pending,
+    open(attemptId, url) {
+      if (!validId(attemptId) || !secure(url)) return "failed";
+      settle(pending, null);
+      return new Promise((resolve) => {
+        const request = {
+          attemptId,
+          resolve,
+          timer: setTimeout(() => settle(request, "expired"), 15 * 60_000),
+        };
+        pending = request;
+        shell
+          .openExternal(new URL(url).href)
+          .catch(() => settle(request, "failed"));
+      });
+    },
+    cancel(attemptId) {
+      if (pending?.attemptId === attemptId) settle(pending, null);
+    },
+    reset() {
+      settle(pending, null);
+    },
+    receive({ attemptId, ticket }) {
+      if (
+        !pending ||
+        pending.attemptId !== attemptId ||
+        typeof ticket !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(ticket)
+      )
+        return false;
+      settle(pending, ticket);
+      return true;
+    },
+  };
+}
+
 // Only typed device and session targets can cross the native pipe.
 function computerRequest(action, connectionId, sessionId) {
-  const validId = (id) =>
-    typeof id === "string" &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
   if (action === "agent") {
     if (
       !validId(connectionId) ||
@@ -271,6 +322,7 @@ function refreshMenuItem(contents, origin, BrowserWindow) {
 
 module.exports = {
   accountRequest,
+  connectorHandoff,
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,

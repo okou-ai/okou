@@ -1,5 +1,42 @@
 # Changelog
 
+## [11.71.1](https://github.com/okou-ai/okou/compare/cli-v11.71.0...cli-v11.71.1) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.121.1
+    * @okouai/core bumped to 8.1057.1
+    * @okouai/pi-agent-runtime bumped to 1.59.93
+
+## [11.71.0](https://github.com/okou-ai/okou/compare/cli-v11.70.4...cli-v11.71.0) (2026-12-29)
+
+
+### Features
+
+* connect messaging integrations from chat and resume the task ([#60833](https://github.com/okou-ai/okou/issues/60833)) ([80a755c](https://github.com/okou-ai/okou/commit/80a755cb1485bf0af1d502fe17f8865caf23d8fe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.121.0
+    * @okouai/core bumped to 8.1057.0
+    * @okouai/pi-agent-runtime bumped to 1.59.92
+
+## [11.70.4](https://github.com/okou-ai/okou/compare/cli-v11.70.3...cli-v11.70.4) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1056.0
+    * @okouai/pi-agent-runtime bumped to 1.59.91
+
 ## [11.70.3](https://github.com/okou-ai/okou/compare/cli-v11.70.2...cli-v11.70.3) (2026-12-29)
 
 

@@ -6,7 +6,7 @@ import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
-  PublicConnectorCatalogDetail,
+  PublicConnectorCatalogConnectItem,
   PublicConnectorCatalogAuthMethodDetail,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { GoogleDriveUploadMode } from "@okouai/core/google-workspace-conversion";
@@ -110,7 +110,7 @@ interface TableGoogleSave {
 
 export interface TableGoogleConnection {
   readonly params: TableGoogleSave;
-  readonly connector: PublicConnectorCatalogDetail;
+  readonly connector: PublicConnectorCatalogConnectItem;
   readonly method: PublicConnectorCatalogAuthMethodDetail;
   readonly account:
     | { readonly intent: "add" }
@@ -192,6 +192,7 @@ export const connectMarkdownTable$ = command(
         method: request.method,
         options: {
           account: request.account,
+          recoveryConnector: request.connector,
           connectorIcon: request.connector.icon,
           connectorLabel: request.connector.label,
         },

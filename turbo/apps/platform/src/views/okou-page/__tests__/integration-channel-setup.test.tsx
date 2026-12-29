@@ -349,6 +349,7 @@ test("integrations-hub-status-005 Telegram accepts Alice through the official bo
 test("integrations-hub-status-007 the prefilled Messages link and QR lead to the phone that becomes linked", async () => {
   const number = "+19039853128";
   const code = "74290618";
+  const user = userEvent.setup({ delay: null });
   context.mocks.data.agentPhoneIntegration({
     linked: false,
     agentPhoneNumber: number,
@@ -389,7 +390,17 @@ test("integrations-hub-status-007 the prefilled Messages link and QR lead to the
     href,
   );
   expect(dialog).not.toHaveTextContent("+1,000");
-  click(await findFastControl("button", /Copy connection code/, dialog));
+  const target = body.getByText(code);
+  await user.pointer([
+    { target, offset: 0, keys: "[MouseLeft>]" },
+    { target, offset: 4 },
+    "[/MouseLeft]",
+  ]);
+  expect(document.getSelection()?.toString()).toBe(code.slice(0, 4));
+  expect(clipboard.writes).toStrictEqual([]);
+  await user.click(
+    await findFastControl("button", /Copy connection code/, dialog),
+  );
   await screen.findByText("Connection code copied");
   click(await findFastControl("button", /Copy .*903/, dialog));
   await screen.findByText("Phone number copied");

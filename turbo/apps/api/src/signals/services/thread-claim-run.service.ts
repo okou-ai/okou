@@ -2367,7 +2367,6 @@ export function createThreadClaimRunObjects(
                   id: context.head.id,
                   userId: context.head.userId,
                   suggestionsEnabled: proactive.suggestionsEnabled,
-                  includeReflection: proactive.includeReflection,
                   cardDeliveryEnabled: proactive.cardDeliveryEnabled,
                 },
               }

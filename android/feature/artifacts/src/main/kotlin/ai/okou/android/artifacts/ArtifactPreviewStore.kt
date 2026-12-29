@@ -181,7 +181,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private class PreviewSession {
         var job: Job? = null
-        var pending = false
+        val refresh = PendingArtifactRefresh()
         var file: PreviewFile? = null
             set(value) {
                 val previous = field
@@ -192,7 +192,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         fun cancel() {
             job?.cancel()
             job = null
-            pending = false
+            refresh.clear()
             file?.release()
         }
     }
@@ -297,26 +297,33 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (isSelected(id)) readPreview(id, refresh = true)
     }
 
-    fun refreshActivePreviews(changedThreads: Set<String>? = null) {
+    fun refreshActivePreviews(
+        changedThreads: Set<String> = emptySet(),
+        resync: Boolean = changedThreads.isEmpty(),
+    ) {
         // Document galleries use a cache scope in place of a chat ID. Their source is unknown.
-        fun matches(threadId: String?) =
-            changedThreads == null ||
-                threadId == null ||
-                threadId in changedThreads ||
-                threadId.startsWith(DocumentImageScopePrefix)
+        fun changed(threadId: String?) =
+            changedThreads.isNotEmpty() &&
+                (threadId == null ||
+                    threadId in changedThreads ||
+                    threadId.startsWith(DocumentImageScopePrefix))
 
         if (!catalog.workspaceCatalogDenied) {
             for (slot in slots) {
                 val id = slot.selectedId ?: continue
-                if (id !in activePreviews && matches(slotChatId(slot))) ensureSlotPreview(slot, id)
+                if (id !in activePreviews && (resync || changed(slotChatId(slot)))) {
+                    ensureSlotPreview(slot, id)
+                }
             }
         }
         val unavailable = catalog.historyUnavailableThreads
         for (id in activePreviews.keys.toList()) {
             val chatId = activePreviews[id]?.effectiveChatId ?: contextChatIdFor(id)
-            if ((chatId != null && chatId in unavailable) || !matches(chatId)) continue
+            if (chatId != null && chatId in unavailable) continue
+            val sourceChanged = changed(chatId)
+            if (!resync && !sourceChanged) continue
             val session = previewSessions[id]
-            if (session?.job?.isActive == true) session.pending = true
+            if (session?.job?.isActive == true) session.refresh.request(sourceChanged)
             else readPreview(id, refresh = true)
         }
     }
@@ -1625,9 +1632,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             session.file?.handOffToViewer()
             var stage = ReadStage.Unverified
             try {
-                retryArtifactOperation(canRetry = catalog::isAuthorized) { remainingRetries ->
+                retryArtifactOperation(
+                    canRetry = catalog::isAuthorized,
+                    refresh = session.refresh,
+                ) { remainingRetries ->
                     if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    session.pending = false
                     stage = ReadStage.Unverified
                     val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
                     if (!catalog.isAuthorized()) return@retryArtifactOperation
@@ -1667,7 +1676,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 val problem = artifactProblem(error)
                 if (!catalog.isAuthorized() && problem != ArtifactProblem.Denied) return
                 if (
-                    !session.pending ||
+                    !session.refresh.pending ||
                         error.isWorkspaceSessionFailure() ||
                         problem == ArtifactProblem.Denied ||
                         problem == ArtifactProblem.Missing
@@ -1676,7 +1685,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     return
                 }
             }
-        } while (session.pending && session.job === job && canReadPreview(id))
+        } while (session.refresh.pending && session.job === job && canReadPreview(id))
     }
 
     private fun resolveSitePreviewUrl(

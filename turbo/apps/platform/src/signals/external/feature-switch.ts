@@ -48,6 +48,9 @@ export const runEstimateEnabled$ = computed((get) => {
 export const composerVoiceOnly$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
+export const composerRoundControls$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
+});
 export const chatExternalLinkCopy$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
 });
@@ -75,6 +78,11 @@ export const imagePanelThumbnails$ = computed((get) => {
 });
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
+});
+export const artifactOpenInGoogleDrive$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.ArtifactOpenInGoogleDrive
+  ];
 });
 export const presentationColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];

@@ -10,7 +10,8 @@ import {
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { desktop } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 
 import {
   click,
@@ -398,6 +399,19 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
     location: { href: "about:blank" },
   });
   context.mocks.browser.open(popup);
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug },
+          { id: connectionId, connectionStatus: "reconnect-required" },
+        ),
+      );
+    },
+  );
   const destination = "https://provider.example.org/oauth/gmail-mcp";
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
@@ -420,6 +434,112 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   context.mocks.ably.trigger("connector:changed", { connectorSlug });
   await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
   popup.close();
+});
+
+function mockMailboxScopeChange() {
+  const connectorSlug = "google-gmail-mcp";
+  const connectionId = crypto.randomUUID();
+  mockDraft(
+    gmailDraft({
+      connectorSlug,
+      accessStatus: "reconnect",
+      reconnectConnectionId: connectionId,
+    }),
+  );
+  const connector = publicStatusItem({
+    connectorSlug,
+    label: "Gmail",
+    authMethods: [browserAuthMethod()],
+    singleAuthCodeAuthMethodId: "oauth",
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, { connector });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug },
+          {
+            id: connectionId,
+            displayName: "Project mail",
+            isDefault: false,
+            scopeMismatch: true,
+          },
+        ),
+      );
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.scopeDiff,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(200, {
+        addedScopes: ["gmail.readonly"],
+        removedScopes: [],
+        currentScopes: ["gmail.readonly"],
+        storedScopes: [],
+      });
+    },
+  );
+  return connectionId;
+}
+
+test("Mail recovery reviews the selected mailbox scopes before starting authorization", async () => {
+  mockMailboxScopeChange();
+  let starts = 0;
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    starts++;
+    return respond(200, {
+      authorizationUrl: "https://example.org/authorize",
+      oauthAttemptId: crypto.randomUUID(),
+    });
+  });
+  const placeholder = context.mocks.browser.authWindow();
+  context.mocks.browser.open(placeholder);
+  await openDraftPage();
+  click(await findEnabledButton("Reconnect Gmail"));
+  await screen.findByText("gmail.readonly");
+  expect(screen.getByText("Project mail")).toBeInTheDocument();
+  expect(placeholder.closed).toBeTruthy();
+  click(await findEnabledButton("Cancel"));
+  expect(starts).toBe(0);
+  await expect(findEnabledButton("Reconnect Gmail")).resolves.toBeEnabled();
+});
+
+test("Desktop opens the system browser only after reviewing the mailbox permissions", async () => {
+  const connectionId = mockMailboxScopeChange();
+  const attemptId = crypto.randomUUID();
+  const url = "https://example.org/authorize";
+  const open = vi
+    .fn<(id: string, url: string) => Promise<null>>()
+    .mockResolvedValue(null);
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body.account).toStrictEqual({ intent: "reconnect", connectionId });
+      return respond(200, { authorizationUrl: url, oauthAttemptId: attemptId });
+    },
+  );
+  await openDraftPage();
+  click(await findEnabledButton("Reconnect Gmail"));
+  await screen.findByText("gmail.readonly");
+  expect(screen.getByText("Project mail")).toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+  click(await findEnabledButton("Reconnect"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, url);
+  });
+  expect(popup.calls).toStrictEqual([]);
+  await expect(findEnabledButton("Reconnect Gmail")).resolves.toBeEnabled();
 });
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {

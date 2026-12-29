@@ -23,6 +23,7 @@ import { reloadSlackOrg$ } from "./slack.ts";
 export type GetStartedQuestStatus = "todo" | "inReview" | "done";
 export interface GetStartedQuest {
   readonly key: GetStartedQuestKey;
+  readonly offersSlackAlternative?: boolean;
   readonly status: GetStartedQuestStatus;
   readonly earnedCredits: number;
   readonly completedCount: number;

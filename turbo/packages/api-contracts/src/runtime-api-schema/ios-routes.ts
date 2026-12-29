@@ -154,10 +154,6 @@ export const iosClientContracts: readonly {
     route: artifactMentionCandidatesContract.search,
   },
   {
-    id: "ios.artifactMentionCandidatesContract.list",
-    route: artifactMentionCandidatesContract.list,
-  },
-  {
     id: "ios.artifactReferencesContract.byUrl",
     route: artifactReferencesContract.byUrl,
   },
@@ -427,6 +423,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.connectorAccountsContract.connections",
     route: connectorAccountsContract.connections,
+  },
+  {
+    id: "ios.connectorAccountsContract.scopeDiff",
+    route: connectorAccountsContract.scopeDiff,
   },
   {
     id: "ios.connectorAccountsContract.inspect",

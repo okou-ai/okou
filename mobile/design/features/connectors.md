@@ -183,8 +183,14 @@ under `Unknown operations`. Cancel or Back from Permissions discards unapplied e
 
 ## Authorization
 
-Name the action, service and known account. Open a single method directly or
-offer a choice. Use the original method for repairs. Keep confirmed data
+Name the service and the selected account. Use `Connect` for the first account,
+`Add account` for another, and `Reconnect` for a repair. Keep the saved method
+and default account unchanged during repair. Show the added and removed scopes
+for a permission update before opening the provider. Keep account access and
+operation approvals separate. Repairing an account never grants access to it.
+
+When the account and method are known, start authorization on that tap. Pause
+for a required notice, a method choice, or input. Keep confirmed data
 visible until the chosen account connects. Show failures inline in error red
 and leave cancellation quiet. Clear temporary credentials on completion, exit,
 expiry or workspace change.
@@ -201,7 +207,7 @@ expiry or workspace change.
   field pairs with `Submit code` and `Submitting code…`.
 - **Manual setup** uses labeled fields, masked secrets and option pickers. Show
   required or optional hints and examples. Enable submission once required
-  values are present. For a service without sign-in, confirm in place.
+  values are present. For a service without sign-in or fields, connect on the first tap.
 - **Android** uses one panel. Keep fields visible above actions and preserve
   edits when expanding numbered `Setup instructions`. Reset expansion when
   switching methods. Show guidance directly without manual fields. Preserve

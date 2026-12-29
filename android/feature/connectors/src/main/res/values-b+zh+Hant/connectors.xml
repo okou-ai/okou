@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">需要更新權限</string>
     <string name="connector_needs_attention">有帳號需要處理</string>
     <string name="connector_ready_attention">%1$s · 有帳號需要處理</string>
+    <string name="connector_scopes_added">新增權限</string>
+    <string name="connector_scopes_removed">已移除的權限</string>
+    <string name="connector_google_warning">Google 可能會顯示安全性警告。請確認要求的權限後再繼續。</string>
     <string name="connector_update_permissions">更新權限</string>
     <string name="connector_rename">重新命名</string>
     <string name="connector_rename_title">重新命名帳號</string>

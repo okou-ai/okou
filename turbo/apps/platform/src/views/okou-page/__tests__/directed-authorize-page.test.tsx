@@ -1,5 +1,8 @@
+import {
+  connectorAccountsContract,
+  type ConnectorAccountConnection,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   connectorCatalogContract,
   type PublicConnectorCatalogStatusItem,
@@ -242,5 +245,71 @@ test("Leave an agent unauthorized when OAuth progress is closed", async () => {
 
   await findEnabledButton("Connect");
   expect(screen.getByText("Okou needs GitHub to proceed")).toBeInTheDocument();
+  expect(continuation.prompt).toBeUndefined();
+});
+
+test.each(["Continue", "Reconnect"])(
+  "A changed default needs a fresh review before %s",
+  async (action) => {
+    const work = {
+      ...connectedAccount("github", crypto.randomUUID(), "oauth"),
+      displayName: "Work",
+    };
+    const personal = {
+      ...work,
+      id: crypto.randomUUID(),
+      displayName: "Personal",
+    };
+    const server = mockConnector(catalogItem("github", "GitHub", "auth-code"), [
+      work,
+    ]);
+    const continuation = mockContinuation();
+    const provider = providerWindow();
+    await openAuthorization("github");
+    await screen.findByText("Work");
+    const next = await findEnabledButton(action);
+    server.accounts.splice(0, 1, { ...work, isDefault: false }, personal);
+    click(next);
+    await screen.findByText(/default account changed/i);
+    expect(continuation.prompt).toBeUndefined();
+    expect(provider.location.href).not.toMatch(/^https:\/\/github/);
+    provider.window.close();
+  },
+);
+
+test("Saved accounts without a default offer account management before authorization", async () => {
+  mockConnector(catalogItem("github", "GitHub", "auth-code"), [
+    {
+      ...connectedAccount("github", crypto.randomUUID(), "oauth"),
+      isDefault: false,
+    },
+  ]);
+  await openAuthorization("github");
+  await screen.findByText("Manage accounts", { selector: "a" });
+  expect(button("Connect")).toBeUndefined();
+});
+
+test("The agent cannot resume when Work needs a scope update", async () => {
+  mockConnector(catalogItem("github", "GitHub", "auth-code"), [
+    {
+      ...connectedAccount("github", crypto.randomUUID(), "oauth"),
+      scopeMismatch: true,
+      displayName: "Work",
+    },
+  ]);
+  context.mocks.api(connectorAccountsContract.scopeDiff, ({ respond }) => {
+    return respond(200, {
+      addedScopes: ["read:org"],
+      currentScopes: ["read:org"],
+      storedScopes: ["repo"],
+      removedScopes: ["repo"],
+    });
+  });
+  const continuation = mockContinuation();
+  await openAuthorization("github");
+  click(await findEnabledButton("Review permissions"));
+  await screen.findByText("read:org");
+  expect(screen.getByText("repo")).toBeInTheDocument();
+  expect(button("Continue")).toBeUndefined();
   expect(continuation.prompt).toBeUndefined();
 });

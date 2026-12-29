@@ -35,8 +35,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         chats: TestChatBackend = TestChatService(),
     ) :
         WorkspaceSession,
-        ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
-            .TestAssistantRecoveryService(),
+        AssistantRecoveryService by ai.okou.android.TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by realtime,
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService {
         var closed = false

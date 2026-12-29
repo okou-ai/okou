@@ -139,7 +139,7 @@ export const deleteEmailConnection$ = command(
     set(reloadEmailLinkStatus$);
   },
 );
-const reloadEmailLinkStatus$ = command(({ set }) => {
+export const reloadEmailLinkStatus$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });

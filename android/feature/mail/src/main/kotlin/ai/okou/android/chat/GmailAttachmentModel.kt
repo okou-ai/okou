@@ -50,7 +50,7 @@ class GmailAttachmentModel(
     }
 
     fun deactivate(card: GmailAttachmentRequest) {
-        if (cards.deactivate(card)) reads.remove(card)?.cancel()
+        if (cards.deactivate(card)) reads[card]?.cancel(keepScheduledRetry = true)
     }
 
     fun onConversationChanged(threadId: String?) {
@@ -107,25 +107,25 @@ class GmailAttachmentModel(
         mutable.update { it + (card to state) }
     }
 
+    private fun canRead(card: GmailAttachmentRequest): Boolean {
+        val state = states.value[card]
+        return cards.isVisible(card) &&
+            enabled() &&
+            !cards.hasJob(card) &&
+            state != GmailAttachmentState.Submitted &&
+            state != GmailAttachmentState.Closed &&
+            !reconcile(card)
+    }
+
     fun check(card: GmailAttachmentRequest, refresh: Boolean = false) {
         val state = states.value[card]
-        if (
-            state == GmailAttachmentState.Submitted ||
-                state == GmailAttachmentState.Closed ||
-                (state != null && !refresh)
-        )
-            return
-        if (!enabled() || cards.hasJob(card) || reconcile(card)) return
+        if ((state != null && !refresh) || !canRead(card)) return
         if (state !is GmailAttachmentState.Review) set(card, GmailAttachmentState.Checking)
         reads
             .getOrPut(card) {
                 CoalescedRead(
                     scope = scope,
-                    canRead = {
-                        enabled() &&
-                            states.value[card] != GmailAttachmentState.Submitted &&
-                            !reconcile(card)
-                    },
+                    canRead = { canRead(card) },
                     read = { service.check(card) },
                     onSuccess = { set(card, review(it)) },
                     onFailure = { error, _ ->

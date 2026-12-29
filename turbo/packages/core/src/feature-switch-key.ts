@@ -13,10 +13,9 @@ export enum FeatureSwitchKey {
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",
-  ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
@@ -68,6 +67,7 @@ export enum FeatureSwitchKey {
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
+  ComposerRoundControls = "composerRoundControls",
 }
 
 // Use the same rollout for a service's OAuth entry point and its agent policy.

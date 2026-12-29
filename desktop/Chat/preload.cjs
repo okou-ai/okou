@@ -159,6 +159,12 @@ if (
       accountPress = undefined;
       ipcRenderer.send("chat:account", action, organizationId);
     },
+    connector: {
+      open: (attemptId, url) =>
+        ipcRenderer.invoke("chat:connector", attemptId, url),
+      cancel: (attemptId) =>
+        ipcRenderer.send("chat:cancel-connector", attemptId),
+    },
     computer: {
       open: (action, connectionId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.

@@ -340,10 +340,13 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 enabled("Cancel")
                 assertMissing("Continue to provider")
             }
-            compose.waitText("Continue to provider")
+            compose.waitText("+ calendar.events")
+            sheetShown("− calendar.readonly")
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
             click("Cancel")
             updatePermissions.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
             updatePermissions.performClick()
+            compose.waitText("+ calendar.events")
             click("Continue to provider")
             compose.waitText("Check authorization")
             val cancelBounds = text("Cancel").bounds()
@@ -392,6 +395,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun removingTheTargetAccountDoesNotTurnReauthorizationIntoAdd() = withCalendar { fixture, _ ->
         click("协作日历", "Update permissions")
+        compose.waitText("+ calendar.events")
         enabled("Continue to provider")
         fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         reenter(Lifecycle.State.STARTED)

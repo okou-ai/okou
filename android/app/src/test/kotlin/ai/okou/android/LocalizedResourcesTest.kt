@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -47,6 +48,7 @@ class LocalizedResourcesTest {
                 ForYouR.string.for_you_empty,
                 SignInR.string.sign_in_welcome,
                 ConnectorsR.string.connector_name_skip,
+                CardsR.string.conversation_action_unavailable_title,
                 MediaR.string.artifact_find,
                 ArtifactsR.string.artifact_find_hint,
                 ConversationR.string.conversation_open_browser,

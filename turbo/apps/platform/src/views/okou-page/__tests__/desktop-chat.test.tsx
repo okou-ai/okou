@@ -8,6 +8,7 @@ import {
   setupAddAccountPage,
 } from "./sidebar-account-test-helpers.ts";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -44,6 +45,7 @@ import {
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -115,7 +117,96 @@ test("connector recovery asks Desktop to manage the account only on a click", as
   expect(bridge.manageAccount.mock.calls).toStrictEqual([[]]);
 });
 
-test("confirmation keeps the provider in Desktop's cookie partition and a blocked popup leaves the request usable", async () => {
+test("Desktop returns delegated consent to the signed-in window and checks the requested account", async () => {
+  const attemptId = crypto.randomUUID();
+  const connectionId = crypto.randomUUID();
+  const ticket = "t".repeat(43);
+  const authorizationUrl = "https://github.example.test/approval";
+  const provider = context.mocks.deferred<string>();
+  const open = vi.fn<(id: string, url: string) => Promise<string | null>>(
+    () => {
+      return provider.promise;
+    },
+  );
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  const target = { kind: "builtin", connectorSlug: "github" } as const;
+  const account = { intent: "reconnect", connectionId } as const;
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target,
+        authMethod: "oauth",
+        family: "builtin",
+        account,
+        source: "agent",
+        scopes: ["read:user"],
+      },
+    });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, query, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      expect(query).toStrictEqual(target);
+      return respond(
+        200,
+        connectorAccountFixture(target, {
+          id: connectionId,
+          displayName: "Work GitHub",
+          isDefault: false,
+        }),
+      );
+    },
+  );
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, request, respond }) => {
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      expect(body).toMatchObject({
+        account,
+        completion: { mode: "web", confirmationId: attemptId },
+      });
+      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ request, body, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      return respond(200, { status: "success", username: "tester" });
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.oauthCompletion,
+    ({ query, params, respond }) => {
+      expect(params.attemptId).toBe(attemptId);
+      expect(query).toStrictEqual(target);
+      return respond(200, { connectionId });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+  });
+  await screen.findByText("Work GitHub");
+  click(await findButton("Reconnect"));
+  await waitFor(() => {
+    expect(open).toHaveBeenCalledWith(attemptId, authorizationUrl);
+  });
+  expect(popup.calls).toStrictEqual([]);
+  expect(screen.queryByText("GitHub connected")).toBeNull();
+  provider.resolve(ticket);
+  await screen.findByText("GitHub connected");
+});
+
+test("legacy Desktop confirmation keeps its cookie partition and a blocked popup leaves the request usable", async () => {
   desktop();
   const attemptId = crypto.randomUUID();
   const authorizationUrl = "https://github.example.test/approval";
@@ -679,6 +770,68 @@ test("Mac context menu targets the selected passage before the whole reply and p
   expect(feedbackItems()[0]).toHaveTextContent("launch");
   expect(editor).toHaveTextContent("Keep this outline");
   expect(show).toHaveBeenCalledTimes(2);
+});
+
+test("Mac keeps native copy inside selected diff lines and the reply menu outside them", async () => {
+  const show = vi.fn<DesktopMenu>().mockResolvedValue(undefined);
+  desktop(undefined, show);
+  const patch = [
+    "~~~diff",
+    "diff --git a/notes.txt b/notes.txt",
+    "--- a/notes.txt",
+    "+++ b/notes.txt",
+    "@@ -1 +1 @@",
+    "-before",
+    "+after",
+    "~~~",
+  ].join("\n");
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(patch),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const { root, code } = await waitFor(() => {
+    const root = document.querySelector("diffs-container")?.shadowRoot;
+    const code = root?.querySelector("pre");
+    expect(code).toHaveTextContent("after");
+    return { root: root!, code: code! };
+  });
+  const selection = window.getSelection()!;
+  // The document sees the caret at the host. Only the composed range
+  // exposes the selected text in the diff's open shadow tree.
+  selection.collapse(root.host.parentNode, 0);
+  const passage = document.createRange();
+  passage.selectNodeContents(code);
+  Object.defineProperty(selection, "getComposedRanges", {
+    configurable: true,
+    value: ({ shadowRoots }: GetComposedRangesOptions) => {
+      return shadowRoots?.includes(root) ? [passage] : [];
+    },
+  });
+  const rect = new DOMRect(20, 24, 160, 20);
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+    Object.assign([rect], {
+      item: (index: number) => {
+        return index === 0 ? rect : null;
+      },
+    }),
+  );
+  try {
+    const nativeMenu = fireEvent.contextMenu(root.host, {
+      clientX: 32,
+      clientY: 30,
+    });
+    expect(nativeMenu).toBeTruthy();
+    expect(show).not.toHaveBeenCalled();
+    fireEvent.contextMenu(root.host, { clientX: 32, clientY: 64 });
+    expect(show).toHaveBeenCalledWith(
+      expect.arrayContaining(["copyReply"]),
+      undefined,
+    );
+  } finally {
+    Reflect.deleteProperty(selection, "getComposedRanges");
+    selection.removeAllRanges();
+  }
 });
 
 test("Mac reuse appends a sent message without sending or replacing the current draft", async () => {

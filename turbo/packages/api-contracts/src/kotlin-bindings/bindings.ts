@@ -388,6 +388,12 @@ const connectorBindings = [
     route: connectorAccountsContract.connection,
   },
   {
+    name: "connectorAccountScopeDiff",
+    domain: "connectors",
+    response: "ConnectorAccountScopeDiff",
+    route: connectorAccountsContract.scopeDiff,
+  },
+  {
     name: "connectorAccountInspect",
     domain: "connectors",
     response: "ConnectorAccountInspection",
@@ -709,12 +715,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "searchArtifactMentions",
     response: "ArtifactMentionResults",
     route: artifactMentionCandidatesContract.search,
-  },
-  {
-    domain: "artifacts",
-    name: "artifactMentionCandidates",
-    response: "ArtifactMentionCandidates",
-    route: artifactMentionCandidatesContract.list,
   },
   {
     domain: "artifacts",
@@ -2413,12 +2413,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactMentionResults",
     schema: artifactMentionCandidatesContract.search.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactMentionCandidates",
-    schema: artifactMentionCandidatesContract.list.responses[200],
     direction: "output",
   },
   {

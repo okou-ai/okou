@@ -13,11 +13,17 @@ import {
 // Versioned Get Started task facts record product activity,
 // never provider credentials, campaign eligibility or funding instructions.
 const environment = zEnum(["production", "preview", "development"]);
+// Older facts predate catalog attribution. Only the product identity travels with a completion.
+const catalogProductId = string()
+  .regex(/^prod_[A-Za-z0-9_]+$/)
+  .optional();
+
 export const getStartedTaskOAuthEventSchema = object({
   version: literal(1),
   id: uuid(),
   environment,
   type: literal("connector.oauth-authorized"),
+  catalogProductId,
   occurredAt: iso.datetime(),
   orgId: string().min(1).max(256),
   userId: string().min(1).max(256),
@@ -53,12 +59,14 @@ const getStartedTaskLinkEventSchema = discriminatedUnion("type", [
   object({
     ...linkedSourceIdentity,
     type: literal("imessage.identity-linked"),
+    catalogProductId,
     ...linkedSourceOwnership,
     linkId: uuid(),
   }).strict(),
   object({
     ...linkedSourceIdentity,
     type: literal("slack.oauth-authorized"),
+    catalogProductId,
     ...linkedSourceOwnership,
     workspaceId: string().min(1).max(255),
   }).strict(),
@@ -93,6 +101,7 @@ const getStartedTaskInvitationEventSchema = discriminatedUnion("type", [
   object({
     ...invitationIdentity,
     type: literal("invitation.accepted"),
+    catalogProductId,
     ...linkedSourceOwnership,
     ...invitationSource,
     invitationId: invitationSource.invitationId.nullable(),
@@ -130,6 +139,7 @@ const getStartedTaskWorkflowEventSchema = discriminatedUnion("type", [
   object({
     ...workflowIdentity,
     type: literal("workflow.run-completed"),
+    catalogProductId,
     ...linkedSourceOwnership,
     ...workflowSource,
     runId: uuid(),
@@ -173,6 +183,16 @@ export const getStartedTaskInvitationAuthorityEventSchema = object({
 }).strict();
 
 export const getStartedTaskSourceEventSchema = union([
+  object({
+    version: literal(8),
+    id: uuid(),
+    environment,
+    type: literal("artifact.created"),
+    catalogProductId,
+    ...linkedSourceOwnership,
+    kind: zEnum(["presentation", "website"]),
+    artifactId: uuid(),
+  }).strict(),
   getStartedTaskOAuthEventSchema,
   getStartedTaskLinkEventSchema,
   getStartedTaskInvitationEventSchema,
