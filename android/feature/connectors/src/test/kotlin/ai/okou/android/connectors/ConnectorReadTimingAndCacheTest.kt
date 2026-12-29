@@ -853,6 +853,54 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun lateDetailDenialCannotClearReauthorizedGrants() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            val detail = LatchGate()
+            fixture.detailReplyStarted = detail.started
+            fixture.detailReplyGate = detail.release
+            releaseLatches(detail.release) {
+                fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+                model.invalidateTarget(calendarTarget)
+                detail.started.awaitReady()
+                fixture.detailReplyGate = null
+                fixture.unavailableCatalogSlugs = emptySet()
+                fixture.reauthorizeCalendar()
+                fixture.setFirewallGrant(CONNECTOR_CALENDAR, OTHER_CONNECTOR_ENDPOINTS, "deny")
+                model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+                model.await {
+                    it.permissionGrants.data?.containsKey(OTHER_CONNECTOR_ENDPOINTS) == true
+                }
+            }
+            val settled = model.await { it.detail.startedAt == null }
+            assertTrue(settled.canEditPermissions)
+            assertNotNull(settled.permissionGrants.data)
+        }
+
+    @Test
+    fun reauthorizationRestoresPermissionsAfterDetailDenial() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+            model.invalidateTarget(calendarTarget)
+            val denied = model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
+            assertAllNull(denied.permissions.data, denied.permissionGrants.data)
+
+            fixture.unavailableCatalogSlugs = emptySet()
+            fixture.reauthorizeCalendar()
+            model.invalidateExternalChange(calendarTarget, CONNECTOR_CALENDAR_SECONDARY)
+            val recovered = model.await {
+                it.detail.data != null &&
+                    it.permissions.data != null &&
+                    it.permissionGrants.data != null
+            }
+            assertTrue(recovered.canEditPermissions)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+
+    @Test
     fun reauthorizationUnblocksGrantsAfterCatalogDenial() =
         withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
             fixture.denyPermissionReads = true

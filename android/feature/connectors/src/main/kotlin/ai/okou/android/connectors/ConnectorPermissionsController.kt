@@ -40,7 +40,7 @@ internal class ConnectorPermissionsController(
     private val catalogRead: CoalescedRead<ConnectorPermissionCatalog> =
         CoalescedRead(
             scope = scope,
-            canRead = ::canReadCatalog,
+            canRead = { canReadCatalog(mutableState.value) },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { current ->
@@ -217,23 +217,14 @@ internal class ConnectorPermissionsController(
         catalogRead.join()
     }
 
-    private fun canReadCatalog(): Boolean {
-        val state = mutableState.value
-        return permissionsRequested &&
-            canLoad() &&
-            state.slug != null &&
-            state.detail.failure != ConnectorReadFailure.Unavailable &&
-            state.detail.data?.hasPermissions != false
-    }
+    private fun canReadCatalog(state: ConnectorUiState): Boolean =
+        permissionsRequested && canLoad() && state.canReadPermissionCatalog
 
     private fun canReadGrants(): Boolean {
         val state = mutableState.value
         val slug = state.slug ?: return false
-        return permissionsRequested &&
-            canLoad() &&
+        return canReadCatalog(state) &&
             !state.selectedAccountContent.isNullOrEmpty() &&
-            state.detail.data?.hasPermissions != false &&
-            state.detail.failure != ConnectorReadFailure.Unavailable &&
             state.permissions.failure != ConnectorReadFailure.Unavailable &&
             permissionWriteJobs[slug]?.isActive != true
     }
@@ -286,7 +277,14 @@ internal class ConnectorPermissionsController(
         // Retire any pre-change response. Either account read can unblock the new request.
         grantsRead.cancel(keepScheduledRetry = true)
         permissionGrantsInvalidated = true
-        if (state.permissions.failure != null) catalogRead.join()
+        if (catalogRead.running || state.permissions.failure != null) {
+            catalogRead.replace(keepScheduledRetry = true)
+        }
+    }
+
+    fun syncDetailAccess(previous: ConnectorUiState) {
+        // A detail denial blocked the catalog when the refresh started.
+        if (!previous.canReadPermissionCatalog) catalogRead.join()
     }
 
     fun syncAccountAccess() {

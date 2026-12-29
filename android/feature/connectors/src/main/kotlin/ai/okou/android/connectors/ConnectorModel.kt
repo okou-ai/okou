@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -447,12 +448,13 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                mutableState.update { state ->
+                val previous = mutableState.getAndUpdate { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
                     )
                 }
+                permissions.syncDetailAccess(previous)
             },
             onFailure = { error, denied ->
                 val target = mutableState.value.target ?: return@CoalescedRead
@@ -1994,10 +1996,8 @@ class ConnectorModel(
         val selected = mutableState.value.target == target
         if (selected) {
             accountsRead.cancel()
+            detailRead.cancel(keepScheduledRetry = target is ConnectorTarget.Builtin)
             permissions.onAccountChanged(target)
-            if (target is ConnectorTarget.Custom) {
-                detailRead.cancel()
-            }
         }
         mutableState.update { state ->
             val connected = state.connected.data?.minus(target)?.takeIf { it.isNotEmpty() }
