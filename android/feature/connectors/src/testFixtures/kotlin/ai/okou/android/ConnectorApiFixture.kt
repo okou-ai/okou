@@ -1559,7 +1559,7 @@ class ConnectorApiFixture(
         manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
         disconnectReplyGate?.countDown()
-        https.use { transport.close() }
+        https.use { transport.closeAndAwaitTermination(5.seconds) }
     }
 
     private data class CatalogEntry(

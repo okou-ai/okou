@@ -8,6 +8,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
@@ -287,6 +288,17 @@ class ApiTransport(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) http.closeTransport()
+    }
+
+    /** Wait for callbacks before shutting down the server. Call off the UI and OkHttp threads. */
+    fun closeAndAwaitTermination(timeout: Duration) {
+        close()
+        val executor = http.dispatcher.executorService
+        check(executor.awaitTermination(timeout.inWholeNanoseconds, TimeUnit.NANOSECONDS)) {
+            "HTTP dispatcher did not terminate within $timeout"
+        }
+        // A finishing call can return its connection after the asynchronous eviction in close().
+        http.connectionPool.evictAll()
     }
 
     private fun parseHttpError(value: String?): Pair<String, String>? {
