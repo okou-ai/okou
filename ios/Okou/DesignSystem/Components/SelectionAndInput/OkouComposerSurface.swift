@@ -57,17 +57,23 @@ struct OkouComposerSurface<
   }
 
   var body: some View {
+    let leadingInset = isExpanded ? textInset : actionSize + OkouSpace.sm
+    let trailingInset = isExpanded ? textInset : compactTrailingInset
+    let horizontalInsets = leadingInset + trailingInset
     HStack(spacing: OkouSpace.xs) {
       // Compact text needs breathing room. The inline button already has a full-height hit target.
       content.padding(.vertical, isExpanded ? 0 : OkouSpace.six)
       inlineAction
     }
-    .padding(.leading, isExpanded ? textInset : actionSize + OkouSpace.sm)
-    .padding(.trailing, isExpanded ? textInset : compactTrailingInset)
-    // Lay out the suggestion and Use together at their destination width. Animate
-    // the group with the surface without wrapping the text at intermediate widths.
+    // Measure the suggestion and Use at their destination width. Give that space
+    // back outside the group so only the visible area moves past the toolbar.
+    .padding(.trailing, horizontalInsets)
     .animation(nil, value: hasInlineTarget)
     .geometryGroup()
+    .padding(.trailing, -horizontalInsets)
+    .clipped()
+    .padding(.leading, leadingInset)
+    .padding(.trailing, trailingInset)
     .padding(.top, isExpanded ? 17 : 0)
     .padding(.bottom, isExpanded ? openBottom : 0)
     .frame(
