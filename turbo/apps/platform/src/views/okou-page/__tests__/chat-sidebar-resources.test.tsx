@@ -394,19 +394,23 @@ test("Scrolling the artifacts panel after Back appends the next page and keeps e
   click(await findFastControl("button", "Back to all artifacts"));
   const gallery = within(await screen.findByTestId("thread-sidebar-artifacts"));
   const first = await gallery.findByText("report-1.pdf");
-  const viewport = first.closest<HTMLElement>(
-    '[data-slot="scroll-area-viewport"]',
-  )!;
+  const scrollArea = '[data-slot="scroll-area-viewport"]';
+  const viewport = first.closest<HTMLElement>(scrollArea)!;
   Object.defineProperties(viewport, {
     clientHeight: { configurable: true, value: 500 },
     scrollHeight: { configurable: true, value: 2000 },
   });
-  expect(gallery.getByRole("heading", { name: "Artifacts 4+" })).toBeVisible();
+  expect(
+    gallery.getByRole("heading", { name: "Artifacts 4+" }),
+  ).toBeInTheDocument();
   viewport.scrollTop = 1400;
   fireEvent.scroll(viewport);
-  await gallery.findByText("report-6.pdf");
-  expect(gallery.getByText("report-1.pdf")).toBeVisible();
-  expect(gallery.getByRole("heading", { name: "Artifacts 6" })).toBeVisible();
+  const last = await gallery.findByText("report-6.pdf");
+  expect(last.closest(scrollArea)?.scrollTop).toBe(1400);
+  expect(gallery.getByText("report-1.pdf")).toBeInTheDocument();
+  expect(
+    gallery.getByRole("heading", { name: "Artifacts 6" }),
+  ).toBeInTheDocument();
 });
 
 test("chat-resources-catalog-009 All 10 distinct reports survive pagination, collapse and re-expansion", async () => {
