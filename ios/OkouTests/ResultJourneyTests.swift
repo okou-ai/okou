@@ -114,6 +114,34 @@ final class ResultJourneyTests: XCTestCase {
     XCTAssertTrue(session.state.value.withLock { $0.transfers == 0 && $0.references.isEmpty })
   }
 
+  func testRetryingAFailedImageSharesTheOriginalInsteadOfTheThumbnail() async throws {
+    let session = try await ArtifactReadFixture.make(owner: self)
+    let viewer = session.viewer
+    let first = image(1).resource
+    let selected = image(2).resource
+    let thumbnail = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 8)).pngData { _ in }
+    session.state.value.withLock { $0.transferStatus = 503 }
+    viewer.open(selected, images: [first, selected], thumbnail: thumbnail)
+    let page = try XCTUnwrap(viewer.preview)
+    do {
+      _ = try await page.store.get(page.value).value
+      XCTFail("A thumbnail cannot satisfy a failed original download")
+    } catch APIClientError.downloadFailed(let status) {
+      XCTAssertEqual(status, 503)
+    }
+    XCTAssertNil(viewer.sharing)
+
+    session.state.value.withLock { $0.transferStatus = 200 }
+    viewer.retry()
+    let recovered = try XCTUnwrap(viewer.preview)
+    let content = try await recovered.store.get(recovered.value).value
+    XCTAssertEqual(content.artifact.id, selected.id)
+    XCTAssertEqual(content.image(-1)?.id, first.id)
+    viewer.share(try XCTUnwrap(content.shareableFile), previewID: recovered.id)
+    let shared = try XCTUnwrap(viewer.sharing?.file)
+    XCTAssertEqual(try Data(contentsOf: shared.url), session.original)
+  }
+
   func testPreviewOnlyImageOpensAtFullSizeWithoutOfferingTheOriginal() async throws {
     let session = try await ArtifactReadFixture.make(owner: self, downloadAllowed: false)
     let viewer = session.viewer
@@ -240,6 +268,8 @@ private struct ArtifactReadFixture {
 
   let viewer: MessageArtifactStore
   let state: ArtifactReadState
+  let original: Data
+
   func artifact(_ id: String = "image00001.png") -> ChatArtifact {
     ChatArtifact(
       source: .reference(id, fragment: ""), filename: "Message.png", contentType: "image/png")
@@ -263,7 +293,11 @@ private struct ArtifactReadFixture {
       context.fill(CGRect(origin: .zero, size: size))
     }
     let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
-      state.value.withLock { $0.transfers += 1 }
+      let status = state.value.withLock {
+        $0.transfers += 1
+        return $0.transferStatus
+      }
+      guard status == 200 else { return .init(status: status) }
       return .init(headers: ["Content-Type": "image/png"], body: bytes)
     }
     owner.addTeardownBlock { await server.stop() }
@@ -316,13 +350,14 @@ private struct ArtifactReadFixture {
       commands.artifacts.closeFileCache()
       http.session.invalidateAndCancel()
     }
-    return ArtifactReadFixture(viewer: viewer, state: state)
+    return ArtifactReadFixture(viewer: viewer, state: state, original: bytes)
   }
 }
 
 private final class ArtifactReadState: Sendable {
   struct Value: Sendable {
     var detailStatus = 200
+    var transferStatus = 200
     var references: [String] = []
     var transfers = 0
   }
