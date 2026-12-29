@@ -144,34 +144,39 @@ private fun VoicePlayer(
     var liveBars: ProgressStateWithTickCount? = null
     var savePosition: (() -> Unit)? = null
     if (active) {
-        suspend fun resolve(fileId: String): VoicePlaybackSource =
-            try {
-                playback.resolve(fileId)
-            } catch (cancelled: CancellationException) {
-                // A disposed request may finish after the same row has been selected again.
-                if (currentCoroutineContext().isActive) stop()
-                throw cancelled
-            }
-
         val clipIndex = index
         key(owner, clipIndex) {
             showLoading = rememberPreparationSkeleton(preparing = !playing)
             val fileId = ids.getOrNull(clipIndex)
             var content by remember { mutableStateOf<MediaStream?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
+
+            suspend fun resolve(id: String): HttpUrl {
+                val source =
+                    try {
+                        playback.resolve(id)
+                    } catch (cancelled: CancellationException) {
+                        // A disposed request may finish after the same row has been selected again.
+                        if (currentCoroutineContext().isActive) stop()
+                        throw cancelled
+                    }
+                source.durationSeconds?.let { recorded[clipIndex] = it }
+                // The controller treats a different content URL as a newer grant on the next 403.
+                content =
+                    MediaStream(
+                        source.url,
+                        video = false,
+                        cacheKey = "voice:${playback.workspace}:$id",
+                    )
+                return source.url
+            }
+
             LaunchedWhenInteractive(owner, clipIndex) {
                 try {
                     if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
                         readable = local
                     } else {
-                        val source = resolve(checkNotNull(fileId))
-                        source.durationSeconds?.let { recorded[clipIndex] = it }
-                        content =
-                            MediaStream(
-                                source.url,
-                                video = false,
-                                cacheKey = "voice:${playback.workspace}:$fileId",
-                            )
+                        resolve(checkNotNull(fileId))
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -191,7 +196,7 @@ private fun VoicePlayer(
                     playerOpened = remember { mutableStateOf(false) },
                     playbackPosition = position,
                     failed = failed,
-                    onRenewMediaAccess = fileId?.let { id -> suspend { resolve(id).url } },
+                    onRenewMediaAccess = fileId?.let { id -> suspend { resolve(id) } },
                     onPlaybackFailure = {
                         failed = true
                         stop()

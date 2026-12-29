@@ -294,7 +294,7 @@ class VoicePlaybackTest {
         }
 
     @Test
-    fun renewalKeepsPositionAndReplacingWorkspaceReleasesThePlayer() {
+    fun successiveRenewalsKeepPositionAndReplacingWorkspaceReleasesThePlayer() {
         var current by mutableStateOf(playback())
         compose.setContent {
             CompositionLocalProvider(LocalVoicePlayback provides current) {
@@ -303,22 +303,25 @@ class VoicePlaybackTest {
         }
         playFirstAndAwaitPlayback()
         val player = checkNotNull(players.current)
-        compose.runOnIdle {
-            player.seekTo(1_800L)
-            player.emitHttpError(403)
+        // After playback recovers, a later denial must not reuse the first rejected URL.
+        for ((grant, position) in listOf(2 to 1_800L, 3 to 3_200L)) {
+            compose.runOnIdle {
+                player.seekTo(position)
+                player.emitHttpError(403)
+            }
+            compose.waitUntil(5_000) { player.preparedUris.size == grant }
+            compose.runOnIdle {
+                assertEquals("https://example.test/$grant/$first", player.currentUriString)
+                assertEquals("voice:test:$first", player.currentCacheKey)
+                assertTrue(player.isPlaying)
+                assertEquals(position, player.currentPosition)
+            }
         }
-        compose.waitUntil(5_000) { player.preparedUris.size == 2 }
-        compose.runOnIdle {
-            assertEquals("https://example.test/2/$first", player.currentUriString)
-            assertEquals("voice:test:$first", player.currentCacheKey)
-            assertTrue(player.playWhenReady)
-            assertEquals(1_800L, player.currentPosition)
-            current = playback(workspace = "next")
-        }
+        compose.runOnIdle { current = playback(workspace = "next") }
         play().assertIsEnabled()
         assertTrue(player.released)
         assertEquals(0, players.activeCount)
-        assertEquals(listOf(first, first), resolved)
+        assertEquals(listOf(first, first, first), resolved)
         playFirstAndAwaitPlayback()
         compose.runOnIdle {
             val replacement = checkNotNull(players.current)
