@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
@@ -40,10 +41,8 @@ import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
-import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
-import ai.okou.android.workflows.WorkflowDraftOutcome
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -572,6 +571,7 @@ internal fun WorkspaceNavigationEffects(
     val findVisible = state.findVisible
     val linkedFrom = state.linkedFrom
     val chatFromWorkflows = state.chatFromWorkflows
+    val workflowDrafts = models.workflowDrafts
     val draftHandoff = state.draftHandoff
     val inlineArtifactLink = state.inlineArtifactLink
     val resourcesId = state.resourcesId
@@ -853,14 +853,14 @@ internal fun WorkspaceNavigationEffects(
         }
     }
     LaunchedEffect(
-        workflows,
+        workflowDrafts,
         state.workspaceReady,
         draftHandoff?.requestId,
         draftHandoff?.outcome,
     ) {
         if (!state.workspaceReady || draftHandoff == null) return@LaunchedEffect
-        val result = workflows?.consumeDraftHandoff(draftHandoff.requestId) ?: return@LaunchedEffect
-        if (result.outcome == WorkflowDraftOutcome.Failed) {
+        val result = workflowDrafts?.consume(draftHandoff.requestId) ?: return@LaunchedEffect
+        if (result.outcome != ComposerPrefillResult.Ready) {
             state.workflowDraftError =
                 WorkflowDraftError(result.workflowId, R.string.workflow_draft_unavailable)
             actions.clearWorkflowDraftReturn(result.draftReturn)
@@ -870,8 +870,7 @@ internal fun WorkspaceNavigationEffects(
             actions.finishWorkflowArtifactSource(restore = false)
             actions.replaceWorkflowReturns(emptyList())
         }
-        val originNavigation = result.origin as WorkspaceNavigation
-        originNavigation.artifacts
+        result.origin.artifacts
             ?.takeIf { it.sourceId != null }
             ?.let { source ->
                 (source.searchResultId ?: state.artifactPage.selectedId)?.let { id ->
@@ -885,7 +884,7 @@ internal fun WorkspaceNavigationEffects(
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         chrome.conversations.open(ComposerTarget().key)
-        state.workflowOrigin = originNavigation
+        state.workflowOrigin = result.origin
         chrome.restoreModelAccountsFailureId = null
         chrome.restoreConversationActionsThreadId = null
         state.navigation =
