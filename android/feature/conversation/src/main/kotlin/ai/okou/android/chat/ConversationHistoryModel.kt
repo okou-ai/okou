@@ -81,7 +81,7 @@ class ConversationHistoryModel(
     private val onFailure: (Exception) -> Unit,
     private val onRead: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val precedingReadWrite: (String) -> Job? = { null },
+    private val readCoordinator: ChatReadCoordinator = ChatReadCoordinator(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, confirmation ->
         val boundary = checkNotNull(confirmation.readBoundary)
@@ -226,7 +226,6 @@ class ConversationHistoryModel(
     private val historyVisible: Boolean
         get() = visit != null || resourcesVisible
 
-    private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
     // The history owner's authorization scopes each chat's last result to this workspace.
     private val followups = LinkedHashMap<String, ConversationFollowupResult>(16, 0.75f, true)
 
@@ -428,10 +427,9 @@ class ConversationHistoryModel(
                 { mutable.value.confirmation },
                 ::reportAuthorization,
                 onRead,
-                { precedingReadWrite(threadId) },
+                readCoordinator,
                 markRead,
                 { projectRead(threadId, it) },
-                readQueues,
                 responseFeedback = responseFeedback,
                 cachedFollowup = { key -> cachedFollowup(threadId, generation, key) },
                 rememberFollowup = { result -> rememberFollowup(threadId, result) },
@@ -473,13 +471,6 @@ class ConversationHistoryModel(
 
     fun readSessionFor(threadId: String): ConversationReadSession? = visit?.takeIf {
         mutable.value.thread?.id == threadId
-    }
-
-    fun automaticReadSubmission(threadId: String): Job? = readQueues[threadId]?.submission
-
-    fun stopAutomaticRead(threadId: String) {
-        val visiting = readSessionFor(threadId)
-        if (visiting != null) visiting.stopAutomaticRead() else readQueues[threadId]?.stop()
     }
 
     fun refresh() {
@@ -578,10 +569,8 @@ class ConversationHistoryModel(
                         ?.copy(thread = currentThread, history = next)
                         ?: projectTimeline(currentThread, next)
                 requireCurrentRead(ticket, attempt)
-                confirmed = timeline
+                acceptTimeline(timeline)
                 val transcript = timeline.transcript
-                readQueues[thread.id]?.observeHistory(transcript.readBoundary)
-                clearThreadMissing(thread.id)
                 val networkConfirmation =
                     mutable.value.cachedConfirmation?.takeIf {
                         it.cursor == next.checkpoint.cursor &&
@@ -683,8 +672,7 @@ class ConversationHistoryModel(
         val timeline = projectTimeline(currentThread, saved)
         requireCurrentRead(ticket, attempt)
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
-        confirmed = timeline
-        clearThreadMissing(threadId)
+        acceptTimeline(timeline)
         val state = mutable.value
         // A failed retry keeps the missing screen until a fresh read restores access.
         val failed = state.phase == HistoryPhase.Failed || state.readRound == null
@@ -706,6 +694,13 @@ class ConversationHistoryModel(
                     ),
             ),
         )
+    }
+
+    private fun acceptTimeline(timeline: ConfirmedTimeline) {
+        confirmed = timeline
+        val threadId = timeline.thread.id
+        readCoordinator.observeHistory(threadId, timeline.transcript.readBoundary)
+        clearThreadMissing(threadId)
     }
 
     private suspend fun projectTimeline(
@@ -857,7 +852,7 @@ class ConversationHistoryModel(
         readAttempt++
         cancelHistoryRead()
         detailRead.cancel()
-        readQueues[threadId]?.stop()
+        readCoordinator.stopPending(threadId)
         visit?.clearFollowup()
         confirmed = null
         missingThreads.add(threadId)
@@ -910,7 +905,7 @@ class ConversationHistoryModel(
                     if (mutable.value.thread?.id == threadId) {
                         showMissing(threadId, error)
                     } else {
-                        readQueues[threadId]?.stop()
+                        readCoordinator.stopPending(threadId)
                         observed.updateIfMounted(threadId) { previous ->
                             ConversationUiState(
                                 thread = previous.thread,
@@ -1041,11 +1036,7 @@ class ConversationHistoryModel(
         detailRead.cancel()
         visit?.close()
         visit = null
-        readQueues.values.toList().forEach { queue ->
-            queue.job.cancel()
-            queue.discardNext()
-        }
-        readQueues.clear()
+        readCoordinator.close()
         followups.clear()
         confirmed = null
         recent.clear()

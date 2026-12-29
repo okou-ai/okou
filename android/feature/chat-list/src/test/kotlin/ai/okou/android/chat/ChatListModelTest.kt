@@ -392,11 +392,10 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
-    fun explicitMarkUnreadStopsAndOverridesAutomaticReadCallbackWithoutHistoryModel() = runTest {
+    fun explicitMarkUnreadWaitsForAnAutomaticWriteAndKeepsTheUnreadIndicator() = runTest {
         val autoGate = gate()
-        val stopped = mutableListOf<String>()
+        val reads = ChatReadCoordinator()
         val unreadWrites = mutableListOf<String>()
-        var autoJob: Job? = null
         val service =
             Service().apply {
                 statusRead = { unreadIndicators() }
@@ -409,27 +408,21 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
                     ReadState(null)
                 }
             }
-        withRefreshedModel(
-            service = service,
-            automaticReadSubmission = { threadId -> autoJob?.takeIf { threadId == CHAT_PERSONAL } },
-            stopAutomaticRead = { stopped += it },
-        ) { model ->
+        withRefreshedModel(service, readCoordinator = reads) { model ->
             val boundary = HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE)
             assertTrue(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
-            val releaseRead =
-                checkNotNull(model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary))
+            val visit = reads.beginVisit(CHAT_PERSONAL, this)
+            visit.display(
+                boundary,
+                onAdmitted = { model.projectAutomaticRead(CHAT_PERSONAL, boundary) },
+                write = { model.acknowledgeDisplayedRead(CHAT_PERSONAL, boundary) },
+                onResult = {},
+                onFailure = { throw it },
+            )
             assertFalse(model.isUnread())
-            autoJob = async {
-                try {
-                    model.readMutations.acknowledgeDisplayedRead(CHAT_PERSONAL, boundary)
-                } finally {
-                    releaseRead()
-                }
-            }
             runCurrent()
             assertFalse(model.isUnread())
             runRowAction(model, Action.MarkUnread)
-            assertEquals(listOf(CHAT_PERSONAL), stopped)
             assertTrue(model.isUnread())
             assertFalse(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
             assertTrue(unreadWrites.isEmpty())

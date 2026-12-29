@@ -226,9 +226,10 @@ history. Run controls use the same event identities to check interrupt and skip
 requests without building a transcript.
 
 `:feature:conversation` renders messages and uses the read boundary of the
-displayed history to decide when to mark the chat as read. It schedules the
-request and any retries. `:app` connects the conversation to `:feature:chat-list`,
-which submits the write and reconciles the receipt with unread indicators.
+displayed history to decide when to mark the chat as read. `:app` shares one
+`:core:chat` read coordinator per workspace. It orders manual and automatic
+writes per chat and schedules automatic retries. `:feature:chat-list` submits
+the writes and reconciles receipts with unread indicators.
 
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
@@ -1085,8 +1086,8 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   Its canonical service uses the workspace's authorized API and signed transfer
   clients. The app caches previews after upload and refreshes lists after the
   server accepts a message.
-- `:feature:conversation` renders the timeline, schedules automatic mark-read
-  requests and searches messages with the workspace API client. It supplies
+- `:feature:conversation` renders the timeline, confirms displayed read boundaries
+  and searches messages with the workspace API client. It supplies
   highlights in the readable excerpt and the original range for navigation.
   `:app` combines those hits with results from other features.
 - `:feature:chat-list` owns chat and project list requests and reconciles read

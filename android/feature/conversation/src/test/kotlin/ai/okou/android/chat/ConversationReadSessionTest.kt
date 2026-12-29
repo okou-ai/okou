@@ -115,7 +115,7 @@ internal class ConversationReadSessionTest {
                 { null },
                 { throw it },
                 {},
-                { null },
+                ChatReadCoordinator(),
                 markRead = { id, _ ->
                     service.markRead(id)
                     true

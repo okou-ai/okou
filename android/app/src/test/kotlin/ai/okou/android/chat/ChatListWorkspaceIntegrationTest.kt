@@ -590,7 +590,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     }
 
     @Test
-    fun undoWaitsForAnEarlierReadBeforeSubmittingTheInverse() {
+    fun undoWaitsForAnEarlierReadAndFinishesBeforeTheReopenedVisitMarksRead() {
         val displayedRead = gate()
         var reads = 0
         var inverseWrites = 0
@@ -602,8 +602,9 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                     unread.remove(threadId)
                     ReadState(CHAT_DATE)
                 }
-                unreadWrite = {
+                unreadWrite = { threadId ->
                     inverseWrites++
+                    unread.add(threadId)
                     ReadState(null)
                 }
             }
@@ -616,10 +617,15 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             undoRow(model, offer)
             assertTrue(model.state.rowUndo?.isApplying == true)
             assertTrue(model.isUnread())
+            val reopened = openAndDisplayPersonal(model, settle = false)
+            assertEquals(2, reads)
             assertEquals(0, inverseWrites)
             release(displayedRead, settle = true)
             assertEquals(1, inverseWrites)
             assertNull(model.state.rowUndo)
+            assertEquals(HistoryReadState.Confirmed, reopened.readState.value)
+            assertFalse(model.isUnread())
+            assertFalse(CHAT_PERSONAL in source.unread)
         }
     }
 
