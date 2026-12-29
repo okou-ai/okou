@@ -1052,6 +1052,13 @@ A third launch restores a controlled, persisted minimum-version decision on the
 same installed package (self-update preference for APK, `play-updates` DataStore
 for Play AAB) and must show the mandatory-update screen.
 
+Android can report `Status: timeout` from `am start -W` before the first frame
+appears. With exit code zero, the harness warns and checks that same launch
+using the usual 45-second UI Automator wait. It never retries the launch.
+A nonzero exit, an unrecognized or missing status, or a 45-second host
+command timeout fails immediately. All three UI checks and the crash-buffer
+check must pass.
+
 To run either smoke test locally on Linux x64, set up the SDK, install the
 emulator packages and run the helper from `android/`:
 
