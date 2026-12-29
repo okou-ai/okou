@@ -205,6 +205,70 @@ test("keeps Gmail attachments out of batch headers and scoped to each full messa
   expect(box.rest).toStrictEqual([]);
 });
 
+test("recognizes a body-only Gmail draft when the full preview omits attachment fields", async () => {
+  const bodyOnly = {
+    id: draftId,
+    threadId,
+    messageId,
+    raw: "U3ViamVjdDogUmV2aWV3DQoNCk1lc3NhZ2UgYm9keQ",
+  };
+  const box = await reviewMailbox((tool) => {
+    return complete(tool.arguments.messageFormat === "RAW" ? bodyOnly : draft);
+  });
+  const preview = await accept(box.get(), [200]);
+  expect(preview.body.mailDraft).toMatchObject({
+    status: "draft",
+    gmailMessageId: messageId,
+    gmailAttachmentMetadata: [],
+    body: draft.plaintextBody,
+    bodyHtml: draft.htmlBody,
+  });
+  expect(JSON.stringify(preview.body)).not.toContain(bodyOnly.raw);
+  expect(
+    box.calls.map((tool) => {
+      return tool.arguments;
+    }),
+  ).toStrictEqual([
+    { draftId, messageFormat: "MINIMAL" },
+    { draftId, messageFormat: "FULL_CONTENT" },
+    { draftId, messageFormat: "RAW" },
+  ]);
+  expect(box.rest).toStrictEqual([]);
+});
+
+test.each([
+  ["an unsupported MIME structure", { isError: true }],
+  [
+    "a different revision",
+    complete({ ...draft, messageId: "edited", raw: "body" }),
+  ],
+  ["an incomplete response", complete(draft)],
+  [
+    "conflicting file IDs",
+    complete({ ...draft, raw: "body", attachmentIds: ["file"] }),
+  ],
+  ["a new approval", gmailSendApproval()],
+] as const)(
+  "keeps Gmail attachment lookup available for %s",
+  async (_, response) => {
+    const box = await reviewMailbox((tool) => {
+      return tool.arguments.messageFormat === "RAW"
+        ? response
+        : complete(draft);
+    });
+    const preview = await accept(box.get(), [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      gmailReview: "ready",
+      gmailMessageId: messageId,
+      body: draft.plaintextBody,
+    });
+    expect(preview.body.mailDraft).not.toHaveProperty(
+      "gmailAttachmentMetadata",
+    );
+    expect(box.rest).toStrictEqual([]);
+  },
+);
+
 test("preserves explicit empty Gmail lists for a draft, send and reopen", async () => {
   const box = await reviewMailbox(({ name }) => {
     return complete(
