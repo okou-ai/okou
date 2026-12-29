@@ -18,11 +18,18 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "app-store-connect\0team-key": FeatureSwitchKey.AppStoreConnect,
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
+  "google-postmaster\0oauth": FeatureSwitchKey.GooglePostmasterConnector,
   "google-workspace-drive-mcp\0oauth": googleRemediationSwitch(
     "google-workspace-drive-mcp",
   ),
   "google-workspace-slides-mcp\0oauth": googleRemediationSwitch(
     "google-workspace-slides-mcp",
+  ),
+  "google-workspace-docs-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-docs-mcp",
+  ),
+  "google-workspace-sheets-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-sheets-mcp",
   ),
   "google-gmail-mcp\0oauth": googleRemediationSwitch("google-gmail-mcp"),
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,

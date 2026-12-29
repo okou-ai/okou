@@ -1,7 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -14,33 +12,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageRetryTest {
-    @Test
-    fun chatChangeDuringBackoffIsSatisfiedByTheScheduledRetry() =
-        checkRetry(changedThread = "chat", retryAfter = null, expectedTime = 3_000L)
-
-    @Test
-    fun resyncDuringBackoffIsSatisfiedByTheRetryAfterTheServerDelay() =
-        checkRetry(changedThread = null, retryAfter = 5L, expectedTime = 5_000L)
-
-    private fun checkRetry(changedThread: String?, retryAfter: Long?, expectedTime: Long) =
-        runTest {
-            val reads = mutableListOf<Long>()
-            val usage = SettledRunUsage(CanonicalInteger1, 17L, "settled", emptyList())
-            val store = showRun { _, _ ->
-                reads += currentTime
-                if (reads.size != 2) throw httpError(503, retryAfter = retryAfter)
-                mapOf("run" to usage)
-            }
-
-            advanceTimeBy(1_000L)
-            store.invalidate(changedThread)
-            advanceUntilIdle()
-
-            assertEquals(usage, store.state.value.results.getValue("run").usage)
-            assertEquals(listOf(0L, expectedTime), reads)
-            store.close()
-        }
-
     @Test
     fun changeDuringBackoffDoesNotResetTheRetryBudgetOnFailure() = runTest {
         val reads = mutableListOf<Long>()

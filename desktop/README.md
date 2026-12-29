@@ -58,25 +58,6 @@ Sparkle updates the enclosing app, including the bundled Electron runtime.
 Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
 and refresh policy. The packaged smoke test starts the sandbox offline.
 
-## First Mac setup
-
-With native Status, `desktopOnboarding` adds two optional panels between Account
-and Permissions during first setup. It defaults on in staff workspaces and
-off elsewhere. The normal sign-in, workspace picker and permission controls
-remain available without the switch. Macs that have already shown their
-connection guide keep the regular Status view.
-
-- **Connect models** checks the active user's personal subscriptions in the
-  current workspace. Connected accounts need no action. Reconnect an expired
-  account or connect Codex or Claude Code using the provider's browser flow.
-  Google AI also requires `_geminiAntigravity`. Desktop does not read credentials
-  from local tools.
-- **Import local project** remembers one folder for this account and workspace
-  across a macOS permission restart. When online, Desktop reuses a project for
-  the same Mac and path or creates one with that binding. This links a folder
-  rather than uploading its contents. **Open Okou** opens its project composer,
-  or Home without a folder. The user sends the first message.
-
 ## Native remote desktop
 
 When the signed Mac app is online and has both Screen Recording and

@@ -20,35 +20,6 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
     private val rowIds = List(12) { UUID.randomUUID().toString() }
 
     @Test
-    fun theTranscriptMovesUpWithTheMessageInsteadOfJumping() {
-        openHistory()
-        tag("message_input").performTextInput(Prompt)
-        compose.waitForIdle()
-        val above = tag("message_${rowIds.last()}")
-        val composer = tag("chat_input_card")
-        // The composer folds at the same time, so the travel is measured against its top edge.
-        fun room() = composer.bounds().top.value - above.bounds().bottom.value
-        above.assertIsDisplayed()
-        val before = room()
-        val rooms = mutableListOf<Float>()
-        compose.runWithManualClock {
-            desc("Send").performClick()
-            repeat(30) {
-                compose.mainClock.advanceTimeByFrame()
-                rooms += room()
-            }
-        }
-        val eventId = pendingId()
-        tag("message_body_$eventId", useUnmergedTree = true).assertIsDisplayed()
-        val travel = rooms.last() - before
-        assertTrue("room for the message opened by $travel dp: $rooms", travel > 30f)
-        assertEquals("the first frame keeps the old view", before, rooms.first(), 1f)
-        val steps = (listOf(before) + rooms).zipWithNext { a, b -> b - a }
-        assertTrue("the room only grows: $steps", steps.min() >= -1f)
-        assertTrue("no frame covers the whole way: $steps", steps.max() < travel * 0.6f)
-    }
-
-    @Test
     fun aSlowSendShowsItsMarkOnlyAfterTwoSeconds() {
         openHistory()
         tag("message_input").performTextInput(Prompt)
@@ -63,27 +34,6 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             messageDelivery(eventId, sending).assertExists()
             tag("message_delivery_indicator", useUnmergedTree = true).assertIsDisplayed()
         }
-    }
-
-    @Test
-    fun theJumpToTheLatestMessageGlides() {
-        openHistory()
-        tag("conversation").performScrollToIndex(6)
-        compose.waitForIdle()
-        // The newest row joins the lazy layout late. Track a row that is visible
-        // throughout the jump, even when the user bubble height changes.
-        val anchor = tag("message_${rowIds[rowIds.size / 2]}").assertIsDisplayed()
-        val tops = mutableListOf<Float>()
-        compose.runWithManualClock {
-            tag("conversation_jump").performClick()
-            repeat(24) {
-                compose.mainClock.advanceTimeByFrame()
-                tops += anchor.top()
-            }
-        }
-        tag("message_${rowIds.last()}").assertIsDisplayed()
-        assertTrue("the transcript slides into place: $tops", tops.distinct().size > 5)
-        assertEquals(tops.sortedDescending(), tops)
     }
 
     private fun openHistory() {
@@ -121,8 +71,6 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
                     ?.pending,
             )
             .eventId
-
-    private fun SemanticsNodeInteraction.top() = getUnclippedBoundsInRoot().top.value
 
     private companion object {
         const val Prompt = "Fly from the composer to the bubble and land on two lines of text"

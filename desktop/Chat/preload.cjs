@@ -63,6 +63,14 @@ if (
   });
   let composing = false;
   const checks = new Set();
+  // A window created with show:false can initially report a visible document.
+  let windowVisible = false;
+  const visibilityListeners = new Set();
+  ipcRenderer.on("chat:visibility", (_, visible) => {
+    if (windowVisible === visible) return;
+    windowVisible = visible;
+    for (const listener of visibilityListeners) listener(visible);
+  });
   let computer;
   const listeners = new Set();
   // A cold start can receive the menu command before the first device snapshot
@@ -139,6 +147,11 @@ if (
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    onWindowVisibilityChange: (listener) => {
+      visibilityListeners.add(listener);
+      listener(windowVisible);
+      return () => visibilityListeners.delete(listener);
+    },
     applicationMenu: {
       subscribe: (run) => {
         menuCommand = run;

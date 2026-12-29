@@ -2,13 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.*
@@ -372,10 +369,3 @@ internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layout = layouts.single().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)
 }
-
-internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
-    withTouchMode(false) {
-        if (recreate) activityRule.scenario.recreate()
-        block()
-    }

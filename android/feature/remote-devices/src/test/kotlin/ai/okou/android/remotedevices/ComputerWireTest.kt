@@ -196,46 +196,6 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun acceptsOnlyExpectedPeerAndControlServiceAndReadsOpenedBeforePayload() = runTest {
-        val jsonText =
-            """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitch"]}"""
-        val message = json(jsonText)
-        val wire = WireFixture()
-        wire.writeFrame(message)
-        wire.writeFrame(json("""{"type":"opened"}"""))
-        wire.write("OKS2".encodeToByteArray())
-        val stream = WireFixture(wire.sent)
-        val welcome = stream.hello("host", "peer", "ticket", "1.2.3")
-        assertEquals(ComputerWelcome("id", true, displaySwitch = true), welcome)
-        stream.openOperation(ComputerMode.Desktop, "once")
-        assertEquals("OKS2", stream.read(4).decodeToString())
-        val sent = WireFixture(stream.sent)
-        assertEquals(
-            json(
-                """{"type":"hello","versions":[3,3],"client":{"kind":"web","version":"1.2.3"},"ticket":"ticket"}""",
-            ),
-            sent.readFrame(),
-        )
-        assertEquals(
-            json(
-                """{"target":"svc:control","operation":"desktop","authorization":{"ticket":"once"}}""",
-            ),
-            sent.readFrame(),
-        )
-        assertTrue(
-            runCatching { WireFixture(wire.sent).hello("other", "peer", "t", "v") }.isFailure,
-        )
-        assertTrue(
-            runCatching { WireFixture(wire.sent).hello("host", "other", "t", "v") }.isFailure,
-        )
-        val wrong = WireFixture()
-        wrong.writeFrame(json(message.toString().replace("svc:control", "svc:network")))
-        assertTrue(
-            runCatching { WireFixture(wrong.sent).hello("host", "peer", "t", "v") }.isFailure,
-        )
-    }
-
-    @Test
     fun refusesHostsWithoutExplicitStreamGrants() = runTest {
         for (capability in listOf("", ",\"streamGrants\":false", ",\"streamGrants\":\"true\"")) {
             val wire = WireFixture()

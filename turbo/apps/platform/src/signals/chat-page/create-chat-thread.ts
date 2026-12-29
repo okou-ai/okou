@@ -43,7 +43,13 @@ import {
   createDraftSignals,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import { debounceCommand, detach, Reason, settle } from "../utils.ts";
+import {
+  debounceCommand,
+  detach,
+  onDomEventFn,
+  Reason,
+  settle,
+} from "../utils.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
 import { createChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -845,16 +851,16 @@ function createEventSemanticSignals(
   };
 }
 
-function latestRunFinishCreatedAtFromRaw(
+function latestRunFinishFromRaw(
   raw: readonly ChatEvent[],
-): string | undefined {
+): ChatEvent | undefined {
   for (let index = raw.length - 1; index >= 0; index--) {
     const event = raw[index]!;
     if (
       event.seqId !== undefined &&
       isChatRunTerminalEventType(event.eventType)
     ) {
-      return event.createdAt;
+      return event;
     }
   }
   return undefined;
@@ -1743,13 +1749,17 @@ function createPagedEventProjections({
   const runActive$ = computed((get): boolean => {
     return get(serverRunState$) !== null || get(hasOptimisticUserMessage$);
   });
+  const latestRunFinish$ = computed((get) => {
+    return latestRunFinishFromRaw(get(chatEvents$));
+  });
   return {
     chatEvents$,
     hasEvents$,
     latestRunId$: chatEvents.latestRunId$,
     liveRunId$: chatEvents.liveRunId$,
+    latestRunFinish$,
     latestRunFinishCreatedAt$: computed((get) => {
-      return Promise.resolve(latestRunFinishCreatedAtFromRaw(get(chatEvents$)));
+      return Promise.resolve(get(latestRunFinish$)?.createdAt);
     }),
     ...createEventSemanticSignals(semanticGroups$, {
       ...thinkingSources,
@@ -1763,14 +1773,8 @@ function createPagedEventProjections({
   };
 }
 
-interface MarkThreadReadDeps {
-  threadId: string;
-  latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
-  locallyMarkedReadAt$: State<string | undefined>;
-}
-
 /**
- * The newest instant this open thread has to be read through.
+ * The newest instant the Web client has to read through.
  *
  * A Run leaves a terminal event in the local projection. The server may have
  * observed a newer terminal event than the local projection, so read through
@@ -1790,19 +1794,32 @@ function createUnreadThroughAt$(
   });
 }
 
-function createMarkThreadReadIfNeeded({
-  threadId,
-  latestRunFinishCreatedAt$,
-  locallyMarkedReadAt$,
-}: MarkThreadReadDeps) {
+function createThreadReadSignals(
+  threadId: string,
+  {
+    latestRunFinish$,
+    latestRunFinishCreatedAt$,
+  }: Pick<
+    ReturnType<typeof createPagedEventProjections>,
+    "latestRunFinish$" | "latestRunFinishCreatedAt$"
+  >,
+) {
+  const locallyMarkedReadAt$ = state<string | undefined>(undefined);
+  const windowVisible$ = state(false);
+  const pendingRead$ = state(false);
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
   const unreadThroughAt$ = createUnreadThroughAt$(
     threadId,
     latestRunFinishCreatedAt$,
   );
-  return command(async ({ get, set }, sig: AbortSignal) => {
-    const latestRunFinishCreatedAt = await get(unreadThroughAt$);
+  const markRead$ = command(async ({ get, set }, sig: AbortSignal) => {
+    // Desktop must never acknowledge a newer server marker ahead of its transcript.
+    const desktop = window.okouDesktop;
+    const through = desktop && get(latestRunFinish$);
+    const latestRunFinishCreatedAt = desktop
+      ? through?.createdAt
+      : await get(unreadThroughAt$);
     sig.throwIfAborted();
     if (
       !latestRunFinishCreatedAt ||
@@ -1828,7 +1845,15 @@ function createMarkThreadReadIfNeeded({
       return;
     }
 
-    const newLastReadAt = await set(markChatThreadRead$, { threadId }, sig);
+    if (desktop && (!get(windowVisible$) || document.hidden)) {
+      set(pendingRead$, true);
+      return;
+    }
+    const newLastReadAt = await set(
+      markChatThreadRead$,
+      { threadId, through },
+      sig,
+    );
     sig.throwIfAborted();
     // A response that resolves after a newer delivery already arrived must not
     // record a read mark past it, or the newer unread would be swallowed
@@ -1845,6 +1870,45 @@ function createMarkThreadReadIfNeeded({
     // that hides the indicators' `unreadAt` until a newer one arrives, so the
     // unread dot clears without refetching the thread list.
   });
+  const watchVisibility$ = command(({ get, set }, signal: AbortSignal) => {
+    const desktop = window.okouDesktop;
+    if (!desktop) {
+      return;
+    }
+
+    // Re-evaluate only a suppressed delivery, using the latest event and the
+    // mounted thread's lifetime. Switching chats retires the listener.
+    const resume = onDomEventFn<void>(() => {
+      if (
+        signal.aborted ||
+        !get(pendingRead$) ||
+        !get(windowVisible$) ||
+        document.hidden
+      ) {
+        return;
+      }
+      set(pendingRead$, false);
+      return set(markRead$, signal);
+    });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        resume();
+      },
+      { signal },
+    );
+    if (desktop.onWindowVisibilityChange) {
+      const unsubscribe = desktop.onWindowVisibilityChange((visible) => {
+        set(windowVisible$, visible);
+        resume();
+      });
+      signal.addEventListener("abort", unsubscribe, { once: true });
+    } else {
+      // Older Desktop versions expose only document visibility.
+      set(windowVisible$, true);
+    }
+  });
+  return { markThreadReadIfNeeded$: markRead$, watchVisibility$ };
 }
 
 function createEventChangeEffects({
@@ -1858,7 +1922,7 @@ function createEventChangeEffects({
   readonly chatEvents: ChatEventSignals;
   readonly projections: Pick<
     ReturnType<typeof createPagedEventProjections>,
-    "latestRunFinishCreatedAt$"
+    "latestRunFinish$" | "latestRunFinishCreatedAt$"
   >;
   readonly scroll: ChatThreadScrollSignals;
   readonly syncVisibleEventTrees$: Command<
@@ -1867,12 +1931,10 @@ function createEventChangeEffects({
   >;
 }) {
   const resourceCatalog = createThreadResourceCatalog(threadId);
-  const locallyMarkedReadAt$ = state<string | undefined>(undefined);
-  const markThreadReadIfNeeded$ = createMarkThreadReadIfNeeded({
+  const { markThreadReadIfNeeded$, watchVisibility$ } = createThreadReadSignals(
     threadId,
-    latestRunFinishCreatedAt$: projections.latestRunFinishCreatedAt$,
-    locallyMarkedReadAt$,
-  });
+    projections,
+  );
   const updateEventPresentation$ = command(
     async (
       { set },
@@ -1914,18 +1976,25 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { resourceCatalog, eventChangeHandler, markThreadReadIfNeeded$ };
+  return {
+    resourceCatalog,
+    eventChangeHandler,
+    markThreadReadIfNeeded$,
+    watchVisibility$,
+  };
 }
 
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
+  watchVisibility$,
   subscribeEstimates$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
+  readonly watchVisibility$: Command<void, [AbortSignal]>;
   readonly subscribeEstimates$: Command<void, [AbortSignal]>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
@@ -1941,6 +2010,7 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
+      set(watchVisibility$, signal);
       set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -2082,6 +2152,7 @@ function createChatThreadMessagePipeline({
   const lifecycle = createChatEventPresentationLifecycle({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
+    watchVisibility$: effects.watchVisibility$,
     subscribeEstimates$: usage.subscribeEstimates$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,

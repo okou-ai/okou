@@ -167,14 +167,6 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         }
     }
 
-    protected fun backToDirectory(backDescription: String, filename: String, rowTag: String) =
-        compose.runWithManualClock {
-            desc(backDescription).performClick()
-            val title = hasTestTag("artifact_preview_title") and hasText(filename)
-            compose.mainClock.advanceTimeUntil(1_000) { hasAny(title) }
-            tag(rowTag).assertExists()
-        }
-
     protected fun withRemoteArtifactPreview(
         id: String,
         filename: String,

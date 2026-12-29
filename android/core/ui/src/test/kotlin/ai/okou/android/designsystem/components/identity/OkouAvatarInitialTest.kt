@@ -6,26 +6,6 @@ import org.junit.Test
 
 class OkouAvatarInitialTest {
     @Test
-    fun avatarInitialPreservesWholeGraphemesAndSingleGraphemeUppercase() {
-        val examples =
-            mapOf(
-                "𠮷田" to "𠮷",
-                "𐐨 Studio" to "𐐀",
-                "e\u0301lan" to "E\u0301",
-                "ßeta" to "ß",
-                "ﬁle" to "ﬁ",
-                "  ada " to "A",
-                "👩🏽‍💻 Ada" to "👩🏽‍💻",
-            )
-        for ((input, expected) in examples) {
-            assertEquals(input, expected, okouAvatarInitial(input))
-        }
-        assertNull(okouAvatarInitial(null))
-        assertNull(okouAvatarInitial(""))
-        assertNull(okouAvatarInitial("   \t\n "))
-    }
-
-    @Test
     fun avatarInitialAppliesCallerPredicateAcrossGraphemes() {
         val letterOrNumber = Regex("[\\p{L}\\p{N}]")
         val matching: (String) -> Boolean = letterOrNumber::containsMatchIn

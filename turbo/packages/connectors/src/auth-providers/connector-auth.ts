@@ -87,6 +87,7 @@ import { googleFormsProvider } from "./connectors/google-forms/provider";
 import { googlePlayProvider } from "./connectors/google-play/provider";
 import { googleMapsProvider } from "./connectors/google-maps/provider";
 import { googleMeetProvider } from "./connectors/google-meet/provider";
+import { googlePostmasterProvider } from "./connectors/google-postmaster/provider";
 import { googleSearchConsoleProvider } from "./connectors/google-search-console/provider";
 import { googleSheetsProvider } from "./connectors/google-sheets/provider";
 import { larkProvider } from "./connectors/lark/provider";
@@ -998,10 +999,25 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
     "oauth",
     googleFileProvider("google-workspace-slides-mcp"),
   ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-docs-mcp",
+    "oauth",
+    googleFileProvider("google-workspace-docs-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-sheets-mcp",
+    "oauth",
+    googleFileProvider("google-workspace-sheets-mcp"),
+  ),
   authCodeRefreshProviderEntry("google-forms", "oauth", googleFormsProvider),
   authCodeRefreshProviderEntry("google-maps", "oauth", googleMapsProvider),
   authCodeRefreshProviderEntry("google-meet", "oauth", googleMeetProvider),
   authCodeRefreshProviderEntry("google-play", "oauth", googlePlayProvider),
+  authCodeRefreshProviderEntry(
+    "google-postmaster",
+    "oauth",
+    googlePostmasterProvider,
+  ),
   authCodeRefreshProviderEntry(
     "google-search-console",
     "oauth",

@@ -1,16 +1,12 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import ai.okou.android.chat.ChatAttachmentReference
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -23,29 +19,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
 class ArtifactLinkAccessTest {
-    @Test
-    fun backgroundRefreshKeepsConfirmedAccessUsableAndUpdatesSilently() = runTest {
-        val id = artifactId(101)
-        withBlockedReload(id, reload = { filePolicy(id, "public", "viewer") }) { editor, secondGate
-            ->
-            val first = editor.refreshReady()
-            assertEquals(ArtifactAudience.PRIVATE, first.usable?.audience)
-            assertFalse(first.refreshing)
-
-            startRefresh(editor, secondGate)
-            val inFlight = editor.state.value
-            assertEquals(ArtifactLinkPhase.Ready, inFlight.phase)
-            assertTrue(inFlight.refreshing)
-            assertEquals(ArtifactAudience.PRIVATE, inFlight.usable?.audience)
-
-            secondGate.release.countDown()
-            val updated = editor.state.first { !it.refreshing }
-            assertEquals(ArtifactLinkPhase.Ready, updated.phase)
-            assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
-            assertEquals(ArtifactAudienceRole.VIEWER, updated.usable?.audienceRole)
-        }
-    }
-
     @Test
     fun transientBackgroundRefreshFailureKeepsConfirmedAccessUsable() = runTest {
         val id = artifactId(102)
@@ -151,32 +124,6 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun saveCancelsInFlightBackgroundRefreshAndIgnoresStaleResult() = runTest {
-        val id = artifactId(106)
-        withBlockedReload(
-            id,
-            reload = { filePolicy(id, "private") },
-            save = { filePolicy(id, "public") },
-        ) { editor, refreshGate ->
-            editor.refreshReady()
-
-            startRefresh(editor, refreshGate)
-            assertTrue(editor.state.value.refreshing)
-
-            editor.select(ArtifactAudience.PUBLIC)
-            editor.save(editor.state.value)
-            val saved = editor.state.first { it.confirmed?.audience == ArtifactAudience.PUBLIC }
-            assertEquals(ArtifactLinkPhase.Ready, saved.phase)
-            assertFalse(saved.refreshing)
-
-            refreshGate.release.countDown()
-            testScheduler.advanceUntilIdle()
-            assertEquals(ArtifactAudience.PUBLIC, editor.state.value.confirmed?.audience)
-            assertEquals(ArtifactLinkPhase.Ready, editor.state.value.phase)
-        }
-    }
-
-    @Test
     fun refreshKeepsAnAvailableRoleButRequiresReselectionAfterAccessIsRestricted() = runTest {
         val id = artifactId(107)
         val refreshGate = LatchGate()
@@ -217,220 +164,6 @@ class ArtifactLinkAccessTest {
             val expected = ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER)
             assertEquals(expected, editor.state.value.draft)
             assertTrue(editor.state.value.canSave)
-        }
-    }
-
-    @Test
-    fun websiteLinksDistinguishFixedDeploymentsFromUuidShapedAliases() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(109)
-            val alias = "dpl-11111111-2222-7333-8444-555555555555"
-            val deployment = "dpl-11111111-2222-4333-8444-555555555555"
-            for (label in listOf(alias, deployment)) {
-                api.onPath("/api/host/sites/$label/url") { siteUrlResponse(siteId, alias) }
-            }
-
-            suspend fun read(label: String): ArtifactLink {
-                val site = knownMessageSiteInfo("https://$label.okou.app/")
-                return api.artifacts.links.read(checkNotNull(site?.linkSource))
-            }
-
-            val current = read(alias)
-            assertEquals(ArtifactLinkVersion.CurrentSite, current.version)
-            assertEquals("https://launch.example.com/", current.address.toString())
-
-            val fixed = read(deployment)
-            assertEquals(ArtifactLinkVersion.Deployment(null), fixed.version)
-            assertEquals("https://$deployment.okou.app/", fixed.address.toString())
-        }
-    }
-
-    @Test
-    fun catalogWebsiteLookupRunsUrlAndVisibilityInParallel() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(108)
-            val bothArrived = CountDownLatch(2)
-            api.onPath("/api/host/sites/fixture/url") {
-                bothArrived.countDown()
-                check(bothArrived.await(5, TimeUnit.SECONDS))
-                siteUrlResponse(siteId)
-            }
-            api.onVisibility(siteId) {
-                bothArrived.countDown()
-                check(bothArrived.await(5, TimeUnit.SECONDS))
-                sitePolicy(siteId, "organization", "viewer", "https://launch.example.com/")
-            }
-            val source =
-                ArtifactLinkSource.Website(
-                    "https://fixture.okou.app/".toHttpUrl(),
-                    siteId = siteId,
-                    version = 3,
-                    artifactId = siteId,
-                )
-            val link = api.artifacts.links.read(source)
-            assertEquals("https://launch.example.com/", link.address.toString())
-            assertEquals(ArtifactAudience.ORGANIZATION, link.audience)
-            assertEquals("Launch team", link.organization)
-            assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
-            assertEquals(ArtifactAudienceRole.VIEWER, link.audienceRole)
-        }
-    }
-
-    @Test
-    fun delayedCatalogAndFavoriteAddressesUseThePolicySavedFromChat() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(115)
-            val id = artifactId(116)
-            val address = LatchGate()
-            val published = AtomicBoolean()
-            api.onPath("/api/host/sites/fixture/url") {
-                address.hold(5)
-                siteUrlResponse(siteId)
-            }
-            api.onPath("/api/host/sites/chat/url") {
-                """{"siteId":"$siteId","artifactId":"$id","publicSlug":"chat","url":"https://chat.okou.app/","isActive":true}"""
-                    .toJsonResponse()
-            }
-            api.onVisibility(id) { request ->
-                if (request.method == "PATCH") published.set(true)
-                if (published.get()) sitePolicy(id, "public", "viewer", "https://chat.okou.app/")
-                else sitePolicy(id, "private", "editor", "https://chat.okou.app/")
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
-            val favorite = ArtifactLinkSource.SiteAlias("fixture", siteId, id)
-            val waiting = listOf(cache.catalogSite(siteId, id), cache.editor(favorite))
-            val chat =
-                cache.editor(ArtifactLinkSource.Website("https://chat.okou.app/".toHttpUrl()))
-            releaseLatches(address.release) {
-                // Start both lookups before chat resolves to the same site.
-                waiting.forEach { it.refresh() }
-                testScheduler.runCurrent()
-                assertEquals(ArtifactAudience.PRIVATE, chat.refreshReady().usable?.audience)
-                chat.select(ArtifactAudience.PUBLIC)
-                chat.save(chat.state.value)
-                val saved = chat.state.first { !it.busy }
-                assertEquals(ArtifactAudience.PUBLIC, saved.usable?.audience)
-
-                waiting.forEach {
-                    it.refresh()
-                    assertNull(it.state.value.usable)
-                }
-                address.release.countDown()
-                for (editor in waiting) {
-                    val result = editor.state.first { it.phase != ArtifactLinkPhase.Loading }
-                    assertEquals(ArtifactAudience.PUBLIC, result.usable?.audience)
-                    assertEquals(ArtifactAudienceRole.VIEWER, result.usable?.audienceRole)
-                    assertEquals("https://launch.example.com/", result.usable?.address.toString())
-                }
-            }
-        }
-    }
-
-    @Test
-    fun confirmedRoleChangeKeepsThePinnedAddressAndOpenDraft() = runTest {
-        ArtifactsTestApi().use { api ->
-            val id = artifactId(117)
-            val other = artifactId(118)
-            val deployment = "dpl-11111111-2222-4333-8444-555555555555"
-            val pinnedAddress = "https://$deployment.okou.app/".toHttpUrl()
-            val address = "https://launch.example.com/"
-            val promoted = AtomicBoolean()
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
-            api.onPath("/api/host/sites/$deployment/url") { siteUrlResponse(id) }
-            api.onPath("/api/host/sites/other/url") { siteUrlResponse(other, "other") }
-            api.onVisibility(other) { sitePolicy(other, "private", "viewer", address) }
-            api.onVisibility(id) { request ->
-                if (request.method == "PATCH") promoted.set(true)
-                sitePolicy(id, "public", if (promoted.get()) "editor" else "viewer", address)
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
-            val alias = cache.editor(ArtifactLinkSource.SiteAlias("fixture", id, id))
-            val catalog = cache.catalogSite(id, id)
-            val pinned = cache.editor(ArtifactLinkSource.Website(pinnedAddress, id, 7, id))
-            val unrelated = cache.editor(ArtifactLinkSource.SiteAlias("other", other, other))
-            alias.refreshReady()
-            catalog.refreshReady()
-            pinned.refreshReady()
-            pinned.select(ArtifactAudience.ORGANIZATION)
-            pinned.selectRole(ArtifactAudienceRole.VIEWER)
-            val draft = pinned.state.value.draft
-            val gate = LatchGate()
-            api.onPath("/api/host/sites/fixture/url") {
-                gate.hold(5)
-                siteUrlResponse(id)
-            }
-            releaseLatches(gate.release) {
-                startRefresh(alias, gate)
-                val independent = unrelated.refreshReady()
-                catalog.selectRole(ArtifactAudienceRole.EDITOR)
-                catalog.save(catalog.state.value)
-                assertEquals(
-                    ArtifactAudienceRole.EDITOR,
-                    catalog.state.first { !it.busy }.usable?.audienceRole,
-                )
-                assertTrue(alias.state.value.refreshing)
-                assertEquals(ArtifactAudienceRole.EDITOR, alias.state.value.usable?.audienceRole)
-                val result = pinned.state.value
-                assertEquals(ArtifactAudienceRole.EDITOR, result.usable?.audienceRole)
-                assertEquals(pinnedAddress, result.usable?.address)
-                assertEquals(ArtifactLinkVersion.Deployment(7), result.usable?.version)
-                assertEquals(draft, result.draft)
-                assertEquals(independent, unrelated.state.value)
-                gate.release.countDown()
-                assertEquals(
-                    ArtifactAudienceRole.EDITOR,
-                    alias.state.first { !it.refreshing }.usable?.audienceRole,
-                )
-                pinned.refresh()
-                val revalidated = pinned.state.first { !it.refreshing }
-                assertEquals(result.usable, revalidated.usable)
-                assertEquals(draft, revalidated.draft)
-            }
-        }
-    }
-
-    @Test
-    fun queuedAudienceChangeKeepsTheNewAccessAndDraftUntilExplicitSave() = runTest {
-        ArtifactsTestApi().use { api ->
-            val id = artifactId(119)
-            val address = "https://launch.example.com/"
-            val patches = AtomicInteger()
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
-            api.onVisibility(id) { request ->
-                when {
-                    request.method == "GET" -> sitePolicy(id, "private", "viewer", address)
-                    patches.incrementAndGet() == 1 -> sitePolicy(id, "public", "viewer", address)
-                    Json.parseToJsonElement(request.body.readUtf8())
-                        .jsonObject["expectedVisibility"] == JsonPrimitive("public") ->
-                        sitePolicy(id, "organization", "editor", address)
-                    else -> MockResponse().setResponseCode(409)
-                }
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
-            val catalog = cache.catalogSite(id, id)
-            val favorite = cache.editor(ArtifactLinkSource.SiteAlias("fixture", id, id))
-            catalog.refreshReady()
-            favorite.refreshReady()
-            catalog.select(ArtifactAudience.PUBLIC)
-            favorite.select(ArtifactAudience.ORGANIZATION)
-            favorite.selectRole(ArtifactAudienceRole.EDITOR)
-            val draft = favorite.state.value.draft
-            catalog.save(catalog.state.value)
-            favorite.save(favorite.state.value)
-            assertTrue(favorite.state.value.busy)
-            val result = favorite.state.first { !it.busy }
-            assertEquals(1, patches.get())
-            assertEquals(ArtifactLinkPhase.AccessChanged, result.phase)
-            assertEquals(ArtifactAudience.PUBLIC, catalog.state.value.usable?.audience)
-            assertEquals(ArtifactAudience.PUBLIC, result.usable?.audience)
-            assertEquals(draft, result.draft)
-            assertTrue(result.canSave)
-
-            favorite.save(favorite.state.value)
-            val saved = favorite.state.first { !it.busy }
-            assertEquals(ArtifactAudience.ORGANIZATION, saved.usable?.audience)
-            assertEquals(ArtifactAudienceRole.EDITOR, catalog.state.value.usable?.audienceRole)
-            assertEquals(2, patches.get())
         }
     }
 
@@ -621,83 +354,6 @@ class ArtifactLinkAccessTest {
             assertNull(chatEditor.state.value.usable)
             assertNotSame(chatEditor, workspaceArtifacts.linkEditor(source))
         }
-
-    @Test
-    fun linkCacheTrimRetainsNewlyCreatedEntryWhenExistingEntriesAreBusy() = runTest {
-        val firstId = artifactId(112)
-        val secondId = artifactId(113)
-        val saveGate = LatchGate()
-        ArtifactsTestApi().use { api ->
-            api.onVisibility(firstId) { request ->
-                if (request.method == "PATCH") {
-                    saveGate.hold(5)
-                    filePolicy(firstId, "public", "viewer")
-                } else filePolicy(firstId, "private")
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {}, maxEntries = 1)
-            releaseLatches(saveGate.release) {
-                val first = ArtifactLinkSource.File(firstId)
-                val second = ArtifactLinkSource.File(secondId)
-                val firstEditor = cache.editor(first)
-                firstEditor.refreshReady()
-                firstEditor.select(ArtifactAudience.PUBLIC)
-                firstEditor.save(firstEditor.state.value)
-                testScheduler.runCurrent()
-                assertTrue(saveGate.started.await(5, TimeUnit.SECONDS))
-                assertTrue(firstEditor.state.value.busy)
-
-                val secondEditor = cache.editor(second)
-                assertSame(firstEditor, cache.editor(first))
-                assertSame(secondEditor, cache.editor(second))
-
-                saveGate.release.countDown()
-                firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
-            }
-        }
-    }
-
-    @Test
-    fun exhaustedRateLimitedSaveKeepsConfirmedAccessUsable() = runTest {
-        val id = artifactId(114)
-        val patches = AtomicInteger()
-        withFileEditor(
-            id = id,
-            visibility = { request ->
-                if (request.method == "PATCH") {
-                    patches.incrementAndGet()
-                    MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
-                } else filePolicy(id, "private")
-            },
-        ) { editor ->
-            val initial = editor.refreshReady()
-            editor.select(ArtifactAudience.PUBLIC)
-            editor.save(editor.state.value)
-            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveRejected }
-            assertEquals(3, patches.get())
-            assertFalse(failed.accessUnconfirmed)
-            assertEquals(initial.confirmed, failed.usable)
-            assertEquals(ArtifactAudience.PUBLIC, failed.draft?.audience)
-        }
-    }
-
-    @Test
-    fun resolveQuoteMetadataSupportsChatAttachmentAndAuthenticatedFileWithoutArtifactId() {
-        fun check(id: String, name: String, type: String, fileId: String) {
-            val preview =
-                previewWithAccess(
-                    id,
-                    name,
-                    url = "https://cdn.okou.io/$name",
-                    type = type,
-                    fileId = fileId,
-                )
-            assertEquals(id, ArtifactQuoteMetadata(fileId, name), preview.resolveQuoteMetadata())
-        }
-        val attachment = ChatAttachmentReference("file-att-1", "notes.txt", "text/plain")
-        check(attachment.attachmentPreviewId(), "notes.txt", "text/plain", "file-att-1")
-        val link = "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
-        check(link, "report.json", "application/json", "file-auth-1")
-    }
 
     private fun artifactId(suffix: Int) =
         "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"

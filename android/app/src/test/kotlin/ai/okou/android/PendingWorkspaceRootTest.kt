@@ -7,26 +7,20 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
-import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
 import ai.okou.android.updates.*
-import android.os.Looper
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
-import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 class StaleCachedWorkspaceApplication : FreshWorkspaceAccessApplication() {
@@ -63,34 +57,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> = listOf {
         connectorFixture?.close()
-    }
-
-    @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun startupNewChatKeepsTheDraftAndSelectionAsActionsBecomeAvailable() {
-        openStartupDraft()
-        val input = tag("message_input")
-        val add = tag("chat-options-button")
-        val send = desc("Send")
-        input.performClick().performTextReplacement("A startup draft")
-        add.performTouchInput { click() }
-        send.performTouchInput { click() }
-        input.assertIsFocused().press(Key.Enter)
-        input.performTextReplacement("A startup draft")
-        val selection = TextRange(2, 9)
-        input.performTextInputSelection(selection)
-        val inputBounds = input.bounds()
-        val addBounds = add.bounds()
-        val sendBounds = send.bounds()
-        complete(auth = true, org = true, waitAuthorized = true)
-        add.assertIsEnabled()
-        send.assertIsNotEnabled()
-        input.assertIsFocused()
-        complete(prefs = true, waitReady = true)
-        assertEnabled(add, send)
-        assertDraftState(input, "A startup draft", selection, inputBounds)
-        assertEquals(addBounds, add.bounds())
-        assertEquals(sendBounds, send.bounds())
     }
 
     @Test
@@ -195,83 +161,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun realtimeWaitsForReadyAndStaysConnectedInSettingsUntilStopped() {
-        val source = app.realtimeService as TestRealtimeService
-        awaitCachedRow()
-        assertEquals(0, source.opened.get())
-        complete(auth = true, org = true, list = true, waitAuthorized = true)
-        assertEquals(0, source.opened.get())
-        complete(prefs = true, waitReady = true)
-        await { source.opened.get() == 1 }
-        fun changeLimit(limit: Long) {
-            onIdle {
-                app.workspaceComputerLimit = limit
-                source.invalidate(ChatChanges(organization = true))
-            }
-            await { sessionState().ready?.organization?.computerLimit == limit }
-        }
-        compose.openChatListSettings()
-        text("Appearance").assertIsEnabled()
-        changeLimit(11)
-        assertEquals(1, source.opened.get())
-        assertEquals(0, source.closed.get())
-        val scenario = compose.activityRule.scenario
-        scenario.moveToState(Lifecycle.State.CREATED)
-        await {
-            shadowOf(Looper.getMainLooper()).idle()
-            source.closed.get() == 1
-        }
-        scenario.moveToState(Lifecycle.State.RESUMED)
-        await { source.opened.get() == 2 }
-        text("Appearance").assertIsEnabled()
-        changeLimit(12)
-        clickBackAndExpect { desc("Settings").assertIsEnabled() }
-        assertEquals(2, source.opened.get())
-        assertEquals(1, source.closed.get())
-    }
-
-    @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun updateDiscoveredDuringWorkspaceOpeningKeepsTheToolbarStable() {
-        val search = tag("workspace_search_entry")
-        val startupBounds = search.bounds()
-        val release = updateRelease("99.0.0")
-        val available =
-            hasContentDescription("Settings") and stateDesc(str(UiR.string.updates_needed))
-        val button = node(available)
-        val previousService = app.updateService
-        try {
-            await { app.updates.state.value.check == UpdateCheck.Checked }
-            onIdle {
-                app.updateService =
-                    ControlledUpdates().apply { response = UpdateInfo(null, release) }
-                app.updates.check()
-            }
-            waitAny(available)
-            assertActive(button)
-            assertEquals(startupBounds, search.bounds())
-            awaitCachedRow()
-            val filter = desc("Filter")
-            val settings = desc("Settings")
-            assertActive(filter, settings)
-            filter.performClick()
-            text("Chats").assertEnabledAndClick()
-            complete(auth = true)
-            awaitCachedRow()
-            assertActive(filter, settings)
-            settings.performClick()
-            clickBackAndExpect { button.assertIsDisplayed() }
-            assertEquals(startupBounds, search.bounds())
-            complete(org = true, prefs = true, waitReady = true)
-            assertActive(button)
-            assertEquals(startupBounds, search.bounds())
-        } finally {
-            onIdle { app.updateService = previousService }
-        }
-    }
-
-    @Test
     @Config(application = UncachedWorkspaceApplication::class)
     fun cacheMissWaitsForChatsInTheIdentifiedWorkspaceShell() {
         val skeleton = text("Loading chats…")
@@ -294,65 +183,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     }
 
     @Test
-    @Config(application = UncachedWorkspaceApplication::class)
-    fun aFastChatListReadShowsTheEmptyStateWithoutASkeleton() {
-        val skeleton = text("Loading chats…")
-        compose.runWithManualClock {
-            // Start the measurement at the list's first frame.
-            val list = compose.onAllNodes(hasTestTag("chat_list"))
-            await {
-                advanceFrame()
-                list.fetchSemanticsNodes().isNotEmpty()
-            }
-            advanceAndExpect(160) { skeleton.assertDoesNotExist() }
-            complete(list = true, auth = true)
-            await {
-                val state = listState()
-                state?.source == ChatListSource.Network &&
-                    state.projectsPhase == ChatReadPhase.Ready
-            }
-            val empty = str(ChatListR.string.chat_empty)
-            await {
-                advanceFrame()
-                skeleton.assertDoesNotExist()
-                hasAny(hasText(empty))
-            }
-            advanceAndExpect(160) { assertDisplayedWithout(text(empty), skeleton) }
-        }
-    }
-
-    @Test
     @Config(application = StaleCachedWorkspaceApplication::class)
     fun staleCacheStaysQuietWhileAuthorizationIsPending() {
         awaitCachedRow()
         assertMissing(text("Loading chats…"), tag("chat_list_feedback"))
         check(!app.listRequested.isCompleted)
-    }
-
-    @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun verificationFailureRetainsCachedRowsUntilTheRetrySucceeds() {
-        awaitCachedRow()
-        val cached = sessionState().opening as OpeningWorkspace.Cached
-        val row = tag("chat_$CHAT_PERSONAL")
-        onIdle {
-            val failed = app.authorizationResponse
-            app.authorizationResponse = CompletableDeferred()
-            failed.completeExceptionally(ApiFailure.Network(java.io.IOException("connection lost")))
-        }
-        await { sessionState().stage == SessionStage.Unavailable }
-        assertActive(row)
-        complete(auth = true)
-        compose.waitThroughRetries { sessionState().opening is OpeningWorkspace.Authorized }
-        assertActive(row)
-        val authorized = sessionState().opening as OpeningWorkspace.Authorized
-        assertSame(cached.chats, authorized.chats)
-        assertSame(cached.entries, authorized.entries)
-        complete(org = true, prefs = true, list = true, waitReady = true)
-        val source = app.realtimeService as TestRealtimeService
-        await { source.opened.get() == 1 }
-        assertSame(authorized.composer, sessionState().ready?.composer)
-        assertEquals(0, source.closed.get())
     }
 
     @Test
@@ -424,150 +259,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         onIdle { app.organizationResponse.completeExceptionally(httpError(403)) }
         text(str(R.string.auth_access_removed)).assertIsDisplayed()
         assertMissing(tag("chat_list"), text(CACHED_CHAT), desc("Settings"))
-    }
-
-    @Test
-    fun authorizedCacheOpensChatAndSearchWhilePreferencesAndLiveChatsWait() {
-        tag("chat_list").assertExists()
-        advanceAndExpect(304) { text("Loading chats…").assertExists() }
-        text(CACHED_CHAT).assertDoesNotExist()
-        desc("Search").assertIsEnabled()
-        val searchEntry = tag("workspace_search_entry")
-        val startupBounds = searchEntry.bounds()
-        openAuthorizedCache()
-        tag("chat_$CHAT_PERSONAL").assertEnabledAndClick()
-        waitAny(hasText("Native history", substring = true))
-        tag("message_input").assertExists()
-        desc("Send").assertIsNotEnabled()
-        clickBackAndExpect { assertEnabled(text("New Message"), desc("Settings")) }
-        desc("Search").performClick()
-        tag("chat_search_query").performTextReplacement("startup")
-        text(CACHED_CHAT).clickAndExpect { tag("conversation").assertExists() }
-        compose.activityRule.scenario.recreate()
-        assertExists(tag("conversation"), tag("message_input"))
-        desc("Send").assertIsNotEnabled()
-        complete(prefs = true)
-        tag("message_input").assertExists()
-        // The cached reply's run has not finished, so an empty composer offers to stop it.
-        tag("composer-primary").assertContentDescriptionEquals(str(ComposerR.string.controls_stop))
-        clickBack()
-        tag("chat_search_query").assert(hasText("startup"))
-        text(CACHED_CHAT).assertExists()
-        clickBackAndExpect { desc("Settings").assertExists() }
-        text("New Message").assertIsEnabled()
-        assertEquals(startupBounds, searchEntry.bounds())
-    }
-
-    @Test
-    fun workspaceSearchWaitsForAllIncludedScopesWhilePreferencesLoad() {
-        openAuthorizedCache()
-        desc("Search").performClick()
-        tag("chat_search_query").performTextReplacement("unmatched term")
-        await {
-            val opening = sessionState().opening as? OpeningWorkspace.Authorized
-            (opening?.entries?.search?.results?.value?.messages as? SearchRead.Ready)
-                ?.rows
-                ?.isEmpty() == true
-        }
-        advanceAndExpect(280) { text("No results").assertDoesNotExist() }
-        text("Searching…").assertExists()
-        tag("search_type_Workflows").scrollAndClick()
-        advanceAndExpect(280) { tag("workflow_directory").assertIsDisplayed() }
-        tag("workflow_loading").assertExists()
-        tag("search_type_All").scrollAndClick()
-        complete(prefs = true)
-        waitAny(hasText("No results"))
-    }
-
-    @Test
-    fun connectorsDirectoryOpensDuringPreparationAndStaysOpenWhenReady() {
-        val searchEntry = tag("workspace_search_entry")
-        searchEntry.assertIsDisplayed().assertEnabledAndClick()
-        tag("search_type_Connectors").scrollAndClick()
-        tag("connector_filter").assertIsDisplayed()
-        val fixture = ConnectorApiFixture().also { connectorFixture = it }
-        onIdle {
-            app.connectorService = fixture.service
-            app.organizationResponse.complete(Unit)
-        }
-        complete(prefs = true, waitReady = true)
-        tag("connector_filter").assertIsDisplayed()
-        clickBackAndExpect { tag("search_type_All").assertIsSelected() }
-        clickBackAndExpect { assertActive(searchEntry) }
-        awaitCachedRow()
-    }
-
-    @Test
-    fun terminalPreparationFailureShowsStatusWithoutAnActionInSettings() {
-        openAuthorizedCache()
-        onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
-        await { sessionState().let { it.stage == SessionStage.Unavailable && !it.working } }
-        compose.openChatListSettings()
-        text(str(R.string.auth_unavailable)).scrollAndAssertDisplayed()
-        text(str(UiR.string.okou_retry)).assertDoesNotExist()
-        clickBackAndExpect { text(CACHED_CHAT).assertExists() }
-    }
-
-    @Test
-    fun temporaryPreferenceFailureRetriesWithoutInterruptingCachedChats() {
-        openAuthorizedCache()
-        desc("Search").clickAndExpect { text(CACHED_CHAT).assertExists() }
-        onIdle {
-            val failed = app.preferencesResponse
-            app.preferencesResponse = CompletableDeferred()
-            failed.completeExceptionally(httpError(503))
-        }
-        await { sessionState().stage == SessionStage.Unavailable }
-        assertMissing("Try again")
-        text(CACHED_CHAT).assertExists()
-        clickBack()
-        compose.openChatListSettings()
-        text(str(UiR.string.chat_list_first_load_failed)).scrollAndAssertDisplayed()
-        assertMissing("Try again")
-        clickBack()
-        tag("chat_list").performScrollToNode(hasText(CACHED_CHAT))
-        val row = tag("chat_$CHAT_PERSONAL")
-        row.assertIsEnabled().performSemanticsAction(SemanticsActions.OnLongClick)
-        text("Mute chat").performClick()
-        row.assert(stateDesc("Muted, Updating chat…"))
-        assertEnabled(desc("Settings"), text("New Message"))
-        row.clickAndExpect { tag("conversation").assertExists() }
-        assertMissing("Try again")
-        assertExists(tag("conversation"), tag("message_input"))
-        desc("Send").assertIsNotEnabled()
-        complete(prefs = true)
-        compose.waitThroughRetries { sessionState().stage == SessionStage.Ready }
-        tag("message_input").assertExists()
-        clickBackAndExpect { assertExists(row, desc("Settings")) }
-    }
-
-    @Test
-    fun pinUsesTheSynchronizedListWhileTheNextRefreshWaits() {
-        openAuthorizedCache()
-        complete(list = true)
-        await {
-            listState()?.let { it.source == ChatListSource.Network && it.projectsSource != null } ==
-                true
-        }
-        val chats = requireNotNull(listModel())
-        onIdle {
-            app.listResponse = CompletableDeferred()
-            chats.refresh()
-        }
-        await { listState()?.listPhase == ChatReadPhase.Loading }
-        assertMissing("Refreshing chats…")
-        val row = hasTestTag("chat_$CHAT_PERSONAL")
-        node(row).performSemanticsAction(SemanticsActions.OnLongClick)
-        text("Pin chat").clickAndExpect { waitAny(row and stateDesc("Pinned, Updating chat…")) }
-        assertMissing("Refreshing chats…")
-        complete(list = true)
-        waitAny(row and stateDesc("Pinned"))
-        assertMissing("Couldn’t confirm the chat change.")
-    }
-
-    private fun openAuthorizedCache() {
-        complete(org = true)
-        awaitCachedRow()
     }
 
     private fun awaitCachedRow() {

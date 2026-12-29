@@ -56,16 +56,21 @@ function fail() {
   finish("failed");
 }
 
-// Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installAutoRefresh(win, trusted, origin, connector) {
+function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
   let version;
   let request = 0;
+  function sendVisibility() {
+    if (ready() && internal(contents.getURL(), origin)) {
+      contents.send("chat:visibility", visible());
+    }
+  }
   function visibilityChanged() {
     request++;
     hiddenSince = visible() ? null : (hiddenSince ?? Date.now());
+    sendVisibility();
   }
   for (const event of ["hide", "show", "minimize", "restore"])
     win.on(event, visibilityChanged);
@@ -79,6 +84,7 @@ function installAutoRefresh(win, trusted, origin, connector) {
       contents.reload();
     }
   });
+  // Poll only an idle hidden window. A failed check leaves its Web app intact.
   setInterval(async () => {
     if (
       !version ||
@@ -116,6 +122,8 @@ function installAutoRefresh(win, trusted, origin, connector) {
   return (value) => {
     version = value;
     request++;
+    // A freshly verified document needs a snapshot even without a window event.
+    sendVisibility();
   };
 }
 
@@ -176,8 +184,15 @@ async function openChat(config, lines) {
     });
   }
   const connector = connectorHandoff(shell);
-  const setVersion = installAutoRefresh(win, trusted, origin, connector);
   let ready = false;
+  const isReady = () => ready && !exiting;
+  const setVersion = installWindowState(
+    win,
+    trusted,
+    origin,
+    connector,
+    isReady,
+  );
   let wantsWindow = false;
   let wantsSettings = false;
   const show = () => {
@@ -196,7 +211,7 @@ async function openChat(config, lines) {
     wantsSettings = true;
     show();
   };
-  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
+  installContextMenu(win, origin, isReady, require("electron"));
 
   // The host starts us as an agent and grants the Dock and menu together.
   // Reopening from the Dock must reuse the verified, possibly hidden window.
@@ -280,7 +295,7 @@ async function openChat(config, lines) {
     }
   });
   const updateMenu = installApplicationMenu(win, origin, {
-    ready: () => ready && !exiting,
+    ready: isReady,
     settings: settingsMenuItem(openSettings),
     refresh: refreshMenuItem(contents, origin, BrowserWindow),
     updates: () => process.stdout.write('{"action":"updates"}\n'),

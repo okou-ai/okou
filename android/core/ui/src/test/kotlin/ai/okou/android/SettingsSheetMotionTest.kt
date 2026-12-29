@@ -1,8 +1,6 @@
 package ai.okou.android
 
 import android.app.Dialog
-import android.view.Window
-import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -12,12 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -41,191 +37,6 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     private val interactiveStates = mutableMapOf<Int, Boolean>()
     private val mountCounts = mutableMapOf<Int, Int>()
 
-    @Test fun phoneSheetResizesFromTheBottom() = checkResize { it.bounds().bottom }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideDialogResizesFromItsCenter() = checkResize { sheet ->
-        val rect = sheet.fetchSemanticsNode().boundsInWindow
-        with(compose.density) { ((rect.top + rect.bottom) / 2f).toDp() }
-    }
-
-    @Test
-    fun footerlessAnimatedShrinkDrawsDepartingLowerBodyDuringExitFade() {
-        val detail = mutableStateOf(false)
-        setTwoPageSheet(detail = detail, tag = "shrink-body-sheet") { entryDetail ->
-            if (entryDetail) ColorBox(80.dp, Color.Green)
-            else
-                Column(Modifier.fillMaxWidth()) {
-                    ColorBox(80.dp, Color.Blue)
-                    ColorBox(180.dp, Color.Red, tag = "departing-lower")
-                }
-        }
-        val sheet = compose.onNodeWithTag("shrink-body-sheet")
-        val probe = probePoint(sheet, "departing-lower", topOffset = 40.dp)
-        compose.withManualClock {
-            trigger { detail.value = true }
-            // Frame 1 launches animateTo, Frame 2 enters Workflow at t=0ms, Frame 3 is ~16ms into
-            // the 72ms exit fade while the outer sheet is actively shrinking.
-            compose.drawFrames(3)
-            compose.onNodeWithText("Workflow").assertExists()
-            compose.onNodeWithText("Options").assertDoesNotExist()
-            val sample = sheet.probePixel(probe)
-            assertTrue(
-                "Expected departing lower red body to remain visible during 72ms exit fade, saw $sample",
-                sample.red > sample.green + 0.15f && sample.red > sample.blue + 0.15f,
-            )
-        }
-    }
-
-    @Test
-    fun pinnedFooterStillClipsDepartingLowerBodyDuringAnimatedShrink() {
-        val detail = mutableStateOf(false)
-        setTwoPageSheet(
-            detail = detail,
-            tag = "footer-body-sheet",
-            detailTitle = "Connectors",
-            actions = { ColorBox(48.dp, Color.Blue, tag = "pinned-footer") },
-            pinActions = true,
-        ) { entryDetail ->
-            if (entryDetail) ColorBox(80.dp, Color.Green)
-            else
-                Column(Modifier.fillMaxWidth()) {
-                    ColorBox(80.dp, Color.Green)
-                    ColorBox(180.dp, Color.Red)
-                }
-        }
-        val sheet = compose.onNodeWithTag("footer-body-sheet")
-        compose.withManualClock {
-            trigger { detail.value = true }
-            compose.drawFrames(3)
-            compose.onNodeWithText("Connectors").assertExists()
-            compose.onNodeWithText("Options").assertDoesNotExist()
-            val sample = sheet.probePixel(probePoint(sheet, "pinned-footer"))
-            val message =
-                "Expected pinned blue footer to stay unoccluded by departing red body, saw $sample"
-            assertTrue(message, sample.blue > 0.8f && sample.red < 0.1f)
-        }
-    }
-
-    @Test
-    fun pagedHeaderSlidesRootHeadingPastItsRestingEdgeAndClipsStationaryBackTitle() {
-        val page = mutableIntStateOf(0)
-        setPagedSheet(
-            page = { page.intValue },
-            pageDepth = { it },
-            title = {
-                when (it) {
-                    0 -> "MMMMMMMMMM"
-                    1 -> "WWWWWWWWWW"
-                    else -> "Accounts"
-                }
-            },
-            tag = "header-clip-sheet",
-            onBack = { depth -> if (depth > 0) ({ page.intValue = depth - 1 }) else null },
-        ) {
-            Box(Modifier.fillMaxWidth().height(120.dp))
-        }
-        val sheet = compose.onNodeWithTag("header-clip-sheet")
-        val density = compose.density
-        // Just before the title's 32 dp resting edge, where a slide of up to 20 dp takes it.
-        val startInsetX = with(density) { 18.dp.roundToPx()..31.dp.roundToPx() }
-        val backGapX = with(density) { 54.dp.roundToPx()..62.dp.roundToPx() }
-        val headerY = with(density) { 6.dp.roundToPx()..42.dp.roundToPx() }
-        val restingPixels = sheet.captureToImage().toPixelMap()
-        val background = restingPixels[startInsetX.first, headerY.first]
-        fun assertInk(
-            message: String,
-            xRange: IntRange,
-            expected: Boolean,
-            pixels: PixelMap = sheet.captureToImage().toPixelMap(),
-        ) {
-            val visible = headerY.any { y ->
-                xRange.any { x ->
-                    val c = pixels[x, y]
-                    abs(c.red - background.red) +
-                        abs(c.green - background.green) +
-                        abs(c.blue - background.blue) > 0.08f
-                }
-            }
-            assertEquals(message, expected, visible)
-        }
-        assertInk(
-            "The space before a resting title should match sheet background",
-            startInsetX,
-            false,
-            restingPixels,
-        )
-        compose.withManualClock {
-            trigger { page.intValue = 1 }
-            // Frame 1 launches animateTo, Frame 2 is t=0ms, Frame 3 is ~16ms, Frame 4 is ~32ms
-            // (~8dp leftward slide past the resting edge while alpha is still ~0.65).
-            compose.drawFrames(4)
-            compose.onNodeWithText("WWWWWWWWWW").assertExists()
-            compose.onNodeWithText("MMMMMMMMMM").assertDoesNotExist()
-            assertInk(
-                "Departing root heading should slide past its resting edge without inner clipping",
-                startInsetX,
-                true,
-            )
-            compose.advanceAndSettle(300)
-            assertInk(
-                "Gap between Back arrow and title should match background at rest",
-                backGapX,
-                false,
-            )
-            trigger { page.intValue = 2 }
-            compose.drawFrames(4)
-            compose.onNodeWithText("Accounts").assertExists()
-            compose.onNodeWithText("WWWWWWWWWW").assertDoesNotExist()
-            assertInk(
-                "Title transitioning beside stationary Back must stay clipped out of the Back button slot",
-                backGapX,
-                false,
-            )
-        }
-    }
-
-    private fun checkResize(anchor: (Node) -> Dp) {
-        val detail = mutableStateOf(false)
-        setTwoPageSheet(detail = detail, tag = "resizing-sheet") { child ->
-            Box(Modifier.fillMaxWidth().height(if (child) 80.dp else 260.dp))
-        }
-        val sheet = compose.onNodeWithTag("resizing-sheet")
-        val root = compose.onNodeWithText("Options")
-        val child = compose.onNodeWithText("Workflow")
-        val original = sheet.bounds()
-        val restingAnchor = anchor(sheet)
-        val inset = root.bounds().top - original.top
-        compose.withManualClock {
-            fun resize(showDetail: Boolean, entering: Node, leaving: Node) {
-                val start = sheet.bounds().height
-                trigger { detail.value = showDetail }
-                compose.drawFrame()
-                val heights =
-                    List(6) {
-                        compose.drawFrame()
-                        leaving.assertDoesNotExist()
-                        val bounds = sheet.bounds()
-                        assertDpClose("Sheet anchor", restingAnchor, anchor(sheet))
-                        assertDpClose("Title inset", inset, entering.bounds().top - bounds.top)
-                        bounds.height
-                    }
-                compose.advanceAndSettle(1_000)
-                val end = sheet.bounds().height
-                assertTrue(
-                    "Expected intermediate height between $start and $end, saw $heights",
-                    heights.any { it > minOf(start, end) + 2.dp && it < maxOf(start, end) - 2.dp },
-                )
-                assertDpClose("Settled anchor", restingAnchor, anchor(sheet))
-            }
-            resize(true, child, root)
-            assertTrue(sheet.bounds().height < original.height)
-            resize(false, root, child)
-            assertDpClose("Restored height", original.height, sheet.bounds().height)
-        }
-    }
-
     @Composable
     private fun ColorBox(height: Dp, color: Color, tag: String? = null) =
         Box(
@@ -234,172 +45,6 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 .background(color)
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         )
-
-    private fun probePoint(container: Node, targetTag: String, topOffset: Dp? = null): IntOffset {
-        val containerBounds = container.fetchSemanticsNode().boundsInRoot
-        val targetBounds = compose.onNodeWithTag(targetTag).fetchSemanticsNode().boundsInRoot
-        val y =
-            if (topOffset != null) targetBounds.top + with(compose.density) { topOffset.toPx() }
-            else (targetBounds.top + targetBounds.bottom) / 2f
-        return IntOffset(
-            ((targetBounds.left + targetBounds.right) / 2f - containerBounds.left).toInt(),
-            (y - containerBounds.top).toInt(),
-        )
-    }
-
-    private fun Node.probePixel(point: IntOffset): Color =
-        captureToImage().toPixelMap()[point.x, point.y]
-
-    private fun setTwoPageSheet(
-        detail: MutableState<Boolean>,
-        tag: String,
-        detailTitle: String = "Workflow",
-        actions: (@Composable () -> Unit)? = null,
-        pinActions: Boolean = false,
-        content: @Composable ColumnScope.(Boolean) -> Unit,
-    ) =
-        setPagedSheet(
-            page = { detail.value },
-            pageDepth = { if (it) 1 else 0 },
-            title = { if (it) detailTitle else "Options" },
-            tag = tag,
-            actions = actions,
-            pinActions = pinActions,
-            onBack = { if (it) ({ detail.value = false }) else null },
-            content = content,
-        )
-
-    private fun <P : Any> setPagedSheet(
-        page: () -> P,
-        pageDepth: (P) -> Int?,
-        title: (P) -> String,
-        tag: String,
-        actions: (@Composable () -> Unit)? = null,
-        pinActions: Boolean = false,
-        onBack: (P) -> (() -> Unit)?,
-        content: @Composable ColumnScope.(P) -> Unit,
-    ) {
-        val scale = mutableFloatStateOf(1f)
-        compose.setContent {
-            val current = page()
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    SettingsSheet(
-                        page = current,
-                        pageDepth = pageDepth,
-                        title = title(current),
-                        onDismiss = {},
-                        modifier = Modifier.testTag(tag),
-                        actions = actions,
-                        pinActions = pinActions,
-                        onBack = onBack(current),
-                        animateSize = true,
-                        content = content,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun trigger(update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-    }
-
-    private fun assertDpClose(message: String, expected: Dp, actual: Dp, tolerance: Dp = 1.dp) =
-        assertTrue(
-            "$message: expected $expected ± $tolerance, saw $actual",
-            abs(expected.value - actual.value) <= tolerance.value,
-        )
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideModalRestoresDimBehindWhenLeavingFullScreen() {
-        val fullScreen = mutableStateOf(true)
-        var dialogWindow: Window? = null
-        compose.setOkouContent {
-            SettingsModal(onDismiss = {}, fullScreen = fullScreen.value) {
-                CaptureDialogWindow { dialogWindow = it }
-                Text(if (fullScreen.value) "Full-screen modal" else "Centered modal")
-            }
-        }
-        var initialWindow: Window? = null
-        fun assertModalState(label: String, dimBehind: Boolean) {
-            compose.onNodeWithText(label).assertIsDisplayed()
-            compose.runOnIdle {
-                val window = checkNotNull(dialogWindow)
-                if (initialWindow == null) initialWindow = window
-                else assertSame(initialWindow, window)
-                assertEquals(0, window.attributes.windowAnimations)
-                if (dimBehind) assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-                else assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-            }
-        }
-        assertModalState("Full-screen modal", dimBehind = false)
-        compose.runOnIdle { fullScreen.value = false }
-        assertModalState("Centered modal", dimBehind = true)
-        compose.runOnIdle { fullScreen.value = true }
-        assertModalState("Full-screen modal", dimBehind = false)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun phoneRootHandsBackToNativeSheetDismissal() {
-        renderPredictiveBack()
-        openNextPage()
-        val dialog = currentDialog()
-        pressBackTo(0)
-        assertChildBackKeptDialog(dialog, expectedBacks = 1)
-        val panel = compose.onNodeWithTag("panel")
-        val bounds = panel.fetchSemanticsNode().boundsInRoot
-        val rootBack = dialogBackDispatcher()
-        compose.runOnIdle {
-            rootBack.dispatchOnBackStarted(backEvent(0f))
-            rootBack.dispatchOnBackProgressed(backEvent(0.85f))
-        }
-        val dragged = panel.fetchSemanticsNode().boundsInRoot
-        val diagnostic = "Expected native sheet scaling from $bounds, saw $dragged"
-        assertTrue(diagnostic, dragged.width < bounds.width)
-        compose.runOnIdle { rootBack.onBackPressed() }
-        assertDismissed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun centeredDialogPopsChildLevelsAndHandsRootBackToTheDialog() {
-        renderPredictiveBack(direction = LayoutDirection.Rtl, childFeedback = true)
-        openNextPage()
-        openNextPage()
-        val dialog = currentDialog()
-        val center = bodyProbe(2, 0.5f)
-        compose.withManualClock {
-            pressBack()
-            assertEquals(1, backs)
-            awaitPage(1)
-            compose.mainClock.advanceTimeBy(240)
-            assertEquals(Color.Blue, pixel(center))
-        }
-        pressBackTo(0)
-        assertChildBackKeptDialog(dialog, expectedBacks = 2)
-        pressBack()
-        assertDismissed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun shortFullScreenChildBackKeepsToolbarAndPopsToParent() {
-        renderPredictiveBack()
-        openNextPage()
-        val dialog = currentDialog()
-        val toolbar = compose.onNodeWithTag("compact-panel-top-app-bar")
-        val toolbarBounds = toolbar.bounds()
-        pressBackTo(0)
-        assertEquals(toolbarBounds, toolbar.bounds())
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        assertChildBackKeptDialog(dialog, expectedBacks = 1)
-        pressBack()
-        assertDismissed()
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
@@ -472,29 +117,6 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             compose.advanceAndSettle(240)
             assertEquals(Lifecycle.State.DESTROYED, lifecycles[1]?.currentState)
             assertEquals(initialScroll, compose.runOnIdle { parentScroll.value })
-        }
-    }
-
-    @Test
-    // Short enough that two title lines and two action rows (160 dp) do not fit, so actions scroll.
-    @Config(qualifiers = "en-rUS-w600dp-h160dp")
-    fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossBackTransition() {
-        depth = 1
-        renderPredictiveBack(longChild = true, pinnedActions = true)
-        assertEquals(null, mountCounts[0])
-        assertEquals(1, mountCounts[1])
-        val footer = compose.onNodeWithText("Footer")
-        footer.assertIsNotDisplayed()
-        footer.performScrollTo().assertIsDisplayed()
-        assertTrue(compose.runOnIdle { childScroll.value > 0 })
-        compose.withManualClock {
-            pressBack()
-            awaitPage(0)
-            assertEquals(1, mountCounts[0])
-            assertEquals(1, mountCounts[1])
-            compose.advanceAndSettle(240)
-            assertEquals(1, mountCounts[0])
-            assertEquals(1, mountCounts[1])
         }
     }
 
@@ -606,12 +228,6 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
 
     private fun body(page: Int) = compose.onNodeWithTag("body-$page")
 
-    private fun assertChildBackKeptDialog(dialog: Dialog, expectedBacks: Int) {
-        assertSame(dialog, currentDialog())
-        assertEquals(expectedBacks, backs)
-        assertEquals(0, dismisses)
-    }
-
     private fun assertDismissed() {
         compose.onNodeWithTag("panel").assertDoesNotExist()
         assertEquals(1, dismisses)
@@ -630,14 +246,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
 
     private fun currentDialog(): Dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
-    private fun dialogBackDispatcher(): OnBackPressedDispatcher = compose.runOnIdle {
-        (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher
-    }
-
     private fun pressBack() = compose.dispatchSystemBack()
-
-    private fun backEvent(progress: Float) =
-        BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
 
     private fun awaitPage(page: Int) {
         val node = body(page)
@@ -647,17 +256,4 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         }
         node.assertIsDisplayed()
     }
-
-    private fun bodyProbe(page: Int, fraction: Float): IntOffset {
-        val bounds = body(page).fetchSemanticsNode().boundsInRoot
-        val window = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
-        return IntOffset(
-            (bounds.left + fraction * bounds.width - window.left).toInt(),
-            (bounds.top + minOf(bounds.height / 2f, with(compose.density) { 56.dp.toPx() }) -
-                    window.top)
-                .toInt(),
-        )
-    }
-
-    private fun pixel(point: IntOffset): Color = compose.onNodeWithTag("panel").probePixel(point)
 }

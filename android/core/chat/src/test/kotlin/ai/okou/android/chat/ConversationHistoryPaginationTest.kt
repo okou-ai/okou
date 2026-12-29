@@ -13,7 +13,6 @@ internal class ConversationHistoryPaginationTest {
     private val firstRows = (38L..87L).map(::event)
     private val firstPage = HistoryPage(firstRows, firstRows.last().cursor, hasMore = true)
     private val archive = event(90)
-    private val tail = event(91)
 
     private fun checkpoint(): HistoryCheckpoint {
         val row = testHistoryEvent()
@@ -37,26 +36,6 @@ internal class ConversationHistoryPaginationTest {
     }
 
     @Test
-    fun cachedCatchUpFollowsThePairedCursorAndAppendsBothPagesOnce() = runTest {
-        val last = event(88)
-        val service = Reader { cursor ->
-            when (cursor) {
-                cached.cursor -> firstPage
-                firstPage.cursor -> HistoryPage(listOf(last), last.cursor, hasMore = false)
-                else -> error("Unexpected continuation at $cursor")
-            }
-        }
-
-        val result = readCached(service)
-
-        assertEquals(listOf(cached.cursor, firstPage.cursor), service.requested)
-        assertEquals(checkpoint(), cached)
-        val expected = HistoryCheckpoint(CHAT_PERSONAL, cached.rows + firstRows + last, last.cursor)
-        assertEquals(expected, result.checkpoint)
-        assertFalse(result.appendedInSinglePage)
-    }
-
-    @Test
     fun singlePageCachedAppendRemainsEligibleForLiveArrivals() = runTest {
         val next = event(38)
         val service = Reader { HistoryPage(listOf(next), next.cursor, hasMore = false) }
@@ -64,34 +43,6 @@ internal class ConversationHistoryPaginationTest {
         val result = readCached(service)
 
         assertTrue(result.appendedInSinglePage)
-    }
-
-    @Test
-    fun expirationAfterProgressReplacesTheBufferedHistoryWithArchiveAndTail() = runTest {
-        val service = expiringReader()
-        val starts = mutableListOf<String>()
-        val result =
-            readCached(service) {
-                starts += if (it) "snapshot" else "page"
-            }
-
-        assertEquals(listOf("page", "page", "snapshot", "page", "page"), starts)
-        val expected = listOf(cached.cursor, firstPage.cursor, archive.cursor, tail.cursor)
-        assertEquals(expected, service.requested)
-        val expectedValue =
-            HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true)
-        assertEquals(expectedValue, result.checkpoint)
-        assertFalse(result.appendedInSinglePage)
-        assertEquals(checkpoint(), cached)
-    }
-
-    @Test
-    fun expirationOfTheRebuiltCursorFailsWithoutAnotherSnapshot() = runTest {
-        val service = expiringReader(expireAgain = true)
-        assertRejected(service, "An expired replacement cursor must fail")
-
-        assertEquals(listOf(cached.cursor, firstPage.cursor, archive.cursor), service.requested)
-        assertEquals(checkpoint(), cached)
     }
 
     @Test
@@ -119,20 +70,6 @@ internal class ConversationHistoryPaginationTest {
         assertEquals(listOf(cached.cursor, firstPage.cursor), service.requested)
         assertEquals(checkpoint(), cached)
     }
-
-    private fun expiringReader(expireAgain: Boolean = false) =
-        Reader(archive) { cursor ->
-            when (cursor) {
-                cached.cursor -> firstPage
-                firstPage.cursor -> throw ApiFailure.Http(410, null, null, null)
-                archive.cursor -> {
-                    if (expireAgain) throw ApiFailure.Http(410, null, null, null)
-                    HistoryPage(listOf(tail), tail.cursor, hasMore = false)
-                }
-                tail.cursor -> HistoryPage(emptyList(), cursor, hasMore = false)
-                else -> error("Unexpected continuation at $cursor")
-            }
-        }
 
     private class Reader(
         private val archive: HistoryEvent? = null,

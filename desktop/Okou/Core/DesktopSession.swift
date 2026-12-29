@@ -57,7 +57,6 @@ public struct DesktopSessionState: Sendable {
       let identity, identity.organizationId != nil else { return nil }
     return identity
   }
-  public var onboardingAvailable: Bool { enabledFeatures.contains("desktopOnboarding") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
   public var error: String?
   public var updateRequired = false

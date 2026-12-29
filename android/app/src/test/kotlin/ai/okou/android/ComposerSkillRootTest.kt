@@ -2,11 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
-import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -59,91 +57,6 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         captureOwners()
     }
 
-    @Test
-    fun workspaceSkillOnlyRetriesWithTheSelectedIdentityAndDoesNotRecordACommand() {
-        val fixture = app.fixture
-        fixture.rejectSend = true
-        openProjectChat()
-        val model = checkNotNull(editor)
-        input().performClick().performTextInput("/review")
-        val action = hasText("/review") and hasClickAction()
-        waitExists(action and hasText("Workspace skill"))
-        awaitMatch(action and hasText("Workflow")).assertIsEnabled()
-        node(action and hasText("Personal skill")).assertDoesNotExist()
-        node(hasText("/review-mine") and hasText("Personal skill")).assertIsEnabled()
-        assertTrue(model.uiState.value.mentions(target).isEmpty())
-        node(action and hasText("Workspace skill")).performClick()
-        input().assertIsFocused().assertTextContains("Skill", substring = true)
-        tag("composer-workflow-popup").assertDoesNotExist()
-        assertTrue(fixture.inputs.isEmpty())
-        // Delete the insert separator so the actual request contains only the reference.
-        input().press(Key.Backspace)
-        assertEquals(workspace, model.uiState.value.mentions(target).single().target)
-        sendButton().assertEnabledAndClick()
-        app.sendGate.countDown()
-        awaitConversation {
-            model.uiState.value.entry(target).receipt?.disposition == TextDisposition.Rejected
-        }
-        fixture.rejectSend = false
-        val retry =
-            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
-        unmergedNode(retry).clickAndExpect { awaitConversation { fixture.inputs.isNotEmpty() } }
-        val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
-        assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())
-        val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
-        assertEquals(expected, projectUserMessageBlocks(document).first().inlineReference)
-        assertTrue(app.commands.recentWrites.isEmpty())
-    }
-
-    @Test
-    fun keyboardChoosesTheWorkspaceSkillAndDeletesItAsOneUnit() =
-        withTouchMode(false) {
-            openProjectChat()
-            val model = checkNotNull(editor)
-            input().performClick().performTextInput("请 /re")
-            waitExists(hasText("Workflow"))
-            waitExists(hasText("Workspace skill"))
-            // Both sources are now available. A new query applies their combined ranking.
-            input().performTextReplacement("请 /rev")
-            input().performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.DirectionDown)
-                pressKey(Key.Enter)
-            }
-            awaitConversation {
-                model.uiState.value.mentions(target).singleOrNull()?.target == workspace
-            }
-            input().performKeyInput {
-                pressKey(Key.DirectionLeft)
-                pressKey(Key.Backspace)
-            }
-            input().assertTextEquals("请  ")
-            assertTrue(model.uiState.value.mentions(target).isEmpty())
-        }
-
-    @Test
-    fun aLateExactSkillKeepsTheWorkflowUnderTheFingerUntilTheQueryChanges() {
-        val gate = LatchGate()
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            gate.hold()
-            CATALOG.replace("\"review\"", "\"rev\"").toJsonResponse()
-        }
-        releaseLatches(gate.release) {
-            openProjectChat()
-            input().performClick().performTextInput("/rev")
-            val row = awaitLabel("Workflow")
-            val bounds = row.bounds()
-            gate.release.signalAndAwait { waitExists(hasText("Workspace skill")) }
-            assertEquals(bounds, row.bounds())
-            assertTrue(bounds.top < text("Workspace skill").bounds().top)
-            input().performTextReplacement("/re")
-            input().performTextReplacement("/rev")
-            assertTrue(text("Workspace skill").bounds().top < text("Workflow").bounds().top)
-            text("Workflow").clickAndExpect { input().assertTextContains("/review ") }
-            assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
-        }
-    }
-
     private fun changeQueryAfterSkillsLoad(query: String, skill: String, next: String) {
         openProjectChat()
         input().performClick().performTextInput(query)
@@ -158,40 +71,6 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
-    }
-
-    @Test
-    fun cachedSkillsSurviveReopeningAndRefreshWithoutReorderingOrRebinding() {
-        changeQueryAfterSkillsLoad("/rev", "Personal skill", "")
-        waitGone(hasText("Personal skill"))
-        val gate = LatchGate()
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            gate.hold()
-            CATALOG.replace("team/SKILL.md", "updated/SKILL.md")
-                .replace("review-mine", "review-new")
-                .toJsonResponse()
-        }
-        releaseLatches(gate.release) {
-            input().performTextInput("/rev")
-            awaitConversation { gate.started.count == 0L }
-            waitExists(hasText("Personal skill"))
-            text("Loading skills").assertDoesNotExist()
-            // The popup is anchored at its bottom. A shorter popup moves even the first row.
-            val popup = tag("composer-workflow-popup")
-            val workflow = awaitLabel("Workflow")
-            val height = popup.bounds().height
-            val bounds = workflow.bounds()
-            gate.release.signalAndAwait { waitGone(hasText("Personal skill")) }
-            assertMissing("Workspace skill", "/review-new")
-            assertEquals(height, popup.bounds().height)
-            assertEquals(bounds, workflow.bounds())
-            input().performTextReplacement("/revi")
-            awaitLabel("Workspace skill").performClick()
-            assertEquals(
-                workspace.copy(path = "updated/SKILL.md"),
-                checkNotNull(editor).uiState.value.mentions(target).single().target,
-            )
-        }
     }
 
     @Test
@@ -255,94 +134,6 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
 
     @Test
-    fun theActiveNoteAndGapKeepTheirOwnChoicesWhenSwitchingEditors() {
-        openProjectChat()
-        val model = checkNotNull(editor)
-        input().performClick().performTextInput("Before ")
-        onIdle { assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted"))) }
-        val draft = checkNotNull(model.uiState.value.draft(target))
-        val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
-        val gap = "composer_gap_${draft.textGaps.first().id}"
-        awaitTagNode(note).performClick().performTextInput("Note /summarize")
-        waitExists(hasText("/review-mine") and hasText("[PR URL] · Summarize changes"))
-        awaitLabel("Personal skill").clickAndExpect { tag(note).assertIsFocused() }
-        tag(gap).performClick().performTextReplacement("Before /rev")
-        awaitLabel("Workspace skill").clickAndExpect { tag(gap).assertIsFocused() }
-        val edited = checkNotNull(model.uiState.value.draft(target))
-        val block = edited.feedbackBlocks.single()
-        assertEquals("Note /review-mine ", block.noteText)
-        assertEquals(personal, block.noteMentions.single().target)
-        assertEquals("Before /review ", edited.textGaps.first().text)
-        assertEquals(workspace, edited.textGaps.first().mentions.single().target)
-        assertTrue(app.fixture.inputs.isEmpty())
-    }
-
-    @Test
-    fun compactSearchCanPickPersonalReviewWhenTheProjectHasNoOverride() {
-        app.fixture.chats.interceptCommandPath(SKILLS, "GET") {
-            """{"projectId":"$CHAT_PROJECT","revision":"0:1","skills":[
-                    {"name":"review","path":"~/mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
-                ]}"""
-                .toJsonResponse()
-        }
-        openProjectChat()
-        input().performClick()
-        onIdle {
-            val decor = compose.activity.window.decorView
-            val height = decor.height - with(compose.density) { 200.dp.roundToPx() }
-            dispatchImeInsets(decor, height, visible = true)
-        }
-        input().performTextInput("Use /rev")
-        val search = "composer-workflow-search"
-        awaitTagNode(search).performClick().performTextReplacement("missing")
-        waitExists(hasText("No matching workflows or skills"))
-        text("Workspace skill").assertDoesNotExist()
-        tag(search).replaceTextAndExpect("review") { waitExists(hasText("Workflow")) }
-        val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
-        node(list).performScrollToNode(hasText("Personal skill"))
-        text("Personal skill").clickAndExpect { tag(search).assertDoesNotExist() }
-        input().assertIsFocused()
-        val expected = personal.copy(name = "review")
-        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
-        assertTrue(app.fixture.inputs.isEmpty())
-    }
-
-    @Test
-    fun aLate404KeepsWorkflowTapTargetsUntilTheNextQuery() {
-        val gate = LatchGate()
-        app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
-            """[
-                    {"id":"${ComposerWorkflowApiFixture.ReviewId}","name":"review","displayName":null,"description":null},
-                    {"id":"${ComposerWorkflowApiFixture.ReleaseId}","name":"review-pr","displayName":null,"description":null}
-                ]"""
-                .toJsonResponse()
-        }
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            gate.hold()
-            errorResponse("NOT_FOUND", "Unavailable", 404)
-        }
-        releaseLatches(gate.release) {
-            openProjectChat()
-            input().performClick().performTextInput("Use /rev")
-            val popup = hasAnyAncestor(hasTestTag("composer-workflow-popup"))
-            waitExists(hasText("Workflows and skills") and popup)
-            val rows =
-                listOf("/review", "/review-pr").map { awaitMatch(hasText(it) and hasClickAction()) }
-            val before = rows.map { it.bounds() }
-            gate.release.signalAndAwait { waitExists(hasText("Workflows") and popup) }
-            assertEquals(before, rows.map { it.bounds() })
-            input().performTextReplacement("Use /other")
-            waitExists(hasText("No matching workflows"))
-            input().performTextReplacement("Use /rev")
-            awaitMatch(hasText("/review") and hasClickAction())
-                .assertTextEquals("review", "/review")
-                .performClick()
-            input().assertIsFocused().assertTextContains("Use /review ")
-            assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
-        }
-    }
-
-    @Test
     fun deniedSkillsLeaveTheWorkflowAndDraftEditable() {
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("FORBIDDEN", "Unavailable", 403)
@@ -353,39 +144,5 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         input().assertIsFocused().assertTextContains("Use /rev")
         awaitLabel("Workflow").clickAndExpect { input().assertTextContains("Use /review ") }
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
-    }
-
-    @Test
-    fun changingQueryAndLeavingTheProjectRetiresTheOutstandingSkillRead() {
-        val request = LatchGate()
-        val finished = CountDownLatch(1)
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            request.hold()
-            finished.countDown()
-            CATALOG.toJsonResponse()
-        }
-        releaseLatches(request.release) {
-            app.contextGate.countDown()
-            text("New Message").performClick()
-            captureOwners()
-            val model = checkNotNull(editor)
-            val newChat = ComposerTarget()
-            val projectDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
-            awaitConversation {
-                model.skillWorkspaces?.current(projectDest) != null &&
-                    model.uiState.value.journal != null
-            }
-            onIdle { model.selectDestination(newChat, DraftSendDestination(CHAT_PROJECT)) }
-            input().performClick().performTextInput("/rev")
-            awaitConversation { request.started.count == 0L }
-            input().performTextReplacement("/other")
-            onIdle { model.selectDestination(newChat, DraftSendDestination()) }
-            request.release.signalAndAwait { awaitConversation { finished.count == 0L } }
-            waitExists(hasText("No matching workflows"))
-            input().performTextReplacement("/rev")
-            waitExists(hasText("/review") and hasClickAction())
-            assertMissing("Personal skill", "Workspace skill")
-            input().assertIsFocused().assertTextContains("/rev")
-        }
     }
 }

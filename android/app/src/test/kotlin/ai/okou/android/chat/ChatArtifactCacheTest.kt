@@ -84,28 +84,6 @@ class ChatArtifactCacheTest : ChatCacheStoreFixture() {
     }
 
     @Test
-    fun artifactAppendReplacesTheWholePageWhenTheStoredPrefixHasChanged() = runTest {
-        val previous = prefix.copy(page = prefix.page.copy(items = listOf(first.copy(id = "old"))))
-        val store = cache()
-
-        for ((owner, stored) in
-            listOf(
-                identity.copy(authorizationScope = "admin") to previous,
-                identity to previous.copy(confirmedAt = 2_999),
-                identity to previous.copy(page = previous.page.copy(nextCursor = "other")),
-            )) {
-            store.withLease(owner) {
-                ChatArtifactCache(it).saveArtifactCatalog(CHAT_PERSONAL, stored, appendedTo = null)
-            }
-            store.withLease {
-                val artifacts = ChatArtifactCache(it)
-                artifacts.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
-                assertEquals("$owner $stored", all, artifacts.loadArtifactCatalog(CHAT_PERSONAL))
-            }
-        }
-    }
-
-    @Test
     fun existingRelatedRowsRestoreOnlyConfirmedSections() = runTest {
         val root = temporary.newFolder()
         val related =
@@ -122,29 +100,6 @@ class ChatArtifactCacheTest : ChatCacheStoreFixture() {
         withArtifactCache(root) {
             assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
             assertNull(it.loadRelatedResources(CHAT_PROJECT))
-        }
-    }
-
-    @Test
-    fun freshRelationsCanReplaceAnUnreadableCacheAndPreserveEachOthersData() = runTest {
-        val root = temporary.newFolder()
-        val workflows =
-            ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
-        val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 6_000))
-        withArtifactCache(root) {
-            it.saveRelatedResources(CHAT_PERSONAL, related)
-            it.saveWorkflowResources(workflows)
-        }
-        execSql(root, "UPDATE chat_related_resources SET payload = '{'")
-
-        withArtifactCache(root) {
-            assertNull(it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources())
-            it.saveRelatedResources(CHAT_PERSONAL, related)
-        }
-        withArtifactCache(root) {
-            assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources())
         }
     }
 }

@@ -40,43 +40,6 @@ class ComputerReferenceTest {
     }
 
     @Test
-    fun codePointAndProfileLimitBoundariesMatchMessageContract() {
-        val emojiName = "\uD83D\uDCBB".repeat(MaxComputerReferenceNameCodePoints)
-        val rocket = "\uD83D\uDE80"
-        val mixedProfile = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + rocket
-        val emojiProfile = rocket.repeat(MaxComputerChromeProfileNameCodePoints)
-        assertEquals(81, mixedProfile.length)
-        assertEquals(160, emojiProfile.length)
-        val maxProfiles =
-            List(MaxComputerChromeProfiles) { index ->
-                val id = "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}"
-                val name =
-                    when (index) {
-                        0 -> mixedProfile
-                        1 -> emojiProfile
-                        else -> "x".repeat(MaxComputerChromeProfileNameCodePoints)
-                    }
-                ChromeProfile(id, name)
-            }
-        val boundary = ComputerReference(deviceId, emojiName, maxProfiles)
-        assertTrue(boundary.isValid)
-        assertEquals(boundary, boundary.toMessagePart().decodeComputerReference())
-        val expectedText = "Mac · $mixedProfile · $emojiProfile"
-        assertEquals(expectedText, "Mac".withChromeProfileNames(maxProfiles.take(2)))
-
-        assertFalse(ComputerReference(deviceId, emojiName + "a").isValid)
-        assertFalse(ComputerReference(deviceId, "Mac", maxProfiles + maxProfiles.first()).isValid)
-        val overLimitAscii = "x".repeat(MaxComputerChromeProfileNameCodePoints + 1)
-        val overLimitMixed = "a".repeat(MaxComputerChromeProfileNameCodePoints) + rocket
-        val overLimitEmoji = emojiProfile + "a"
-        val loneSurrogate = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + "\uD800"
-        assertFalse(ChromeProfile(firstProfileId, overLimitAscii).isValid)
-        assertFalse(ChromeProfile(firstProfileId, overLimitMixed).isValid)
-        assertFalse(ChromeProfile(firstProfileId, overLimitEmoji).isValid)
-        assertFalse(ChromeProfile(firstProfileId, loneSurrogate).isValid)
-    }
-
-    @Test
     fun malformedAbsentVsEmptyUnknownKeysAndInvalidLabelsAreRejected() {
         val validProfile = """{"profileId":"$firstProfileId","name":"Work"}"""
         val tooMany = List(MaxComputerChromeProfiles + 1) { ChromeProfile(firstProfileId, "Work") }

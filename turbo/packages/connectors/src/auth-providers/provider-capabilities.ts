@@ -746,6 +746,16 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
     contract: googleOAuthContract,
   },
   {
+    connectorSlug: "google-workspace-docs-mcp",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
+    connectorSlug: "google-workspace-sheets-mcp",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
     connectorSlug: "google-forms",
     authMethodId: "oauth",
     contract: {
@@ -828,6 +838,33 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   },
   {
     connectorSlug: "google-play",
+    authMethodId: "oauth",
+    contract: {
+      client: {
+        kind: "static-confidential-env",
+        clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
+        clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
+      },
+      grant: {
+        kind: "auth-code",
+        callbackOrigin: "web",
+        outputNames: ["accessToken", "refreshToken"],
+        startOptionNames: [],
+      },
+      access: {
+        kind: "refresh-token",
+        inputNames: ["refreshToken"],
+        outputNames: ["accessToken", "refreshToken"],
+        platformSecrets: [],
+      },
+      revoke: {
+        kind: "none",
+        inputNames: [],
+      },
+    },
+  },
+  {
+    connectorSlug: "google-postmaster",
     authMethodId: "oauth",
     contract: {
       client: {

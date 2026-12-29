@@ -39,9 +39,6 @@ internal inline fun <reified T : ViewModel> ViewModelStore.testModel(
 internal interface ComposeRuleFixture {
     val compose: ComposeTestRule
 
-    fun node(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
-        compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
-
     fun tag(tag: String, useUnmergedTree: Boolean = false) =
         compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
 
@@ -55,11 +52,7 @@ internal interface ComposeRuleFixture {
             useUnmergedTree = useUnmergedTree,
         )
 
-    fun unmergedText(label: String) = text(label, useUnmergedTree = true)
-
     fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
-
-    fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
 

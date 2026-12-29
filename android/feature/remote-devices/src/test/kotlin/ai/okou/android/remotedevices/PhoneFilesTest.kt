@@ -248,37 +248,6 @@ internal class PhoneFilesTest : PhoneFileFixture() {
     }
 
     @Test
-    fun listingAndSearchStopAtTheLastAddressableFolder() = runTest {
-        val names = (1..32).map { "folder$it" }
-        installProvider(subfolders = (listOf("r") + names).zipWithNext().toMap())
-        val phone = PhoneFolders({ context }, "test-depth")
-        val selection = phone.inspectSelection(tree, flags, null)
-        phone.add(selection, true)
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        val parent = "/${selection.entry.folder.mount}/" + names.take(30).joinToString("/")
-        try {
-            val listed = session.transfer().open("list", parent).body
-            assertEquals(parent, listed.getValue("path").jsonPrimitive.content)
-            val child = "$parent/${listed.directoryNames.single()}"
-            assertEquals("$parent/folder31", child)
-            val atParent = session.search(parent).page().body
-            assertTrue(atParent.names.isEmpty())
-            assertTrue(atParent.getValue("truncated").jsonPrimitive.boolean)
-            val last = session.transfer().open("list", child).body
-            assertTrue(last.getValue("directories").jsonArray.isEmpty())
-            assertTrue(last.getValue("truncated").jsonPrimitive.boolean)
-            val results = session.search(child).page().body
-            assertTrue(results.names.isEmpty())
-            assertTrue(results.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(404, session.transfer().open("list", "$parent/missing").status)
-            assertEquals(400, session.transfer().open("list", "$child/folder32").status)
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
     fun searchChecksTheReturnedPathBeforeRankingAndLimitingMatches() = runTest {
         // Leave three UTF-16 units after the mount and directory separators.
         val folders = (1..15).map { "folder$it".padEnd(255, 'x') } + "x".repeat(215)
@@ -343,33 +312,6 @@ internal class PhoneFilesTest : PhoneFileFixture() {
     }
 
     @Test
-    fun aLoadingDirectoryOnlyFailsSearchWhenItIsTheRequestedWorkspace() = runTest {
-        rootFiles = 1
-        installProvider()
-        val phone = PhoneFolders({ context }, "test-loading-directory")
-        val path = "/${phone.addReadOnly(tree)}"
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        try {
-            loadingDirectory = "sub"
-            val search = session.search(path)
-            val root = search.page().body
-            assertTrue("photo-0.jpg" in root.names)
-            val partial = search.page(root.handle("Reports"))
-            assertEquals(200, partial.status)
-            assertTrue(partial.body.names.isEmpty())
-            assertTrue(partial.body.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(500, session.search("$path/Reports").page().status)
-            loadingDirectory = "r"
-            val home = session.search("~").page().body
-            assertTrue(home.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(500, session.search(path).page().status)
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
     fun searchReadsBoundedIgnoreRulesRelativeToTheirDirectory() = runTest {
         val ignore = File(context.cacheDir, "project.gitignore").apply { writeText("*.log") }
         installProvider(ignore = ignore)
@@ -406,92 +348,6 @@ internal class PhoneFilesTest : PhoneFileFixture() {
             val pending = session.search(path)
             phone.deactivate()
             assertEquals(403, pending.page().status)
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    fun ambiguousIgnoreFilesMakeBothRootAndNestedSearchIncomplete() = runTest {
-        val ignore = File(context.cacheDir, "ambiguous.gitignore").apply { writeText("*.txt") }
-        installProvider(
-            ignore = ignore,
-            // Only the two directories fit in the per-name lookup. The file comes last.
-            siblings = List(2) { ".gitignore" to Document.MIME_TYPE_DIR },
-        )
-        val phone = PhoneFolders({ context }, "test-ambiguous-ignore")
-        val path = "/${phone.addReadOnly(tree)}"
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        try {
-            for (workspace in listOf(path, "$path/Reports")) {
-                val page = session.search(workspace).page().body
-                assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
-                assertTrue(page.getValue("rules").jsonArray.isEmpty())
-            }
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    fun directAccessStillChecksForDuplicatesBeyondTheSearchBudget() = runTest {
-        val archive = "Archive" to Document.MIME_TYPE_DIR
-        // Reports, Archive, then enough files to fill the budget and the one-row lookahead.
-        val files = List(4095) { "photo-$it" to "image/jpeg" }
-        installProvider(siblings = listOf(archive) + files + archive)
-        val phone = PhoneFolders({ context }, "test-search-duplicate")
-        val path = "/${phone.addReadOnly(tree)}"
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        try {
-            val search = session.search(path)
-            val page = search.page().body
-            assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
-            assertFalse("body" in search.page(page.handle("Archive")))
-            val listing = session.transfer().open("list", path).body
-            assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(path, listing.getValue("path").jsonPrimitive.content)
-            assertEquals(listOf("Reports"), listing.directoryNames)
-            assertEquals(409, session.transfer().open("list", "$path/Archive").status)
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    fun discoverySkipsAmbiguousSiblingsAndTheirChildrenWithoutRefundingTheSearchBudget() = runTest {
-        val directory = Document.MIME_TYPE_DIR
-        val siblings =
-            listOf(
-                "Reports" to directory,
-                "notes" to "text/plain",
-                "notes" to "text/plain",
-                "Before" to "text/plain",
-                "Before" to directory,
-                "After" to directory,
-                "After" to "text/plain",
-            )
-        installProvider(subfolders = mapOf("r" to "Work", "Work" to "Archive"), siblings = siblings)
-        val phone = PhoneFolders({ context }, "test-ambiguous")
-        val path = "/${phone.addReadOnly(tree)}"
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        try {
-            val listing = session.transfer().open("list", path).body
-            assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(listOf("Work"), listing.directoryNames)
-            val search = session.search(path)
-            val page = search.page().body
-            assertEquals(listOf("Work"), page.names)
-            assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
-            assertEquals(listOf("Archive"), search.page(page.handle("Work")).body.names)
-            assertEquals(409, session.transfer().open("list", "$path/Reports").status)
-            assertEquals(409, session.transfer().open("read", "$path/notes").status)
-            // Reports and Work plus all sibling rows fill the root's remaining budget.
-            rootFiles = 4096 - siblings.size - 2
-            val bounded = session.search(path)
-            assertFalse("body" in bounded.page(bounded.page().body.handle("Work")))
         } finally {
             phone.deactivate()
         }

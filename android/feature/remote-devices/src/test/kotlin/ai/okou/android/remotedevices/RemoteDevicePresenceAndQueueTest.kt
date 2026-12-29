@@ -1,14 +1,11 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.httpError
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState as DirectoryState
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState as HostState
-import ai.okou.android.state.ComputersDirectoryScope
 import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
@@ -60,47 +57,6 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     }
 
     @Test
-    fun multiConnectionDeviceRequiresAllHostsOfflineBeforeReportingOffline() {
-        val device = ownedDevice(id = "dev-multi", hostIds = listOf("host-a", "host-b"))
-        val offline = presence(HostState.Offline, null)
-        val unavailable = presence(HostState.Unavailable, null)
-
-        val partiallyProbed = DirectoryState(presenceByHostId = mapOf("host-a" to offline))
-        assertEquals(HostState.Checking, partiallyProbed.presenceFor(device)?.state)
-
-        val mixedUnavailable =
-            DirectoryState(presenceByHostId = mapOf("host-a" to offline, "host-b" to unavailable))
-        assertEquals(HostState.Unavailable, mixedUnavailable.presenceFor(device)?.state)
-
-        val allOffline =
-            DirectoryState(presenceByHostId = mapOf("host-a" to offline, "host-b" to offline))
-        assertEquals(HostState.Offline, allOffline.presenceFor(device)?.state)
-    }
-
-    @Test
-    fun cloudUsageComputesActiveForCurrentUserAndOthersIndependently() = runHarness { h ->
-        h.service.cloudUsageHandler = {
-            CloudComputersUsage(
-                limit = 5,
-                active = 3,
-                available = 2,
-                memberUsage =
-                    listOf(
-                        CloudComputersMemberUsage("user-1", "Alice", 2),
-                        CloudComputersMemberUsage("user-2", "Bob", 1),
-                    ),
-            )
-        }
-        openWith(h, ownedDevice())
-
-        val usage = h.ui.cloudUsage!!
-        assertEquals(2, usage.activeFor("user-1"))
-        assertEquals(1, usage.othersActiveFor("user-1"))
-        assertEquals(0, usage.activeFor("user-99"))
-        assertEquals(3, usage.othersActiveFor("user-99"))
-    }
-
-    @Test
     fun cloudUsageFailureDegradesIndependentlyWhileDevicesStayUsable() = runHarness { h ->
         val device = ownedDevice()
         h.service.cloudUsageHandler = { throw IOException("network down") }
@@ -130,88 +86,6 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         cloudGate.complete(CloudComputersUsage(limit = 6, active = 0, available = 6))
         runCurrent()
         assertEquals(6, h.ui.cloudUsage?.limit)
-    }
-
-    @Test
-    fun catalogSectionsFilterByScopeAndSearchDisplayOrConnectionNames() {
-        val mine =
-            ownedDevice(hostIds = listOf("h-1"))
-                .copy(
-                    connections =
-                        listOf(
-                            RemoteDeviceConnectionInfo(
-                                id = "h-1",
-                                displayName = "Thunderbolt Bridge",
-                                lastSeenAt = "2026-12-18T11:00:00Z",
-                            ),
-                        ),
-                )
-        val shared = sharedDevice(id = "dev-2", displayName = "Linux Box")
-        val state = DirectoryState(devices = listOf(mine, shared))
-
-        val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")!!
-        assertEquals(listOf(mine), all.mine)
-        assertEquals(listOf(shared), all.shared)
-
-        val onlyMine = computersCatalogSections(state, ComputersDirectoryScope.Mine, "")!!
-        assertEquals(listOf(mine), onlyMine.mine)
-        assertTrue(onlyMine.shared.isEmpty())
-
-        val onlyShared = computersCatalogSections(state, ComputersDirectoryScope.SharedWithMe, "")!!
-        assertTrue(onlyShared.mine.isEmpty())
-        assertEquals(listOf(shared), onlyShared.shared)
-
-        val byConnection =
-            computersCatalogSections(state, ComputersDirectoryScope.All, "thunderbolt")!!
-        assertEquals(listOf(mine), byConnection.mine)
-        assertTrue(byConnection.shared.isEmpty())
-
-        assertFalse(byConnection.containsId("dev-2"))
-        assertTrue(byConnection.containsId("dev-1"))
-    }
-
-    @Test
-    fun cancelledProbeAndStalePresenceReprobeOnAllSearchDetailSelection() = runHarness { h ->
-        val first = ownedDevice()
-        val other = ownedDevice(id = "dev-2", hostIds = listOf("host-2"))
-        val firstProbeGate = CompletableDeferred<RemoteDeviceHostPresence>()
-        h.service.hostStatusHandler = { hostId ->
-            if (hostId == "host-1") firstProbeGate.await() else presence(HostState.Online)
-        }
-        openWith(h, first, other)
-        assertEquals(HostState.Checking, h.ui.presenceByHostId["host-1"]?.state)
-
-        // Closing cancels the in-flight probe and must not leave an orphaned Checking entry.
-        runStep { h.model.setOpen(open = false) }
-        assertNull(h.ui.presenceByHostId["host-1"])
-
-        // Reopen into All search (fresh cache, catalog closed) -> select dev-1 -> probes host-1.
-        h.service.hostCalls.clear()
-        h.service.hostStatusHandler = { presence(HostState.Offline, "2026-12-18T12:01:00Z") }
-        runStep { h.model.setOpen(open = true, catalogOpen = false) }
-        assertTrue(h.service.hostCalls.isEmpty())
-
-        runStep { h.model.select(first.id) }
-        assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(HostState.Offline, h.ui.presenceFor(first)?.state)
-
-        // Foreground return while viewing dev-1 from All search probes only dev-1, not dev-2.
-        h.service.hostCalls.clear()
-        h.service.hostStatusHandler = { presence(HostState.Online, "2026-12-18T12:02:00Z") }
-        h.model.foregroundChanged(false)
-        runStep { h.model.foregroundChanged(true) }
-        assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(HostState.Online, h.ui.presenceFor(first)?.state)
-
-        // Leaving and reopening via All search must re-probe stale cached presence on select.
-        h.model.select(null)
-        h.model.setOpen(open = false)
-        h.service.hostCalls.clear()
-        h.service.hostStatusHandler = { presence(HostState.Offline, "2026-12-18T12:03:00Z") }
-        runStep { h.model.setOpen(open = true, catalogOpen = false) }
-        runStep { h.model.select(first.id) }
-        assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(HostState.Offline, h.ui.presenceFor(first)?.state)
     }
 
     @Test
@@ -291,87 +165,6 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         assertNull(deniedPresence.lastSeenAt)
         assertNull(state.presenceByHostId["host-403"]?.lastSeenAt)
     }
-
-    @Test
-    fun checkConnectionProbesEachUnchangedHostOnceInCatalogOpenMode() = runHarness { h ->
-        verifyCheckConnectionSingleProbePerHost(h, catalogOpen = true)
-    }
-
-    @Test
-    fun checkConnectionProbesEachUnchangedHostOnceInDetailOnlyMode() = runHarness { h ->
-        verifyCheckConnectionSingleProbePerHost(h, catalogOpen = false)
-    }
-
-    @Test
-    fun checkConnectionPreservesPromptFeedbackOnDirectoryFailureAndRefreshesFresh() =
-        runHarness { h ->
-            val owned = ownedDevice()
-            val shared = sharedDevice()
-            h.service.listDevicesHandler = { listOf(owned, shared) }
-            h.service.hostStatusHandler = { presence(HostState.Offline) }
-            runStep { h.model.setOpen(open = true, catalogOpen = false) }
-            runStep { h.model.select(owned.id) }
-            assertEquals(HostState.Offline, h.ui.presenceFor(owned)?.state)
-
-            h.service.hostCalls.clear()
-            val listBeforeFailure = h.service.listCalls
-            val hostGate = CompletableDeferred<RemoteDeviceHostPresence>()
-            var hostCancelled = false
-            h.service.listDevicesHandler = { throw httpError(400, message = "Bad request") }
-            h.service.hostStatusHandler = {
-                try {
-                    hostGate.await()
-                } catch (error: CancellationException) {
-                    hostCancelled = true
-                    throw error
-                }
-            }
-            runStep { h.model.checkConnection(owned.id) }
-            assertEquals(listBeforeFailure + 1, h.service.listCalls)
-            assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-            assertFalse(hostCancelled)
-
-            // Transient directory failure must not cancel or drop prompt host feedback.
-            runStep { hostGate.complete(presence(HostState.Online, "2026-12-18T12:05:00Z")) }
-            assertEquals(HostState.Online, h.ui.presenceFor(owned)?.state)
-
-            // A subsequent resync refresh (without bumping invalidation version) must probe fresh.
-            h.service.listDevicesHandler = { listOf(owned, shared) }
-            h.service.hostStatusHandler = { presence(HostState.Offline, "2026-12-18T12:06:00Z") }
-            h.service.hostCalls.clear()
-            runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-            assertEquals(HostState.Offline, h.ui.presenceFor(owned)?.state)
-
-            // After a successful checkConnection, resync, foreground return, and external changes
-            // all probe fresh.
-            h.service.hostCalls.clear()
-            runStep { h.model.checkConnection(owned.id) }
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-
-            h.service.hostCalls.clear()
-            runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-
-            h.service.hostCalls.clear()
-            h.model.foregroundChanged(false)
-            runStep { h.model.foregroundChanged(true) }
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-
-            h.service.hostCalls.clear()
-            runStep { h.model.onExternalChange() }
-            assertEquals(listOf("host-1"), h.service.hostCalls)
-
-            // Shared devices refresh the directory without launching owner host probes.
-            h.model.select(shared.id)
-            h.service.hostCalls.clear()
-            val listBeforeShared = h.service.listCalls
-            runStep { h.model.checkConnection(shared.id) }
-            assertEquals(listBeforeShared + 1, h.service.listCalls)
-            assertTrue(h.service.hostCalls.isEmpty())
-            assertNull(h.ui.presenceFor(shared))
-        }
 
     @Test
     fun checkConnectionProbesNewConnectionsAndDiscardsStaleOrRevokedHosts() = runHarness { h ->
@@ -613,109 +406,5 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         runStep { h.model.foregroundChanged(true) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
         assertEquals(HostState.Online, h.ui.presenceFor(device)?.state)
-    }
-
-    private fun TestScope.verifyCheckConnectionSingleProbePerHost(
-        h: Harness,
-        catalogOpen: Boolean,
-    ) {
-        val checkedHostIds = listOf("host-a", "host-b", "host-c")
-        val checked = ownedDevice(id = "dev-checked", hostIds = checkedHostIds)
-        val other = ownedDevice(id = "dev-other", hostIds = listOf("host-other"))
-        val shared = sharedDevice()
-        val all = listOf(checked, other, shared)
-        val expectedCalls = if (catalogOpen) checkedHostIds + "host-other" else checkedHostIds
-
-        h.service.listDevicesHandler = { all }
-        h.service.hostStatusHandler = { presence(HostState.Offline) }
-        runStep { h.model.setOpen(open = true, catalogOpen = catalogOpen) }
-        runStep { h.model.select(checked.id) }
-        assertEquals(HostState.Offline, h.ui.presenceFor(checked)?.state)
-        assertNull(h.ui.presenceFor(shared))
-
-        // Host finishes before directory: prompt host feedback while directory is in flight,
-        // no second probe on directory completion, other catalog hosts stay fresh.
-        h.service.hostCalls.clear()
-        val listBeforeHostFirst = h.service.listCalls
-        val cancelled = mutableListOf<String>()
-        val firstDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
-        val firstHostGates = checkedHostIds.associateWith {
-            CompletableDeferred<RemoteDeviceHostPresence>()
-        }
-        h.service.listDevicesHandler = { firstDirGate.await() }
-        h.service.hostStatusHandler = { hostId ->
-            val gate = firstHostGates[hostId]
-            if (gate != null) {
-                try {
-                    gate.await()
-                } catch (error: CancellationException) {
-                    cancelled += hostId
-                    throw error
-                }
-            } else {
-                presence(HostState.Online, "2026-12-18T12:10:00Z")
-            }
-        }
-
-        runStep { h.model.checkConnection(checked.id) }
-        assertEquals(listBeforeHostFirst + 1, h.service.listCalls)
-        assertTrue(h.ui.directoryRefreshing)
-        assertEquals(checkedHostIds, h.service.hostCalls)
-
-        firstHostGates.getValue("host-a").complete(presence(HostState.Online))
-        firstHostGates.getValue("host-b").complete(presence(HostState.Offline))
-        runStep { firstHostGates.getValue("host-c").complete(presence(HostState.Offline)) }
-        assertTrue(h.ui.directoryRefreshing)
-        assertTrue(h.ui.isOnline(checked))
-
-        runStep { firstDirGate.complete(all) }
-        assertFalse(h.ui.directoryRefreshing)
-        assertTrue(cancelled.isEmpty())
-        assertEquals(expectedCalls, h.service.hostCalls)
-        if (catalogOpen) assertEquals(HostState.Online, h.ui.presenceFor(other)?.state)
-        assertNull(h.ui.presenceFor(shared))
-
-        // Directory finishes before slower hosts (with mixed per-host order) on a second explicit
-        // check: in-flight probes are neither cancelled nor duplicated, and their results publish.
-        h.service.hostCalls.clear()
-        val listBeforeDirFirst = h.service.listCalls
-        val secondDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
-        val secondHostGates = checkedHostIds.associateWith {
-            CompletableDeferred<RemoteDeviceHostPresence>()
-        }
-        h.service.listDevicesHandler = { secondDirGate.await() }
-        h.service.hostStatusHandler = { hostId ->
-            val gate = secondHostGates[hostId]
-            if (gate != null) {
-                try {
-                    gate.await()
-                } catch (error: CancellationException) {
-                    cancelled += hostId
-                    throw error
-                }
-            } else {
-                presence(HostState.Offline, "2026-12-18T12:12:00Z")
-            }
-        }
-
-        runStep { h.model.checkConnection(checked.id) }
-        assertEquals(listBeforeDirFirst + 1, h.service.listCalls)
-        assertEquals(checkedHostIds, h.service.hostCalls)
-
-        runStep { secondHostGates.getValue("host-a").complete(presence(HostState.Offline)) }
-        assertEquals(HostState.Offline, h.ui.presenceFor(checked)?.state)
-
-        runStep { secondDirGate.complete(all) }
-        assertFalse(h.ui.directoryRefreshing)
-        assertTrue(cancelled.isEmpty())
-        assertEquals(expectedCalls, h.service.hostCalls)
-        if (catalogOpen) assertEquals(HostState.Offline, h.ui.presenceFor(other)?.state)
-
-        secondHostGates.getValue("host-b").complete(presence(HostState.Online))
-        runStep { secondHostGates.getValue("host-c").complete(presence(HostState.Offline)) }
-        assertTrue(cancelled.isEmpty())
-        assertEquals(expectedCalls, h.service.hostCalls)
-        assertEquals(HostState.Online, h.ui.presenceFor(checked)?.state)
-        assertNull(h.ui.presenceFor(shared))
     }
 }

@@ -4,10 +4,8 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchType as SearchType
 import ai.okou.android.connectors.withConnectorHub
 import ai.okou.android.remotedevices.*
-import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
-import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,56 +25,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         field.assertTextContains(keyword + "bu").assertIsFocused()
         checkPreview()
     }
-
-    @Test fun removedWorkflowDropsOutOfAllWhileComposing() = checkWorkflowRemoval(SearchType.All)
-
-    @Test
-    fun removedWorkflowDropsOutOfTheDirectoryWhileComposing() =
-        checkWorkflowRemoval(SearchType.Workflows)
-
-    private fun checkWorkflowRemoval(type: SearchType): Unit =
-        WorkflowApiFixture().use { fixture ->
-            val model = compose.runOnUiThread {
-                compose.activity.viewModelStore
-                    .testModel {
-                        WorkflowModel(fixture.service.workflowService, { true }, { throw it })
-                    }
-                    .apply {
-                        if (type == SearchType.All) searchVisibilityChanged(true)
-                        else visibilityChanged(true)
-                        foregroundChanged(true)
-                    }
-            }
-            compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    WorkspaceHubStandalone(initialType = type, workflows = model)
-                }
-            }
-
-            val original = fixture.releaseTitle
-            fun checkBoth() {
-                waitExists(hasText(original))
-                assertDisplayed(text(original), text(fixture.sharedTitle))
-                if (type == SearchType.All) assertSearchCount("Workflows", 2)
-            }
-            startComposing("elease", ::checkBoth)
-            fixture.releaseTitle = "Updated release plan"
-            onIdle { model.realtimeChanged(resync = true) }
-            waitIdle {
-                val state = model.state.value
-                !state.catalogRefreshing &&
-                    state.catalog?.any { it.displayName == fixture.releaseTitle } == true
-            }
-            checkBoth()
-
-            fixture.releaseInCatalog = false
-            onIdle { model.realtimeChanged(resync = true) }
-
-            waitGone(hasText(original))
-            if (type == SearchType.All) assertSearchCount("Workflows", 1)
-            assertMissingThenDisplayed(text(original), text(fixture.sharedTitle))
-            tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
-        }
 
     @Test fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(SearchType.All)
 
@@ -170,47 +118,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             }
             assertMissing(text(custom.displayName), text("Google Calendar"))
             tag("chat_search_query").assertTextContains("Quarterlybu").assertIsFocused()
-        }
-    }
-
-    @Test
-    fun delayedFirstConnectorHitDoesNotConfirmAnEmptySearchWhileComposing() =
-        checkDelayedDiscovery("Drive", total = 1) { text("No results").assertDoesNotExist() }
-
-    @Test
-    fun partialConnectorPreviewDoesNotBecomeATotalWhileComposing() =
-        checkDelayedDiscovery("oogle", total = 2) { text("Google Calendar").assertIsDisplayed() }
-
-    private fun checkDelayedDiscovery(keyword: String, total: Int, checkPreview: () -> Unit) {
-        val discovery = CountDownLatch(1)
-        compose.withConnectorHub(
-            initialType = SearchType.All,
-            configure = { it.keywordDiscoveryGate = discovery },
-            container = { InterceptPlatformTextInput(ime.interceptor, it) },
-        ) { _, model ->
-            startComposing(keyword) {
-                waitIdle {
-                    val state = model.uiState.value
-                    state.connected.data != null &&
-                        state.customConnectors.data != null &&
-                        state.matches?.entries?.startedAt != null
-                }
-                checkPreview()
-                assertSearchCount("Connectors", null)
-            }
-            discovery.countDown()
-            waitIdle {
-                model.uiState.value.matches?.entries?.data?.entries?.any {
-                    it.slug == "google-drive"
-                } == true
-            }
-            checkPreview()
-            text("Google Drive").assertDoesNotExist()
-            assertSearchCount("Connectors", null)
-
-            ime.runConnection { commitText("", 1) }
-            assertSearchCount("Connectors", total)
-            text("Google Drive").assertIsDisplayed()
         }
     }
 

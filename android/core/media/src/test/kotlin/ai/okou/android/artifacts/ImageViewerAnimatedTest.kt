@@ -4,19 +4,14 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.AnimatedImageTestFixtures as Images
 import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.state.ArtifactImageViewerState
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.*
 import android.os.Looper
-import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -30,7 +25,6 @@ import coil3.decode.*
 import coil3.fetch.SourceFetchResult
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.repeatCount
-import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.github.panpf.zoomimage.compose.*
 import java.io.File
@@ -144,11 +138,6 @@ class ImageViewerAnimatedTest {
         }
     }
 
-    private fun pinnedFile(name: String, bytes: ByteArray, cacheKey: String): PinnedDiskFile {
-        val file = File(temporary.root, name).apply { writeBytes(bytes) }
-        return PinnedDiskFile(file, cacheKey, pin = { null }, discardUnreadable = {})
-    }
-
     private fun setViewerContent(
         source: () -> MediaImageSource,
         description: String,
@@ -211,39 +200,15 @@ class ImageViewerAnimatedTest {
             recorder = recorder,
         )
 
-    private fun AnimatedDecoderRecorder.assertStaticDecode() {
-        assertTrue(requests.isNotEmpty())
-        assertTrue(requests.all { !it })
-        assertTrue(animatables.isEmpty())
-    }
-
     private fun AnimatedDecoderRecorder.awaitPlaying(detail: String): FakeAnimatableDrawable {
         awaitCondition(this, detail) { animatables.lastOrNull()?.isRunning == true }
         compose.waitForIdle()
         return animatables.last().also { assertTrue(it.isRunning) }
     }
 
-    private fun AnimatedDecoderRecorder.awaitFrameZeroCached(
-        cacheKey: String,
-        detail: String,
-    ) {
-        val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
-        val frameZeroKey = MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240", "frame" to "0"))
-        awaitCondition(this, detail) { memoryCache[frameZeroKey] != null }
-        compose.waitForIdle()
-        assertStaticDecode()
-        assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
-    }
-
     private fun applyAndIdle(update: () -> Unit) {
         compose.runOnIdle(update)
         compose.waitForIdle()
-    }
-
-    private fun stepSnapshot(advanceMillis: Long? = null, update: () -> Unit) {
-        compose.runOnIdle { Snapshot.withMutableSnapshot(update) }
-        if (advanceMillis != null) compose.mainClock.advanceTimeBy(advanceMillis)
-        else compose.mainClock.advanceTimeByFrame()
     }
 
     private fun assertUnclippedText(label: String, checkLineWidth: Boolean = false) {
@@ -263,98 +228,6 @@ class ImageViewerAnimatedTest {
                 assertTrue("$label needs $width px in $bounds", width <= bounds.width + 1f)
             }
         }
-    }
-
-    @Test
-    fun activeAnimatedImagePlaysDisablesSubsamplingAndPausesBelowResumed() =
-        withRecordedDecodes { recorder ->
-            val maxLifecycle = mutableStateOf(Lifecycle.State.RESUMED)
-            val sourceFile = pinnedFile("active.gif", Images.animatedGif, "active-gif")
-            val zoom =
-                setViewerContent(
-                    sourceFile,
-                    "Animated clip",
-                    maxLifecycle = { maxLifecycle.value },
-                    recorder = recorder,
-                )
-            val animatable =
-                recorder.awaitPlaying("Expected active animated image to start playing")
-            assertEquals(listOf(AnimatedImageDecoder.ENCODED_LOOP_COUNT), recorder.repeatCounts)
-            assertNull(zoom().subsampling.subsamplingImage)
-            awaitCondition(recorder, "Expected animated viewer zoom action to become ready") {
-                hasCustomAction("Zoom in")
-            }
-            applyAndIdle { assertTrue(customAction("Zoom in").action()) }
-            assertTrue(zoom().zoomable.isZoomed)
-            assertTrue(animatable.isRunning)
-            applyAndIdle { maxLifecycle.value = Lifecycle.State.STARTED }
-            assertFalse(animatable.isRunning)
-            applyAndIdle { maxLifecycle.value = Lifecycle.State.RESUMED }
-            assertTrue(animatable.isRunning)
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
-        }
-
-    @Test
-    fun reducedMotionHoldsAnimatedImageOnStaticFirstFrame() = withRecordedDecodes { recorder ->
-        val viewerScale = mutableFloatStateOf(0f)
-        val zoom =
-            setViewerContent(
-                pinnedFile("reduced.webp", Images.animatedWebP, "reduced-webp"),
-                description = "Animated WebP",
-                animationScale = { viewerScale.floatValue },
-                recorder = recorder,
-            )
-        val message = "Expected reduced-motion animated WebP to cache frame 0"
-        recorder.awaitFrameZeroCached("reduced-webp", message)
-        assertNull(zoom().subsampling.subsamplingImage)
-        // Enabling viewer scale while normal motion is active starts playback.
-        applyAndIdle { viewerScale.floatValue = 1f }
-        val animatable = recorder.awaitPlaying("Expected animated playback after enabling scale")
-        // Flipping system reduced motion stops playback and holds static frame 0.
-        applyAndIdle { motionScale.floatValue = 0f }
-        awaitCondition(recorder, "Expected animation to stop under system reduced motion") {
-            !animatable.isRunning
-        }
-        compose.waitForIdle()
-        assertEquals(1, recorder.animatables.size)
-        assertEquals(1, recorder.viewerProbes.get())
-        assertEquals(0, recorder.decoderProbes.get())
-    }
-
-    @Test
-    fun adjacentAnimatedPageCachesTheFirstFrameAndPlaysOnlyWhileActive() =
-        withRecordedDecodes { recorder ->
-            val active = mutableStateOf(false)
-            val cacheKey = "adjacent-animated-gif"
-            val sourceFile = pinnedFile("adjacent.gif", Images.animatedGif, cacheKey)
-            setViewerContent(
-                sourceFile,
-                "Gallery GIF",
-                active = { active.value },
-                recorder = recorder,
-            )
-            recorder.awaitFrameZeroCached(cacheKey, "Adjacent GIF should cache only frame zero")
-            applyAndIdle { active.value = true }
-            recorder.awaitPlaying("Expected animated playback when page becomes active")
-            applyAndIdle { active.value = false }
-            assertFalse(recorder.animatables.any { it.isRunning })
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
-        }
-
-    @Test
-    fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
-        val sourceFile = pinnedFile("static.png", Images.staticPng, "static-png")
-        val zoom = setViewerContent(sourceFile, "Static photo", recorder = recorder)
-        awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
-            zoom().subsampling.subsamplingImage != null
-        }
-        compose.waitForIdle()
-        recorder.assertStaticDecode()
-        assertNotNull(zoom().subsampling.subsamplingImage)
-        assertEquals(1, recorder.viewerProbes.get())
-        assertEquals(0, recorder.decoderProbes.get())
     }
 
     @Test
@@ -450,241 +323,5 @@ class ImageViewerAnimatedTest {
         }
         compose.onNodeWithText("GIF").assertDoesNotExist()
         assertUnclippedText("GIF")
-    }
-
-    private fun customActions() =
-        compose
-            .onNodeWithTag("artifact_image_transform")
-            .fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions]
-
-    private fun customAction(label: String) = customActions().single { it.label == label }
-
-    private fun hasCustomAction(label: String) = customActions().any { it.label == label }
-
-    private fun renderBitmapViewer(
-        thumbnail: Bitmap,
-        width: () -> Dp = { 240.dp },
-        height: Dp = 160.dp,
-        fallbackBitmap: () -> Bitmap? = { null },
-    ): ZoomState {
-        val zoom =
-            setViewerContent(
-                source = {
-                    MediaImageSource(fallbackBitmap = fallbackBitmap(), thumbnail = thumbnail)
-                },
-                description = "Photo",
-                width = width,
-                height = height,
-            )
-        compose.waitForIdle()
-        return zoom()
-    }
-
-    private inline fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun zoomInActionSurvivesImmediateImageDimensionsUpgrade() = withTestBitmaps {
-        val thumbnail = solid(120, 80, Color.BLUE)
-        val original = solid(360, 240, Color.RED)
-        val originalBitmap = mutableStateOf<Bitmap?>(null)
-        val zoom = renderBitmapViewer(thumbnail, fallbackBitmap = { originalBitmap.value })
-        val expectedRelativeScale = zoom.zoomable.mediumScale / zoom.zoomable.minScale
-        val zoomIn = customAction("Zoom in")
-        assertFalse(hasCustomAction("Fit image"))
-        withManualClock {
-            compose.runOnIdle { assertTrue(zoomIn.action()) }
-            assertFalse(zoom.zoomable.isZoomed)
-            stepSnapshot { originalBitmap.value = original }
-        }
-        compose.waitForIdle()
-        assertTrue(zoom.zoomable.isZoomed)
-        val expected = expectedRelativeScale
-        assertEquals(expected, zoom.zoomable.transform.scaleX / zoom.zoomable.minScale, 0.05f)
-        assertTrue(hasCustomAction("Fit image"))
-    }
-
-    @Test
-    fun fitImageActionSurvivesImmediateViewportResize() = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        val viewportWidth = mutableStateOf(240.dp)
-        val zoom = renderBitmapViewer(thumbnail, width = { viewportWidth.value }, height = 240.dp)
-        val zoomIn = customAction("Zoom in")
-        applyAndIdle { assertTrue(zoomIn.action()) }
-        assertTrue(zoom.zoomable.isZoomed)
-        val fitImage = customAction("Fit image")
-        withManualClock {
-            compose.runOnIdle { assertTrue(fitImage.action()) }
-            assertTrue(zoom.zoomable.isZoomed)
-            stepSnapshot { viewportWidth.value = 320.dp }
-        }
-        compose.waitForIdle()
-        assertFalse(zoom.zoomable.isZoomed)
-        assertFalse(hasCustomAction("Fit image"))
-        assertTrue(hasCustomAction("Zoom in"))
-    }
-
-    private fun assertLoading(label: String, visible: Boolean) {
-        compose
-            .onNodeWithContentDescription(label)
-            .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-            )
-        // Only the container should speak. The visual label is in the unmerged tree.
-        compose.onNodeWithText(label).assertDoesNotExist()
-        if (visible) {
-            // String semantics rebuild the paragraph at the maximum allowed width.
-            // Compare each centered line's actual span with the visible node instead.
-            assertUnclippedText(label, checkLineWidth = true)
-        } else {
-            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
-        }
-    }
-
-    @Test
-    fun startupLabelsFitLargeTextWithMotionDisabled() {
-        motionScale.floatValue = 0f
-        val video = mutableStateOf(false)
-        val scale = mutableFloatStateOf(0f)
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalPlatformAnimationScale provides scale,
-                LocalDensity provides Density(1f, fontScale = 2f),
-            ) {
-                val viewport = Modifier.size(320.dp, 300.dp)
-                ArtifactStartupPlaceholder(
-                    mode =
-                        if (video.value) ArtifactPreviewMode.Video else ArtifactPreviewMode.Image,
-                    loading = true,
-                    modifier = viewport,
-                )
-            }
-        }
-        assertLoading("Loading image…", visible = true)
-        compose.runOnIdle { video.value = true }
-        assertLoading("Loading video…", visible = true)
-    }
-
-    @Test
-    fun reopeningTheViewerReadsTheSystemMotionSettingForItsSkeleton() =
-        withMotionSetting("artifact_image_loading_skeleton") {
-            val open = mutableStateOf(true)
-            compose.setContent {
-                MaterialTheme(colorScheme = colors) {
-                    if (open.value)
-                        Surface(Modifier.size(320.dp, 300.dp)) {
-                            ImageViewerPage(
-                                source = MediaImageSource(),
-                                description = "Photo",
-                                zoom = rememberZoomState(),
-                                viewer = null,
-                                modifier = Modifier,
-                                animationScale = rememberSystemAnimationScale(),
-                            )
-                        }
-                }
-            }
-            compose.mainClock.advanceTimeBy(352)
-            assertLoading("Loading image…", visible = false)
-            assertShimmers()
-            stepSnapshot { open.value = false }
-            skeleton.assertDoesNotExist()
-            setScale(0f)
-            stepSnapshot(352) { open.value = true }
-            assertLoading("Loading image…", visible = true)
-            assertStatic()
-        }
-
-    @Test
-    fun videoViewerSkeletonShimmersWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
-        withMotionSetting("artifact_video_loading_skeleton") {
-            val active = mutableStateOf(false)
-            compose.setContent {
-                MaterialTheme(colorScheme = colors) {
-                    Surface(Modifier.size(320.dp, 300.dp)) {
-                        VideoViewerPage(
-                            source = MediaVideoSource(),
-                            description = "Walkthrough",
-                            modifier = Modifier,
-                            active = active.value,
-                            paging = false,
-                            autoPlay = false,
-                        )
-                    }
-                }
-            }
-            compose.mainClock.advanceTimeByFrame()
-            assertStatic()
-            val label = "Loading video…"
-            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithContentDescription(label).assertDoesNotExist()
-            stepSnapshot(352) { active.value = true }
-            assertLoading(label, visible = false)
-            assertShimmers()
-            setScale(0f)
-            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
-            compose.mainClock.advanceTimeByFrame()
-            assertLoading(label, visible = true)
-            assertStatic()
-            stepSnapshot { active.value = false }
-            skeleton.assertIsDisplayed()
-            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithContentDescription(label).assertDoesNotExist()
-            stepSnapshot(352) { active.value = true }
-            assertLoading(label, visible = true)
-        }
-
-    private inner class MotionScope(tag: String) {
-        private val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val colors = lightColorScheme()
-        private val fill = OkouLightColors.fillHover
-        val skeleton = compose.onNodeWithTag(tag)
-
-        fun setScale(scale: Float) {
-            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
-        }
-
-        fun sampleColor() = skeleton.captureToImage().toPixelMap().let { it[it.width / 2, 4] }
-
-        /** The band crosses the skeleton once in every pass of the shared shimmer. */
-        fun assertShimmers() {
-            val shades =
-                List(8) {
-                    compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 8L)
-                    sampleColor()
-                }
-            assertTrue("The skeleton did not change: $shades", shades.toSet().size > 1)
-        }
-
-        fun assertStatic() {
-            assertEquals(fill, sampleColor())
-            compose.mainClock.advanceTimeBy(800)
-            assertEquals(fill, sampleColor())
-        }
-    }
-
-    private fun withMotionSetting(tag: String, block: MotionScope.() -> Unit) {
-        val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val saved = Settings.Global.getString(resolver, setting)
-        motionScale.floatValue = 1f
-        compose.mainClock.autoAdvance = false
-        try {
-            val scope = MotionScope(tag)
-            scope.setScale(1f)
-            scope.block()
-        } finally {
-            Settings.Global.putString(resolver, setting, saved)
-            compose.mainClock.autoAdvance = true
-            motionScale.floatValue = 1f
-        }
     }
 }

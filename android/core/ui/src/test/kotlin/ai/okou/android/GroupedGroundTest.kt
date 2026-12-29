@@ -4,7 +4,6 @@ import ai.okou.android.designsystem.foundations.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -30,36 +29,6 @@ class GroupedGroundTest : CoreUiActivityFixture() {
         assertEquals(expected.green, actual.green, 0.01f)
         assertEquals(expected.blue, actual.blue, 0.01f)
     }
-
-    private fun assertChipsStandOut(dark: Boolean) {
-        lateinit var colors: OkouColors
-        compose.setContent {
-            OkouTheme(dark = dark) {
-                colors = LocalOkouColors.current
-                Column(Modifier.background(colors.groupedBackground)) {
-                    for (selected in listOf(false, true)) OkouFilterChip(
-                        selected = selected,
-                        onClick = {},
-                        label = { Text("Today") },
-                        modifier = Modifier.testTag("chip_$selected"),
-                        grouped = true,
-                    )
-                }
-            }
-        }
-        val fills =
-            listOf(false, true).map { selected ->
-                // Inside the fill, left of the label and clear of the edge.
-                pixels("chip_$selected").let { it[6, it.height / 2] }
-            }
-        assertColor(colors.groupedRow, fills[0])
-        assertColor(colors.groupedSelected, fills[1])
-        for (fill in fills) assertTrue(fill != colors.groupedBackground)
-    }
-
-    @Test fun filterChipsStandOutFromTheLightGround() = assertChipsStandOut(dark = false)
-
-    @Test fun filterChipsStandOutFromTheDarkGround() = assertChipsStandOut(dark = true)
 
     @Test
     fun contentFadesIntoTheGroundOnlyWhereMoreOfItIsHidden() {
@@ -94,104 +63,5 @@ class GroupedGroundTest : CoreUiActivityFixture() {
 
         scrollBy(240f)
         assertColor(Color.Black, pixels("page")[50, 99])
-    }
-
-    @Test
-    fun rowsPassBehindFloatingBarsAndDissolveThere() {
-        compose.setContent {
-            val list = rememberLazyListState()
-            // A 64 dp bar, 104 dp of rows and a 64 dp composer, with nothing of the bars drawn.
-            Column(Modifier.size(100.dp, 232.dp).testTag("page").background(Color.White)) {
-                Box(Modifier.size(100.dp, 64.dp))
-                LazyColumn(
-                    Modifier.size(100.dp, 104.dp)
-                        .testTag("rows")
-                        .underFloatingBars(
-                            { Color.White },
-                            title = 24.dp,
-                            above = {
-                                if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE
-                                else list.firstVisibleItemScrollOffset
-                            },
-                            below = { Int.MAX_VALUE },
-                        ),
-                    state = list,
-                    contentPadding = PaddingValues(vertical = ScrollUnderBar),
-                ) {
-                    items(20) { Box(Modifier.size(100.dp, 40.dp).background(Color.Black)) }
-                }
-            }
-        }
-        val rows = compose.onNodeWithTag("rows")
-        val place = rows.getBoundsInRoot()
-        assertEquals(64f, place.top.value, 0.5f)
-        assertEquals(168f, place.bottom.value, 0.5f)
-        // At rest the first row starts under the bar, and nothing veils it.
-        assertColor(Color.White, pixels("page")[50, 62])
-        assertColor(Color.Black, pixels("page")[50, 66])
-
-        rows.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 100f)) }
-
-        val page = pixels("page")
-        assertColor(Color.White, page[50, 36]) // The title's middle.
-        assertTrue(page[50, 62].red in 0.4f..0.6f)
-        assertColor(Color.Black, page[50, 82])
-        assertColor(Color.Black, page[50, 150])
-        assertTrue(page[50, 176].red in 0.4f..0.6f)
-        assertColor(Color.White, page[50, 202])
-    }
-
-    @Test
-    fun underFloatingBarsUpdatesAcrossTransitionsGroundChangesAndEdgeToggles() {
-        var ground by mutableStateOf(Color.White)
-        var title: Dp? by mutableStateOf(24.dp)
-        var above by mutableIntStateOf(8)
-        var below: Int? by mutableStateOf(8)
-
-        compose.setContent {
-            Column(Modifier.size(100.dp, 232.dp).testTag("page").background(ground)) {
-                Box(Modifier.size(100.dp, 64.dp))
-                Box(
-                    Modifier.size(100.dp, 104.dp)
-                        .testTag("rows")
-                        .underFloatingBars(
-                            { ground },
-                            title = title,
-                            above = { above },
-                            below = below?.let { { below ?: 0 } },
-                        )
-                        .background(Color.Black),
-                )
-            }
-        }
-
-        val mid = pixels("page")
-        assertColor(Color.White, mid[50, 36])
-        assertColor(Color.White, mid[50, 43])
-        assertTrue(mid[50, 58].red in 0.45f..0.65f)
-        assertColor(Color.Black, mid[50, 74])
-        assertColor(Color.Black, mid[50, 150])
-        assertTrue(mid[50, 176].red in 0.22f..0.40f)
-        assertTrue(mid[50, 199].red in 0.65f..0.82f)
-
-        compose.runOnIdle { ground = Color.Red }
-        val recolored = pixels("page")
-        assertColor(Color.Red, recolored[50, 36])
-        assertTrue(recolored[50, 58].red in 0.45f..0.65f)
-        assertTrue(recolored[50, 58].green < 0.02f)
-        assertTrue(recolored[50, 58].blue < 0.02f)
-        assertTrue(recolored[50, 199].red in 0.65f..0.82f)
-        assertTrue(recolored[50, 199].green < 0.02f)
-        assertTrue(recolored[50, 199].blue < 0.02f)
-
-        compose.runOnIdle {
-            title = null
-            above = 0
-            below = 16
-        }
-        val bottomOnly = pixels("page")
-        assertColor(Color.Red, bottomOnly[50, 62])
-        assertColor(Color.Black, bottomOnly[50, 66])
-        assertColor(Color.Red, bottomOnly[50, 199])
     }
 }

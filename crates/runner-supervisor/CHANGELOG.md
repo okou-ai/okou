@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.5...runner-supervisor-v0.39.6) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
 ## [0.39.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.4...runner-supervisor-v0.39.5) (2026-12-29)
 
 ## [0.39.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.3...runner-supervisor-v0.39.4) (2026-12-29)

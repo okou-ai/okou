@@ -1,3 +1,4 @@
+import { workspaceReplacements } from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
 import {
   serviceResource,
   onlyServiceRoutes,
@@ -493,16 +494,10 @@ function effectiveConnectors<
   // Keep existing accounts manageable without showing two identical choices.
   return visible.map((entry) => {
     const { connector } = entry;
-    if (
-      !connector.label ||
-      (connector.slug !== "gmail" && connector.slug !== "google-drive")
-    ) {
+    const replacement = workspaceReplacements.get(connector.slug);
+    if (!connector.label || !replacement) {
       return entry;
     }
-    const replacement =
-      connector.slug === "gmail"
-        ? "google-gmail-mcp"
-        : "google-workspace-drive-mcp";
     const duplicate = visible.some(({ connector: other }) => {
       return other.slug === replacement && other.label === connector.label;
     });
@@ -843,10 +838,11 @@ function preferWorkspaceAgentRoutes(
 ) {
   // Rank the matching agent route before applying --limit. Keep the
   // original account available for triggers and user-initiated access.
-  for (const [legacy, official] of [
-    ["gmail", "google-gmail-mcp"],
-    ["google-drive", /\bslides\b/iu.test(keyword) ? SLIDES_MCP : DRIVE_MCP],
-  ] as const) {
+  for (const [legacy, replacement] of workspaceReplacements) {
+    const official =
+      legacy === "google-drive" && /\bslides\b/iu.test(keyword)
+        ? SLIDES_MCP
+        : replacement;
     const ordinary = hits.findIndex((hit) => {
       return !hit.custom && hit.slug === legacy;
     });
@@ -863,6 +859,17 @@ function preferWorkspaceAgentRoutes(
   }
 }
 
+function workspaceSearchAccess(states: ConnectorFeatureStates) {
+  return {
+    workspaceMcpOnly:
+      states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
+    driveMcpOnly: states?.[googleRemediationSwitch(DRIVE_MCP)] === true,
+    slidesMcpOnly: states?.[googleRemediationSwitch(SLIDES_MCP)] === true,
+    docsMcpOnly: states?.[googleRemediationSwitch("google-docs")] === true,
+    sheetsMcpOnly: states?.[googleRemediationSwitch("google-sheets")] === true,
+  };
+}
+
 export function connectorCatalogSearchFromSnapshot(
   args: CatalogSearchSnapshotArgs,
 ): BuiltinConnectorSearchResponse {
@@ -871,14 +878,7 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const access = {
-    workspaceMcpOnly:
-      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
-    driveMcpOnly:
-      args.featureStates?.[googleRemediationSwitch(DRIVE_MCP)] === true,
-    slidesMcpOnly:
-      args.featureStates?.[googleRemediationSwitch(SLIDES_MCP)] === true,
-  };
+  const access = workspaceSearchAccess(args.featureStates);
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -939,6 +939,8 @@ export function connectorCatalogSearchFromSnapshot(
     ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
     ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
     ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
+    ...(access.docsMcpOnly ? { docsMcpOnly: true } : {}),
+    ...(access.sheetsMcpOnly ? { sheetsMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

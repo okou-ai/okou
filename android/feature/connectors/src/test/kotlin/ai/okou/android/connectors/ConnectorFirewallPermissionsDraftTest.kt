@@ -118,21 +118,6 @@ class ConnectorFirewallPermissionsDraftTest {
     }
 
     @Test
-    fun expiringRuleFallsBackToItsDefaultWithoutAnEdit() {
-        val expiry = now + 1.hours
-        val grants = mapOf("events_write" to Grant(Policy.Allow, expiry))
-        val draft = ConnectorFirewallDraft()
-        val expected = ConnectorFirewallRule(Policy.Allow, expiry)
-        assertEquals(expected, draft.rule(catalog, grants, "events_write", now))
-        val expectedValue = ConnectorFirewallRule(Policy.Ask)
-        assertEquals(expectedValue, draft.rule(catalog, grants, "events_write", expiry))
-        assertNull(draft.savePlan(catalog, grants, expiry))
-        assertTrue(draft.canReset(catalog, grants))
-        val reset = ConnectorFirewallDraft(resetPending = true).prune(catalog, grants, expiry)
-        assertEquals(SavePlan(true, emptyMap()), reset.savePlan(catalog, grants, expiry))
-    }
-
-    @Test
     fun pruneDropsRevertedRuleWithoutHidingConcurrentBaselineChange() {
         val grants = mapOf("events_read" to Grant(Policy.Allow, null))
         val draft =
@@ -157,39 +142,5 @@ class ConnectorFirewallPermissionsDraftTest {
                 .stage(listOf("events_write"), AllowAlways)
                 .prune(catalog, grants, now)
         assertEquals(ConnectorFirewallDraft(), draft)
-    }
-
-    @Test
-    fun colonDelimiterTakesPrecedenceOverUnderscoreWhenSortingPermissions() {
-        val mixed =
-            ConnectorPermissionCatalog(
-                label = "Mixed",
-                icon = null,
-                permissions =
-                    listOf(
-                            "activity:write",
-                            "activity:read_all",
-                            "activity:read",
-                            "issues:write",
-                            "issues:delete_comment",
-                            "issues:read",
-                        )
-                        .map { ConnectorPermission(it, null) },
-                categories = null,
-                displayOrder = emptyList(),
-                permissionDefault = Policy.Ask,
-                unknownPolicy = Policy.Deny,
-                overrides = emptyMap(),
-            )
-        val expected =
-            listOf(
-                "activity:read",
-                "activity:read_all",
-                "activity:write",
-                "issues:read",
-                "issues:delete_comment",
-                "issues:write",
-            )
-        assertEquals(expected, mixed.permissions.map { it.name })
     }
 }

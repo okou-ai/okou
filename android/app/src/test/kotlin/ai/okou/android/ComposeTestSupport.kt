@@ -164,11 +164,6 @@ internal interface ComposeRuleFixture {
     fun SemanticsNodeInteraction.assertRawDraft(expected: String) =
         assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
 
-    fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
-        pressKey(Key.DirectionDown)
-        pressKey(Key.Enter)
-    }
-
     fun pressDialogBack() = compose.runOnIdle {
         val dialog = checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog
         dialog.onBackPressedDispatcher.onBackPressed()
@@ -178,13 +173,6 @@ internal interface ComposeRuleFixture {
         assertIsNotFocused()
         onIdle(::dispatchDialogWindowFocus)
         assertIsFocused()
-    }
-
-    fun assertDestructiveDialogColors(confirm: String, dark: Boolean) {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))
-        unmergedNode(hasText(confirm) and action).assertTextColor(colors.error)
-        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.primary)
     }
 
     fun clickBack() {
@@ -918,16 +906,6 @@ internal fun assertColorClose(
     tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
     message: String = "Pixel expected $expected but was $actual",
 ) = assertTrue(message, isColorClose(actual, expected, tolerance))
-
-internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
-    val pixels = row.pixels()
-    val x = pixels.width / 2
-    assertColorClose(pixels[x, 0], surface)
-    assertColorClose(pixels[x, 2], surface)
-    assertColorClose(pixels[x, 3], outline)
-    assertColorClose(pixels[x, 4], outline)
-    assertColorClose(pixels[x, 5], surface)
-}
 
 internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
     setContent {

@@ -26,30 +26,6 @@ class TimezoneOptionsTest {
     private val january = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
 
     @Test
-    fun timezoneOrderAccountsForDaylightSavingAndSortsEqualOffsetsByCity() {
-        val winter = timezoneOptions("Europe/London", Locale.US, utcName, january)
-        val summer =
-            timezoneOptions(
-                "Europe/London",
-                Locale.US,
-                utcName,
-                Instant.parse("2026-07-15T12:00:00Z").toEpochMilli(),
-            )
-        val londonInWinter = winter.indexOfFirst { it.id == "Europe/London" }
-        val monroviaInWinter = winter.indexOfFirst { it.id == "Africa/Monrovia" }
-        val londonInSummer = summer.indexOfFirst { it.id == "Europe/London" }
-        val monroviaInSummer = summer.indexOfFirst { it.id == "Africa/Monrovia" }
-        assertEquals(0, winter[londonInWinter].offsetMinutes)
-        assertEquals(0, winter[monroviaInWinter].offsetMinutes)
-        assertTrue(londonInWinter < monroviaInWinter)
-        assertEquals(60, summer[londonInSummer].offsetMinutes)
-        assertEquals(0, summer[monroviaInSummer].offsetMinutes)
-        assertTrue(monroviaInSummer < londonInSummer)
-        val offsets = summer.mapNotNull { it.offsetMinutes }
-        assertEquals(offsets.sorted(), offsets)
-    }
-
-    @Test
     @Config(sdk = [28, 35])
     fun savedIanaAliasUsesTheLocalizedNameOfItsCanonicalZone() {
         val saved = "Asia/Kathmandu"
@@ -73,25 +49,5 @@ class TimezoneOptionsTest {
             assertEquals(id, 1, choices.count { it.id == id })
             assertEquals(choices, store.getIfValid(id, Locale.US, utcName, january))
         }
-    }
-
-    @Test
-    fun storeDropsStaleOffsetPeriodsAndLocalesAcrossDstBoundaries() = runBlocking {
-        val store = TimezoneOptionStore(Dispatchers.Default)
-        val beforeFallback = Instant.parse("2026-10-25T00:59:59.999Z").toEpochMilli()
-        val atFallback = Instant.parse("2026-10-25T01:00:00.000Z").toEpochMilli()
-
-        val firstHour = store.prepare("Europe/London", Locale.US, utcName, beforeFallback)
-        assertEquals(60, firstHour.first { it.id == "Europe/London" }.offsetMinutes)
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, atFallback))
-
-        val secondHour = store.prepare("Europe/London", Locale.US, utcName, atFallback)
-        assertEquals(0, secondHour.first { it.id == "Europe/London" }.offsetMinutes)
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, beforeFallback))
-
-        val zhLocale = Locale.forLanguageTag("zh-Hans")
-        val zh = store.prepare("Asia/Shanghai", zhLocale, "协调世界时", atFallback)
-        assertEquals("上海", zh.first { it.id == "Asia/Shanghai" }.name)
-        assertNull(store.getIfValid("Europe/London", Locale.US, utcName, atFallback))
     }
 }

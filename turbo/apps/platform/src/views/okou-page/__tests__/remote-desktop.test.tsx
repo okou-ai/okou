@@ -964,23 +964,30 @@ test("capture preferences survive tab changes only until the computer sidebar cl
     path: "/connectors?scope=remote-control",
   });
   click(await findFastControl("link", "Desktop"));
-  click(await screen.findByLabelText("Capture resolution"));
-  click(within(await screen.findByRole("menu")).getByText("4K"));
+  async function openResolutions() {
+    await screen.findByLabelText("Remote input");
+    click(await findFastControl("tab", "Desktop"));
+    click(await findFastControl("menuitem", "Capture resolution"));
+  }
+  await openResolutions();
+  click(await screen.findByText("4K"));
   await waitFor(() => {
-    expect(screen.getByLabelText("Capture resolution")).toHaveTextContent("4K");
+    expect(requests).toStrictEqual([1, 3]);
   });
-  click(await findFastControl("tab", "Dashboard"));
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
   click(await findFastControl("tab", "Desktop"));
-  expect(screen.getByLabelText("Capture resolution")).toHaveTextContent("4K");
+  await openResolutions();
+  await expect(screen.findByText("4K")).resolves.toBeChecked();
+  const user = userEvent.setup();
+  await user.keyboard("{Escape}{Escape}");
   const sidebar = screen.getByRole("region", { name: "Build Mac" });
-  click(await findFastControl("button", "Disconnect", sidebar));
+  click(await findFastControl("button", "Close", sidebar));
   await waitFor(() => {
     expect(sidebar).not.toBeInTheDocument();
   });
   click(await findFastControl("link", "Desktop"));
-  await expect(
-    screen.findByLabelText("Capture resolution"),
-  ).resolves.toHaveTextContent("1080p");
+  await openResolutions();
+  await expect(screen.findByText("1080p")).resolves.toBeChecked();
   expect(requests).toStrictEqual([1, 3, 1]);
 });
 
@@ -1719,6 +1726,43 @@ test("folding a desktop releases input and restores the same viewer in view-only
   });
 });
 
+test("the desktop toolbar can fold the panel without closing it and close it after reopening", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/?pnl_type=desktop&pnl_connectionId=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelToggle]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  const input = await within(panel).findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  click(await findFastControl("button", "Toggle right panel", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeVisible();
+  });
+  const reopen = await findFastControl("button", "Toggle right panel");
+  expect(reopen).toHaveAttribute("aria-pressed", "false");
+  click(reopen);
+  await waitFor(() => {
+    expect(panel).toBeVisible();
+  });
+  expect(within(panel).getByLabelText("Remote input")).toHaveTextContent(
+    "View only",
+  );
+  click(await findFastControl("button", "Close", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+});
+
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
@@ -1733,33 +1777,49 @@ test("switching away from the desktop shortcut releases control without discardi
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "true");
-  const notice = screen.getByText(
-    "Anyone with access to this computer can see this desktop.",
-  );
-  const options = await findFastControl("button", "Desktop options");
+  const warning = "Anyone with access to this computer can see this desktop.";
+  const notice = screen.getByText(warning);
   expect(input).toHaveTextContent("In control");
-  expect(options).toHaveTextContent("In control");
-  click(options);
+  expect(notice).toBeVisible();
+  click(await findFastControl("button", "Dismiss"));
+  await waitFor(() => {
+    expect(notice).not.toBeVisible();
+  });
+  click(await findFastControl("tab", "Desktop"));
   const remoteInput = await screen.findByText("Remote input");
   expect(remoteInput).toBeChecked();
   const stats = await findFastControl("menuitem", "Connection stats");
   expect(stats).toHaveAttribute("aria-expanded", "false");
   click(stats);
   await expect(screen.findByText("Round trip")).resolves.toBeVisible();
+  expect(screen.getByText("Download · 60 s")).toBeInTheDocument();
+  expect(screen.getByText("Received")).toBeInTheDocument();
   click(remoteInput);
   expect(input).toHaveTextContent("View only");
-  expect(options).toHaveTextContent("View only");
-  expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
-  click(await findFastControl("tab", "Dashboard"));
+  const display = screen.getByRole("region", { name: "Desktop" });
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
   await waitFor(() => {
-    expect(input).toHaveAttribute("aria-pressed", "false");
+    expect(display).not.toBeVisible();
   });
   click(await findFastControl("tab", "Desktop"));
-  await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
-  expect(input).toHaveTextContent("View only");
-  expect(options).toHaveTextContent("View only");
+  const restored = await screen.findByLabelText("Remote input");
+  expect(restored).toHaveAttribute("aria-pressed", "false");
+  expect(restored).toHaveTextContent("View only");
+  const viewer = screen.getByRole("region", { name: "Desktop" });
+  expect(within(viewer).queryByText(warning)).not.toBeInTheDocument();
+  const panel = screen.getByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "Enter fullscreen", panel));
+  click(await findFastControl("button", "More options", panel));
+  click(await findFastControl("menuitem", "Disconnect", panel));
+  await waitFor(() => {
+    expect(viewer).not.toBeInTheDocument();
+  });
+  expect(panel).toBeInTheDocument();
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+    "dashboard",
+  );
 });
 
 test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
@@ -1907,10 +1967,9 @@ test.each([true, false])(
       path: `/computers?scope=remote-control&pnl_type=agent&pnl_connectionId=${connectionId}`,
       featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
     });
-    await expect(findFastControl("tab", "Dashboard")).resolves.toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(
+      findFastControl("tab", "Build Mac · Dashboard"),
+    ).resolves.toHaveAttribute("aria-selected", "true");
     expect(queryFastControl("tab", "Agent")).toBeNull();
     expect(requests).toStrictEqual([]);
   },
@@ -1986,9 +2045,9 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   expect(new URLSearchParams(location.search).get("pnl_agentSession")).toBe(
     "two",
   );
-  click(await findFastControl("tab", "Dashboard"));
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
   click(await findFastControl("tab", "Agent"));
-  const restored = await findFastControl("tab", /Agent.*two/);
+  await findFastControl("tab", /Agent.*two/);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   const panel = screen.getByRole("region", { name: "Build Mac" });
   await expect(
@@ -1999,12 +2058,12 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   );
   click(await findFastControl("button", "Enter fullscreen", panel));
   const before = location.href;
-  const exit = await findFastControl("button", "Exit fullscreen", panel);
+  const exit = await findFastControl("button", "More options", panel);
   fireEvent.keyDown(exit, { key: "Escape" });
   click(await findFastControl("button", "Enter fullscreen", panel));
   expect(location.href).toBe(before);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
-  click(restored);
+  click(await findFastControl("button", "More options", panel));
   const create = await findFastControl("menuitem", "New session");
   expect(document.fullscreenElement).toBeFalsy();
   click(create);
@@ -2066,10 +2125,10 @@ test("a new session browses the current computer and uses the selected folder na
     path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_projectId=${local.id}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
-  const active = await findFastControl("tab", /Agent.*one/);
+  await findFastControl("tab", /Agent.*one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
   click(await findFastControl("button", "Enter fullscreen", panel));
-  click(active);
+  click(await findFastControl("button", "More options", panel));
   click(await findFastControl("menuitem", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   const name = within(dialog).getByLabelText(/Session name/);
@@ -2090,6 +2149,8 @@ test("a new session browses the current computer and uses the selected folder na
   click(await findFastControl("button", "Cancel", reopened));
   expect(folder).toHaveValue(repo.path);
   click(within(dialog).getByText("Start session"));
+  click(await findFastControl("button", "More options", panel));
+  click(await findFastControl("menuitem", "Exit fullscreen", panel));
   await findFastControl("tab", /Agent.*okou/);
   expect(requests).toContainEqual({
     type: "start",
@@ -2780,14 +2841,14 @@ test("returning to a retained shell fits the space that changed while its tab wa
   });
   expect(scrollbar()).toBe("none");
   await publish({ type: "size", ...large });
-  click(await findFastControl("tab", "Dashboard"));
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
   await waitFor(() => {
     expect(keyboard).not.toBeVisible();
   });
   fit.mockReturnValue(undefined);
   fireEvent.resize(window);
   fit.mockReturnValue(small);
-  click(await findFastControl("tab", "Build"));
+  click(await findFastControl("tab", "Terminal"));
   await waitFor(() => {
     expect(keyboard).toBeVisible();
     expect(requests).toStrictEqual([
@@ -2864,11 +2925,15 @@ test.each([true, false])(
     }
     click(selected);
     click(await findFastControl("menuitem", "Build"));
-    click(selected);
-    click(await findFastControl("menuitem", "Logs"));
+    const panel = screen.getByRole("region", { name: "Build Mac" });
+    click(await findFastControl("button", "Enter fullscreen", panel));
+    click(await findFastControl("button", "More options", panel));
+    click(await findFastControl("menuitem", "Logs", panel));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
     });
+    click(await findFastControl("button", "More options", panel));
+    click(await findFastControl("menuitem", "Exit fullscreen", panel));
     await expect(findFastControl("tab", "Logs")).resolves.toHaveAttribute(
       "aria-selected",
       "true",
@@ -2885,7 +2950,7 @@ test.each([true, false])(
         ids[1],
     );
     expect(target).toHaveAttribute("target", "_blank");
-    click(await findFastControl("tab", "Dashboard"));
+    click(await findFastControl("tab", "Build Mac · Dashboard"));
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
       "dashboard",
     );
@@ -2894,7 +2959,7 @@ test.each([true, false])(
     );
     const keyboard = screen.getByLabelText("Terminal input");
     keyboard.blur();
-    click(await findFastControl("tab", "Logs"));
+    click(await findFastControl("tab", "Terminal"));
     await waitFor(() => {
       expect(keyboard).toHaveFocus();
     });
@@ -2945,7 +3010,7 @@ test.each([true, false])(
       ]);
     });
     await waitFor(() => {
-      expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
+      expect(queryFastControl("tab", "Build Mac · Dashboard")).toHaveAttribute(
         "aria-selected",
         "true",
       );
@@ -2963,6 +3028,42 @@ function clipPacket(kind: number, body = Buffer.alloc(0)) {
   frame.writeUInt32BE(body.length, 1);
   return Buffer.concat([frame, body]);
 }
+
+test("the desktop visibility warning and a clipboard file offer can be dismissed independently", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop(undefined, async (stream, kind) => {
+    if (kind === "display") {
+      return openScreen(stream, []);
+    }
+    const peer = await quicPeer(stream);
+    await peer.send(clipPacket(9));
+    await peer.send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("notes.txt")])),
+    );
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=desktop&pnl_connectionId=${connectionId}`,
+  });
+  const viewer = await screen.findByRole("region", { name: "Desktop" });
+  const desktop = within(viewer);
+  await desktop.findByText("notes.txt");
+  click(await findFastControl("button", "Dismiss", viewer));
+  await waitFor(() => {
+    expect(queryFastControl("button", "Dismiss", viewer)).toBeNull();
+  });
+  expect(queryFastControl("button", "Download", viewer)).toBeEnabled();
+  click(await findFastControl("button", "Close", viewer));
+  await waitFor(() => {
+    expect(desktop.queryByText("notes.txt")).not.toBeInTheDocument();
+  });
+  expect(desktop.getByRole("application")).toBeInTheDocument();
+});
 
 type ClipboardPeer = Awaited<ReturnType<typeof quicPeer>>;
 async function desktopWithClipboard(

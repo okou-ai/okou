@@ -108,10 +108,6 @@ internal suspend fun TestScope.drainScopeJobs(jobs: Iterable<Job>) {
     }
 }
 
-internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertExists()
-}
-
 internal fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertIsDisplayed()
 }
@@ -182,13 +178,8 @@ internal interface ComposeRuleFixture {
 
     fun unmergedText(label: String) = text(label, useUnmergedTree = true)
 
-    fun unmergedTag(name: String) = tag(name, useUnmergedTree = true)
-
     fun awaitLabel(label: String, timeoutMillis: Long = 10_000) =
         awaitMatch(hasText(label), timeoutMillis)
-
-    fun awaitDescription(label: String, timeoutMillis: Long = 10_000) =
-        awaitMatch(hasContentDescription(label), timeoutMillis)
 
     fun awaitMatch(
         matcher: SemanticsMatcher,
@@ -228,24 +219,6 @@ internal interface ComposeRuleFixture {
     }
 
     fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
-
-    fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
-
-    fun advanceAndSettle(millis: Long) {
-        advance(millis)
-        compose.waitForIdle()
-    }
-
-    fun nextFrameAndSettle() {
-        advanceFrame()
-        compose.waitForIdle()
-    }
-
-    fun nodeCount(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
-        compose.onAllNodes(matcher, useUnmergedTree = useUnmergedTree).fetchSemanticsNodes().size
-
-    fun hasAny(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
-        nodeCount(matcher, useUnmergedTree) != 0
 
     @OptIn(ExperimentalTestApi::class)
     fun waitExists(
@@ -332,9 +305,6 @@ internal inline fun <T> ComposeTestRule.runWithManualClockResult(block: () -> T)
 
 internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
 
-internal fun stateDesc(value: String) =
-    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
-
 internal fun SemanticsNodeInteraction.scrollAndClick() = performScrollTo().performClick()
 
 internal fun SemanticsNodeInteraction.scrollAndAssertDisplayed() =
@@ -342,13 +312,9 @@ internal fun SemanticsNodeInteraction.scrollAndAssertDisplayed() =
 
 internal fun SemanticsNodeInteraction.assertEnabledAndClick() = assertIsEnabled().performClick()
 
-internal fun SemanticsNodeInteraction.assertDisplayedAndClick() = assertIsDisplayed().performClick()
-
 internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
-
-internal fun SemanticsNodeInteraction.displayedBounds(): DpRect = assertIsDisplayed().bounds()
 
 internal fun SemanticsNodeInteraction.focus(
     assertSuccess: Boolean = true,

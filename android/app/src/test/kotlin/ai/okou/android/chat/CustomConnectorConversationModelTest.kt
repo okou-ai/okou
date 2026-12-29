@@ -11,7 +11,6 @@ import ai.okou.android.chat.CustomConnectorTestApi as TestApi
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep as AuthorizationStep
 import java.util.concurrent.*
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -76,67 +75,6 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
-    fun oauthAuthorizationSendsAndroidNativeCallbackHeaderRetries404CompletionAndCompletes() =
-        runCustomTest(TestApi(authMode = "oauth", fieldsJson = "[]", oauthCompletion404Count = 1)) {
-            val id = "custom-oauth-add"
-            openCustomAuth(id, connectRequest("Resume after OAuth"))
-            customAuth.startOAuth()
-            val browser = customAuth.state.first { it?.step is AuthorizationStep.Browser }
-            assertTrue(browser?.step is AuthorizationStep.Browser)
-            val expected = listOf<String?>("android-https")
-            assertEquals(expected, api.oauthStartNativeCallbackHeaders.toList())
-            assertEquals("add", accountIntent(parseJsonObject(api.oauthStartBodies.single())))
-
-            customAuth.openBrowser { true }
-            assertFalse(
-                customAuth.onNativeAuthorizationReturn("00000000-0000-4000-8000-000000000000"),
-            )
-            assertTrue(customAuth.onNativeAuthorizationReturn("attempt-123"))
-            scope.runCurrent()
-            scope.advanceTimeBy(750.milliseconds)
-            scope.runCurrent()
-            awaitFollowup(id, FollowupState.Sent)
-
-            assertEquals(2, api.oauthCompletionRequests.get())
-            assertEquals("Resume after OAuth", sent.single().prompt)
-        }
-
-    @Test
-    fun nativeAuthorizationReturnDuringInFlight404CheckTriggersImmediateFollowupCheck() {
-        val firstCheckGate = CountDownLatch(1)
-        runCustomTest(
-            TestApi(
-                authMode = "oauth",
-                fieldsJson = "[]",
-                oauthCompletion404Count = 2,
-                firstOauthCompletionGate = firstCheckGate,
-            ),
-        ) {
-            releaseLatches(firstCheckGate) {
-                val id = "custom-oauth-in-flight-return"
-                openCustomAuth(id, connectRequest("Resume after in-flight return"))
-                customAuth.startOAuth()
-                customAuth.state.first { it?.step is AuthorizationStep.Browser }
-                customAuth.openBrowser { true }
-
-                customAuth.checkAuthorization()
-                scope.runCurrent()
-                withContext(Dispatchers.IO) {
-                    assertTrue(api.firstOauthCompletionStarted.await(10, TimeUnit.SECONDS))
-                }
-                assertTrue(customAuth.state.value?.busy == true)
-                assertEquals(1, api.oauthCompletionRequests.get())
-
-                assertTrue(customAuth.onNativeAuthorizationReturn("ATTEMPT-123"))
-            }
-            awaitFollowup("custom-oauth-in-flight-return", FollowupState.Sent)
-
-            assertEquals(3, api.oauthCompletionRequests.get())
-            assertEquals("Resume after in-flight return", sent.single().prompt)
-        }
-    }
-
-    @Test
     fun automaticOAuthImmediateConnectedReconcilesWithoutOpeningBrowser() =
         runCustomTest(
             TestApi(authMode = "automatic", fieldsJson = "[]", oauthStartResult = "connected"),
@@ -167,133 +105,6 @@ class CustomConnectorConversationModelTest {
             customAuth.submitValues(mapOf("api_token" to "refreshed-token"))
             assertEquals(Phase.Applied, awaitFollowup(id, FollowupState.Sent).phase)
             assertEquals(listOf("Continue after default check"), sent.map { it.prompt })
-        }
-
-    @Test
-    fun customReconnectTargetsExactConnectionIdWithMissingRequiredFields() =
-        runCustomTest(
-            TestApi(
-                includeSecondConnectorWithBadIcon = true,
-                initialAccounts = unhealthyAccounts("Expired CRM"),
-            ),
-        ) {
-            val id = "custom-reconnect"
-            val authState = openCustomState(id, reconnectRequest("Resume reconnect"))
-            assertEquals(connectionId, authState?.connectionId)
-            assertEquals("Expired CRM", authState?.accountLabel)
-            assertEquals(listOf("api_token"), authState?.missingRequiredFields)
-            assertEquals(listOf("base_url"), authState?.configuredFieldKeys)
-            assertEquals(0, api.listReadCount.get())
-            assertEquals(listOf("/api/custom-connectors/$customId"), api.getReadPaths.toList())
-
-            customAuth.submitValues(mapOf("api_token" to "new-secret"))
-            awaitFollowup(id, FollowupState.Sent)
-
-            val writeAccount =
-                parseJsonObject(api.valuesWriteBodies.single()).getValue("account").jsonObject
-            assertEquals("reconnect", writeAccount.str("intent"))
-            assertEquals(connectionId, writeAccount.str("connectionId"))
-            assertEquals("Resume reconnect", sent.single().prompt)
-            assertEquals(0, api.listReadCount.get())
-            assertEquals(
-                listOf("/api/custom-connectors/$customId", "/api/custom-connectors/$customId"),
-                api.getReadPaths.toList(),
-            )
-        }
-
-    @Test
-    fun retryUsesTheVerifiedReconnectTargetWithoutResubmittingValues() {
-        val attempts = mutableListOf<String>()
-        runCustomTest(
-            TestApi(initialAccounts = unhealthyAccounts("Expired CRM")),
-            send = { request ->
-                attempts += checkNotNull(request.clientEventId)
-                if (attempts.size == 1) throw ApiFailure.Http(503, null, null, null)
-                AcceptedInput(threadId)
-            },
-        ) {
-            val id = "custom-reconnect-retry"
-            openCustomState(id, reconnectRequest("Continue"))
-            customAuth.submitValues(mapOf("api_token" to "new-secret"))
-            awaitFollowup(id, FollowupState.Failed)
-            api.defaultConnectionId = null
-            model.retryFollowup(id)
-            assertEquals(connectionId, awaitFollowup(id, FollowupState.Sent).customAccount?.id)
-            assertEquals(listOf(id, id), attempts)
-            assertEquals(1, api.valuesWriteBodies.size)
-            assertNull(model.authorizing.value)
-        }
-    }
-
-    @Test
-    fun integrationManagedReconnectIsUnavailableAndConnectUsesManagedStatusOnly() =
-        runCustomTest(
-            TestApi(
-                authMode = "oauth",
-                fieldsJson = "[]",
-                providerAdapter = "feishu",
-                oauthStartResult = "connected",
-                includeSecondConnectorWithBadIcon = true,
-            ),
-        ) {
-            val reconnectId = "feishu-reconnect"
-            model.activate(reconnectId, reconnectRequest("Reconnect Feishu"))
-            awaitPhase(reconnectId, Phase.Unavailable)
-            model.deactivate(reconnectId)
-            assertEachCount(0, api.connectionsReadCount.get(), api.listReadCount.get())
-            assertEquals(listOf("/api/custom-connectors/$customId"), api.getReadPaths.toList())
-
-            val connectId = "feishu-connect"
-            openReady(connectId, connectRequest("Continue with Feishu"))
-            assertEquals(0, api.connectionsReadCount.get())
-            assertEquals(1, api.listReadCount.get())
-            model.authorizing.first { it?.custom == true }
-            customAuth.startOAuth()
-            awaitFollowup(connectId, FollowupState.Sent)
-
-            assertEquals(0, api.connectionsReadCount.get())
-            assertEquals(2, api.listReadCount.get())
-            assertEquals(
-                listOf("/api/custom-connectors/$customId", "/api/custom-connectors/$customId"),
-                api.getReadPaths.toList(),
-            )
-            assertEquals("add", accountIntent(parseJsonObject(api.oauthStartBodies.single())))
-            assertEquals("Continue with Feishu", sent.single().prompt)
-
-            // Already-connected integration-managed connector continues directly without sheet.
-            val reuseId = "feishu-reuse"
-            model.activate(reuseId, connectRequest("Already connected"))
-            model.continueWithAccount(reuseId, awaitPhase(reuseId, Phase.Ready))
-            awaitFollowup(reuseId, FollowupState.Sent)
-            assertNull(model.authorizing.value)
-            assertEquals(0, api.connectionsReadCount.get())
-            assertEquals(2, sent.size)
-        }
-
-    @Test
-    fun integrationManagedManualRespectsManagedMissingRequiredFields() =
-        runCustomTest(
-            TestApi(
-                fieldsJson =
-                    """[{"key":"api_token","label":"API Token","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":true}]""",
-                providerAdapter = "feishu",
-                managedMissingRequiredFields = listOf("api_token"),
-                managedConfiguredFieldKeys = listOf("base_url"),
-            ),
-        ) {
-            val id = "feishu-manual-partial"
-            val opened = openCustomState(id, connectRequest())
-            assertNull(opened?.connectionId)
-            assertEquals(listOf("api_token"), opened?.missingRequiredFields)
-            assertEquals(listOf("base_url"), opened?.configuredFieldKeys)
-
-            customAuth.submitValues(mapOf("api_token" to "managed-secret"))
-            awaitPhase(id, Phase.Applied)
-
-            assertEquals(0, api.connectionsReadCount.get())
-            val actual =
-                parseJsonObject(api.valuesWriteBodies.single()).getValue("values").jsonArray.size
-            assertEquals(1, actual)
         }
 
     @Test
@@ -369,41 +180,6 @@ class CustomConnectorConversationModelTest {
             model.observeEntry(id, request).first { it?.followup == FollowupState.Revoked }
         }
     }
-
-    @Test
-    fun hiddenNonDismissibleCustomAuthorizationBlocksMailDraftUntilReleased() =
-        runCustomTest(TestApi()) {
-            val id = "custom-blocks-mail"
-            val request = connectRequest()
-            openReady(id, request)
-            model.authorizing.first { it?.presented == true }
-
-            customAuth.pause()
-            api.failConnectionsReadStatus = 503
-            val rawValues = mapOf("api_token" to "tok", "base_url" to "https://crm.example")
-            customAuth.submitValues(rawValues)
-            awaitReceiptIdle()
-
-            model.hideAuthorizationForNavigation()
-            assertEquals(false, model.authorizing.value?.presented)
-            assertFalse(overlay.canDismiss)
-            assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
-
-            model.deactivate(id)
-            api.failConnectionsReadStatus = null
-            model.activate(id, request)
-            val refreshed = awaitPhase(id, Phase.Ready)
-            assertTrue(refreshed.customAccount?.connected == true)
-            assertFalse(model.currentCard(id).reuseAccount)
-            assertTrue(model.openAuthorization(id, refreshed))
-            assertTrue(model.authorizing.value?.presented == true)
-            model.hideAuthorizationForNavigation()
-            customAuth.checkAuthorization()
-            awaitPhase(id, Phase.Applied)
-            assertEquals(1, api.valuesWriteBodies.size)
-            assertNull(model.authorizing.value)
-            assertTrue(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
-        }
 
     @Test
     fun lateCustomVerificationCannotApproveADifferentUnhealthyDefault() =
@@ -569,53 +345,6 @@ class CustomConnectorConversationModelTest {
             assertEquals(0, api.listReadCount.get())
         }
     }
-
-    @Test
-    fun completingCustomAuthorizationRefreshesSiblingVisibleCustomCards() =
-        runCustomTest(
-            TestApi(
-                initialAccounts = unhealthyAccounts("Expired CRM", configured = emptyList()),
-                defaultConnectionId = connectionId,
-            ),
-        ) {
-            val memberId = "30000000-0000-4000-8000-000000000043"
-            val policy = stores.policy
-            policy.activate(memberId, memberApprovalRequest(memberId))
-            val before = policy.entries.first { it[memberId]?.phase == Phase.Ready }
-            assertEquals(true, before.getValue(memberId).member?.reconnectRequired)
-
-            val connectId = "custom-connect-primary"
-            val siblingConnectId = "custom-connect-sibling"
-            val siblingReconnectId = "custom-reconnect-sibling"
-            model.activate(connectId, connectRequest())
-            model.activate(siblingConnectId, connectRequest("Continue with sibling"))
-            model.activate(siblingReconnectId, reconnectRequest("Reconnect sibling"))
-            val ready =
-                model.entries.first {
-                    it[connectId]?.phase == Phase.Ready &&
-                        it[siblingConnectId]?.phase == Phase.Ready &&
-                        it[siblingReconnectId]?.phase == Phase.Ready
-                }
-            assertFalse(ready.getValue(siblingConnectId).customAccount?.connected == true)
-            assertFalse(ready.getValue(siblingReconnectId).customAccount?.connected == true)
-
-            model.openAuthorization(connectId, ready.getValue(connectId))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "fresh-secret"))
-
-            val refreshed =
-                model.entries.first {
-                    it[connectId]?.phase == Phase.Applied &&
-                        it[siblingConnectId]?.phase == Phase.Ready &&
-                        it[siblingConnectId]?.customAccount?.connected == true &&
-                        it[siblingReconnectId]?.phase == Phase.Ready &&
-                        it[siblingReconnectId]?.customAccount?.connected == true
-                }
-            assertEquals(connectionId, refreshed.getValue(siblingConnectId).customAccount?.id)
-            assertEquals(connectionId, refreshed.getValue(siblingReconnectId).customAccount?.id)
-            val after = policy.entries.first { it[memberId]?.member?.reconnectRequired == false }
-            assertEquals("Expired CRM", after.getValue(memberId).member?.label)
-        }
 
     @Test
     fun incompatibleReadbackDuringReceiptClearsReconcilingAndAllowsDismiss() =

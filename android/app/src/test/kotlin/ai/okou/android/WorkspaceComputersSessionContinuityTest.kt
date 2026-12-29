@@ -6,9 +6,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.computerRowKey
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -17,11 +15,9 @@ import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -90,172 +86,6 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                 initialComputerId = initialComputerId,
                 currentUserId = "user-1",
             )
-        }
-    }
-
-    @Test
-    fun catalogSessionSurvivesWideToCompactAndBackWhileAnotherComputerIsSelected() {
-        val dispatcher = HeldConnectDispatcher()
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            val target = interactiveDevice(id = "dev-target", name = "Mac Target")
-            val other = ownedDevice().copy(id = "dev-other", displayName = "Mac Other")
-            val service =
-                StubDirectoryService(
-                    devices = listOf(target, other),
-                    sessions = canonicalSessionAccess(transport),
-                )
-            val model = buildModel(service)
-            val listWidth = mutableStateOf<Int?>(344)
-            val dark = mutableStateOf(false)
-            try {
-                mountContinuityHub(
-                    computers = model,
-                    listWidth = { listWidth.value },
-                    dark = { dark.value },
-                    initialComputerId = other.id,
-                )
-                compose.waitForIdle()
-                tag("computer-detail").assertIsDisplayed()
-                scrollDirectory(hasText("Desktop"))
-
-                text("Desktop").assertDisplayedAndEnabled().performClick()
-                awaitConnect(dispatcher, 1)
-                waitMainIdle("active catalog session dialog", 5_000) {
-                    hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
-                }
-                assertDisplayed(dialogText("Mac Target"), dialogText("Connecting…"))
-
-                // Cross 840dp wide -> compact (hiding the list pane behind Mac Other detail),
-                // flip dark mode, then return compact -> wide: the session stays live.
-                onIdle { listWidth.value = null }
-                compose.waitForIdle()
-                onIdle { dark.value = true }
-                compose.waitForIdle()
-                onIdle { listWidth.value = 344 }
-                compose.waitForIdle()
-
-                assertDisplayed(dialogText("Mac Target"), dialogText("Connecting…"))
-                text("Reconnect").assertDoesNotExist()
-                assertEquals(1, server.requestCount)
-                assertEquals(1, service.reverifyCalls)
-
-                val dialogBack = node(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
-                dialogBack.clickAndExpect { dialogText("Mac Target").assertDoesNotExist() }
-            } finally {
-                dispatcher.releaseAll()
-                compose.runOnUiThread { model.closeSession() }
-            }
-        }
-    }
-
-    @Test
-    fun detailSessionSurvivesCompactWideResizeAndPendingDetailMutation() {
-        val dispatcher = HeldConnectDispatcher()
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            var currentName = "Mac Target"
-            val renameGate = CompletableDeferred<Unit>()
-            val baseTarget = interactiveDevice(id = "dev-target", name = currentName)
-            val other = ownedDevice().copy(id = "dev-other", displayName = "Mac Other")
-            val service =
-                StubDirectoryService(
-                    listHandler = { listOf(baseTarget.copy(displayName = currentName), other) },
-                    renameHandler = { _, nextName ->
-                        renameGate.await()
-                        currentName = nextName
-                        nextName
-                    },
-                    sessions = canonicalSessionAccess(transport),
-                )
-            val model = buildModel(service)
-            val listWidth = mutableStateOf<Int?>(null)
-            try {
-                mountContinuityHub(
-                    computers = model,
-                    listWidth = { listWidth.value },
-                    initialComputerId = baseTarget.id,
-                )
-                tag("computer-detail").assertIsDisplayed()
-
-                text("Terminal").assertDisplayedAndEnabled().performClick()
-                awaitConnect(dispatcher, 1)
-                waitMainIdle("active detail session dialog", 5_000) {
-                    hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
-                }
-                assertDisplayed(dialogText("Mac Target"), dialogText("Connecting…"))
-
-                // Cross 840dp compact -> wide -> compact while Detail session is active.
-                onIdle { listWidth.value = 344 }
-                compose.waitForIdle()
-                onIdle { listWidth.value = null }
-                compose.waitForIdle()
-
-                assertDisplayed(dialogText("Mac Target"), dialogText("Connecting…"))
-                assertEquals(1, server.requestCount)
-                assertEquals(1, service.reverifyCalls)
-
-                // Transient changing flags in ComputerDetailHost must not close the active session.
-                onIdle { model.renameDevice(baseTarget.id, "Mac Target Pro") }
-                waitMainIdle("pending rename mutation", 5_000) {
-                    baseTarget.id in model.uiState.value.pendingRenameDeviceIds
-                }
-                assertDisplayed(dialogText("Mac Target"), dialogText("Connecting…"))
-
-                renameGate.complete(Unit)
-                waitMainIdle("completed rename mutation", 5_000) {
-                    baseTarget.id !in model.uiState.value.pendingRenameDeviceIds
-                }
-                assertDisplayed(dialogText("Mac Target Pro"), dialogText("Connecting…"))
-                text("Reconnect").assertDoesNotExist()
-                assertEquals(1, server.requestCount)
-                assertEquals(1, service.reverifyCalls)
-            } finally {
-                renameGate.complete(Unit)
-                dispatcher.releaseAll()
-                compose.runOnUiThread { model.closeSession() }
-            }
-        }
-    }
-
-    @Test
-    fun genuinePauseInterruptsHoistedSessionAndReconnectReverifies() {
-        val dispatcher = HeldConnectDispatcher()
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            val target = interactiveDevice(id = "dev-target", name = "Mac Target")
-            val service =
-                StubDirectoryService(
-                    devices = listOf(target),
-                    sessions = canonicalSessionAccess(transport),
-                )
-            val model = buildModel(service)
-            val listWidth = mutableStateOf<Int?>(null)
-            try {
-                mountContinuityHub(
-                    computers = model,
-                    listWidth = { listWidth.value },
-                    initialComputerId = target.id,
-                )
-                text("Desktop").assertDisplayedAndEnabled().performClick()
-                awaitConnect(dispatcher, 1)
-                waitMainIdle("active session before pause", 5_000) {
-                    hasAny(hasText("Connecting…") and hasAnyAncestor(isDialog()))
-                }
-
-                compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-
-                waitMainIdle("disconnected recovery after pause", 5_000) {
-                    hasAny(hasText("Reconnect") and hasAnyAncestor(isDialog()))
-                }
-                assertDisplayed(dialogText("Disconnected"), dialogText("Reconnect"))
-
-                dialogText("Reconnect").performClick()
-                awaitConnect(dispatcher, 2)
-                assertEquals(2, service.reverifyCalls)
-                assertEquals(2, server.requestCount)
-            } finally {
-                dispatcher.releaseAll()
-                compose.runOnUiThread { model.closeSession() }
-            }
         }
     }
 

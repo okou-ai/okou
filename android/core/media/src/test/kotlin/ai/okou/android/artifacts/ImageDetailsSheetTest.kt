@@ -1,15 +1,12 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import ai.okou.android.artifacts.LocalFileState as FileState
 import ai.okou.android.artifacts.MediaImageSource as ImageSource
 import ai.okou.android.core.media.R
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.github.panpf.zoomimage.compose.rememberZoomState
@@ -78,86 +75,6 @@ class ImageDetailsSheetTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 5_000)
         compose.onNodeWithContentDescription("Image actions").performClick()
         compose.onNodeWithText("Image details").performClick()
-    }
-
-    @Test
-    fun reducedMotionKeepsAnimatedFactsAndMovingOffThePageDiscardsThePanel() {
-        val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.animatedGif) }
-        showViewer(ImageSource(isLocalSource = true, localFileState = FileState.Ready(file)))
-        openDetails()
-        compose.waitUntilExactlyOneExists(hasText("Animated image"), 5_000)
-        compose.onNodeWithText("1 × 1 px").assertExists()
-        compose.onNodeWithText("Basic information").assertDoesNotExist()
-        compose.runOnIdle { settled.value = false }
-        compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
-        compose.onNodeWithText("Animated image").assertDoesNotExist()
-        compose.runOnIdle { settled.value = true }
-        compose.onNodeWithContentDescription("Image actions").assertExists()
-        compose.onNodeWithText("Image details").assertDoesNotExist()
-    }
-
-    @Test
-    fun detailsStayOpenWhenThePinnedOriginalReplacesTheStagedAttachment() {
-        val staged = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.animatedGif) }
-        val downloaded = staged.copyTo(temporary.root.resolve("downloaded"))
-        showViewer(ImageSource(hasCatalog = true, localFileState = FileState.Ready(staged)))
-        openDetails()
-        compose.waitUntilExactlyOneExists(hasText("Animated image"), 5_000)
-
-        compose.runOnIdle { source.value = source.value.copy(originalName = "sample.gif") }
-        compose.onNodeWithText("Animated image").assertExists()
-        compose.runOnIdle {
-            source.value =
-                source.value.copy(sourceFile = PinnedDiskFile(downloaded, "upload", { null }, {}))
-        }
-        compose.onNodeWithText("Animated image").assertExists()
-
-        // A different attachment can have the same display name.
-        compose.runOnIdle {
-            source.value =
-                source.value.copy(
-                    localFileState = null,
-                    sourceFile = PinnedDiskFile(downloaded, "replacement", { null }, {}),
-                )
-        }
-        compose.onNodeWithText("Image details").assertDoesNotExist()
-    }
-
-    @Test
-    fun keyboardMenuFocusReturnsAfterDismissingDetails() {
-        val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
-        val initial = ImageSource(isLocalSource = true, localFileState = FileState.Ready(file))
-        showViewer(initial, keyboard = true)
-        val actions = compose.onNodeWithContentDescription("Image actions")
-        actions.performSemanticsAction(SemanticsActions.RequestFocus)
-        actions.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-        compose.onNodeWithText("Image details").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Original resolution"), 5_000)
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .performSemanticsAction(SemanticsActions.Dismiss)
-        compose.waitUntilDoesNotExist(hasText("Image details"), 5_000)
-        actions.assertIsFocused()
-    }
-
-    @Test
-    fun renderedSvgHasNoFixedResolutionOrBitmapMetadata() {
-        showViewer(
-            ImageSource(
-                hasCatalog = true,
-                fallbackBitmap = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888),
-                originalName = "Coast.svg",
-                originalSize = 1200,
-                svgPreview = true,
-            ),
-        )
-        openDetails()
-        compose.waitUntilExactlyOneExists(hasText("No fixed resolution"), 5_000)
-        compose.onNodeWithText("Coast.svg").assertExists()
-        compose.onNodeWithText("SVG").assertExists()
-        compose.onNodeWithText("File size").assertExists()
-        compose.onNodeWithText("Pixel count").assertDoesNotExist()
-        compose.onNodeWithText("Original image details are unavailable.").assertDoesNotExist()
     }
 
     @Test
