@@ -4973,32 +4973,28 @@ describe("memory version retention", () => {
   );
 });
 
-describe("RUN-03: run lifecycle completion, cancellation, and runner authentication", () => {
+describe("Workflow schedule cancellation", () => {
   const context = testContext();
   const {
-    CLAUDE_MODEL,
     SESSION_HEADERS: headers,
-    enableDebugRun,
     sandboxHeaders,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
 
   it(
-    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
+    "recalls a paused one-time schedule on edit and keeps started and queued loop cancellations distinct",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
+      // The workflow poller can dispatch due schedules across workspaces.
       const app = await setupApp({
         context,
         routes: [
-          ...cronCleanupSandboxesRoutes,
           ...cronExecuteWorkflowAutomationsRoutes,
           ...workflowAutomationsRoutes,
         ],
         isolatePg: true,
       });
       const webhooks = createWebhookCallbackApi(context);
-      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
       const scheduler = app(cronExecuteWorkflowAutomationsContract);
       const automations = app(workflowAutomationsContract);
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
@@ -5010,8 +5006,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       }
 
       atMinute(0);
-      const setup = await setupNativeRunMember();
-      const { actor, runner } = setup;
+      const { actor, runner, cancelRun } = await setupNativeRunMember();
       const workflows = createWorkflowsBddApi(context);
       const workflowId = await workflows.createWorkflow(actor, {
         name: `schedule-${randomUUID()}`,
@@ -5035,7 +5030,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       await tick();
       const scheduled = runner.nextAccepted(0);
       atMinute(1);
-      await setup.cancelRun(scheduled.runId);
+      await cancelRun(scheduled.runId);
       await webhooks.requestAgentComplete(
         { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
         sandboxHeaders(scheduled.sandboxToken),
@@ -5105,11 +5100,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce,
         }),
       );
-      await webhooks.requestAgentComplete(
-        { runId: manualRun.runId, exitCode: 0, completion: {} },
-        sandboxHeaders(manualRun.sandboxToken),
-        [200],
-      );
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],
@@ -5118,28 +5108,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         enabled: true,
         nextRunAt: newTime,
       });
-      const afterManual = {
-        lastOccurrence: cancelled,
-        lastRunAt: "2019-01-01T12:02:00.000Z",
-        nextRunAt: "2019-01-01T12:09:00.000Z",
-      };
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterManual);
 
-      // The second loop queues behind a Run in the same workflow thread.
+      // The same manual Run holds the second loop's first occurrence in the queue.
       const queuedLoop = await addSchedule(loop);
-      await enableDebugRun(actor);
-      const launched = await setup.launchChatRun({
-        threadId: chatThreadId,
-        prompt: "A Run whose Runner stops sending heartbeats",
-        model: CLAUDE_MODEL,
-      });
-      expect(launched.execution).toMatchObject({
-        cliAgentType: "claude-code",
-        modelUsageProvider: CLAUDE_MODEL,
-        debugRun: true,
-      });
       atMinute(5);
       await runner.register();
       await tick();
@@ -5188,47 +5159,23 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       };
       expect(edited.body).toMatchObject(afterEdit);
 
-      atMinute(10);
-      context.mocks.runnerControl.mockClear();
-      context.mocks.runnerControl.mockReturnValueOnce(
-        new HttpResponse(null, { status: 409 }),
-      );
-      const cleanup = await accept(
-        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
+      await webhooks.requestAgentComplete(
+        { runId: manualRun.runId, exitCode: 0, completion: {} },
+        sandboxHeaders(manualRun.sandboxToken),
         [200],
       );
-      expect(cleanup.body.results).toContainEqual(
-        expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
-      );
-      expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
-        runIds: [launched.runId],
-        mode: "hard",
-      });
-      launched.trackedEntry.done = true;
-
-      const terminal = await setup.terminalEvents(launched);
-      expect(terminal).toMatchObject([
-        { eventType: "run.failed", failureReason: "unknown" },
-      ]);
-      const late = await webhooks.requestAgentComplete(
-        { runId: launched.runId, exitCode: 1 },
-        sandboxHeaders(launched.execution.sandboxToken),
+      const schedules = await accept(
+        automations.list({ headers, params: { workflowId } }),
         [200],
       );
-      expect(late.body).toStrictEqual({ success: true, status: "failed" });
-      const [outcome, events, schedules] = await Promise.all([
-        setup.readRunOutcome(chatThreadId, launched.runId),
-        setup.terminalEvents(launched),
-        accept(automations.list({ headers, params: { workflowId } }), [200]),
-      ]);
-      expect(outcome).toMatchObject({
-        status: "failed",
-        failureReason: "unknown",
-      });
-      expect(events).toStrictEqual(terminal);
       expect(schedules.body).toStrictEqual(
         expect.arrayContaining([
-          expect.objectContaining({ ...startedLoop, ...afterManual }),
+          expect.objectContaining({
+            ...startedLoop,
+            lastOccurrence: cancelled,
+            lastRunAt: "2019-01-01T12:02:00.000Z",
+            nextRunAt: "2019-01-01T12:12:00.000Z",
+          }),
           expect.objectContaining({ ...queuedLoop, ...afterEdit }),
         ]),
       );
@@ -6685,37 +6632,54 @@ describe("Run credit budget and pending inputs", () => {
   }
 
   it(
-    "chat-events-budget-steer-001 retries missed input wakes and warns only active Runs",
+    "chat-events-budget-steer-001 recovers missed wakes, warns an active Run and requests a hard stop on timeout",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // The sweep warns and wakes Runs across workspaces.
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronSteerRunTimeBudgetRoutes,
-          isolatePg: true,
-        })
-      )(cronSteerRunTimeBudgetContract);
+      // Both cron jobs act on Runs across workspaces.
+      const app = await setupApp({
+        context,
+        routes: [
+          ...cronSteerRunTimeBudgetRoutes,
+          ...cronCleanupSandboxesRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cron = app(cronSteerRunTimeBudgetContract);
+      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
       const { runnerControl } = context.mocks;
       async function sweep() {
         runnerControl.mockClear();
-        const result = await accept(
-          cron.steer({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-        return result.body;
+        return (await accept(cron.steer({ headers }), [200])).body;
       }
 
-      const { actor, start } = await prepare("Free");
-      const completed = await start("Finish before the sweep");
+      const {
+        setupNativeRunMember,
+        enableDebugRun,
+        CLAUDE_MODEL,
+        sandboxHeaders,
+      } = createRunCompletionFixture(context);
+      const setup = await setupNativeRunMember();
+      const { actor } = setup;
+      const completed = await setup.launchChatRun({
+        prompt: "Finish before the sweep",
+      });
       await fixture.completeChatRunOk(
-        completed.run.runId,
-        completed.sandboxHeaders,
+        completed.runId,
+        sandboxHeaders(completed.execution.sandboxToken),
       );
-      const { run, execution } = await start("Stay active through the sweep");
-      const notice = ["active-input", { runIds: [run.runId] }];
+      completed.trackedEntry.done = true;
+      await enableDebugRun(actor);
+      const run = await setup.launchChatRun({
+        prompt: "Stay active through the sweep",
+        model: CLAUDE_MODEL,
+      });
+      const { execution, runId, threadId } = run;
+      expect(execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
+      });
+      const notice = ["active-input", { runIds: [runId] }];
       const eventIds = [randomUUID(), randomUUID()];
       for (const clientEventId of eventIds) {
         runnerControl.mockClear();
@@ -6724,7 +6688,7 @@ describe("Run credit budget and pending inputs", () => {
           .mockReturnValueOnce(new HttpResponse(null, { status: 503 }));
         await fixture.chat.requestSendEvent(
           actor,
-          { threadId: run.threadId, prompt: "Queued update", clientEventId },
+          { threadId, prompt: "Queued update", clientEventId },
           [201],
         );
         expect(runnerControl.mock.calls).toStrictEqual([notice, notice]);
@@ -6736,39 +6700,74 @@ describe("Run credit budget and pending inputs", () => {
       for (const eventId of eventIds) {
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
-          run.runId,
+          runId,
         );
         expect(input?.eventId).toBe(eventId);
         await fixture.api.declareSteeredInput(
           execution.sandboxToken,
-          run.runId,
+          runId,
           eventId,
         );
       }
       await sweep();
       expect(runnerControl).not.toHaveBeenCalled();
 
-      await expect(
-        withMockNowForTest(now() + 116 * 60_000, sweep),
-      ).resolves.toStrictEqual({
-        scanned: 1,
-        steered: 1,
-      });
+      mockNow(now() + 116 * 60_000);
+      await expect(sweep()).resolves.toStrictEqual({ scanned: 1, steered: 1 });
       expect(runnerControl.mock.calls).toStrictEqual([notice]);
-      const outcome = await fixture.api.readThreadRunOutcome(
-        actor,
-        completed.run.threadId,
-        completed.run.runId,
+      const outcome = await setup.readRunOutcome(
+        completed.threadId,
+        completed.runId,
       );
       expect(outcome.status).toBe("completed");
-      async function warnings(threadId: string) {
-        const { events } = await fixture.chat.listThreadEvents(actor, threadId);
+      async function warnings(id: string) {
+        const { events } = await fixture.chat.listThreadEvents(actor, id);
         return events.filter((event) => {
           return event.eventType === "input.budget";
         });
       }
-      await expect(warnings(run.threadId)).resolves.toHaveLength(1);
-      await expect(warnings(completed.run.threadId)).resolves.toStrictEqual([]);
+      await expect(warnings(threadId)).resolves.toHaveLength(1);
+      await expect(warnings(completed.threadId)).resolves.toStrictEqual([]);
+
+      // A stale owner may reject the stop. A late callback must not settle the Run twice.
+      runnerControl.mockClear();
+      runnerControl.mockReturnValueOnce(
+        new HttpResponse(null, { status: 409 }),
+      );
+      const cleanup = await accept(
+        app(cronCleanupSandboxesContract).cleanup({ headers }),
+        [200],
+      );
+      expect(cleanup.body.results).toContainEqual(
+        expect.objectContaining({ runId, status: "cleaned" }),
+      );
+      expect(runnerControl).toHaveBeenCalledExactlyOnceWith("cancel", {
+        runIds: [runId],
+        mode: "hard",
+      });
+      run.trackedEntry.done = true;
+
+      const terminal = await setup.terminalEvents(run);
+      expect(terminal).toMatchObject([
+        { eventType: "run.failed", failureReason: "unknown" },
+      ]);
+      const late = await fixture.webhooks.requestAgentComplete(
+        { runId, exitCode: 1 },
+        sandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      const [lateOutcome, events] = await Promise.all([
+        setup.readRunOutcome(threadId, runId),
+        setup.terminalEvents(run),
+      ]);
+      expect(lateOutcome).toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+      });
+      expect(events).toStrictEqual(terminal);
+      await sweep();
+      expect(runnerControl).not.toHaveBeenCalled();
     },
   );
 
