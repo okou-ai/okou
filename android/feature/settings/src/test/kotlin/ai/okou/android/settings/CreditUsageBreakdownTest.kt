@@ -199,11 +199,13 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
                 row.performSemanticsAction(SemanticsActions.RequestFocus)
                 row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
                 sheetNode(members.first().email).assertIsDisplayed()
-                page.refresh { teamSnapshot = TeamUsageSnapshot(period, members.reversed()) }
+                val reordered = members.drop(1) + members.first()
+                page.refresh { teamSnapshot = TeamUsageSnapshot(period, reordered) }
                 sheetNode("Close").performClick()
                 compose.onNode(isDialog()).assertDoesNotExist()
                 row.assertIsDisplayed().assertIsFocused()
-                text(members[1].email).assertDoesNotExist()
+                text(members.last().email).assertIsDisplayed()
+                text(reordered.first().email).assertDoesNotExist()
             }
         }
 
