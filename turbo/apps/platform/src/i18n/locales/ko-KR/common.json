@@ -935,8 +935,17 @@
       "date": "날짜",
       "empty": "청구서가 없습니다.",
       "invoice": "청구서",
+      "loadError": "청구서를 불러오지 못했습니다.",
       "loading": "청구서 로딩 중",
-      "openInvoice": "{{month}} 청구서 열기"
+      "openInvoice": "{{month}} 청구서 열기",
+      "status": {
+        "draft": "초안",
+        "open": "미결제",
+        "paid": "결제 완료",
+        "past_due": "연체",
+        "uncollectible": "회수 불가",
+        "void": "무효"
+      }
     },
     "paymentMethods": {
       "description": "Stripe에서 청구에 사용되는 결제 수단을 관리합니다.",

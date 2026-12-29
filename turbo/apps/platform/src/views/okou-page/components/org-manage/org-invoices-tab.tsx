@@ -1,4 +1,5 @@
 import type { BillingInvoicesResponse } from "@okouai/api-contracts/contracts/billing";
+import { LoadErrorRow } from "@okouai/ui";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -16,20 +17,65 @@ import {
 
 type Invoice = BillingInvoicesResponse["invoices"][number];
 
-function invoiceStatus(status: string | null) {
-  const normalized = status?.trim().toLowerCase();
-  if (!normalized) {
-    return null;
+function useInvoiceStatus(status: string | null) {
+  const { t } = useTranslation();
+  switch (status) {
+    case null: {
+      return null;
+    }
+    case "draft": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.draft;
+        }),
+        tone: "neutral" as const,
+      };
+    }
+    case "open": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.open;
+        }),
+        tone: "warning" as const,
+      };
+    }
+    case "paid": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.paid;
+        }),
+        tone: "neutral" as const,
+      };
+    }
+    case "past_due": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.past_due;
+        }),
+        tone: "danger" as const,
+      };
+    }
+    case "uncollectible": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.uncollectible;
+        }),
+        tone: "danger" as const,
+      };
+    }
+    case "void": {
+      return {
+        label: t(($) => {
+          return $.billing.invoices.status.void;
+        }),
+        tone: "neutral" as const,
+      };
+    }
+    default: {
+      // A status Stripe adds later stays readable until it is translated.
+      return { label: status.replaceAll("_", " "), tone: "neutral" as const };
+    }
   }
-  return {
-    label: `${normalized.charAt(0).toUpperCase()}${normalized.slice(1).replaceAll("_", " ")}`,
-    tone:
-      normalized === "past_due" || normalized === "uncollectible"
-        ? ("danger" as const)
-        : normalized === "open"
-          ? ("warning" as const)
-          : ("neutral" as const),
-  };
 }
 
 function InvoiceRow({ invoice }: { readonly invoice: Invoice }) {
@@ -68,7 +114,7 @@ function InvoiceRow({ invoice }: { readonly invoice: Invoice }) {
           <span className="truncate">{number}</span>
         )
       }
-      status={invoiceStatus(invoice.status)}
+      status={useInvoiceStatus(invoice.status)}
       date={dateFormat.format(date)}
       amount={usdFormat.format(invoice.amount / 100)}
       onClick={
@@ -97,6 +143,16 @@ export function OrgInvoicesTab() {
   const loading = invoicesLoadable.state === "loading";
   const invoices =
     invoicesLoadable.state === "hasData" ? invoicesLoadable.data.invoices : [];
+
+  if (invoicesLoadable.state === "hasError") {
+    return (
+      <LoadErrorRow
+        message={t(($) => {
+          return $.billing.invoices.loadError;
+        })}
+      />
+    );
+  }
 
   if (!loading && invoices.length === 0) {
     return (

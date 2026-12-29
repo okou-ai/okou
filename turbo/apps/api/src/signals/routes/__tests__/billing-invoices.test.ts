@@ -132,16 +132,22 @@ describe("GET /api/billing/invoices", () => {
           id: "inv_001",
           number: "INV-2026-001",
           created: createdFirst,
+          amount_due: 4000,
           amount_paid: 4000,
           status: "paid",
+          attempted: true,
+          due_date: null,
           hosted_invoice_url: "https://invoice.stripe.test/inv_001",
         },
         {
           id: "inv_002",
           number: "INV-2026-002",
           created: createdSecond,
+          amount_due: 4000,
           amount_paid: 4000,
           status: "paid",
+          attempted: true,
+          due_date: null,
           hosted_invoice_url: "https://invoice.stripe.test/inv_002",
         },
       ],
@@ -171,6 +177,56 @@ describe("GET /api/billing/invoices", () => {
         },
       ],
     });
+  });
+
+  it("billing-invoices-006 shows what is owed and flags late payment on unpaid invoices", async () => {
+    const admin = signIn();
+    await subscribePro(admin.orgId);
+    const today = Math.floor(now() / 1000);
+    const unpaid = {
+      created: today - 86_400,
+      amount_due: 4900,
+      amount_paid: 0,
+      status: "open",
+      attempted: false,
+      due_date: null,
+      hosted_invoice_url: null,
+    };
+    createBillingMediaApi(context);
+    context.mocks.stripe.invoices.list.mockResolvedValue({
+      data: [
+        { ...unpaid, id: "inv_waiting", number: "WAITING" },
+        { ...unpaid, id: "inv_failed", number: "FAILED", attempted: true },
+        {
+          ...unpaid,
+          id: "inv_not_due",
+          number: "NOT-DUE",
+          attempted: true,
+          due_date: today + 86_400,
+        },
+        { ...unpaid, id: "inv_late", number: "LATE", due_date: today - 60 },
+        {
+          ...unpaid,
+          id: "inv_void",
+          number: "VOID",
+          status: "void",
+          attempted: true,
+        },
+      ],
+    });
+
+    const response = await accept(invoices.get({ headers }), [200]);
+    expect(
+      response.body.invoices.map(({ number, status, amount }) => {
+        return { number, status, amount };
+      }),
+    ).toStrictEqual([
+      { number: "WAITING", status: "open", amount: 4900 },
+      { number: "FAILED", status: "past_due", amount: 4900 },
+      { number: "NOT-DUE", status: "open", amount: 4900 },
+      { number: "LATE", status: "past_due", amount: 4900 },
+      { number: "VOID", status: "void", amount: 4900 },
+    ]);
   });
 
   it("billing-invoices-005 returns no invoices when the organization has no Stripe customer", async () => {

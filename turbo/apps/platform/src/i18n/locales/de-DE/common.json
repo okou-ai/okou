@@ -938,8 +938,17 @@
       "date": "Datum",
       "empty": "Noch keine Rechnungen.",
       "invoice": "Rechnung",
+      "loadError": "Rechnungen konnten nicht geladen werden.",
       "loading": "Rechnungen werden geladen",
-      "openInvoice": "Rechnung {{month}} öffnen"
+      "openInvoice": "Rechnung {{month}} öffnen",
+      "status": {
+        "draft": "Entwurf",
+        "open": "Offen",
+        "paid": "Bezahlt",
+        "past_due": "Überfällig",
+        "uncollectible": "Uneinbringlich",
+        "void": "Storniert"
+      }
     },
     "paymentMethods": {
       "description": "Verwalte die in Stripe für die Abrechnung verwendeten Zahlungsmethoden.",

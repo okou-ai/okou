@@ -935,8 +935,17 @@
       "date": "Tanggal",
       "empty": "Belum ada faktur.",
       "invoice": "Faktur",
+      "loadError": "Tidak dapat memuat faktur Anda.",
       "loading": "Memuat faktur",
-      "openInvoice": "Buka faktur {{month}}"
+      "openInvoice": "Buka faktur {{month}}",
+      "status": {
+        "draft": "Draf",
+        "open": "Belum dibayar",
+        "paid": "Lunas",
+        "past_due": "Jatuh tempo",
+        "uncollectible": "Tidak tertagih",
+        "void": "Dibatalkan"
+      }
     },
     "paymentMethods": {
       "description": "Kelola metode pembayaran yang digunakan untuk penagihan di Stripe.",

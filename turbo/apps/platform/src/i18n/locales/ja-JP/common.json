@@ -935,8 +935,17 @@
       "date": "日付",
       "empty": "まだ請求書はありません。",
       "invoice": "請求書",
+      "loadError": "請求書を読み込めませんでした。",
       "loading": "請求書の読み込み",
-      "openInvoice": "{{month}} 請求書を開く"
+      "openInvoice": "{{month}} 請求書を開く",
+      "status": {
+        "draft": "下書き",
+        "open": "未払い",
+        "paid": "支払い済み",
+        "past_due": "支払い遅延",
+        "uncollectible": "回収不能",
+        "void": "無効"
+      }
     },
     "paymentMethods": {
       "description": "Stripe で請求に使用する支払い方法を管理します。",

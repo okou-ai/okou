@@ -89,8 +89,11 @@ interface StripeInvoice {
   readonly id: string;
   readonly number: string | null;
   readonly created: number;
+  readonly amount_due: number;
   readonly amount_paid: number;
   readonly status: string | null;
+  readonly attempted: boolean;
+  readonly due_date: number | null;
   readonly hosted_invoice_url: string | null;
 }
 

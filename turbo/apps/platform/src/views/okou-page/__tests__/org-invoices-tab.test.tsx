@@ -59,3 +59,22 @@ test("Open an individual invoice from invoice history", async () => {
   expect(unavailable.closest("a")).toBeNull();
   expect(unavailable.closest("tr")).toHaveTextContent("Past due");
 });
+
+test("A failed invoice read is not reported as an empty history", async () => {
+  context.mocks.data.org({ id: "org_invoices", name: "Acme", role: "admin" });
+  context.mocks.api(billingInvoicesContract.get, ({ respond }) => {
+    return respond(403, {
+      error: {
+        code: "FORBIDDEN",
+        message: "Only org admins can view invoices",
+      },
+    });
+  });
+
+  await setupPage({ context, path: "/?settings=invoices" });
+
+  await expect(
+    screen.findByText("Couldn’t load your invoices."),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("No invoices yet.")).toBeNull();
+});
