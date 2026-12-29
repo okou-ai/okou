@@ -427,6 +427,32 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
     }
 
     @Test
+    fun featureSwitchesStopLoadingWhenWorkspaceVerificationFailsBeforeDebugAccessResolves() {
+        val failed = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    FeatureSwitchPage(
+                        model = null,
+                        actionsEnabled = false,
+                        viewportHeight = 700.dp,
+                        startupReadFailed = failed.value,
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        val skeleton = compose.onNodeWithTag("feature-switches-skeleton")
+        skeleton.assertIsDisplayed()
+
+        compose.runOnIdle { failed.value = true }
+        text("Couldn’t load").assertIsDisplayed()
+        skeleton.assertDoesNotExist()
+        desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
+        text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
     fun failedFeatureSwitchToggleRestoresTheConfirmedValueAndReenablesEditing() {
         val item =
             LabFeatureSwitch(

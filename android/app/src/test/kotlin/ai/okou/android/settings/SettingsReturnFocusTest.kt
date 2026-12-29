@@ -404,6 +404,62 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
+    fun restoredFeatureSwitchesLoadsCatalogAfterDebugAccessIsConfirmed() {
+        withRestoredFeatureSwitches(listOf("_debug")) {
+            awaitLabel("futureFeature", 5_000)
+            desc("Search feature switches").assertIsEnabled()
+            text("Maintainer: All maintainers").assertIsEnabled()
+            assertEquals(2, app.settings.labReads.get())
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun restoredFeatureSwitchesReturnsToAccountWhenDebugAccessIsRevoked() {
+        withRestoredFeatureSwitches(emptyList()) {
+            waitExists(hasText("Account and security") and isFocused(), 5_000)
+            assertMissing("Developer options", "Feature switches")
+            assertEquals(1, app.settings.labReads.get())
+        }
+    }
+
+    private fun withRestoredFeatureSwitches(enabled: List<String>, verify: () -> Unit) {
+        val settings = app.settings
+        settings.enabledFeatureSwitches = listOf("_debug")
+        withSettingsSession { focus, setMode, _, replaceSession ->
+            val enabledReads = settings.featureSwitchReads.get()
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Feature switches", 5_000))
+            awaitLabel("futureFeature", 5_000)
+            assertEquals(enabledReads, settings.featureSwitchReads.get())
+            assertEquals(1, settings.labReads.get())
+
+            val gate = LatchGate()
+            app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+                gate.hold(10)
+                null
+            }
+            releaseLatches(gate.release) {
+                replaceSession()
+                waitMainIdle("Restored Feature switches checks debug access", 5_000) {
+                    gate.started.count == 0L
+                }
+                assertDisplayedWithout("Feature switches", "futureFeature")
+                desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
+                text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
+                advance(ContentReadFeedbackDelayMillis + 48)
+                tag("feature-switches-skeleton").assertIsDisplayed()
+                assertEquals(1, settings.labReads.get())
+                settings.enabledFeatureSwitches = enabled
+            }
+            verify()
+            tag("feature-switches-skeleton").assertDoesNotExist()
+            assertEquals(enabledReads + 1, settings.featureSwitchReads.get())
+        }
+    }
+
+    @Test
+    @KeyboardInput
     fun delayedDeveloperOptionsRetiresOnDeliberateFocusAndUnavailableOrigin() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val switchGate = AtomicReference<LatchGate?>(null)

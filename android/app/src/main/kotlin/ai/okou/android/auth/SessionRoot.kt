@@ -696,11 +696,12 @@ private fun ColumnScope.WorkspaceSettingsContent(
             }
         }
         SettingsDestination.FeatureSwitches -> {
-            if (settings != null && pages.showDeveloperOptions) {
+            if (redirect == null) {
                 ai.okou.android.settings.FeatureSwitchPage(
-                    settings.featureSwitches,
+                    settings?.featureSwitches?.takeIf { pages.showDeveloperOptions },
                     actionsEnabled,
                     viewportHeight,
+                    startupReadFailed = startupReadFailed,
                 )
             }
         }
