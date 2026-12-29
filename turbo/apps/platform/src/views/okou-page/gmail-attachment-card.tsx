@@ -2,11 +2,13 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
-import { Check, Paperclip } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import { ChatActionCardIcon } from "./components/chat-action-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
@@ -107,11 +109,11 @@ export function GmailAttachmentCard({
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
       <div className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
-          <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
-        </span>
+        <ChatActionCardIcon>
+          <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={22} />
+        </ChatActionCardIcon>
         <div className="min-w-0">
-          <div className="text-[0.9375rem] font-medium leading-6 text-foreground">
+          <div className="text-[0.9375rem] font-medium leading-5 text-foreground">
             {t(($) => {
               return $.chat.gmailAttachment.title;
             })}
@@ -146,11 +148,9 @@ export function GmailAttachmentCard({
       <GmailAttachmentNotice approval={approval} />
       <div className="grid min-h-10 items-center">
         <div
+          aria-hidden={done}
           inert={done}
-          className={cn(
-            "col-start-1 row-start-1 flex flex-wrap justify-end gap-2",
-            done && "invisible",
-          )}
+          className="col-start-1 row-start-1 flex flex-wrap justify-end gap-2 aria-hidden:invisible"
         >
           <Button
             type="button"
@@ -176,18 +176,17 @@ export function GmailAttachmentCard({
             })}
           </Button>
         </div>
-        <p
-          role="status"
-          className="pointer-events-none col-start-1 row-start-1 flex items-center gap-2 text-sm text-muted-foreground"
-        >
-          {submitted && <Check size={16} aria-hidden="true" />}
-          {done &&
-            t(($) => {
-              return submitted
-                ? $.chat.gmailAttachment.submitted
-                : $.chat.gmailAttachment.closed;
-            })}
-        </p>
+        {done && (
+          <div className="col-start-1 row-start-1 grid min-w-0 max-w-full justify-self-end text-right">
+            <PermissionResult allowed={submitted}>
+              {t(($) => {
+                return submitted
+                  ? $.chat.gmailAttachment.submitted
+                  : $.chat.gmailAttachment.closed;
+              })}
+            </PermissionResult>
+          </div>
+        )}
       </div>
     </ChatCard>
   );

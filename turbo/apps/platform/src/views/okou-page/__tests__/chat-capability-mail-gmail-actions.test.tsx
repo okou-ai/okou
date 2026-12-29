@@ -526,11 +526,17 @@ test("a single inline Gmail approval continues without a dialog or upload", asyn
   await screen.findByText("From: billing@example.com");
   await screen.findByText("invoice #1.pdf");
   await screen.findByText("items.csv");
-  await screen.findByText(/only to the next run, for up to 24 hours/u);
+  await screen.findByText(
+    /only to the next run in this chat, for up to 24 hours/u,
+  );
   expect(submitted).toHaveLength(0);
   click(approve);
   fireEvent.click(approve);
-  await screen.findByText("Files submitted for one run.");
+  const result = await screen.findByText("Files submitted for one run.");
+  expect(result).toHaveRole("status");
+  expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
+  expect(screen.getByText("From: billing@example.com")).toBeInTheDocument();
+  expect(screen.getByText("items.csv")).toBeInTheDocument();
   expect(submitted).toStrictEqual([
     {
       params: { threadId: RUN_THREAD_ID, sourceEventId },
@@ -607,7 +613,10 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   await screen.findByText(/Couldn’t retrieve these files/u);
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   click(await findButton("Cancel"));
-  await screen.findByText("This request is closed.");
+  const closed = await screen.findByText("This request is closed.");
+  expect(closed).toHaveRole("status");
+  expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
+  expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   expect(screen.getByText("Allow once and continue")).toBeDisabled();
   expect(submitted).toBe(1);
 });
@@ -815,7 +824,7 @@ test("Gmail approval ignores user, external and other chat links", async () => {
   });
   await readyChat();
   await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
+  expect(screen.queryByText("Gmail attachments")).toBeNull();
 });
 
 test("Gmail attachment handoff stays inactive outside remediation", async () => {
@@ -830,7 +839,7 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
   });
   await readyChat();
   await screen.findByText(/Review the invoice/u);
-  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
+  expect(screen.queryByText("Gmail attachments")).toBeNull();
 });
 
 async function sendForBounceCheck(

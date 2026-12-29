@@ -1846,6 +1846,8 @@
         "trashEmail": "將郵件移至垃圾桶"
       },
       "grantAnswered": "已處理要求",
+      "grantDetailsUnavailable": "無法查看原始請求詳情",
+      "grantHistory": "工具授權",
       "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
       "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
@@ -1987,12 +1989,12 @@
     },
     "gmailAttachment": {
       "approve": "允許一次並繼續",
-      "closed": "此請求已關閉。",
+      "closed": "請求已關閉",
       "connect": "請連接 {{email}} 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。",
       "failed": "無法確認是否已提交。請先查看對話再重試。",
-      "review": "Okou 將從 Gmail 下載這些附件，在目前的對話中繼續處理。私人副本僅供下一輪任務讀取，最長 24 小時。",
-      "submitted": "已提交檔案，僅本輪可用。",
-      "title": "允許讀取 Gmail 附件嗎？",
+      "review": "單次授權僅允許 Okou 從 Gmail 下載上述附件。私人副本僅供目前對話的下一輪任務讀取，最長 24 小時。",
+      "submitted": "檔案已提交",
+      "title": "Gmail 附件",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
     "gmailTrigger": {

@@ -1851,6 +1851,8 @@
         "trashEmail": "E-Mail in den Papierkorb verschieben"
       },
       "grantAnswered": "Anfrage beantwortet",
+      "grantDetailsUnavailable": "Details zur Anfrage sind nicht verfügbar",
+      "grantHistory": "Tool-Berechtigung",
       "grantScope": "Dies gilt für alle gleichnamigen Aktionen in all deinen Konten und Chats in diesem Arbeitsbereich.",
       "grantScopeSummary": "Alle deine Konten und Chats",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
@@ -1995,9 +1997,9 @@
       "closed": "Diese Anfrage ist abgeschlossen.",
       "connect": "Verbinde Gmail für {{email}}. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden.",
       "failed": "Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat.",
-      "review": "Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.",
+      "review": "Mit der einmaligen Freigabe darf Okou nur diese Anhänge aus Gmail herunterladen. Die privaten Kopien sind nur für den nächsten Durchlauf in diesem Chat verfügbar, höchstens 24 Stunden lang.",
       "submitted": "Dateien für einen Durchlauf übermittelt.",
-      "title": "Gmail-Anhänge lesen?",
+      "title": "Gmail-Anhänge",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "gmailTrigger": {

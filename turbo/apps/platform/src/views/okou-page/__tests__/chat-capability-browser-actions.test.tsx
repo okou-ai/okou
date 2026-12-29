@@ -24,6 +24,7 @@ import {
   browserInputPath,
   callbackPrompt,
   installBrowserRequest,
+  siteOrigin,
   threadId,
   type Field,
 } from "../../browser-user-action/__tests__/browser-input-request-fixture.ts";
@@ -298,6 +299,9 @@ test("Retrying cancellation notifies the chat and leaves the other input card's 
   cancellationAvailable = true;
   click(await findEnabledButton("Cancel", primary));
   await screen.findByText("Agent notified");
+  expect(screen.getByText("Request cancelled")).toBeInTheDocument();
+  expect(screen.queryByText("Information added")).toBeNull();
+  expect(screen.getAllByText(siteOrigin)).toHaveLength(2);
   await expect(request.callback.promise).resolves.toStrictEqual({
     state: "cancelled",
     threadId,
@@ -883,7 +887,12 @@ test.each(["explained", "historical"] as const)(
     ).toBeInTheDocument();
     expect(queryButton("Enter information", primaryAnswer)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Information added")).toBeInTheDocument();
+    expect(screen.getAllByText("Information added")).toHaveLength(2);
+    expect(primaryAnswer).toHaveTextContent(siteOrigin);
+    expect(primaryAnswer).toHaveTextContent(
+      version === "explained" ? task.title : "Enter information in browser",
+    );
+    expect(primaryAnswer).not.toHaveTextContent("Ready");
     expect(location.pathname).toBe("/chats/" + threadId);
     await expect(request.applied.promise).resolves.toContainEqual({
       key: "notes",
@@ -921,6 +930,9 @@ test("bare browser action URL ending in threadId preserves trailing prompt punct
   await fill(within(dialog).getByLabelText("Verification code"), "123456");
   click(await findEnabledButton("Add to browser", dialog));
   await screen.findByText("Agent notified");
+  const card = screen.getByTestId("browser-user-action-card");
+  expect(card).toHaveTextContent("Information added");
+  expect(card).not.toHaveTextContent("123456");
   await expect(request.callback.promise).resolves.toMatchObject({
     threadId,
     prompt: promptWithPeriod,

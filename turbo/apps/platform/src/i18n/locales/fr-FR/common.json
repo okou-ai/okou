@@ -1865,6 +1865,8 @@
         "trashEmail": "Placer un e-mail dans la corbeille"
       },
       "grantAnswered": "Demande traitée",
+      "grantDetailsUnavailable": "Détails de la demande indisponibles",
+      "grantHistory": "Autorisation de l’outil",
       "grantScope": "Cela couvre toutes les actions portant ce nom dans tous vos comptes et toutes vos conversations de cet espace de travail.",
       "grantScopeSummary": "Tous vos comptes et chats",
       "loadFailed": "Impossible de charger cette demande.",
@@ -2012,9 +2014,9 @@
       "closed": "Cette demande est close.",
       "connect": "Connectez Gmail pour {{email}}. Le compte restera connecté. Seule la prochaine exécution pourra accéder à ces fichiers, pendant 24 h maximum.",
       "failed": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer.",
-      "review": "Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum.",
+      "review": "Cette autorisation unique permet à Okou de télécharger uniquement ces pièces jointes depuis Gmail. Les copies privées ne sont accessibles que lors de la prochaine exécution dans cette discussion, pendant 24 heures maximum.",
       "submitted": "Fichiers envoyés pour une seule exécution.",
-      "title": "Lire les pièces jointes Gmail ?",
+      "title": "Pièces jointes Gmail",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "gmailTrigger": {

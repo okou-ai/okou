@@ -1099,6 +1099,7 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
   // Say what the permission does. Its identifier is only a fallback.
   const permission =
     metadata && findPermissionInMetadata(metadata, signals.permission);
+  const connectorName = metadata?.label ?? signals.connectorSlug;
   const description = permission?.description || actionDescription;
   const expiry = expiryText && (
     <span className="text-amber-700 dark:text-amber-400">{expiryText}</span>
@@ -1108,9 +1109,25 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
       testId="permission-action-card-shell"
       busy={status.kind === "loading" || status.kind === "saving"}
       icon={metadata?.icon}
-      connectorName={metadata?.label ?? signals.connectorSlug}
+      connectorName={connectorName}
       deny={signals.action === "deny"}
-      description={<ChatActionCardFacts facts={[description, expiry]} />}
+      description={
+        expiry ? (
+          <span className="flex items-center gap-1">
+            <span className="truncate">{description}</span>
+            <span className="shrink-0">· {expiry}</span>
+          </span>
+        ) : (
+          description
+        )
+      }
+      details={
+        <>
+          <p className="font-medium">{connectorName}</p>
+          <p>{description}</p>
+          {expiry}
+        </>
+      }
       error={
         error && <ChatActionCardFacts facts={[error.label, description]} />
       }

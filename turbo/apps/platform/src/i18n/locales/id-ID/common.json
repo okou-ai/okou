@@ -1846,6 +1846,8 @@
         "trashEmail": "Pindahkan email ke sampah"
       },
       "grantAnswered": "Permintaan dijawab",
+      "grantDetailsUnavailable": "Detail permintaan tidak tersedia",
+      "grantHistory": "Izin alat",
       "grantScope": "Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.",
       "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
@@ -1990,9 +1992,9 @@
       "closed": "Permintaan ini sudah ditutup.",
       "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
       "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
-      "review": "Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.",
+      "review": "Izin sekali pakai memungkinkan Okou mengunduh hanya lampiran ini dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya dalam obrolan ini, selama maksimal 24 jam.",
       "submitted": "File telah dikirim untuk satu proses.",
-      "title": "Baca lampiran Gmail?",
+      "title": "Lampiran Gmail",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
