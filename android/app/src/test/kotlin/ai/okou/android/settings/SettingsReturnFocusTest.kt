@@ -407,6 +407,8 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredFeatureSwitchesLoadsCatalogAfterDebugAccessIsConfirmed() {
         withRestoredFeatureSwitches(listOf("_debug")) {
             awaitLabel("futureFeature", 5_000)
+            desc("Search feature switches").assertIsEnabled()
+            text("Maintainer: All maintainers").assertIsEnabled()
             assertEquals(2, app.settings.labReads.get())
         }
     }
@@ -443,10 +445,15 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                     gate.started.count == 0L
                 }
                 assertDisplayedWithout("Feature switches", "futureFeature")
+                desc("Search feature switches").assertIsDisplayed().assertIsNotEnabled()
+                text("Maintainer: All maintainers").assertIsDisplayed().assertIsNotEnabled()
+                advance(ContentReadFeedbackDelayMillis + 48)
+                tag("feature-switches-skeleton").assertIsDisplayed()
                 assertEquals(1, settings.labReads.get())
                 settings.enabledFeatureSwitches = enabled
             }
             verify()
+            tag("feature-switches-skeleton").assertDoesNotExist()
             assertEquals(enabledReads + 1, settings.featureSwitchReads.get())
         }
     }

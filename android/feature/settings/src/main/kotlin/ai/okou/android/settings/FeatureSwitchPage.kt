@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -105,13 +106,13 @@ fun FeatureSwitchToolbar(
 
 @Composable
 fun FeatureSwitchPage(
-    model: FeatureSwitchSettings,
+    model: FeatureSwitchSettings?,
     actionsEnabled: Boolean,
     viewportHeight: Dp,
 ) {
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
-    if (activated) {
+    if (activated && model != null) {
         DisposableEffect(model) {
             model.show(foreground = active)
             onDispose { model.hide() }
@@ -121,8 +122,11 @@ fun FeatureSwitchPage(
             onDispose { model.setForeground(false) }
         }
     }
-    val state by model.state.collectAsStateWithLifecycle()
-    FeatureSwitchContent(state, actionsEnabled, viewportHeight, model::toggle)
+    val state =
+        model?.state?.collectAsStateWithLifecycle()?.value ?: remember { FeatureSwitchState() }
+    FeatureSwitchContent(state, actionsEnabled, viewportHeight) { key, enabled ->
+        model?.toggle(key, enabled)
+    }
 }
 
 @Composable
@@ -203,9 +207,17 @@ fun FeatureSwitchContent(
     }
     if (catalog == null) {
         if (state.catalog.initialFailure) SettingsReadError()
-        else if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
-            SettingsSection(title = null) {
-                SettingsSwitchGroupPlaceholder(leading = false)
+        else if (
+            rememberContentPresentationSkeleton(
+                state.catalog.initialReadStartedAt,
+                preparing = true,
+                readScope = Unit,
+            )
+        ) {
+            Box(Modifier.testTag("feature-switches-skeleton")) {
+                SettingsSection(title = null) {
+                    SettingsSwitchGroupPlaceholder(leading = false)
+                }
             }
         }
         return
