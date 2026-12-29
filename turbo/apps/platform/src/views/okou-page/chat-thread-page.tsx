@@ -1,7 +1,3 @@
-import {
-  WorkspacePanelClose,
-  WorkspacePanelToggle,
-} from "./workspace-panel-toggle.tsx";
 import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
@@ -21,7 +17,7 @@ import {
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { DeviceReference } from "./device-reference.tsx";
@@ -133,9 +129,6 @@ import {
   Panel,
   PanelBody,
   PanelTitle,
-  PanelControls,
-  PanelActions,
-  PanelSeparator,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -161,7 +154,6 @@ import {
   ElapsedTime,
   LazySpinner,
   ThinkingMessages,
-  useMediaQuery,
   buttonVariants,
   inlineReferenceVariants,
   surfaceVariants,
@@ -232,6 +224,7 @@ import {
 import {
   chatReplyLayout$,
   featureSwitches$,
+  workspacePanelToggleEnabled$,
 } from "../../signals/external/feature-switch.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
@@ -408,7 +401,6 @@ import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
-import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
   openSettingsBillingPlansDialog$,
   openSettingsDialogAt$,
@@ -541,13 +533,17 @@ export function AutomationMenuButton({
 
 export function ChatThreadHeaderTitle({
   thread,
+  readOnly = false,
 }: {
   thread: ChatPanelSignals;
+  readOnly?: boolean;
 }) {
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
   const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
+  const editable = !readOnly && !optimisticCreateUnsettled;
+  const title = readOnly ? threadTitle : threadTitleText;
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -563,33 +559,25 @@ export function ChatThreadHeaderTitle({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {!optimisticCreateUnsettled && (
+      {editable && (
         <ChatThreadEmojiMenuButton
           threadId={thread.threadId}
           title={threadTitle}
           emoji={threadTitleEmoji}
         />
       )}
-      {threadTitleText && (
+      {title && (
         <PanelTitle
           render={<span />}
           className="text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
-          onDoubleClick={
-            optimisticCreateUnsettled ? undefined : openRenameDialog
-          }
+          onDoubleClick={editable ? openRenameDialog : undefined}
         >
-          {threadTitleText}
+          {title}
         </PanelTitle>
       )}
     </div>
   );
-}
-
-function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
-  const isDesktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  // Only mount one emoji picker for the thread's shared menu state.
-  return isDesktop ? <DesktopChatThreadHeader thread={thread} /> : null;
 }
 
 export function SettledChatThreadActions({
@@ -602,8 +590,9 @@ export function SettledChatThreadActions({
   return useGet(thread.optimisticCreateUnsettled$) ? null : children;
 }
 
-function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
+  const shareOnly = useGet(workspacePanelToggleEnabled$) && side;
   const close = useSet(unloadRightThread$);
   const transitioning = useChatHeaderTransitioning(thread);
   const { t } = useTranslation();
@@ -611,23 +600,24 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const sharingPhase = useGet(thread.sharing.phase$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
-    return (
-      <ChatPageHeader>
-        <ChatShareHeaderControls sharing={thread.sharing} />
-      </ChatPageHeader>
-    );
+    return <ChatShareHeaderControls sharing={thread.sharing} />;
   }
 
   return (
-    <ChatPageHeader className="mac-window:gap-x-10">
+    <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
-        <ChatThreadHeaderTitle thread={thread} />
-        <SettledChatThreadActions thread={thread}>
-          <ChatThreadMutedButton thread={thread} />
-        </SettledChatThreadActions>
+        <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        {!shareOnly && (
+          <SettledChatThreadActions thread={thread}>
+            <ChatThreadMutedButton thread={thread} />
+          </SettledChatThreadActions>
+        )}
       </div>
       <SettledChatThreadActions thread={thread}>
-        <PanelActions className="gap-0.5">
+        <ChatPageActions
+          disabled={transitioning}
+          onClose={side ? close : undefined}
+        >
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 />}
@@ -645,34 +635,17 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               },
             }}
           />
-          <ChatResourcesButton thread={thread} />
-          <ProjectGitAction thread={thread} />
-          <ChatComputersAction thread={thread} />
-          <DesktopChatThreadMoreMenu thread={thread} />
-          {!side && (
-            <WorkspacePanelToggle pressed={false} disabled={transitioning} />
+          {!shareOnly && (
+            <>
+              <ChatResourcesButton thread={thread} />
+              <ProjectGitAction thread={thread} />
+              <ChatComputersAction thread={thread} />
+              <DesktopChatThreadMoreMenu thread={thread} />
+            </>
           )}
-          {side && <PanelSeparator />}
-          {side && (
-            <PanelControls
-              close={
-                <WorkspacePanelClose
-                  disabled={transitioning}
-                  focusableWhenDisabled
-                  aria-busy={transitioning}
-                  aria-label={t(($) => {
-                    return $.actions.close;
-                  })}
-                  onClick={() => {
-                    close();
-                  }}
-                />
-              }
-            />
-          )}
-        </PanelActions>
+        </ChatPageActions>
       </SettledChatThreadActions>
-    </ChatPageHeader>
+    </>
   );
 }
 

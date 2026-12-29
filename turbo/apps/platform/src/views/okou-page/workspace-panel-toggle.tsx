@@ -43,7 +43,7 @@ export function WorkspacePanelToggle({
               aria-keyshortcuts={shortcut.ariaKeyShortcuts}
               className={cn(
                 CHAT_HEADER_OPEN_CLASS,
-                "aria-pressed:hover:bg-primary/15",
+                "shrink-0 aria-pressed:hover:bg-primary/15",
               )}
               iconSize="md"
               disabled={disabled}

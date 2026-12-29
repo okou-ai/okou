@@ -223,6 +223,47 @@ test("Cmd+Shift+B keeps the same side chat and history entry while folding and u
   expect(window.history).toHaveLength(entries);
 });
 
+test("A side chat offers only sharing and the panel toggle while the main chat keeps its tools", async () => {
+  mockLocalProject();
+  const path = "/chats/" + release.id + sideChatQuery;
+  await openChatWorkspace(
+    [release, { ...incident, projectId, muted: true }],
+    path,
+  );
+  const pane = await screen.findByTestId("chat-thread-sidebar-pane");
+  const share = await findFastControl("button", "Share messages", pane);
+  const sideHeader = share.closest("header")!;
+  const toggle = await findFastControl(
+    "button",
+    "Toggle right panel",
+    sideHeader,
+  );
+  expect(sideHeader).toHaveTextContent(incident.title!);
+  expect(queryAllByRoleFast("button", sideHeader)).toStrictEqual([
+    share,
+    toggle,
+  ]);
+  const more = await findFastControl("button", "More actions");
+  expect(pane).not.toContainElement(more);
+  click(share);
+  click(await findFastControl("button", "Cancel", sideHeader));
+  click(await findFastControl("button", "Toggle right panel", pane));
+  await waitFor(() => {
+    expect(pane).toHaveAttribute("hidden");
+  });
+  click(
+    await findFastControl(
+      "button",
+      "Toggle right panel",
+      more.closest("header")!,
+    ),
+  );
+  await waitFor(() => {
+    expect(pane).not.toHaveAttribute("hidden");
+  });
+  expect(location.pathname + location.search).toBe(path);
+});
+
 test("The right panel button follows the visible header and shares the shortcut's selection", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   await openChatWorkspace([release, incident], "/chats/" + release.id);
