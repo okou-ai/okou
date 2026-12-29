@@ -32,7 +32,6 @@ internal class ComposerChromeProfileAdapterTest {
         RemoteDeviceItem(
             id = id,
             displayName = "Mac",
-            accessAllowed = action == RemoteDevicePolicyAction.ALLOW,
             sharedWithMe = sharedWithMe,
             supportsTunnelV3 = true,
             services =

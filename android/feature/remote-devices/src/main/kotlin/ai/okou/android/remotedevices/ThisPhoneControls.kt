@@ -52,8 +52,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal fun phoneEntry(name: String) =
-    RemoteDeviceItem(ThisPhoneId, name, accessAllowed = false, isAndroidHost = true)
+internal fun phoneEntry(name: String) = RemoteDeviceItem(ThisPhoneId, name, isAndroidHost = true)
 
 internal class PhoneUiState(
     val phone: ThisPhone,

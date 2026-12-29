@@ -398,20 +398,11 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
             },
         ) { server, service ->
             val serviceResult = runCatching {
-                service.approveRemoteDeviceService(
-                    request.deviceId,
-                    Target.EXEC,
-                    request.threadId,
-                ) {}
+                service.approveAccess(serviceRequest(), Target.EXEC) {}
             }
             assertEquals("cancelled", serviceResult.exceptionOrNull()?.message)
             val batchResult = runCatching {
-                service.approveRemoteDeviceService(
-                    request.deviceId,
-                    Target.CONTROL,
-                    request.threadId,
-                    batch = batchRequest(serviceRequest(DeviceService.CONTROL)),
-                ) {}
+                service.approveAccess(approvalBatch(), Target.CONTROL) {}
             }
             assertEquals("cancelled", batchResult.exceptionOrNull()?.message)
             assertEquals(2, reverifyCalls)
@@ -432,22 +423,14 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
             fun requireCurrent() {
                 if (!current) throw CancellationException("Choice changed")
             }
-            val batch = batchRequest(serviceRequest(DeviceService.CONTROL))
             repeat(2) { server.enqueue(MockResponse().setResponseCode(403)) }
             val single = runCatching {
-                api.approveRemoteDeviceService(
-                    request.deviceId,
-                    Target.EXEC,
-                    request.threadId,
-                    requireCurrent = ::requireCurrent,
-                )
+                api.approveAccess(serviceRequest(), Target.EXEC, requireCurrent = ::requireCurrent)
             }
             val multiple = runCatching {
-                api.approveRemoteDeviceService(
-                    request.deviceId,
+                api.approveAccess(
+                    approvalBatch(),
                     Target.CONTROL,
-                    request.threadId,
-                    batch = batch,
                     requireCurrent = ::requireCurrent,
                 )
             }
@@ -475,7 +458,7 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun aggregateAccessCannotConfirmControlAfterAServiceWrite() {
+    fun controlApprovalRequiresServicePoliciesAtConfirmation() {
         val deviceId = request.deviceId
         val confirmation =
             """
@@ -565,7 +548,7 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
         ) { server, api ->
             val servicePath = "/api/remote-devices/$deviceId/service-access"
             for ((target, wireValue) in targets) {
-                api.approveRemoteDeviceService(deviceId, target, threadId) {}
+                api.approveAccess(request, target) {}
                 val body = server.assertAuthorizedJson("PUT", servicePath)
                 assertEquals(setOf("service", "action", "threadId"), body.keys)
                 assertEquals(wireValue, body.str("service"))
@@ -574,18 +557,12 @@ internal class RemoteDeviceActionServiceTest : RemoteDeviceActionFixture() {
             }
 
             for (duration in durations) {
-                api.approveRemoteDeviceService(deviceId, Target.EXEC, threadId, duration) {}
+                api.approveAccess(serviceRequest(), Target.EXEC, duration) {}
                 val singleBody = server.assertAuthorizedJson("PUT", servicePath)
                 if (duration == RemoteDeviceDuration.HOUR_1) assertNull(singleBody["expiresIn"])
                 else assertEquals(duration.wireValue, singleBody.str("expiresIn"))
 
-                api.approveRemoteDeviceService(
-                    deviceId,
-                    Target.CONTROL,
-                    threadId,
-                    duration,
-                    batch,
-                ) {}
+                api.approveAccess(batch, Target.CONTROL, duration) {}
                 val batchBody =
                     server.assertAuthorizedJson("POST", "/api/remote-devices/batch-approval")
                 assertEquals(duration.wireValue, batchBody.str("expiresIn"))
@@ -965,7 +942,7 @@ internal abstract class RemoteDeviceActionFixture {
         var onSessionFailure: (ApiFailure) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
-        var unifiedAccess: Boolean? = null
+        var unifiedAccess = false
         var servicePolicies: List<RemoteDeviceServicePolicy>? =
             listOf(RemoteDeviceServicePolicy(WireService.EXEC, RemoteWireAction.ASK))
         var resourcePolicy: RemoteDeviceResourcePolicy? = null
@@ -1087,7 +1064,7 @@ internal abstract class RemoteDeviceActionFixture {
             granted: Boolean = false,
             expiry: Instant? = null,
         ) {
-            unifiedAccess = null
+            unifiedAccess = false
             servicePolicies =
                 listOf(
                     RemoteDeviceServicePolicy(
@@ -1103,7 +1080,7 @@ internal abstract class RemoteDeviceActionFixture {
             name: String,
             services: List<RemoteDeviceServicePolicy>? = servicePolicies,
             resourcePolicy: RemoteDeviceResourcePolicy? = this.resourcePolicy,
-            unifiedAccess: Boolean? = this.unifiedAccess,
+            unifiedAccess: Boolean = this.unifiedAccess,
         ) =
             directorySnapshot(
                 RemoteDeviceDirectoryEntry(
@@ -1112,7 +1089,7 @@ internal abstract class RemoteDeviceActionFixture {
                     services = services,
                     resourcePolicy = resourcePolicy,
                     unifiedAccess = unifiedAccess,
-                    batchAccess = if (unifiedAccess == true) null else true,
+                    batchAccess = !unifiedAccess,
                 ),
             )
 
@@ -1123,18 +1100,16 @@ internal abstract class RemoteDeviceActionFixture {
 
         override suspend fun hostPresence(hostId: String) = readPresence(hostId)
 
-        override suspend fun approveRemoteDeviceService(
-            deviceId: String,
+        override suspend fun approveAccess(
+            request: RemoteDeviceRequest,
             target: Target,
-            threadId: String,
             duration: RemoteDeviceDuration,
-            batch: ai.okou.android.chat.RemoteDeviceRequest?,
             requireCurrent: () -> Unit,
         ) {
             reverify()
             requireCurrent()
             grantDurations += duration
-            serviceGrants += Triple(deviceId, target, threadId)
+            serviceGrants += Triple(request.deviceId, target, request.threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()
             if (target != Target.RESOURCES)

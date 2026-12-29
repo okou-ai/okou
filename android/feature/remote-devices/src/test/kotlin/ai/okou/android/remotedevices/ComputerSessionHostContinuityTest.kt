@@ -108,7 +108,6 @@ internal class ComputerSessionHostContinuityTest {
             RemoteDeviceItem(
                 id = "dev-1",
                 displayName = "Mac Studio",
-                accessAllowed = true,
                 supportsTunnelV3 = true,
                 serviceSessions = true,
                 connections =

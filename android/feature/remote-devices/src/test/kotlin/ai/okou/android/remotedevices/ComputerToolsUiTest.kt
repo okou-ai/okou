@@ -63,7 +63,6 @@ internal class ComputerToolsUiTest {
             id = id,
             displayName = "Pixel",
             isAndroidHost = true,
-            accessAllowed = true,
             connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
             services =
                 listOf(
@@ -251,7 +250,6 @@ internal class ComputerToolsUiTest {
             RemoteDeviceItem(
                 id = "dev-$number",
                 displayName = "dev-$number",
-                accessAllowed = false,
                 lastAccessedAt = access?.let { Instant.parse(it) },
             )
         val devices =

@@ -496,14 +496,7 @@ class RemoteDeviceActionModel(
         }
         launchAction(request, start = { it.copy(approval = ApprovalState.Submitting) }) {
             try {
-                remoteDevices.approveRemoteDeviceService(
-                    request.deviceId,
-                    target,
-                    request.threadId,
-                    duration,
-                    request.takeIf { it.batch != null },
-                    ::requireCurrent,
-                )
+                remoteDevices.approveAccess(request, target, duration, ::requireCurrent)
                 // A directory read started before this write cannot confirm its result.
                 invalidatedThrough = directoryEpoch.get()
                 onDirectoryChanged()
@@ -863,13 +856,13 @@ private fun RemoteDeviceDirectoryEntry.policyStatus(item: RemoteBatchItem): Poli
 
 private fun RemoteDeviceDirectoryEntry.policyStatus(service: RemoteDeviceService?): PolicyStatus? {
     val list = services ?: return null
-    if (service == RemoteDeviceService.CONTROL || (service == null && batchAccess == true)) {
+    if (service == RemoteDeviceService.CONTROL || (service == null && batchAccess)) {
         return combinedPolicy(
             RemoteDeviceAccessTarget.CONTROL,
             list.filter { it.service != RemoteDevicePolicyService.FORWARD },
         )
     }
-    if (unifiedAccess == true && batchAccess != true && service != RemoteDeviceService.NETWORK) {
+    if (unifiedAccess && !batchAccess && service != RemoteDeviceService.NETWORK) {
         if (service != null) return null
         return combinedPolicy(RemoteDeviceAccessTarget.MAC, list)
     }

@@ -73,8 +73,8 @@ data class RemoteDeviceResourcePolicy(
 data class RemoteDeviceDirectoryEntry(
     val id: String,
     val displayName: String,
-    val unifiedAccess: Boolean? = null,
-    val batchAccess: Boolean? = null,
+    val unifiedAccess: Boolean = false,
+    val batchAccess: Boolean = false,
     val services: List<RemoteDeviceServicePolicy>? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
     val accessDurations: List<String>? = null,
@@ -91,12 +91,10 @@ interface RemoteDeviceActionService {
     suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState
 
     /** Call [requireCurrent] immediately before the authenticated service or batch write. */
-    suspend fun approveRemoteDeviceService(
-        deviceId: String,
+    suspend fun approveAccess(
+        request: RemoteDeviceRequest,
         target: RemoteDeviceAccessTarget,
-        threadId: String,
         duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
-        batch: RemoteDeviceRequest? = null,
         requireCurrent: () -> Unit,
     )
 }
@@ -117,43 +115,39 @@ class CanonicalRemoteDeviceActionService(
     override suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState =
         transport.readHostPresence(service, hostId).state
 
-    override suspend fun approveRemoteDeviceService(
-        deviceId: String,
+    override suspend fun approveAccess(
+        request: RemoteDeviceRequest,
         target: RemoteDeviceAccessTarget,
-        threadId: String,
         duration: RemoteDeviceDuration,
-        batch: RemoteDeviceRequest?,
         requireCurrent: () -> Unit,
     ) {
         reverify()
-        if (batch != null) {
-            transport.writeNoContent(service) {
-                requireCurrent()
+        transport.writeNoContent(service) { token ->
+            requireCurrent()
+            val batch = request.batch
+            if (batch != null) {
                 approveRemoteBatch(
-                    it,
+                    token,
                     ApproveRemoteBatchRequest(
-                        batch.actionId,
-                        threadId,
-                        requireNotNull(batch.batch).encoded,
-                        requireNotNull(batch.callbackPrompt),
+                        request.actionId,
+                        request.threadId,
+                        batch.encoded,
+                        requireNotNull(request.callbackPrompt),
                         duration.toBatchExpiresIn(),
                     ),
                 )
+            } else {
+                setRemoteDeviceServiceAccess(
+                    token,
+                    request.deviceId,
+                    SetRemoteDeviceServiceAccessRequestVariant4(
+                        service = target.toApproveService(),
+                        expiresIn = duration.toApproveExpiresIn(),
+                        action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
+                        threadId = request.threadId,
+                    ),
+                )
             }
-            return
-        }
-        transport.writeNoContent(service) {
-            requireCurrent()
-            setRemoteDeviceServiceAccess(
-                it,
-                deviceId,
-                SetRemoteDeviceServiceAccessRequestVariant4(
-                    service = target.toApproveService(),
-                    expiresIn = duration.toApproveExpiresIn(),
-                    action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
-                    threadId = threadId,
-                ),
-            )
         }
     }
 }
@@ -167,8 +161,8 @@ private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEn
     RemoteDeviceDirectoryEntry(
         id = id,
         displayName = displayName,
-        unifiedAccess = unifiedAccess,
-        batchAccess = batchAccess,
+        unifiedAccess = unifiedAccess == true,
+        batchAccess = batchAccess == true,
         services = services?.map { it.toPolicy() },
         resourcePolicy = resourcePolicy?.toPolicy(),
         accessDurations = accessDurations,

@@ -225,8 +225,6 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
     RemoteDeviceItem(
         id = id,
         displayName = displayName,
-        accessAllowed = accessAllowed,
-        accessExpiresAt = accessExpiresAt,
         connections = connections.map(RemoteDeviceDirectoryDevicesItemConnectionsItem::toDomain),
         accessDurations = accessDurations,
         sharing = sharing?.toDomain(),

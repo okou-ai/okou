@@ -452,18 +452,16 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
         override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
 
-        override suspend fun approveRemoteDeviceService(
-            deviceId: String,
+        override suspend fun approveAccess(
+            request: RemoteDeviceRequest,
             target: RemoteDeviceAccessTarget,
-            threadId: String,
             duration: RemoteDeviceDuration,
-            batch: RemoteDeviceRequest?,
             requireCurrent: () -> Unit,
         ) {
             requireCurrent()
             assertEquals(RemoteDeviceAccessTarget.CONTROL, target)
-            assertNull(batch)
-            grants += deviceId
+            assertNull(request.batch)
+            grants += request.deviceId
             beforeGrantResponse()
             policy = RemoteDevicePolicyAction.ALLOW
         }

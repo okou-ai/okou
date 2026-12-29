@@ -33,8 +33,6 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val deviceId = "11111111-1111-4111-8111-111111111111"
     private val actionId = "22222222-2222-4222-8222-222222222222"
-    private val approval =
-        "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
 
     @Test
     fun existingAccessOffersContinueAndReplacesFailedFollowupOnLaterReceipt() {
@@ -188,7 +186,10 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
                     if (failDirectory) throw ApiFailure.IncompatibleResponse()
                     controlDevice(control)
                 },
-                approveService = { _, _, _ ->
+                approve = { request, target, _ ->
+                    assertEquals(deviceId, request.deviceId)
+                    assertEquals(threadId, request.threadId)
+                    assertEquals(AccessTarget.CONTROL, target)
                     if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
                     control = PolicyAction.ALLOW
                 },
@@ -231,7 +232,7 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
                         if (control == PolicyAction.ALLOW) confirmation.await()
                         controlDevice(control)
                     },
-                    approveService = { _, _, _ -> control = PolicyAction.ALLOW },
+                    approve = { _, _, _ -> control = PolicyAction.ALLOW },
                 )
             var failFirstSend = true
             val composer = TestChatComposerService {
@@ -277,21 +278,19 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
         service: RemoteDeviceService? = null,
     ) = RemoteDeviceRequest(threadId, deviceId, actionId, reason, followup, service)
 
-    private fun controlDevice(action: PolicyAction = PolicyAction.ASK, name: String = "Desktop") =
-        testControlDevice(deviceId, name, action).copy(accessDurations = listOf("1h"))
+    private fun controlDevice(action: PolicyAction) =
+        testControlDevice(deviceId, action = action).copy(accessDurations = listOf("1h"))
 
     private fun device(
         name: String = "Desktop",
         services: List<RemoteDeviceServicePolicy>,
-        resourcePolicy: RemoteDeviceResourcePolicy? = null,
-        unifiedAccess: Boolean? = null,
+        unifiedAccess: Boolean = false,
     ) =
         RemoteDeviceDirectoryEntry(
             id = deviceId,
             displayName = name,
             unifiedAccess = unifiedAccess,
             services = services,
-            resourcePolicy = resourcePolicy,
         )
 
     private fun serviceItem(service: PolicyService, action: PolicyAction) =
@@ -299,26 +298,11 @@ internal class RemoteDeviceActionLayoutTest : ActivityComposeFixture() {
 
     private fun singleDeviceService(
         entry: suspend () -> RemoteDeviceDirectoryEntry,
-        approveService: (suspend (String, AccessTarget, String) -> Unit)? = null,
-    ) =
-        remoteDeviceService(
-            directory = { snapshotOf(entry()) },
-            approveService = approveService,
-        )
-
-    private fun remoteDeviceService(
-        directory: suspend () -> RemoteDeviceDirectorySnapshot,
-        recordDuration: (RemoteDeviceDuration) -> Unit = {},
-        approveService: (suspend (String, AccessTarget, String) -> Unit)? = null,
-    ): RemoteDeviceActionService =
-        testRemoteDeviceService(
-            directory = directory,
-            approveService = { deviceId, target, threadId, duration, _ ->
-                recordDuration(duration)
-                val approve = approveService ?: error("Unexpected service approval")
-                approve(deviceId, target, threadId)
+        approve: suspend (RemoteDeviceRequest, AccessTarget, RemoteDeviceDuration) -> Unit =
+            { _, _, _ ->
+                error("Unexpected approval")
             },
-        )
+    ) = testRemoteDeviceService(directory = { snapshotOf(entry()) }, approve = approve)
 
     private fun setApprovalCard(
         service: RemoteDeviceActionService,
