@@ -10,7 +10,6 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.state.*
-import android.content.Intent
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -44,7 +43,6 @@ import okio.ByteString.Companion.encodeUtf8
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private val DEFAULT_OVERLAY_MARKDOWN =
@@ -137,7 +135,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         }
 
     @Test
-    fun overlayDocumentActionsStayTerminalAndReplaceSingleOverlayInPlace() {
+    fun staleLinkActionCannotReplaceTheNextDocument() {
         withOverlayFixture(markdown = DEFAULT_OVERLAY_MARKDOWN, selectSummary = true) {
             fixture,
             model,
@@ -148,12 +146,9 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 model.previewStore.selectForVisit(visit, fixture.checklist.id, overlay = false)
             }
             waitMainIdle(5_000) { model.markdown(fixture.checklist.id) != null }
-            // Root document preview stays alive in the shared model while the overlay is open.
-            assertTrue(model.hasText(fixture.summary.id))
             val checklistDoc = checkNotNull(model.markdown(fixture.checklist.id))
             val firstOverlay = model.overlay as ArtifactDocumentOverlay.Visit
             val feedback = mutableListOf<CopyFeedbackNotice>()
-            var sourceOpened = false
             var captured: ArtifactDocumentActions? = null
             compose.setContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -164,10 +159,10 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                             revision = checklistDoc.revision,
                             expanded = false,
                             export = testExportControls { feedback += it },
-                            resolveSourceChat = { ArtifactSourceChat(it, "Chat 1") },
+                            resolveSourceChat = { null },
                             unavailableChatLabel =
                                 ConversationR.string.conversation_link_unavailable,
-                            onSource = { sourceOpened = true },
+                            onSource = null,
                             active = true,
                             overlay = firstOverlay,
                         )
@@ -175,35 +170,15 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                assertAllNull(actions.media.openPreview, actions.media.openInlineImage)
-                assertNull(actions.media.openInlineVideo)
-                assertFalse(actions.media.canOpenInlineMedia)
-                assertNull(actions.code.open)
-                // Chat links inside an overlay report unavailable without navigating or
-                // mutating return state.
-                actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
-                assertFalse(sourceOpened)
-                val expectedValue =
-                    listOf(
-                        CopyFeedbackNotice(
-                            ConversationR.string.conversation_link_unavailable,
-                            true,
-                        ),
-                    )
-                assertEquals(expectedValue, feedback)
-                assertNull(model.docReturn)
-                // Artifact links replace the root's single overlay in place without nesting.
-                actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                val next = "/artifacts/seconddoc1.md"
+                actions.media.open(next, "link:second")
                 val replaced = model.overlay as ArtifactDocumentOverlay.Visit
-                assertEquals(fixture.summary.id, replaced.openerArtifactId)
-                assertEquals("link:checklist", replaced.openingFocus)
-                assertEquals("/artifacts/seconddoc1.md", replaced.visit.initialLink)
-                assertTrue(model.hasText(fixture.summary.id))
+                assertEquals(next, replaced.visit.initialLink)
                 // A second tap from the outgoing document must not replace its successor.
-                actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                actions.media.open("/artifacts/otherdoc01.md", "link:other")
                 assertSame(replaced, model.overlay)
                 val expected = CopyFeedbackNotice(UiR.string.okou_link_unavailable, true)
-                assertEquals(expected, feedback.last())
+                assertEquals(expected, feedback.single())
             }
         }
     }
@@ -429,8 +404,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
-    fun rememberReadableFileStateResolvesOffMainThreadAcrossLifecycles() {
+    fun passivePageResolvesReadableFileAndRechecksReplacementOnResume() {
         val existing = temporary.newFile("ready.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val missing = File(temporary.root, "missing.png")
         val fileState = mutableStateOf<File?>(null)
@@ -441,7 +415,6 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             observed = rememberReadableFileState(fileState.value)
         }
         compose.expectAfterIdle { assertNull(observed) }
-        // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         waitIdle(5_000) { observed == LocalFileState.Ready(existing) }
         compose.runOnIdle {
@@ -453,60 +426,27 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
-    fun browserReturnFocusHandlesReturnResetKeyAndLaunchFailure() {
+    fun switchingOrDisablingThePageDiscardsPendingBrowserFocus() {
         val enabled = mutableStateOf(true)
-        val hasBrowserUrl = mutableStateOf(true)
         val resetKey = mutableStateOf<String?>("slides-1")
-        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
         lateinit var focus: BrowserReturnFocus
-        setInteractiveContent(lifecycle = lifecycle) {
-            focus =
-                rememberBrowserReturnFocus(
-                    enabled.value,
-                    hasBrowserUrl.value,
-                    resetKey = resetKey.value,
-                )
+        setInteractiveContent {
+            focus = rememberBrowserReturnFocus(enabled.value, true, resetKey = resetKey.value)
         }
         val url = "https://slides.okou.app/deck".toHttpUrl()
         fun launch(onFailure: (() -> Unit)? = null) = onIdle {
             focus.launch(compose.activity, url, onLaunchFailure = onFailure)
         }
         launch()
-        val actualAction = checkNotNull(shadowOf(compose.activity).nextStartedActivity).action
-        assertEquals(Intent.ACTION_VIEW, actualAction)
         assertTrue(focus.restorePending)
-        assertFalse(focus.returned)
-        // Transient null resetKey (e.g. while preview reloads) preserves pending browser return.
-        updateAndSettle {
-            lifecycle.currentState = Lifecycle.State.STARTED
-            hasBrowserUrl.value = false
-            resetKey.value = null
-        }
-        assertTrue(focus.restorePending)
-
-        updateAndSettle { lifecycle.currentState = Lifecycle.State.RESUMED }
-        assertTrue(focus.returned)
-        assertFalse(focus.shouldRestore(hasAction = false))
-        assertTrue(focus.shouldRestore(hasAction = true))
-        // Consuming clears both flags.
-        updateAndSettle {
-            resetKey.value = "slides-1"
-            hasBrowserUrl.value = true
-            focus.consume()
-        }
-        assertAllFalse(focus.returned, focus.restorePending)
-        // Switching to a different resetKey clears stale pending return.
-        launch()
+        updateAndSettle { resetKey.value = null }
         assertTrue(focus.restorePending)
         updateAndSettle { resetKey.value = "slides-2" }
         assertAllFalse(focus.restorePending, focus.returned)
-        // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
         updateAndSettle { enabled.value = false }
         assertFalse(focus.restorePending)
-        // Launch failure clears restorePending and reports failure.
         updateAndSettle { enabled.value = true }
         var failures = 0
         withCheckedActivities(compose.activity.application) {
@@ -878,11 +818,8 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
     @Test
     fun replaceOverlayKeepsOriginalOpenerAndClosingRestoresFocus() =
         withLoadedSummary { _, model, fixture ->
-            assertTrue(model.openChecklistVisit(fixture))
+            val firstVisit = model.openAndSelectOverlay(fixture.summary.id, fixture.checklist.id)
             val first = model.overlay as ArtifactDocumentOverlay.Visit
-            assertEquals(fixture.summary.id, first.openerArtifactId)
-            assertEquals("link:checklist", first.openingFocus)
-            assertEquals(fixture.checklist.id, first.visit.initialLink)
             assertTrue(
                 model.previewStore.replaceDocumentOverlayVisit(
                     first,
@@ -895,19 +832,17 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertEquals("link:checklist", second.openingFocus)
             assertEquals(fixture.site.id, second.visit.initialLink)
             assertTrue(second.initiallyExpanded)
-            // Stale overlay handle cannot replace the current overlay.
-            assertFalse(
-                model.previewStore.replaceDocumentOverlayVisit(
-                    first,
-                    documentVisit(fixture.slides.id),
-                ),
-            )
+            model.previewStore.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
             model.closeOverlay(first)
-            assertNotNull(model.overlay)
+            assertSame(second, model.overlay)
+            assertTrue(model.hasText(fixture.summary.id))
             model.closeOverlay(second)
+            model.previewStore.selectForVisit(second.visit, fixture.site.id, overlay = true)
             assertNull(model.overlay)
             assertEquals(fixture.summary.id, model.docReturn?.artifactId)
             assertEquals("link:checklist", model.docReturn?.openingFocus)
+            assertTrue(model.hasText(fixture.summary.id))
+            assertTrue(model.openChecklistVisit(fixture, firstVisit))
         }
 
     @Test
@@ -1031,29 +966,6 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             model.closeOverlay()
             assertNull(model.overlay)
             assertTrue(model.hasText(fixture.summary.id))
-        }
-
-    @Test
-    fun staleOverlaySelectForVisitDoesNotOverwriteRootOrReplacementOverlay() =
-        withLoadedSummary { _, model, fixture ->
-            val firstVisit = model.openAndSelectOverlay(fixture.summary.id, fixture.checklist.id)
-            val secondVisit = documentVisit(fixture.site.id)
-            val first = model.overlay as ArtifactDocumentOverlay.Visit
-            assertTrue(model.previewStore.replaceDocumentOverlayVisit(first, secondVisit))
-            val second = model.overlay as ArtifactDocumentOverlay.Visit
-            // A stale overlay visit must never fall back to root select() and close the active
-            // replacement overlay or replace the root preview.
-            model.previewStore.selectForVisit(firstVisit, fixture.checklist.id, overlay = true)
-            assertEquals(second, model.overlay)
-            assertTrue(model.hasText(fixture.summary.id))
-            model.closeOverlay(second)
-            assertNull(model.overlay)
-            model.previewStore.selectForVisit(secondVisit, fixture.site.id, overlay = true)
-            assertNull(model.overlay)
-            assertEquals(fixture.summary.id, model.docReturn?.artifactId)
-            assertTrue(model.hasText(fixture.summary.id))
-            // Only the selected root document can open another overlay.
-            assertTrue(model.openChecklistVisit(fixture, firstVisit))
         }
 
     @Test

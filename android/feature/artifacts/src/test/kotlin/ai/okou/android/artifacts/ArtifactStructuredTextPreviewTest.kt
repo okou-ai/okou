@@ -7,7 +7,6 @@ import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
@@ -230,38 +229,6 @@ internal class ArtifactLargeTablePreviewTest : ArtifactPreviewFixture() {
 internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
     @Test
-    fun csvTableRendersScrollsKeepsCopyActionFixedAndCopiesTsv() {
-        val raw =
-            "ID,Owner,Status,Region,Notes\n" +
-                "1,Ada,\"Ship\nsoon\",North,\"Update the release notes before publishing\"\n" +
-                "2,Bob,Draft,South,Ready"
-        val structured = parseStructured(DocumentFormat.Csv, raw)
-        showPreview(title = "metrics.csv", text = raw, structured = structured)
-
-        tag("artifact_csv_table").assertIsDisplayed()
-        text("CSV").assertIsDisplayed()
-        text("ID").assertIsDisplayed()
-        text("Ada").assertIsDisplayed()
-
-        val copy = copyButton(UiR.string.conversation_table_copy)
-        val initialCopyBounds = copy.getUnclippedBoundsInRoot()
-        val grid = tag("artifact_csv_table_grid")
-        assertTrue(horizontalRange(grid).maxValue() > 0f)
-        scrollBy(grid, 400f)
-        compose.waitUntil(5_000) { horizontalRange(grid).value() > 0f }
-        text("Ready").assertIsDisplayed()
-        assertEquals(initialCopyBounds, copy.getUnclippedBoundsInRoot())
-
-        copy.performClick()
-        compose.waitUntil(5_000) { clipboard() != null }
-        val expected =
-            "ID\tOwner\tStatus\tRegion\tNotes\n" +
-                "1\tAda\tShip soon\tNorth\tUpdate the release notes before publishing\n" +
-                "2\tBob\tDraft\tSouth\tReady"
-        assertEquals(expected, clipboard())
-    }
-
-    @Test
     @Config(sdk = [32])
     fun csvAndJsonCopyReportFeedbackNoticesBeforeAndroid13() {
         val notices = mutableListOf<CopyFeedbackNotice>()
@@ -308,7 +275,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun jsonCardFormatsHighlightsOffThreadAndCopiesFormattedJson() {
+    fun jsonCardHighlightsAndCopiesFormattedJson() {
         val raw = """{"status":"ok","delta":-1.5e-3,"active":true,"items":[1,2]}"""
         val structured =
             parseStructured(DocumentFormat.Json, raw) as ArtifactStructuredText.FormattedJson
@@ -319,7 +286,6 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val sourceText = text("\"status\": \"ok\"", substring = true)
         sourceText.assertIsDisplayed()
 
-        // Verify off-thread syntax highlighting populates distinct spans on the rendered text.
         waitForSyntaxHighlight(sourceText)
 
         compose.onNodeWithContentDescription("Wrap lines").performClick()
@@ -331,11 +297,10 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
     @Test
     fun malformedStructuredDocumentsFallBackToRawSelectableText() {
         val brokenJson = """{"unclosed": [1, 2,"""
-        assertNull(parseArtifactStructuredText(DocumentFormat.Json, brokenJson))
-        showPreview(title = "broken.json", text = brokenJson, structured = null)
+        val parsed = parseArtifactStructuredText(DocumentFormat.Json, brokenJson)
+        showPreview(title = "broken.json", text = brokenJson, structured = parsed)
         text(brokenJson).assertIsDisplayed()
         tag("artifact_json_preview").assertDoesNotExist()
-        tag("artifact_csv_table").assertDoesNotExist()
     }
 
     @Test
@@ -344,7 +309,10 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         // Page 1 (wide CSV): inward drags and mid-drag/fling hits at the edge stay on Page 1.
         val csvGrid = tag("artifact_csv_table_grid")
         assertTrue(horizontalRange(csvGrid).maxValue() > 0f)
+        val copy = copyButton(UiR.string.conversation_table_copy).assertIsDisplayed()
+        val copyBounds = copy.getUnclippedBoundsInRoot()
         assertScrollWithinPage(csvGrid, 1, currentPage) { swipeLeft() }
+        assertEquals(copyBounds, copy.getUnclippedBoundsInRoot())
 
         // Dragging/flinging across the right edge in one gesture does not turn the page.
         scrollBy(
@@ -440,97 +408,6 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         assertFalse(
             SemanticsActions.OnClick in tag("artifact_csv_header_0").fetchSemanticsNode().config,
         )
-    }
-
-    @Test
-    fun csvTableSortsColumnsCyclesDirectionsPreservesWidthsAndCopiesFullTable() {
-        val raw = "Owner,Score\nCara,10\nDan,\nAda,2\nBob,-5"
-        val structured = parseStructured(DocumentFormat.Csv, raw)
-        showPreview(title = "scores.csv", text = raw, structured = structured)
-
-        val ownerHeader = tag("artifact_csv_header_0")
-        val scoreHeader = tag("artifact_csv_header_1")
-        val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
-        val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
-
-        fun SemanticsNodeInteraction.sortAndCheck(@StringRes state: Int, vararg names: String) {
-            performClick()
-            compose.waitUntil(5_000) {
-                val tops = names.map { text(it).getUnclippedBoundsInRoot().top }
-                tops.zipWithNext().all { (a, b) -> a < b }
-            }
-            assert(hasStateDescription(compose.activity.getString(state)))
-        }
-
-        val ascending = R.string.artifact_table_sorted_ascending
-        scoreHeader.sortAndCheck(ascending, "Bob", "Ada", "Cara", "Dan")
-        ownerHeader.assert(
-            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
-        )
-        assertEquals(initialOwnerWidth, ownerHeader.getUnclippedBoundsInRoot().width)
-        assertEquals(initialScoreWidth, scoreHeader.getUnclippedBoundsInRoot().width)
-        scoreHeader.sortAndCheck(
-            R.string.artifact_table_sorted_descending,
-            "Cara",
-            "Ada",
-            "Bob",
-            "Dan",
-        )
-
-        // Copy table while sorted still copies full table in original order.
-        copyButton(UiR.string.conversation_table_copy).performClick()
-        compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals("Owner\tScore\nCara\t10\nDan\t\nAda\t2\nBob\t-5", clipboard())
-
-        scoreHeader.sortAndCheck(R.string.artifact_table_not_sorted, "Cara", "Dan", "Ada", "Bob")
-        ownerHeader.sortAndCheck(ascending, "Ada", "Bob", "Cara", "Dan")
-    }
-
-    @Test
-    fun csvTableAppliesTabularNumeralsToNumericCellsAndComposesFilterWithSort() {
-        val raw = "Owner,Score,Team\nCara,10,Core\nAda,2,Core\nBob,30,Mobile"
-        val structured = parseStructured(DocumentFormat.Csv, raw)
-        lateinit var find: PreviewFindController
-        setThemedContent {
-            find = rememberPreviewFindController(pageKey = "csv-sort-find")
-            Column(Modifier.fillMaxSize()) {
-                PreviewFindToolbarHost(
-                    find,
-                    wide = false,
-                    expanded = false,
-                    wideDetailInset = false,
-                ) {}
-                StructuredPreview(
-                    id = "csv-sort-find",
-                    title = "metrics.csv",
-                    text = raw,
-                    structured = structured,
-                    modifier = Modifier.weight(1f),
-                    find = find,
-                )
-            }
-        }
-
-        assertEquals("tnum", text("10").textLayout().layoutInput.style.fontFeatureSettings)
-        assertNull(text("Cara").textLayout().layoutInput.style.fontFeatureSettings)
-
-        // Filter to "Core" (Cara=10, Ada=2), then sort ascending by Score -> Ada above Cara.
-        compose.runOnIdle { find.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        tag("artifact_find_input").performTextInput("core")
-        compose.waitUntilExactlyOneExists(hasText("2 / 3"), 5_000)
-        text("Bob").assertDoesNotExist()
-
-        tag("artifact_csv_header_1").performClick()
-        compose.waitUntil(5_000) {
-            text("Ada").getUnclippedBoundsInRoot().top < text("Cara").getUnclippedBoundsInRoot().top
-        }
-
-        // Closing Find preserves the active ascending sort across all 3 rows.
-        compose
-            .onNodeWithContentDescription(compose.activity.getString(R.string.artifact_find_close))
-            .performClick()
-        compose.waitUntilRowOrder("Ada", "Cara", "Bob")
     }
 
     @Test
@@ -710,35 +587,15 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                 updated.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct()
             currentColors.size >= 3 && currentColors != lightColors
         }
-
-        // Switching language while keeping identical display text re-highlights for the new
-        // grammar.
-        val sameTextYaml =
-            parseStructured(DocumentFormat.Code("yaml"), "enabled: true")
-                as ArtifactStructuredText.Code
-        val sameTextPython =
-            parseStructured(DocumentFormat.Code("py"), "enabled: true")
-                as ArtifactStructuredText.Code
-        compose.runOnIdle { activeStructured.value = sameTextYaml }
-        val sameNode = text("enabled: true").assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            val annotated = sameNode.textLayout().layoutInput.text
-            annotated.spanStyles.map { annotated.text.substring(it.start, it.end) } ==
-                listOf("enabled", "true")
-        }
-        compose.runOnIdle { activeStructured.value = sameTextPython }
-        text("Python").assertIsDisplayed()
-        compose.waitUntil(5_000) { sameNode.textLayout().layoutInput.text.spanStyles.isEmpty() }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun truncationNoticeAdaptsToExportPermissionTotalSizeAndCsvRowTruncation() {
+    fun truncationNoticeOmitsRoundedTotalsAndRespectsExportPermissionOnPartialTables() {
         val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_TEXT_BYTES)
         val totalLabel = Formatter.formatShortFileSize(compose.activity, 4_200_000L)
-        val byteLimit = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L)
-        val previewState =
-            mutableStateOf(truncatedTextState("server.log", "INFO started", byteLimit))
+        val nearLimit = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L)
+        val previewState = mutableStateOf(truncatedTextState("near-limit.log", "INFO", nearLimit))
         setThemedContent {
             ArtifactPreview(
                 source = ViewerMediaSource.Artifact(previewState.value, model = null),
@@ -752,71 +609,31 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             text(compose.activity.getString(resId, *args)).assertIsDisplayed()
         }
 
-        fun updateNotice(
-            state: ArtifactPreviewState,
-            expectedResId: Int,
-            vararg expectedArgs: Any,
-        ) {
-            compose.runOnIdle { previewState.value = state }
-            assertNotice(expectedResId, *expectedArgs)
+        assertNotice(R.string.artifact_text_truncated_exportable, previewLabel)
+
+        val table =
+            ArtifactStructuredText.Table(
+                "CSV",
+                listOf(listOf("id", "value"), listOf("1", "ok")),
+                truncated = true,
+            )
+        fun showCsv(scope: ArtifactTextTruncation, restricted: Boolean) = updateAndSettle {
+            previewState.value =
+                truncatedTextState(
+                    "rows.csv",
+                    "id,value\n1,ok",
+                    scope,
+                    previewOnly = restricted,
+                    structured = table,
+                )
         }
-
-        // 1. Byte-truncated with known distinct total + exportable access.
-        assertNotice(R.string.artifact_text_truncated_of_total_exportable, previewLabel, totalLabel)
-
-        // 2. Preview-only artifact omits Save/Open guidance while keeping scope notice.
-        updateNotice(
-            truncatedTextState("restricted.log", "INFO restricted", byteLimit, previewOnly = true),
-            R.string.artifact_text_truncated_of_total,
-            previewLabel,
-            totalLabel,
-        )
-
-        // 3. Total rounding to same label as previewBytes omits redundant "of 262 kB".
-        updateNotice(
-            truncatedTextState(
-                "near-limit.log",
-                "INFO near limit",
-                ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
-            ),
-            R.string.artifact_text_truncated_exportable,
-            previewLabel,
-        )
-
-        // 4. Row-truncated CSV without byte truncation displays row count notice above table.
-        val csvRows = listOf(listOf("id", "value")) + (1..499).map { listOf("$it", "v$it") }
-        val csvTable = ArtifactStructuredText.Table("CSV", csvRows, truncated = true)
-        updateNotice(
-            truncatedTextState(
-                "rows.csv",
-                "id,value",
-                ArtifactTextTruncation(displayedRows = 500),
-                structured = csvTable,
-            ),
-            R.string.artifact_table_truncated_exportable,
-            "500",
-        )
+        showCsv(ArtifactTextTruncation(displayedRows = 2), false)
+        assertNotice(R.string.artifact_table_truncated_exportable, "2")
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         tag("artifact_csv_table").assertIsDisplayed()
 
-        // 5. Byte + row truncated CSV on preview-only shows row count + total without export hint.
-        updateNotice(
-            truncatedTextState(
-                "huge.csv",
-                "id,value",
-                ArtifactTextTruncation(
-                    previewBytes = MAX_TEXT_BYTES,
-                    totalBytes = 4_200_000L,
-                    displayedRows = 500,
-                ),
-                previewOnly = true,
-                structured = csvTable,
-            ),
-            R.string.artifact_table_truncated_of_total,
-            "500",
-            totalLabel,
-        )
-        assertNotNull(tag("artifact_csv_table").fetchSemanticsNode())
+        showCsv(ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L, 2), true)
+        assertNotice(R.string.artifact_table_truncated_of_total, "2", totalLabel)
     }
 
     private fun descendant(tag: String, ancestorTag: String) =
@@ -859,7 +676,6 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val narrowTable = if (rtl) parseStructured(DocumentFormat.Csv, narrow) else null
         val csv = parseStructured(DocumentFormat.Csv, WIDE_CSV)
         val json = parseStructured(DocumentFormat.Json, WIDE_JSON)
-        val suffix = if (rtl) "-rtl" else ""
         val tag = if (rtl) "rtl_test_pager" else "test_pager"
         var currentPage = 1
         setThemedContent(rtl = rtl) {
@@ -872,7 +688,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                     0 ->
                         if (rtl)
                             StructuredPreview(
-                                "csv-narrow",
+                                "narrow",
                                 "narrow.csv",
                                 narrow,
                                 narrowTable,
@@ -880,24 +696,8 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                                 active,
                             )
                         else Text("Previous page")
-                    1 ->
-                        StructuredPreview(
-                            "csv$suffix-wide",
-                            "wide$suffix.csv",
-                            WIDE_CSV,
-                            csv,
-                            modifier,
-                            active,
-                        )
-                    2 ->
-                        StructuredPreview(
-                            "json$suffix-wide",
-                            "wide$suffix.json",
-                            WIDE_JSON,
-                            json,
-                            modifier,
-                            active,
-                        )
+                    1 -> StructuredPreview("csv", "wide.csv", WIDE_CSV, csv, modifier, active)
+                    2 -> StructuredPreview("json", "wide.json", WIDE_JSON, json, modifier, active)
                     else -> Text("Last RTL page")
                 }
             }

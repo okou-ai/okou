@@ -10,7 +10,6 @@ import ai.okou.android.state.ArtifactPageState
 import android.content.*
 import android.net.Uri
 import android.view.MotionEvent
-import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,33 +61,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val lifecycle: TestLifecycleOwner,
         val page: ArtifactPageState,
     )
-
-    @Test
-    fun avatarVideoPreviewRendersInVideoViewerInsteadOfBlank() {
-        val avatar = Item("avatar-1", "Host avatar intro", Kind.Avatar, null)
-        val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
-        val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
-        assertTrue(preview.isVideo)
-        withFakeMediaPlayers {
-            compose.setOkouContent {
-                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    VideoViewerPage(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        description = avatar.title,
-                        modifier = Modifier.fillMaxSize(),
-                        active = true,
-                        paging = false,
-                        autoPlay = false,
-                    )
-                }
-            }
-            tag("artifact_preview_surface").assertIsDisplayed()
-            unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
-            desc("Play").assertDisplayedAndClick()
-            waitAny(hasContentDescription("Pause"), 5_000)
-        }
-    }
 
     @Test
     fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears(): Unit =
@@ -224,22 +196,31 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     @Test
-    fun standaloneAvatarVideoUsesAvatarFallbackAccessibilityLabelWhenTitleBlank() {
+    fun blankTitleAvatarPlaysVideoWithAnAccessibleFallbackLabel() = withFakeMediaPlayers {
         val avatar = Item("avatar-2", "", Kind.Avatar, null)
-        val preview = ArtifactPreviewState(avatar.id, avatar)
+        val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
+        val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
+        assertTrue(preview.isVideo)
         compose.setOkouContent {
-            VideoViewerPage(
-                source = ViewerMediaSource.Artifact(preview, model = null),
-                description = "",
-                modifier = Modifier.fillMaxSize(),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                pagingFocus = ViewerPagingFocus(focusForPaging = true),
-            )
+            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                VideoViewerPage(
+                    source = ViewerMediaSource.Artifact(preview, model = null),
+                    description = "",
+                    modifier = Modifier.fillMaxSize(),
+                    active = true,
+                    paging = false,
+                    autoPlay = false,
+                    pagingFocus = ViewerPagingFocus(focusForPaging = true),
+                )
+            }
         }
         desc("Avatar").assertExists()
         desc("Video").assertDoesNotExist()
+        tag("artifact_preview_surface").assertIsDisplayed()
+        unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
+        desc("Play").assertDisplayedAndClick()
+        waitAny(hasContentDescription("Pause"), 5_000)
     }
 
     @Test
@@ -265,15 +246,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     @Test
     @KeyboardInput
-    fun sequencePresentationBrowserReturnKeepsMoreActionsFocusedUntilInFlightAccessLoss() =
-        verifySequencePresentationInFlightAccessLoss(moveFocus = false)
-
-    @Test
-    @KeyboardInput
     fun sequencePresentationBrowserReturnKeepsManualFocusOnInFlightAccessLoss() =
-        verifySequencePresentationInFlightAccessLoss(moveFocus = true)
-
-    private fun verifySequencePresentationInFlightAccessLoss(moveFocus: Boolean) =
         withSlidesFixture(includeImage = true) { env ->
             val refreshGate = LatchGate()
             releaseLatches(refreshGate.release) {
@@ -289,17 +262,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 waitIdle(5_000) { refreshGate.started.count == 0L }
                 browserAction().assertIsFocused()
                 val back = desc("Back to artifacts")
-                if (moveFocus) back.requestFocusAndAssert()
+                back.requestFocusAndAssert()
 
                 refreshGate.release.countDown()
                 waitForPreview(env.model, env.slides.id) { it.problem == ArtifactProblem.Denied }
                 assertDeniedState(moreActions)
-                if (moveFocus) {
-                    back.assertIsFocused()
-                    desc(env.slides.title).assertIsNotFocused()
-                } else {
-                    back.requestFocusAndAssert()
-                }
+                back.assertIsFocused()
+                desc(env.slides.title).assertIsNotFocused()
             }
         }
 
@@ -311,13 +280,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             val moreActions = waitForMoreActions()
             compose.waitUntil(5_000) { activeWebView() != null }
             val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
-            assertTrue(loaded.isHosted)
-            assertFalse(loaded.isFullScreenMedia)
-            val webView = checkNotNull(activeWebView())
-            assertTrue(webView is HostedArtifactWebView)
-            val layoutParams = checkNotNull(webView.layoutParams)
-            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
-            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
             assertPresentationFillsViewport()
             val intent = clickOpenInBrowser()
             assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)

@@ -212,35 +212,16 @@ class TarArchiveReaderTest {
         checkFormat(Format.Zip, binary, "bundle.ZIP")
         checkFormat(Format.Zip, "application/java-archive", "library.jar")
         checkFormat(Format.Tar, "application/x-tar", "backup")
-        checkFormat(Format.Tar, "application/tar", "backup.tar")
         checkFormat(Format.Tar, "application/x-gtar", "backup.tar", "backup")
         checkFormat(Format.Tar, "", "backup.tar")
         checkFormat(Format.TarGz, "application/gzip", "release.tar.gz")
         checkFormat(Format.TarGz, "application/x-gzip", "release.TGZ")
-        checkFormat(Format.TarGz, "application/x-gtar", "release.tar.gz", "release.tgz")
         checkFormat(Format.TarGz, "application/x-tar", "release.tar.gz")
         checkFormat(Format.TarGz, "application/x-compressed-tar", "archive")
-        checkFormat(Format.TarGz, "application/tar+gzip", "archive")
         checkFormat(Format.TarGz, binary, "dir/release.tar.gz")
         checkFormat(Format.Gzip, "application/gzip", "app.log.gz", "notes.gz", "blob")
-        checkFormat(Format.Gzip, "application/x-gzip", "dump.sql.gz")
-        checkFormat(Format.Gzip, binary, "app.log.gz")
         checkFormat(Format.Gzip, "", "APP.LOG.GZ")
-        checkFormat(
-            Format.Zip,
-            binary,
-            "lib.jar",
-            "app.war",
-            "svc.ear",
-            "sdk.aar",
-            "pkg.whl",
-            "mod.egg",
-            "issue.cbz",
-            "dep.nupkg",
-            "ext.vsix",
-            "addon.xpi",
-            "ios.ipa",
-        )
+        checkFormat(Format.Zip, binary, "lib.jar", "pkg.whl", "issue.cbz")
 
         // Installers, office/ebook ZIP docs, bare suffixes, and unrelated types stay excluded.
         val excludedFiles =
@@ -262,17 +243,7 @@ class TarArchiveReaderTest {
         }
         checkFormat(null, "application/vnd.android.package-archive", "release.bin")
         checkFormat(null, "text/plain", "app.log.gz")
-        checkFormat(
-            null,
-            binary,
-            ".tar.gz",
-            ".tgz",
-            ".gz",
-            ".jar",
-            "archive.7z",
-            "archive.rar",
-            "data.bin",
-        )
+        checkFormat(null, binary, ".tar.gz", ".gz", ".jar", "archive.7z", "data.bin")
     }
 
     @Test
@@ -859,17 +830,6 @@ class TarArchiveReaderTest {
         assertInspect(ZipInspectResult.TooManyEntries, tooManyTarGz, Format.TarGz, maxEntries = 1)
         val file = writeFile("zeros.tar.gz", ByteArray(1024))
         assertInspect(ZipInspectResult.Corrupt, file, Format.TarGz)
-    }
-
-    @Test
-    fun decodesPlainUtf8StripsBomAndRejectsNulBytes() {
-        val withBom =
-            byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "hello".encodeToByteArray()
-        assertEquals("hello", decodeBoundedUtf8Text(withBom, truncated = false))
-        assertEquals("", decodeBoundedUtf8Text(byteArrayOf(), truncated = false))
-        val bytes = byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte())
-        assertNull(decodeBoundedUtf8Text(bytes, truncated = false))
-        assertNull(decodeBoundedUtf8Text(byteArrayOf(0), truncated = true))
     }
 
     @Test

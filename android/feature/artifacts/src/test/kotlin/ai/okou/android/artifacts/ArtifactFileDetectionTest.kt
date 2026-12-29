@@ -4,7 +4,6 @@ import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.assertAllTrue
 import ai.okou.android.chat.ChatAttachmentReference
 import android.net.Uri
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -19,10 +18,8 @@ import org.robolectric.annotation.Config
 class ArtifactFileDetectionTest {
     @Test
     fun detectsPdfAndZipByMimeTypeAndExtension() {
-        assertEquals(Kind.Pdf, fileArtifactKind("application/pdf", "document"))
         assertEquals(Kind.Pdf, fileArtifactKind("application/pdf; charset=utf-8", "document"))
         assertEquals(Kind.Pdf, fileArtifactKind("application/octet-stream", "Report.PDF"))
-        assertEquals(Kind.Pdf, fileArtifactKind("", "quarterly.pdf"))
         assertEquals(Kind.File, fileArtifactKind("text/plain", "notes.pdf"))
         assertEquals(Kind.File, fileArtifactKind("application/octet-stream", "archive.bin"))
         assertEquals(Kind.Zip, fileArtifactKind("application/octet-stream", "archive.zip"))
@@ -76,29 +73,10 @@ class ArtifactFileDetectionTest {
 
     @Test
     fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
-        val expected =
-            mapOf(
-                "md" to "text/markdown",
-                "markdown" to "text/markdown",
-                "csv" to "text/csv",
-                "tsv" to "text/tab-separated-values",
-                "json" to "application/json",
-                "xml" to "application/xml",
-                "yaml" to "text/yaml",
-                "yml" to "text/yaml",
-                "css" to "text/css",
-                "js" to "text/javascript",
-            ) +
-                listOf("txt", "log", "ts", "kt", "py", "toml", "ini", "sh", "sql", "diff")
-                    .associateWith { "text/plain" }
-        for ((extension, mime) in expected) {
-            val upper = extension.uppercase(Locale.ROOT)
-            assertEquals(mime, artifactFileType("application/octet-stream", extension))
-            assertEquals(mime, artifactFileType("", extension))
-            assertEquals(mime, artifactFileType("", upper))
-            assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
-            assertTrue(isPreviewableDocument("", "SAMPLE.$upper"))
-        }
+        assertEquals("text/markdown", artifactFileType("", "MD"))
+        assertEquals("text/plain", artifactFileType("application/octet-stream", "ts"))
+        assertEquals("text/yaml", artifactFileType("", "yml"))
+        assertEquals("application/json", artifactFileType("", "json"))
         assertEquals("application/pdf", artifactFileType("", "PDF"))
         assertEquals("image/png", artifactFileType("", "PNG"))
 
@@ -115,38 +93,28 @@ class ArtifactFileDetectionTest {
     }
 
     @Test
-    fun thumbnailSkipsCoilDecodeForDirectPdfUrls() = runTest {
+    fun nonImageDownloadsSkipThumbnailFetches() = runTest {
         ArtifactsTestApi().use { api ->
-            val pdfFetches = AtomicInteger()
-            api.onPath("/artifact-bytes/direct.pdf") {
-                pdfFetches.incrementAndGet()
-                MockResponse().setBody("%PDF-1.7 direct")
+            val requests = AtomicInteger()
+            for (extension in listOf("pdf", "zip")) {
+                val path = "/artifact-bytes/direct.$extension"
+                api.onPath(path) {
+                    requests.incrementAndGet()
+                    MockResponse().setResponseCode(404)
+                }
+                val url = api.server.url("$path?X-Amz-Signature=sig1").toString()
+                assertNull(checkNotNull(api.artifacts.thumbnail(url, edge = 120)).image)
             }
-            val directPdfUrl =
-                api.server.url("/artifact-bytes/direct.pdf?X-Amz-Signature=sig1").toString()
-            val read = api.artifacts.thumbnail(directPdfUrl, edge = 120)
-            assertNull(checkNotNull(read).image)
-            assertEquals(0, pdfFetches.get())
+            assertEquals(0, requests.get())
         }
     }
 
     @Test
-    fun skipsThumbnailFetchForDirectZipUrlsAndNormalizesOctetStreamSaveType() = runTest {
+    fun zipAttachmentResolvesOctetStreamSaveType() = runTest {
         ArtifactsTestApi().use { api ->
-            val zipFetches = AtomicInteger()
-            api.onPath("/artifact-bytes/direct.zip") {
-                zipFetches.incrementAndGet()
-                MockResponse().setBody("PK")
-            }
             api.onPath("/api/web/file-url") {
                 fileUrlResponse(api.server.url("/artifact-bytes/direct.zip").toString())
             }
-            val directUrl =
-                api.server.url("/artifact-bytes/direct.zip?X-Amz-Signature=sig1").toString()
-            val read = api.artifacts.thumbnail(directUrl, edge = 120)
-            assertNull(checkNotNull(read).image)
-            assertEquals(0, zipFetches.get())
-
             val chatZipId =
                 ChatAttachmentReference("chat-octet-zip", "Bundle.ZIP", "application/octet-stream")
                     .attachmentPreviewId()

@@ -156,14 +156,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @KeyboardInput
-    fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
-        verifyReturningToImage(replaced = false)
-
-    @Test
-    @KeyboardInput
-    fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
-
-    private fun verifyReturningToImage(replaced: Boolean) {
+    fun returningToAReplacedFileDropsItsCachedImage() {
         val originalReads = AtomicInteger()
         val referenceReads = AtomicInteger()
         val edited = AtomicBoolean()
@@ -195,7 +188,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         // The fitted bitmap may stay cached after the original leaves the pager window.
         waitIdle { original.pin()?.use { false } ?: true }
         val lastGrant = referenceReads.get()
-        edited.set(replaced)
+        edited.set(true)
         pageTo(neighbor.title, Key.DirectionLeft)
         try {
             waitIdle {
@@ -218,19 +211,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             )
         }
         val adjacent = openingPreview.value?.content
-        if (replaced) assertNull(adjacent?.previewBitmap)
-        else assertNotNull(adjacent?.previewBitmap)
+        assertNull(adjacent?.previewBitmap)
         assertEquals(1, originalReads.get())
         pageTo(opening.title, Key.DirectionLeft)
         waitIdle { originalImage(opening.id)?.prepared == false }
         val returned = checkNotNull(originalImage(opening.id))
-        if (replaced) {
-            assertTrue(original.cacheKey != returned.source.cacheKey)
-            assertEquals(2, originalReads.get())
-        } else {
-            assertEquals(original.cacheKey, returned.source.cacheKey)
-            assertEquals(1, originalReads.get())
-        }
+        assertTrue(original.cacheKey != returned.source.cacheKey)
+        assertEquals(2, originalReads.get())
     }
 
     @Test

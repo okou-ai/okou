@@ -1285,15 +1285,12 @@ class ArtifactCatalogKeyedObservationTest {
         val siteId = "10000000-1000-4000-8000-000000000301"
         val slidesId = "10000000-1000-4000-8000-000000000302"
         val bySlug = mapOf("site-one" to siteId, "slides-two" to slidesId)
-        val gateDocOne = AtomicBoolean(false)
-        val gateDocTwo = AtomicBoolean(false)
-        val docOneGate = LatchGate()
-        val docTwoGate = LatchGate()
         withKeyedCatalog(
             fileSource = { chatA },
-            gates = listOf(docOneGate, docTwoGate),
             routes = { _, path ->
                 when {
+                    path.startsWith("/artifact-bytes/") ->
+                        MockResponse().setBody(path.substringAfterLast('/'))
                     path == "/api/artifacts/catalog/$siteId" ->
                         websiteDetail(siteId, "Site One", "site-one", chatA)
                     path == "/api/artifacts/catalog/$slidesId" ->
@@ -1304,57 +1301,29 @@ class ArtifactCatalogKeyedObservationTest {
                             chatA,
                             kind = "presentation",
                         )
-                    path == "/api/artifacts/catalog/doc-1" && gateDocOne.get() -> {
-                        docOneGate.hold(8)
-                        null
-                    }
-                    path == "/api/artifacts/catalog/doc-2" && gateDocTwo.get() -> {
-                        docTwoGate.hold(8)
-                        null
-                    }
-                    path == "/artifact-bytes/doc-1" && gateDocOne.get() ->
-                        MockResponse().setBody("Updated body for doc-1")
-                    path.startsWith("/artifact-bytes/") ->
-                        MockResponse().setBody("Body for ${path.removePrefix("/artifact-bytes/")}")
                     else -> siteMetaRoute(path, bySlug)
                 }
             },
         ) {
             model.setActive(true, showCatalog = false)
-            assertEquals("Body for doc-1", selectText("doc-1", chatA).textContent())
-            assertEquals("Body for doc-2", selectText("doc-2", chatA).textContent())
-            assertEquals("Body for doc-3", selectText("doc-3", chatA).textContent())
+            for (id in listOf("doc-1", "doc-2", "doc-3")) selectText(id, chatA)
 
             model.select(siteId, sourceChatId = chatA)
             val siteSrc =
                 checkNotNull(model.awaitContent<ArtifactContent.HostedWeb>(siteId).linkSource)
             model.select(slidesId, sourceChatId = chatA)
-            assertNotNull(model.awaitContent<ArtifactContent.HostedWeb>(slidesId))
+            model.awaitContent<ArtifactContent.HostedWeb>(slidesId)
             val siteEditor = readyEditor(siteSrc)
 
-            gateDocOne.set(true)
+            // Inspect retained entries synchronously, before the dispatched reload can finish.
             model.select("doc-1", sourceChatId = chatA)
-            assertEquals("Body for doc-1", preview("doc-1").textContent())
-            runCurrent()
-            docOneGate.awaitEntered()
-            assertEquals("Body for doc-1", preview("doc-1").textContent())
-            docOneGate.release.countDown()
-            val refreshed =
-                model.observePreview("doc-1").first { it.textContent() == "Updated body for doc-1" }
-            assertEquals("Updated body for doc-1", refreshed.textContent())
-
-            assertEquals("Body for doc-4", selectText("doc-4", chatA).textContent())
-            gateDocTwo.set(true)
+            assertEquals("doc-1", preview("doc-1").textContent())
+            assertEquals("doc-2", preview("doc-2").textContent())
+            selectText("doc-4", chatA)
+            assertEquals("doc-1", preview("doc-1").textContent())
             model.select("doc-2", sourceChatId = chatA)
             assertNull(preview("doc-2").textContent())
-            runCurrent()
-            docTwoGate.awaitEntered()
-            assertNull(preview("doc-2").textContent())
-            docTwoGate.release.countDown()
-            assertEquals(
-                "Body for doc-2",
-                model.awaitContent<ArtifactContent.Text>("doc-2").textContent(),
-            )
+            assertEquals("doc-2", model.awaitContent<ArtifactContent.Text>("doc-2").textContent())
 
             setUnavailable(chatA)
             assertEditorEvicted(siteEditor, siteSrc)

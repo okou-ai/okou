@@ -170,6 +170,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         awaitPosterlessVideos(2)
         desc("First clip").performClick()
         val firstPlayer = awaitPlaying(players)
+        clickThrough(tag("artifact_media_speed"), text("1.25x"))
+        desc("Mute").performClick()
         compose.runOnIdle { firstPlayer.seekTo(4_200L) }
         swipePager(left = true, awaitReleased = firstPlayer)
         assertEquals(0, players.activeCount)
@@ -180,12 +182,21 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         desc("Play").performClick()
         val secondPlayer = awaitPlaying(players)
         assertEquals(url2, secondPlayer.currentUriString)
-        compose.runOnIdle { secondPlayer.seekTo(2_100L) }
+        compose.runOnIdle {
+            assertEquals(1f, secondPlayer.playbackParameters.speed, 0f)
+            assertEquals(1f, secondPlayer.volume, 0f)
+            secondPlayer.seekTo(2_100L)
+        }
         assertEquals(1, players.maxActiveCount)
         swipePager(left = false, awaitReleased = secondPlayer)
         swipePager(left = false)
         waitIdle { players.current?.currentUriString == url1 }
         assertPausedAt(players, 4_200L)
+        compose.runOnIdle {
+            val restored = checkNotNull(players.current)
+            assertEquals(1.25f, restored.playbackParameters.speed, 0f)
+            assertEquals(0f, restored.volume, 0f)
+        }
         assertEquals(1, players.maxActiveCount)
     }
 
@@ -201,11 +212,15 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val originalKey = player.currentCacheKey
         assertNotNull(originalKey)
         assertEquals(1, grant.get())
+        clickThrough(tag("artifact_media_speed"), text("1.5x"))
+        desc("Mute").performClick()
         compose.runOnIdle { player.emitHttpError(403) }
         awaitRenewed(player, signedVideoUrl(2)) {
             assertEquals(2, grant.get())
             assertEquals(originalKey, currentCacheKey)
             assertEquals(5_000L, currentPosition)
+            assertEquals(1.5f, playbackParameters.speed, 0f)
+            assertEquals(0f, volume, 0f)
             assertTrue(playWhenReady)
             // A second 403 before reaching STATE_READY must not retry indefinitely.
             emitHttpError(403)
@@ -402,45 +417,32 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         waitGone(hasText("Preview only"))
     }
 
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesVideoPlaybackPosition() =
-        verifyExpandCollapse(3_750L, audio = false)
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() =
-        verifyExpandCollapse(4_500L, audio = true)
-
     private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
         artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
             signature
     }
 
-    private fun verifyExpandCollapse(positionMs: Long, audio: Boolean) {
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
+    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() {
+        val positionMs = 4_500L
         val players = registerPlayers()
         val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
-        if (audio) {
-            val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
-            interceptCommands { request, respond ->
-                if (
-                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}"
-                ) {
-                    val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
-                    body
-                        .getJSONObject("file")
-                        .put("url", audioUrl)
-                        .put("filename", "walkthrough.mp3")
-                        .put("contentType", "audio/mpeg")
-                    body.toString().toJsonResponse()
-                } else respond(request)
-            }
+        val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
+        interceptCommands { request, respond ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}") {
+                val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                body
+                    .getJSONObject("file")
+                    .put("url", audioUrl)
+                    .put("filename", "walkthrough.mp3")
+                    .put("contentType", "audio/mpeg")
+                body.toString().toJsonResponse()
+            } else respond(request)
         }
-        openCatalogVideo(fixture, awaitPlay = !audio)
-        if (audio) {
-            compose.runOnIdle { artifactModel.showArtifactVisit(null) }
-            waitExists(hasTestTag("artifact_audio_player"))
-        }
+        openCatalogVideo(fixture, awaitPlay = false)
+        compose.runOnIdle { artifactModel.showArtifactVisit(null) }
+        waitExists(hasTestTag("artifact_audio_player"))
         val initial = clickPlay(players)
         compose.runOnIdle {
             initial.pause()

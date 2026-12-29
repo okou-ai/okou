@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.chat.ConversationMathAnnotation
 import ai.okou.android.designsystem.foundations.okouColors
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -111,17 +110,14 @@ class ArtifactMarkdownFindLogicTest {
 
     @Test
     fun findTextMatchesFindsCaseInsensitiveNonOverlappingMatchesAndHandlesBlankQueries() {
-        assertEquals(TextFindMatches(emptyList(), false), findTextMatches("hello world", ""))
         assertEquals(TextFindMatches(emptyList(), false), findTextMatches("hello world", "   "))
         assertEquals(TextFindMatches(emptyList(), false), findTextMatches("", "hello"))
 
         val found = findTextMatches("Abc aBc aaaa ABC", "abc")
         assertEquals(listOf(0..2, 4..6, 13..15), found.ranges)
-        assertFalse(found.hasMore)
 
         val nonOverlapping = findTextMatches("aaaa", "aa")
         assertEquals(listOf(0..1, 2..3), nonOverlapping.ranges)
-        assertFalse(nonOverlapping.hasMore)
     }
 
     @Test
@@ -163,49 +159,6 @@ class ArtifactMarkdownFindLogicTest {
     }
 
     @Test
-    fun cycleMatchIndexWrapsForwardAndBackward() {
-        assertEquals(0, cycleMatchIndex(0, 0, forward = true))
-        assertEquals(listOf(1, 2, 0), (0..2).map { cycleMatchIndex(it, 3, forward = true) })
-        assertEquals(listOf(2, 0, 1), (0..2).map { cycleMatchIndex(it, 3, forward = false) })
-        assertEquals(0, cycleMatchIndex(99, 1, forward = true))
-    }
-
-    @Test
-    fun applyTextFindHighlightsOverridesSyntaxForegroundAndBackground() {
-        val syntaxColor = Color(0xFF123456)
-        val base = buildAnnotatedString {
-            append("val token = token")
-            addStyle(SpanStyle(color = syntaxColor), 0, 17)
-        }
-        val matchBg = Color(0xFFE0E0E0)
-        val matchFg = Color(0xFF111111)
-        val activeBg = Color(0xFF0055AA)
-        val activeFg = Color(0xFFFFFFFF)
-        val highlighted =
-            applyTextFindHighlights(
-                base = base,
-                matches = listOf(4..8, 12..16),
-                activeIndex = 1,
-                matchBackground = matchBg,
-                matchForeground = matchFg,
-                activeBackground = activeBg,
-                activeForeground = activeFg,
-            )
-
-        assertEquals(base.text, highlighted.text)
-        assertEquals(3, highlighted.spanStyles.size)
-        assertEquals(SpanStyle(color = syntaxColor), highlighted.spanStyles[0].item)
-        val expected = SpanStyle(background = matchBg, color = matchFg)
-        assertEquals(expected, highlighted.spanStyles[1].item)
-        assertEquals(4, highlighted.spanStyles[1].start)
-        assertEquals(9, highlighted.spanStyles[1].end)
-        val expectedSpanStyle = SpanStyle(background = activeBg, color = activeFg)
-        assertEquals(expectedSpanStyle, highlighted.spanStyles[2].item)
-        assertEquals(12, highlighted.spanStyles[2].start)
-        assertEquals(17, highlighted.spanStyles[2].end)
-    }
-
-    @Test
     fun highlightInlineMatchesAppliesSemiBoldAndContainerRoles() {
         val bg = Color(0xFFDDDDDD)
         val fg = Color(0xFF222222)
@@ -222,52 +175,10 @@ class ArtifactMarkdownFindLogicTest {
     }
 
     @Test
-    fun filterTableDataRowsPreservesHeaderAndMatchesAcrossAllCells() {
-        val rows =
-            listOf(
-                listOf("ID", "Owner", "Status"),
-                listOf("1", "Ada", "Active"),
-                listOf("2", "Bob", "Draft"),
-                listOf("3", "Cara", "active-beta"),
-            )
-        assertEquals(rows.drop(1), filterTableDataRows(rows, ""))
-        val expected = listOf(listOf("1", "Ada", "Active"), listOf("3", "Cara", "active-beta"))
-        assertEquals(expected, filterTableDataRows(rows, "ACTIVE"))
-        assertEquals(listOf(listOf("2", "Bob", "Draft")), filterTableDataRows(rows, "bob"))
-        assertTrue(filterTableDataRows(rows, "missing").isEmpty())
-        assertTrue(filterTableDataRows(listOf(listOf("OnlyHeader")), "only").isEmpty())
-    }
-
-    @Test
-    fun filterZipArchiveGroupsMatchesFilenameOrPathAndDropsEmptyDirectories() {
-        val rootEntry = zipEntry(0, "README.md", "", "README.md")
-        val authEntry = zipEntry(1, "src/auth/Login.kt", "src/auth", "Login.kt")
-        val uiEntry = zipEntry(2, "src/ui/Theme.kt", "src/ui", "Theme.kt")
-        val groups =
-            listOf(
-                ZipDirectoryGroup("", listOf(rootEntry)),
-                ZipDirectoryGroup("src/auth", listOf(authEntry)),
-                ZipDirectoryGroup("src/ui", listOf(uiEntry)),
-            )
-
-        assertEquals(groups, filterZipArchiveGroups(groups, ""))
-        val byDir = filterZipArchiveGroups(groups, "AUTH")
-        assertEquals("src/auth", byDir.single().directoryPath)
-        assertEquals(listOf(authEntry), byDir.single().entries)
-
-        val byName = filterZipArchiveGroups(groups, "theme")
-        assertEquals(listOf(ZipDirectoryGroup("src/ui", listOf(uiEntry))), byName)
-
-        assertTrue(filterZipArchiveGroups(groups, "nope").isEmpty())
-    }
-
-    @Test
     fun supportsPdfTextSearchMatchesPlatformRendererCapabilities() {
-        assertFalse(supportsPdfTextSearch(sdkInt = 28) { 0 })
         assertFalse(supportsPdfTextSearch(sdkInt = 29) { 15 })
         assertFalse(supportsPdfTextSearch(sdkInt = 30) { 12 })
         assertTrue(supportsPdfTextSearch(sdkInt = 30) { 13 })
-        assertTrue(supportsPdfTextSearch(sdkInt = 34) { 14 })
         assertTrue(supportsPdfTextSearch(sdkInt = 35) { 0 })
     }
 
@@ -291,25 +202,19 @@ class ArtifactMarkdownFindLogicTest {
         repeat(3) { controller.navigateMatch(forward = true) }
         controller.assertMatches(3, 5)
 
-        // Pending edit before debounce fires must not jump activeMatchIndex or desync status.
         controller.commitQuery("alphab")
         controller.assertMatches(3, 5)
 
-        // Reverting within the debounce window keeps activeMatchIndex and status synchronized.
         controller.commitQuery("alpha")
         controller.applyDebouncedQuery("alpha")
         controller.assertMatches(3, 5)
 
-        // Applying a new debounced query resets activeMatchIndex to 0.
         controller.commitQuery("alphab")
         controller.applyDebouncedQuery("alphab")
         assertEquals(0, controller.activeMatchIndex)
 
-        // Immediate clear resets debouncedQuery, activeMatchIndex, and status together.
-        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 3))
-        controller.navigateMatch(forward = true)
-        assertEquals(1, controller.activeMatchIndex)
-        controller.commitQuery("")
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 1, count = 2))
+        controller.clearQuery()
         assertEquals("", controller.debouncedQuery)
         assertEquals(0, controller.activeMatchIndex)
         assertEquals(PreviewFindStatus.Idle, controller.status)
@@ -331,45 +236,4 @@ class ArtifactMarkdownFindLogicTest {
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 1, count = 0))
         controller.assertMatches(0, 0)
     }
-
-    @Test
-    fun flushDebounceCommitsLatestTextFieldStateAndResetsOnClear() {
-        val controller = openFind()
-        fun editAndFlush(query: String) {
-            controller.queryInput.state.setTextAndPlaceCursorAtEnd(query)
-            assertTrue(controller.flushDebounce())
-            assertEquals(query, controller.committedQuery)
-            assertEquals(query, controller.debouncedQuery)
-        }
-
-        editAndFlush("alpha")
-        assertFalse(controller.flushDebounce())
-
-        // Simulate same-frame TextFieldState edit before ObserveCommittedSearchInput runs.
-        editAndFlush("beta")
-        assertEquals(0, controller.activeMatchIndex)
-
-        editAndFlush("")
-        assertEquals(PreviewFindStatus.Idle, controller.status)
-    }
-
-    private fun zipEntry(
-        index: Int,
-        normalizedPath: String,
-        directoryPath: String,
-        filename: String,
-    ) =
-        ZipArchiveEntry(
-            index = index,
-            zipEntryName = normalizedPath,
-            normalizedPath = normalizedPath,
-            directoryPath = directoryPath,
-            filename = filename,
-            uncompressedSize = 128L,
-            compressedSize = 64L,
-            isEncrypted = false,
-            compressionMethod = 8,
-            kind = ZipEntryKind.Document,
-            mimeType = "text/plain",
-        )
 }

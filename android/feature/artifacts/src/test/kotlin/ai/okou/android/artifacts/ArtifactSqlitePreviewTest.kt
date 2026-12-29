@@ -410,40 +410,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun tableDetailFiltersRowsHighlightsMatchesShowsEmptyStateAndPreservesFullCopy() {
-        renderTablePage(
-            "find.sqlite",
-            tableSchema("events", col("id", "INTEGER", primaryKey = true), col("label")),
-            rows =
-                listOf(
-                    listOf(num("1"), txt("Alpha")),
-                    listOf(num("2"), txt("Beta")),
-                    listOf(num("3"), SqliteCellValue.Null),
-                ),
-        )
-
-        compose.awaitTag("artifact_sqlite_find_button")
-        openFind(query = "beta", barTag = "artifact_find_bar")
-        compose.awaitText("1 / 3")
-        compose.text("Beta").assertIsDisplayed()
-        compose.text("Alpha").assertDoesNotExist()
-
-        compose.tag("artifact_find_input").performTextReplacement("missing")
-        compose.awaitText("0 / 3")
-        compose.tag("artifact_sqlite_table_header").assertIsDisplayed()
-        compose.tag("artifact_sqlite_empty_filter").assertIsDisplayed()
-
-        // Close Find, restore rows, and verify Copy table still exports the full previewed table.
-        closeFind()
-        compose.awaitTag("artifact_sqlite_copy_button")
-        compose.text("Alpha").assertIsDisplayed()
-        compose.tag("artifact_sqlite_copy_button").performClick()
-        compose.waitUntil(5_000) { compose.clipboardText() != null }
-        assertEquals("id\tlabel\n1\tAlpha\n2\tBeta\n3\tNULL", compose.clipboardText())
-    }
-
-    @Test
-    fun tableDetailSortsColumnsKeepsNullLastAndComposesWithRowFilter() {
+    fun tableSortKeepsNullLastAndFindPreservesSortAndFullCopy() {
         renderTablePage(
             "sort.sqlite",
             tableSchema("scores", col("owner"), col("score", "REAL")),
@@ -459,24 +426,27 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.awaitTag("artifact_sqlite_header_1")
         val scoreHeader = compose.tag("artifact_sqlite_header_1")
 
-        // Ascending: Bob (-5), Ada (2), Cara (10), Dan (NULL last).
         scoreHeader.performClick()
         compose.waitUntilRowOrder("Bob", "Ada", "Cara", "Dan")
         scoreHeader.assertStateRes(R.string.artifact_table_sorted_ascending)
 
-        // Descending: Cara (10), Ada (2), Bob (-5), Dan (NULL still last).
         scoreHeader.performClick()
         compose.waitUntilRowOrder("Cara", "Ada", "Bob", "Dan")
 
-        // Compose with Find ("a" matches Cara, Dan, Ada — ordered Cara, Ada, Dan descending).
         openFind(query = "a")
         compose.awaitText("3 / 4")
         compose.text("Bob").assertDoesNotExist()
         compose.waitUntilRowOrder("Cara", "Ada", "Dan")
-
-        // Close Find and perform 3rd click on score: clears sort back to original row order.
+        compose.tag("artifact_find_input").performTextReplacement("missing")
+        compose.awaitText("0 / 4")
+        compose.tag("artifact_sqlite_table_header").assertIsDisplayed()
+        compose.tag("artifact_sqlite_empty_filter").assertIsDisplayed()
         closeFind()
         compose.awaitTag("artifact_sqlite_table_toolbar")
+        compose.waitUntilRowOrder("Cara", "Ada", "Bob", "Dan")
+        compose.tag("artifact_sqlite_copy_button").performClick()
+        val expected = "owner\tscore\nCara\t10\nDan\tNULL\nAda\t2\nBob\t-5"
+        compose.waitUntil(5_000) { compose.clipboardText() == expected }
         scoreHeader.performClick()
         compose.waitUntilRowOrder("Cara", "Dan", "Ada", "Bob")
         scoreHeader.assertStateRes(R.string.artifact_table_not_sorted)
