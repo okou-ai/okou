@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.64.0](https://github.com/okou-ai/okou/compare/desktop-v1.63.0...desktop-v1.64.0) (2026-12-29)
+
+
+### Features
+
+* **desktop:** show available mac updates in the chat sidebar ([#60999](https://github.com/okou-ai/okou/issues/60999)) ([2122c7a](https://github.com/okou-ai/okou/commit/2122c7af7c2440ec9249050fd0d47a99fd7e9c76))
+
+
+### Bug Fixes
+
+* **desktop:** preserve browser sign-in during mac login ([#60995](https://github.com/okou-ai/okou/issues/60995)) ([1f5edc0](https://github.com/okou-ai/okou/commit/1f5edc0d9d95a2d9839c3035f50d67086d2107d5))
+* **desktop:** reload chat directly on command-r ([#60992](https://github.com/okou-ai/okou/issues/60992)) ([440f882](https://github.com/okou-ai/okou/commit/440f8824535374b49ed017482b8cc6810791bec2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.63.0](https://github.com/okou-ai/okou/compare/desktop-v1.62.5...desktop-v1.63.0) (2026-12-29)
 
 
