@@ -161,6 +161,8 @@ struct ForYouAutomationView: View {
           .accessibilityIdentifier("for-you-event-dismiss")
       }
     }
+    // A long description can leave the new confirmation above the visible part of the card.
+    .id(enableConfirmed)
     .foregroundStyle(OkouColor.foreground)
   }
 
