@@ -79,6 +79,7 @@ export const setupRouter = (
     keyboardRoot$: createChatKeyboardScrollRoot(navigate$, signal),
     layoutRef$: createSidebarChatThreadLayoutRef(signal),
     items: createSidebarChatThreadItemSignalsRegistry(signal),
+    recentItems: createSidebarChatThreadItemSignalsRegistry(signal),
   });
   // A side chat can survive a route change. The recording owns the quota
   // check, but the page visible when it completes owns the plans dialog.

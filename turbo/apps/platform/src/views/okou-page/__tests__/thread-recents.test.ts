@@ -10,16 +10,25 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { project } from "./project-editor-fixtures.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
-import {
-  chatListThread,
-  sidebarThreadLinks,
-} from "./chat-list-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
+
+function mainLinks() {
+  return queryAllByRoleFast(
+    "link",
+    screen.getByLabelText("Chat threads"),
+  ).filter((item): item is HTMLAnchorElement => {
+    return (
+      item instanceof HTMLAnchorElement && item.pathname.startsWith("/chats/")
+    );
+  });
+}
+
 const planning = chatListThread(1, "Planning");
 const launch = chatListThread(2, "Launch notes");
 const support = chatListThread(3, "Support");
@@ -38,18 +47,18 @@ async function visitWorkspace(enabled: boolean) {
     featureSwitches: { [FeatureSwitchKey.ThreadRecents]: enabled },
   });
   await waitFor(() => {
-    expect(sidebarThreadLinks()).toHaveLength(5);
+    expect(mainLinks()).toHaveLength(5);
   });
 }
 
 function mainOrder() {
-  return sidebarThreadLinks().map((link) => {
+  return mainLinks().map((link) => {
     return link.pathname;
   });
 }
 
 async function openFromList(thread: typeof planning) {
-  const link = sidebarThreadLinks().find((item) => {
+  const link = mainLinks().find((item) => {
     return item.pathname === "/chats/" + thread.id;
   });
   if (!link) {
@@ -106,7 +115,7 @@ test("thread-recents-003 The divider reveals whole recent rows and restores the 
     },
   });
   fireEvent.pointerDown(seam, { button: 0, pointerId: 12, clientY: 520 });
-  fireEvent.pointerUp(seam, { pointerId: 12, clientY: 488 });
+  fireEvent.pointerUp(seam, { pointerId: 12, clientY: 484 });
   expect(queryAllByRoleFast("link", panel)).toHaveLength(4);
   const header = await findFastControl("button", "Recents", panel);
   click(header);
@@ -140,21 +149,21 @@ test("thread-recents-004 Collapsing Recents gives the virtual list more rows wit
   viewport.scrollTop = 720;
   fireEvent.scroll(viewport);
   await waitFor(() => {
-    expect(sidebarThreadLinks()).toHaveLength(26);
+    expect(mainLinks()).toHaveLength(26);
   });
   click(header);
   await waitFor(() => {
-    expect(sidebarThreadLinks()).toHaveLength(27);
+    expect(mainLinks()).toHaveLength(27);
   });
   expect(viewport.scrollTop).toBe(720);
   click(header);
   await waitFor(() => {
-    expect(sidebarThreadLinks()).toHaveLength(26);
+    expect(mainLinks()).toHaveLength(26);
   });
   expect(viewport.scrollTop).toBe(720);
 });
 
-test("thread-recents-005 A project label identifies a matching title and reopening it respects the folded project", async () => {
+test("thread-recents-005 Recent rows omit project labels and reopen the right chat in a folded project", async () => {
   const mobile = project("Mobile");
   const feedback = chatListThread(12, "Beta feedback", {
     projectId: mobile.id,
@@ -191,9 +200,97 @@ test("thread-recents-005 A project label identifies a matching title and reopeni
   await waitFor(() => {
     expect(within(panel).getAllByText("Beta feedback")).toHaveLength(2);
   });
-  click(await findFastControl("link", /Mobile/u, panel));
+  expect(panel).not.toHaveTextContent("Mobile");
+  const recent = queryAllByRoleFast("link", panel).find((link) => {
+    return link.getAttribute("href") === "/chats/" + feedback.id;
+  });
+  if (!recent) {
+    throw new Error("Missing recent chat from the folded project");
+  }
+  click(recent);
   await waitFor(() => {
     expect(location.pathname).toBe("/chats/" + feedback.id);
   });
   expect(folder).toHaveAttribute("aria-expanded", "false");
+});
+
+async function filterChats(name: string) {
+  click(await findFastControl("button", "Open chat list menu"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText(name));
+}
+
+test("thread-recents-006 Filters can switch the main chat without changing recent rows or dropping archived chats", async () => {
+  const quiet = chatListThread(6, "Quiet task", { muted: true });
+  const shipped = chatListThread(7, "Shipped", { archived: true });
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 294,
+    threads: [shipped, quiet, planning, launch],
+  });
+  await setupPage({
+    context,
+    ...pageOptions,
+    path: "/chats/" + shipped.id,
+    featureSwitches: { [FeatureSwitchKey.ThreadRecents]: true },
+  });
+  const panel = screen.getByRole("region", { name: "Recents" });
+  await findFastControl(
+    "link",
+    /Quiet task/u,
+    screen.getByLabelText("Chat threads"),
+  );
+  await openFromList(quiet);
+  await findFastControl("link", "Shipped", panel);
+  await openFromList(planning);
+  const muted = await findFastControl("link", /Quiet task Muted/u, panel);
+  const links = () => {
+    return queryAllByRoleFast("link", panel).map((item) => {
+      return item.getAttribute("href");
+    });
+  };
+  const initial = ["/chats/" + quiet.id, "/chats/" + shipped.id];
+  expect(links()).toStrictEqual(initial);
+  expect(muted).toHaveAccessibleName("Quiet task Muted");
+  expect(
+    within(panel).getByTestId("chat-thread-state-indicator"),
+  ).toBeInTheDocument();
+  expect(within(panel).getAllByTestId("chat-thread-menu-trigger")).toHaveLength(
+    2,
+  );
+  await filterChats("Muted");
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + quiet.id);
+    expect(mainOrder()).toStrictEqual(["/chats/" + quiet.id]);
+    expect(muted).toHaveAttribute("aria-current", "page");
+  });
+  expect(links()).toStrictEqual(initial);
+  await filterChats("Unread");
+  await waitFor(() => {
+    expect(mainOrder()).toHaveLength(0);
+  });
+  expect(links()).toStrictEqual(initial);
+  await filterChats("All");
+  await waitFor(() => {
+    expect(mainOrder()).toHaveLength(4);
+  });
+  expect(links()).toStrictEqual(initial);
+  await filterChats("Unarchived");
+  await waitFor(() => {
+    expect(mainOrder()).toHaveLength(3);
+  });
+  expect(links()).toStrictEqual(initial);
+});
+
+test("thread-recents-007 Double-clicking one copy opens just one inline editor", async () => {
+  await visitWorkspace(true);
+  await openFromList(launch);
+  const panel = screen.getByRole("region", { name: "Recents" });
+  const row = await findFastControl("link", "Planning", panel);
+  fireEvent.doubleClick(row);
+  expect(within(panel).getByDisplayValue("Planning")).toHaveFocus();
+  expect(screen.getAllByDisplayValue("Planning")).toHaveLength(1);
+  fireEvent.keyDown(within(panel).getByDisplayValue("Planning"), {
+    key: "Escape",
+  });
+  expect(screen.queryByDisplayValue("Planning")).toBeNull();
 });

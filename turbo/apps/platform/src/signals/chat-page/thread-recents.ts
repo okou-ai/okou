@@ -1,6 +1,5 @@
 import { command, computed, state } from "ccstate";
-import { array, iso, object, string } from "zod";
-import { nowDate } from "../../lib/time.ts";
+import { array, object, string } from "zod";
 import { currentWorkspaceIdentity$ } from "../auth.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
@@ -8,17 +7,15 @@ import {
   bindWorkspaceResize,
   createResizeMask,
 } from "../okou-page/unified-chat-workspace.ts";
-import {
-  deletedProjectIds$,
-  unarchivedProjects$,
-} from "../projects/projects.ts";
+import { CHAT_THREAD_VIRTUAL_ROW_HEIGHT } from "../okou-page/sidebar-state.ts";
+import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
+import { chatListBindings$ } from "./chat-list-bindings.ts";
 import { jsonParseOr, onRef, resetSignal } from "../utils.ts";
-import { eventDrivenChatThreads$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 
 const DEFAULT_ROWS = 3;
 const MAX_ROWS = 6;
-const ROW_HEIGHT = 32;
-const visitsSchema = array(object({ id: string(), openedAt: iso.datetime() }));
+const visitsSchema = array(object({ id: string() }));
 
 function visits(value: string | null) {
   const parsed = visitsSchema.safeParse(
@@ -34,10 +31,28 @@ const visitStorage$ = computed(async (get) => {
     : null;
 });
 
+// A filter can navigate the main pane to its first match. Keep the same
+// recent rows, including which explicit visit is omitted, during that jump.
+const filterTarget$ = state<string | null>(null);
+const lastOpened$ = state<string | null>(null);
+export const preserveRecentsForFilter$ = command(({ get, set }, id: string) => {
+  if (get(threadRecentsEnabled$)) {
+    if (!get(currentChatThreadId$)) {
+      set(lastOpened$, null);
+    }
+    set(filterTarget$, id);
+  }
+});
+
 // Record successful primary visits only. Background activity and the side pane
 // must never change this order. Keep one extra slot for the open chat.
 export const recordThreadVisit$ = command(
   async ({ get, set }, id: string, signal: AbortSignal) => {
+    const automatic = get(filterTarget$) === id;
+    set(filterTarget$, null);
+    if (automatic) {
+      return;
+    }
     const storage = await get(visitStorage$);
     signal.throwIfAborted();
     if (!storage) {
@@ -46,38 +61,27 @@ export const recordThreadVisit$ = command(
     const previous = visits(set(storage.readFresh$)).filter((visit) => {
       return visit.id !== id;
     });
-    const visit = { id, openedAt: nowDate().toISOString() };
-    set(storage.set$, JSON.stringify([visit, ...previous.slice(0, MAX_ROWS)]));
+    set(lastOpened$, id);
+    set(storage.set$, JSON.stringify([{ id }, ...previous.slice(0, MAX_ROWS)]));
   },
 );
 
 export const recentThreads$ = computed(async (get) => {
   const storage = await get(visitStorage$);
   const history = storage ? visits(get(storage.get$)) : [];
-  const current = get(currentChatThreadId$);
-  const projects = get(unarchivedProjects$);
-  const deleted = get(deletedProjectIds$);
-  const threads = get(eventDrivenChatThreads$);
-  return history
-    .flatMap(({ id, openedAt }) => {
-      if (id === current) {
-        return [];
-      }
-      const thread = threads.find((item) => {
-        return item.id === id;
-      });
-      if (!thread || thread.archived) {
-        return [];
-      }
-      const project = projects.find((item) => {
-        return item.id === thread.projectId;
-      });
-      if (thread.projectId && !project && !deleted.has(thread.projectId)) {
-        return [];
-      }
-      return [{ id, openedAt, title: thread.title, project }];
+  const excluded = get(currentChatThreadId$) ? get(lastOpened$) : null;
+  const threads = get(chatThreadMetaMap$);
+  const ids = history
+    .map((visit) => {
+      return visit.id;
+    })
+    .filter((id) => {
+      return id !== excluded && threads.has(id);
     })
     .slice(0, MAX_ROWS);
+  // Reconcile separately so a fold or filter in the main list cannot evict
+  // a mounted recent row's menu and inline editing signals.
+  return get(chatListBindings$).recentItems.reconcile(ids);
 });
 
 const preferredRows$ = state(DEFAULT_ROWS);
@@ -95,7 +99,10 @@ export const recentsPanelRef$ = onRef(
       if (height) {
         set(
           availableRows$,
-          Math.max(1, Math.floor((height - 320) / ROW_HEIGHT)),
+          Math.max(
+            1,
+            Math.floor((height - 392) / CHAT_THREAD_VIRTUAL_ROW_HEIGHT),
+          ),
         );
       }
     }
@@ -150,7 +157,8 @@ export const resizeRecents$ = command(
         mask,
         axis: "y",
         onMove(y) {
-          const rows = initial + Math.round((startY - y) / ROW_HEIGHT);
+          const rows =
+            initial + Math.round((startY - y) / CHAT_THREAD_VIRTUAL_ROW_HEIGHT);
           set(dragRows$, Math.max(0, Math.min(rows, limit)));
         },
         finish() {

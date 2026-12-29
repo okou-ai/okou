@@ -53,7 +53,7 @@ const setupResolvedLeftThread$ = command(
     if (meta) {
       await Promise.all([
         set(setupLeftThread$, meta, initialEventId, signal),
-        !meta.archived && get(threadRecentsEnabled$)
+        get(threadRecentsEnabled$)
           ? set(recordThreadVisit$, threadId, signal)
           : undefined,
       ]);
