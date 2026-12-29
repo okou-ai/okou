@@ -88,7 +88,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     @Composable
     private fun TestChatListScreen(
         state: ChatListUiState,
-        projectExpansion: ProjectExpansionModel,
+        projectExpansion: ProjectExpansionModel?,
     ) {
         ChatListScreen(
             state = state,
@@ -123,6 +123,45 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             forYou = null,
             feedback = {},
         )
+    }
+
+    @Test
+    fun populatedInboxWithoutArchivesSkipsASecondScan() = assertInboxReadBudget(archiveLast = false)
+
+    @Test
+    fun populatedInboxWithAnArchiveAtTheEndSkipsASecondScan() =
+        assertInboxReadBudget(archiveLast = true)
+
+    private fun assertInboxReadBudget(archiveLast: Boolean) {
+        val count = 100
+        val rows =
+            List(count) { i ->
+                testConfirmedChat("chat-$i", "Chat $i", archived = archiveLast && i == count - 1)
+            }
+        val initial = CountingThreads(rows)
+        var state by
+            mutableStateOf(
+                ChatListUiState(
+                    threads = initial,
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                ),
+            )
+        compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+        text("Chat 0").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue("Initial reads: ${initial.reads}", initial.reads < 2 * rows.size)
+        }
+
+        // Rename the first row so list equality checks stop before the rest of the list.
+        val renamed = CountingThreads(listOf(rows.first().copy(title = "Renamed")) + rows.drop(1))
+        updateAndSettle { state = state.copy(threads = renamed) }
+        text("Renamed").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue("Rename reads: ${renamed.reads}", renamed.reads < 2 * rows.size)
+        }
     }
 
     @Test
