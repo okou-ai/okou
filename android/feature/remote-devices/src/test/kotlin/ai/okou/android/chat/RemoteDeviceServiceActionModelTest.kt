@@ -673,11 +673,19 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun onlyAPostGrantReadStartedAfterTheQueuedChangeCanCoverTheLastFailure() = runTest {
-        for (changeFirst in listOf(true, false)) {
+    fun postGrantReadStartedAfterTheChangeCoversTheLastFailure() =
+        checkPostGrantRead(changeFirst = true)
+
+    @Test
+    fun postGrantReadStartedBeforeTheChangeKeepsTheLastFailureVisible() =
+        checkPostGrantRead(changeFirst = false)
+
+    private fun checkPostGrantRead(changeFirst: Boolean) = runTest {
+        for (failureFirst in listOf(true, false)) {
             withFixture { fixture ->
                 val grant = SuspendGate()
                 val last = SuspendGate()
+                val readback = SuspendGate()
                 fixture.beforeServiceGrant = { grant.hold() }
                 fixture.readDirectory = {
                     when (fixture.directoryReads) {
@@ -688,21 +696,33 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
                             last.hold()
                             throw httpError(429, retryAfter = 0)
                         }
-                        else -> afterFirstApproval(WireAction.ASK)
+                        else -> {
+                            readback.hold()
+                            afterFirstApproval(WireAction.ASK)
+                        }
                     }
                 }
-                completeOnExit(grant.release, last.release) {
+                completeOnExit(grant.release, last.release, readback.release) {
                     fixture.activate(cardA, cardB)
                     fixture.allow(cardA)
                     fixture.emitDirectoryChange()
                     assertTrue(last.started.isCompleted)
                     if (changeFirst) fixture.emitDirectoryChange()
                     runStep { grant.release.complete(Unit) }
+                    assertTrue(readback.started.isCompleted)
                     if (!changeFirst) fixture.emitDirectoryChange()
+                    if (failureFirst) {
+                        runStep { last.release.complete(Unit) }
+                        assertTrue(fixture.state(cardB).directoryFailed)
+                    } else {
+                        runStep { readback.release.complete(Unit) }
+                        assertFalse(fixture.state(cardB).canAllow)
+                    }
                 }
                 runCurrent()
 
                 assertEquals(5, fixture.directoryReads)
+                assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
                 assertEquals("B2", fixture.state(cardB).deviceName)
                 assertEquals(changeFirst, fixture.state(cardB).canAllow)
                 assertEquals(!changeFirst, fixture.state(cardB).directoryFailed)

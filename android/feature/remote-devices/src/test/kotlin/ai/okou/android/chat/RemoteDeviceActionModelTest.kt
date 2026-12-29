@@ -451,6 +451,92 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun queuedReadRemovesAnotherDeviceWithoutRevertingAConcurrentGrant() = runFixture { fixture ->
+        val card = noFollowupRequest()
+        val other = card.copy(deviceId = "other", actionId = "other-action")
+        val device = fixture.directory("Desktop").devices.single()
+        val both = directorySnapshot(device, device.copy(id = other.deviceId))
+        val grant = SuspendGate()
+        val last = SuspendGate()
+        val followUp = SuspendGate()
+        fixture.beforeGrant = grant::hold
+        fixture.readDirectory = {
+            when (fixture.directoryReads) {
+                1 -> both
+                2,
+                3 -> throw httpError(429, retryAfter = 0)
+                4 -> {
+                    last.hold()
+                    both
+                }
+                else -> {
+                    followUp.hold()
+                    directorySnapshot(device)
+                }
+            }
+        }
+        completeOnExit(grant.release, last.release, followUp.release) {
+            fixture.activate(card, other)
+            assertTrue(fixture.state(other).canAllow)
+            fixture.allow(card)
+            fixture.emitDirectoryChange()
+            assertTrue(last.started.isCompleted)
+            fixture.emitDirectoryChange()
+            runStep { last.release.complete(Unit) }
+            assertTrue(followUp.started.isCompleted)
+            runStep { grant.release.complete(Unit) }
+            assertFalse(fixture.state(other).canAllow)
+        }
+        runCurrent()
+
+        assertEquals(5, fixture.directoryReads)
+        assertEquals(Status.Allowed, fixture.status(card))
+        assertEquals(Status.Unavailable, fixture.status(other))
+        assertFalse(fixture.state(other).canAllow)
+
+        fixture.emitDirectoryChange()
+        assertTrue(fixture.state(card).canAllow)
+    }
+
+    @Test
+    fun grantCannotEnableAnotherCardWhenItsReentryReadFailsOrIsCancelled() = runTest {
+        for (cancel in listOf(false, true)) {
+            withFixture { fixture ->
+                val card = noFollowupRequest()
+                val other = card.copy(deviceId = "other", actionId = "other-action")
+                val device = fixture.directory("Desktop").devices.single()
+                fixture.readDirectory = {
+                    directorySnapshot(device, device.copy(id = other.deviceId))
+                }
+                val grant = SuspendGate()
+                val last = SuspendGate()
+                fixture.beforeGrant = grant::hold
+                completeOnExit(grant.release, last.release) {
+                    fixture.activate(card)
+                    fixture.allow(card)
+                    fixture.model.deactivate(card)
+                    fixture.readDirectory = {
+                        if (fixture.directoryReads == 4) {
+                            last.hold()
+                            if (cancel) throw CancellationException()
+                        }
+                        throw httpError(429, retryAfter = 0)
+                    }
+                    fixture.activate(other)
+                    assertTrue(last.started.isCompleted)
+                    runStep { grant.release.complete(Unit) }
+                }
+                runCurrent()
+
+                assertEquals(4, fixture.directoryReads)
+                assertEquals(Status.Allowed, fixture.status(card))
+                assertEquals(!cancel, fixture.state(other).directoryFailed)
+                assertFalse(fixture.state(other).canAllow)
+            }
+        }
+    }
+
+    @Test
     fun grantKeepsOtherCardsDisabledAfterSyncDuringBackoff() =
         grantDuringLastAttempt(syncAt = 1_000L)
 
