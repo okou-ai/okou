@@ -1618,7 +1618,8 @@
       "research": {
         "builder": {
           "description": "類似製品のサイトに人が集まる経路を調べましょう。",
-          "traffic": "類似製品のサイトへの流入元を比較する"
+          "traffic": "類似製品のサイトへの流入元を比較する",
+          "trafficLabel": "競合のアクセス数を比較"
         },
         "description": "サイトのアクセス数や広告、商品、話題を調査",
         "items": {

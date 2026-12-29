@@ -1623,7 +1623,8 @@
       "research": {
         "builder": {
           "description": "See what drives traffic to products like yours.",
-          "traffic": "Compare traffic sources for products like mine"
+          "traffic": "Compare traffic sources for products like mine",
+          "trafficLabel": "Compare competitor traffic"
         },
         "description": "Traffic, ads, products, topics",
         "items": {

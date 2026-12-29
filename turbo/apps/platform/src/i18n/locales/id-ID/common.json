@@ -1618,7 +1618,8 @@
       "research": {
         "builder": {
           "description": "Cari tahu dari mana trafik produk seperti milik Anda berasal.",
-          "traffic": "Bandingkan sumber trafik produk seperti milik saya"
+          "traffic": "Bandingkan sumber trafik produk seperti milik saya",
+          "trafficLabel": "Bandingkan trafik kompetitor"
         },
         "description": "Trafik web, iklan, produk, dan topik",
         "items": {

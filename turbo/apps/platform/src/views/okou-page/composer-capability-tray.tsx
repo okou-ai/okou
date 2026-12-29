@@ -487,18 +487,25 @@ function HomeExploreSuggestions({
   const suggestions =
     kind === "search"
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
-          return { id, title: copy.search.items[id], Icon };
+          const title = copy.search.items[id];
+          return { id, title, task: title, Icon };
         })
       : kind === "audience"
         ? AUDIENCE_SUGGESTIONS.map(({ id, Icon }) => {
-            return { id, title: copy.audience.items[id], Icon };
+            const title = copy.audience.items[id];
+            return { id, title, task: title, Icon };
           })
         : RESEARCH_SUGGESTIONS.map(({ id, Icon }) => {
-            const title =
-              builderHome && id === "traffic"
-                ? copy.research.builder.traffic
-                : copy.research.items[id];
-            return { id, title, Icon };
+            if (builderHome && id === "traffic") {
+              return {
+                id,
+                title: copy.research.builder.trafficLabel,
+                task: copy.research.builder.traffic,
+                Icon,
+              };
+            }
+            const title = copy.research.items[id];
+            return { id, title, task: title, Icon };
           });
   return (
     <section
@@ -507,7 +514,7 @@ function HomeExploreSuggestions({
     >
       <CapabilityTrayBody key={kind} fit under="title">
         <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
-          {suggestions.map(({ id, title, Icon }, index) => {
+          {suggestions.map(({ id, title, task, Icon }, index) => {
             return (
               <HomeActionCard
                 key={id}
@@ -521,7 +528,7 @@ function HomeExploreSuggestions({
                         ($) => {
                           return $.chat.capabilityHome[kind].prompt;
                         },
-                        { task: title },
+                        { task },
                       ),
                       viewSignal,
                     ),

@@ -1618,7 +1618,8 @@
       "research": {
         "builder": {
           "description": "看看同類產品的流量都來自哪些管道。",
-          "traffic": "比較同類產品的流量來源"
+          "traffic": "比較同類產品的流量來源",
+          "trafficLabel": "比較競品流量"
         },
         "description": "分析流量和廣告，研究產品和話題",
         "items": {

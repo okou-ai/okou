@@ -1618,7 +1618,8 @@
       "research": {
         "builder": {
           "description": "看看同类产品的流量都来自哪些渠道。",
-          "traffic": "对比同类产品的流量来源"
+          "traffic": "对比同类产品的流量来源",
+          "trafficLabel": "对比竞品流量"
         },
         "description": "分析流量和广告，调研产品和话题",
         "items": {

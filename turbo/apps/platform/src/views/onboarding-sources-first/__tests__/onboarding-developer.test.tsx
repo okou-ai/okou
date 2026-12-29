@@ -14,6 +14,7 @@ import {
   createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
+import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import {
   serveClaudeLogin,
@@ -371,9 +372,13 @@ test("developers can find customers and explore topics from the Research card", 
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
   click(await findAction("button", "Start research", restored));
-  await expect(
-    screen.findByText("Compare traffic sources for products like mine"),
-  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Compare competitor traffic"));
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      "Compare traffic sources for products like mine",
+    );
+  });
   expectClicks("find_people", "explore");
 });
 

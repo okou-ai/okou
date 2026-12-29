@@ -1637,7 +1637,8 @@
       "research": {
         "builder": {
           "description": "Scopri cosa porta traffico a prodotti come il tuo.",
-          "traffic": "Confronta le fonti di traffico di prodotti come il mio"
+          "traffic": "Confronta le fonti di traffico di prodotti come il mio",
+          "trafficLabel": "Confronta il traffico dei concorrenti"
         },
         "description": "Traffico web, annunci, prodotti e temi",
         "items": {

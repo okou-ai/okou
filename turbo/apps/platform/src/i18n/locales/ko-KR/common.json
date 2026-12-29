@@ -1618,7 +1618,8 @@
       "research": {
         "builder": {
           "description": "비슷한 제품의 트래픽이 어디서 오는지 알아보세요.",
-          "traffic": "내 제품과 비슷한 제품의 트래픽 유입 경로 비교하기"
+          "traffic": "내 제품과 비슷한 제품의 트래픽 유입 경로 비교하기",
+          "trafficLabel": "경쟁사 트래픽 비교"
         },
         "description": "웹 트래픽, 광고, 제품, 관심 주제를 조사하세요",
         "items": {

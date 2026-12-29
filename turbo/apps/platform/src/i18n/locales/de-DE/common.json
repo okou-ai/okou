@@ -1623,7 +1623,8 @@
       "research": {
         "builder": {
           "description": "Woher kommt der Traffic ähnlicher Produkte?",
-          "traffic": "Traffic-Quellen ähnlicher Produkte vergleichen"
+          "traffic": "Traffic-Quellen ähnlicher Produkte vergleichen",
+          "trafficLabel": "Traffic der Konkurrenz vergleichen"
         },
         "description": "Traffic, Werbung, Produkte und Themen",
         "items": {
