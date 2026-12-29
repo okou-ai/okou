@@ -13,12 +13,11 @@ import {
   TooltipContent,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Maximize2,
-  Minimize2,
+  Maximize,
+  Minimize,
   Share2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -63,9 +62,7 @@ function ArtifactViewerActions({
     artifact.preview.url,
     location.origin,
   );
-  const [enterLoadable, enterFullscreen] = useLoadableSet(
-    viewer.fullscreen.enter$,
-  );
+  const enterFullscreen = useSet(viewer.fullscreen.enter$);
   const enterButtonRef = useSet(viewer.fullscreen.enterButtonRef$);
   const continueUrl = new URL(
     artifactHomePath("shared_continue"),
@@ -131,15 +128,14 @@ function ArtifactViewerActions({
           size="icon-sm"
           iconSize="md"
           showTooltip
-          disabled={enterLoadable.state === "loading"}
           aria-label={t(($) => {
             return $.artifacts.actions.enterFullscreen;
           })}
           onClick={() => {
-            detach(enterFullscreen(pageSignal), Reason.DomCallback);
+            enterFullscreen();
           }}
         >
-          <Maximize2 aria-hidden />
+          <Maximize aria-hidden />
         </Button>
       )}
       <ArtifactActionSeparator />
@@ -241,8 +237,7 @@ export function SharedArtifactPage({
 }) {
   const { t } = useTranslation();
   const mountRef = useSet(shellDocumentAttributesRef$);
-  const mode = useGet(viewer.fullscreen.mode$);
-  const fullscreen = mode !== "windowed";
+  const fullscreen = useGet(viewer.fullscreen.fullscreen$);
   const containerRef = useSet(viewer.fullscreen.containerRef$);
   const container = useGet(viewer.fullscreen.container$);
   const exitButtonRef = useSet(viewer.fullscreen.exitButtonRef$);
@@ -309,10 +304,6 @@ export function SharedArtifactPage({
         </ArtifactBanner>
         <main
           ref={containerRef}
-          // This element is the one handed to requestFullscreen, so it paints
-          // over the browser's black backdrop with nothing behind it. A
-          // translucent surface would let that backdrop through as an
-          // undefined grey, so fullscreen takes the opaque surface instead.
           className={cn(
             "relative min-h-0 flex-1",
             fullscreen ? "bg-muted" : "bg-muted/30",
@@ -340,10 +331,10 @@ export function SharedArtifactPage({
               aria-keyshortcuts="Escape"
               className="absolute right-6 top-6 z-20 size-11 border border-border/70 bg-background/90 text-foreground opacity-40 backdrop-blur-sm transition-none hover:opacity-100 focus-visible:opacity-100 active:opacity-100 sm:size-9"
               onClick={() => {
-                detach(exitFullscreen(pageSignal), Reason.DomCallback);
+                exitFullscreen(pageSignal);
               }}
             >
-              <Minimize2 size={18} aria-hidden />
+              <Minimize size={18} aria-hidden />
             </IconButton>
           )}
         </main>

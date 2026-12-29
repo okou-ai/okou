@@ -12,6 +12,8 @@ import {
   type Computed,
 } from "ccstate";
 import { uuid } from "zod";
+import { createDesktopFolderBrowserSignals } from "./okou-page/thread-workspace.ts";
+import { folderBasename } from "./projects/project-path.ts";
 import {
   createTerminalStream,
   createScreen,
@@ -34,7 +36,6 @@ export const agentConnection$ = computed((get) => {
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 interface Dialog {
   readonly kind: "new" | "end";
-  readonly container: HTMLElement | undefined;
 }
 type Action = Exclude<AgentAction, { type: "list" }>;
 
@@ -61,15 +62,77 @@ function createSelection(standalone: boolean) {
 }
 type Catalog = AgentCatalog & { latency?: number };
 
-function createAgentPanel(location: "sidebar" | "standalone") {
+function sessionNameFromFolder(cwd: string) {
+  if (!cwd) {
+    return "";
+  }
+  const folder = folderBasename(cwd);
+  if (!folder || folder === "~") {
+    return folder ? "home" : "root";
+  }
+  // The agent accepts at most 32 characters and reserves terminal addresses.
+  const name = folder
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gu, "-")
+    .slice(0, 32);
+  if (!/[a-z0-9]/u.test(name)) {
+    return "session";
+  }
+  return /^[a-z]/u.test(name) && !/^t[0-9]+$/u.test(name)
+    ? name
+    : `session-${name}`.slice(0, 32);
+}
+
+function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
+  const dialog$ = state<Dialog | null>(null);
+  const folderBrowser = createDesktopFolderBrowserSignals();
+  const cwd$ = state("~");
+  const showDialog$ = command(({ get, set }, kind: Dialog["kind"] | null) => {
+    set(folderBrowser.reset$);
+    if (!kind) {
+      set(dialog$, null);
+      return;
+    }
+    if (kind === "new") {
+      set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
+    }
+    set(dialog$, { kind });
+  });
+
+  return {
+    dialog$: computed((get) => {
+      return get(dialog$);
+    }),
+    showDialog$,
+    folderBrowser,
+    cwd$: computed((get) => {
+      return get(cwd$);
+    }),
+    defaultName$: computed((get) => {
+      return sessionNameFromFolder(get(cwd$));
+    }),
+    setCwd$: command(({ get, set }, path: string) => {
+      set(cwd$, path);
+      if (get(folderBrowser.step$) === "folders") {
+        set(folderBrowser.reset$);
+      }
+    }),
+  };
+}
+
+export function createAgentPanel(
+  location: "sidebar" | "standalone",
+  projectCwd$?: Computed<string | undefined>,
+) {
   const { session$, select$ } = createSelection(location === "standalone");
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
   const phase$ = state<Phase>("connecting");
-  const dialog$ = state<Dialog | null>(null);
   const input = createTerminalInput<AgentAction>();
+  const screen$ = state<ReturnType<typeof createScreen> | null>(null);
+  const dialog = createSessionDialog(projectCwd$);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     set(catalog$, { sessions: [], agents: [] });
     set(phase$, phase);
   });
@@ -81,7 +144,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
     });
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     if (!session) {
       set(phase$, requested ? "unavailable" : "empty");
       return;
@@ -96,7 +159,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
       return;
     }
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     // A newly live session can already be named in an unavailable deep link.
     // Issue the user's request even when there is no URL change to deliver.
     set(phase$, "pending");
@@ -110,13 +173,14 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
       set(select$, undefined);
-      if (get(dialog$)?.kind === "end") {
-        set(dialog$, null);
+      if (get(dialog.dialog$)?.kind === "end") {
+        set(dialog.showDialog$, null);
       }
     },
   );
 
   const run$ = createAgentReader({
+    screen$,
     session$,
     input,
     phase$,
@@ -127,6 +191,9 @@ function createAgentPanel(location: "sidebar" | "standalone") {
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
     mount$: connection.mount$,
+    resize$: command(({ get }) => {
+      get(screen$)?.resize();
+    }),
     close$: connection.close$,
     reconnect$: connection.open$,
     view$: computed((get) => {
@@ -137,9 +204,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
         name: phase === "ready" ? get(session$) : undefined,
       };
     }),
-    dialog$: computed((get) => {
-      return get(dialog$);
-    }),
+    ...dialog,
     sync$: command(
       (
         { get, set },
@@ -163,26 +228,50 @@ function createAgentPanel(location: "sidebar" | "standalone") {
         }
       },
     ),
-    showDialog$: command(({ set }, kind: Dialog["kind"] | null) => {
-      const panel = document.fullscreenElement;
-      set(
-        dialog$,
-        kind
-          ? {
-              kind,
-              container: panel instanceof HTMLElement ? panel : undefined,
-            }
-          : null,
-      );
-    }),
     action$,
   });
 }
 
-export const agentPanel = createAgentPanel("sidebar");
 export const standaloneAgent = createAgentPanel("standalone");
 
+// Detach and the final catalog can arrive in either order. A viewer can
+// also detach from a live session, so only its own ended entry confirms exit.
+function agentRequests(channel: ReturnType<typeof agentChannel>) {
+  let name: string | undefined;
+  let detached = false;
+  function confirmedExit(catalog: Catalog) {
+    return (
+      detached &&
+      catalog.sessions.some((s) => {
+        return s.name === name && s.state === "ended";
+      })
+    );
+  }
+  return {
+    get name() {
+      return name;
+    },
+    write(packet: Parameters<typeof channel.send>[0]) {
+      if ("name" in packet) {
+        name = packet.name;
+        detached = false;
+      }
+      return channel.send(packet);
+    },
+    finish(type: "detached" | "stopped" | "unavailable", catalog: Catalog) {
+      detached = type === "detached";
+      return type === "stopped" || confirmedExit(catalog)
+        ? "empty"
+        : "unavailable";
+    },
+    ended(catalog: Catalog, phase: Phase, selected: string | undefined) {
+      return phase === "unavailable" && !selected && confirmedExit(catalog);
+    },
+  };
+}
+
 function createAgentReader({
+  screen$,
   session$,
   input,
   phase$,
@@ -190,6 +279,7 @@ function createAgentReader({
   attach$,
   clearSelection$,
 }: {
+  screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
   phase$: State<Phase>;
@@ -205,19 +295,11 @@ function createAgentReader({
     ) => {
       const channel = agentChannel(stream);
       const latency = session.networkStats?.()?.rttMs;
-      // Stopped and unavailable replies have no name. Correlate them with
-      // the request on this stream, even if history changed in the meantime.
-      let sentName: string | undefined;
-      function write(packet: Parameters<typeof channel.send>[0]) {
-        if ("name" in packet) {
-          sentName = packet.name;
-        }
-        return channel.send(packet);
-      }
+      const requests = agentRequests(channel);
       // The viewer id is issued by the host and is valid only on this stream.
       let viewer: string | undefined;
       const controlledId = () => {
-        return get(phase$) === "ready" && sentName === get(session$)
+        return get(phase$) === "ready" && requests.name === get(session$)
           ? viewer
           : undefined;
       };
@@ -229,6 +311,10 @@ function createAgentReader({
         controlledId,
         signal,
       );
+      set(screen$, screen);
+      signal.addEventListener("abort", () => {
+        set(screen$, null);
+      });
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
@@ -243,6 +329,8 @@ function createAgentReader({
               });
               if (get(phase$) === "connecting") {
                 set(attach$);
+              } else if (requests.ended(frame, get(phase$), get(session$))) {
+                set(phase$, "empty");
               }
               break;
             }
@@ -257,7 +345,7 @@ function createAgentReader({
               break;
             }
             case "snapshot": {
-              if (sentName !== frame.name) {
+              if (requests.name !== frame.name) {
                 break;
               }
               const runtime = await get(terminalRuntime$);
@@ -292,20 +380,17 @@ function createAgentReader({
                 break;
               }
               viewer = undefined;
-              if (sentName !== get(session$) && get(session$)) {
+              if (requests.name !== get(session$) && get(session$)) {
                 set(attach$);
                 break;
               }
-              set(
-                clearSelection$,
-                frame.type === "stopped" ? "empty" : "unavailable",
-              );
+              set(clearSelection$, requests.finish(frame.type, get(catalog$)));
               break;
             }
           }
         }
       }
-      await Promise.all([set(input.write$, write, signal), receive()]);
+      await Promise.all([set(input.write$, requests.write, signal), receive()]);
     },
   );
 }

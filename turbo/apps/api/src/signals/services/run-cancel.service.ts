@@ -4,8 +4,8 @@ import { logger } from "../../lib/log";
 import {
   publishDesktopShellAuthorizationChangedSafely$,
   publishRunQueueChangedForOrgSafely$,
-  publishCancelToRunnerGroup$,
 } from "../external/realtime";
+import { requireRunnerControl } from "../external/runner-control";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
@@ -25,8 +25,7 @@ export function shouldDispatchCancelSideEffects(
 
 /**
  * Post-cancel side effects:
- *  - Notify the runner group to halt the cancelled run (if it was
- *    running on a runner).
+ *  - Notify the process that owned the Run at commit.
  *  - Reconcile credits via `processOrgUsageEvents$`. The transactional
  *    invariant (events marked processed iff credit deduction succeeds) is
  *    preserved by `processOrgUsageEvents$`.
@@ -53,11 +52,10 @@ export const dispatchCancelSideEffects$ = command(
       result.runnerCancellationMode
     ) {
       requestIO().join(
-        set(
-          publishCancelToRunnerGroup$,
-          result.runnerGroup,
-          result.runId,
-          result.runnerCancellationMode,
+        requireRunnerControl(
+          [result],
+          { path: "runs/cancel", mode: result.runnerCancellationMode },
+          signal,
         ),
       );
     }

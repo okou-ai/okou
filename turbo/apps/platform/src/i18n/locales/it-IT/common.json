@@ -178,20 +178,20 @@
       "downloadArtifact": "Scarica artefatto",
       "downloadMarkdownAs": "Scarica come {{format}}",
       "downloadOptions": "Opzioni di download",
-      "enlargeImage": "Ingrandisci immagine",
       "enterFullscreen": "Entra a schermo intero",
       "exitFullscreen": "Esci dallo schermo intero",
       "markdownExportFailed": "Esportazione non riuscita. Seleziona un formato per riprovare.",
       "more": "Altre azioni sugli artefatti",
       "nextImage": "Artefatto dell'immagine successiva",
       "openInSidebar": "Apri nella barra laterale",
-      "openNewTab": "Apri in una nuova scheda",
+      "openNewWindow": "Apri in una nuova finestra",
       "openSplitView": "Apri in vista divisa",
       "previousImage": "Artefatto dell'immagine precedente",
       "resetZoom": "Reimposta lo zoom",
       "retry": "Riprova",
       "share": "Condividi",
       "shareArtifact": "Condividi artefatto",
+      "viewImage": "Visualizza immagine",
       "zoomIn": "Ingrandisci",
       "zoomOut": "Rimpicciolisci"
     },
@@ -434,7 +434,6 @@
         "text": "testo",
         "video": "video"
       },
-      "slideTitle": "Diapositiva {{number}}",
       "unavailable": "{{kind}} anteprima non disponibile.",
       "videoLabel": "Anteprima video per {{filename}}"
     },
@@ -458,7 +457,6 @@
       "updateFailed": "Impossibile aggiornare l’accesso"
     },
     "sidebar": {
-      "openSharedConversation": "Apri la conversazione condivisa",
       "panelTitle": "Artefatti",
       "singularTitle": "Artefatto",
       "unavailable": "Questo artefatto non è più disponibile."
@@ -1207,7 +1205,6 @@
     "notFound": "Browser non trovato",
     "open": "Apri il browser {{name}}",
     "openAction": "Aperto",
-    "openNewPage": "Apri questo browser in una nuova pagina",
     "panel": {
       "notLive": "Browser non attivo",
       "start": "Avvia il browser",
@@ -1615,6 +1612,7 @@
       },
       "capabilities": "Cosa può fare Okou?",
       "create": {
+        "challengeTemplates": "Modelli per concorsi",
         "description": "Dai forma alle tue idee e condividile.",
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"
@@ -4095,7 +4093,6 @@
     "imageError": "Anteprima non disponibile",
     "included": "Contenuti inclusi",
     "nextPage": "Pagina di esempio successiva",
-    "openLarger": "Apri anteprima ingrandita",
     "page": "Pagina {{page}}",
     "previousPage": "Pagina di esempio precedente",
     "title": "Documento"
@@ -5532,7 +5529,6 @@
     "download": "Download",
     "expired": "Sessione scaduta. Verifica l’accesso e riconnettiti.",
     "frames": "Aggiornamenti schermo",
-    "fullscreen": "Attiva o disattiva schermo intero",
     "history": "Download · 60 s",
     "input": "Controllo remoto",
     "latency": "Andata e ritorno",
@@ -5540,7 +5536,6 @@
     "offline": "Verifica che il dispositivo sia online.",
     "options": "Opzioni desktop",
     "pathRelay": "Relay del percorso attivo",
-    "popout": "Apri in una nuova scheda",
     "primaryDisplay": "Principale",
     "privacy": "Schermo privacy",
     "privacyBlack": "Schermo nero",
@@ -6510,9 +6505,7 @@
     },
     "mermaid": {
       "diagramLabel": "Diagramma",
-      "expand": "Ingrandisci diagramma",
-      "fillView": "Espandi vista",
-      "restoreView": "Ripristina vista",
+      "expand": "Visualizza diagramma",
       "viewSource": "Codice del diagramma"
     },
     "notFound": {

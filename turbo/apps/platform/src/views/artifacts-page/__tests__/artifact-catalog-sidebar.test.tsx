@@ -91,6 +91,14 @@ test("An editor previews the original from the catalog and can return to the lis
   await expect(
     within(lightbox).findByText("The launch plan is ready"),
   ).resolves.toBeInTheDocument();
+  const reader = await within(lightbox).findByTestId(
+    "artifact-sidebar-open-external",
+  );
+  expect(reader).toHaveAttribute(
+    "href",
+    "/artifacts/a000000000004000a000000000000e99.txt",
+  );
+  expect(reader).toHaveAttribute("target", "_blank");
   click(getButtonByName("Close artifact", lightbox));
 
   await waitFor(() => {

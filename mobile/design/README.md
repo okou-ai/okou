@@ -40,7 +40,7 @@ conventions, see:
 | Chapter                                                  | Scope                                                                                      |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
+| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry, required updates, links, Back and stability    |
 | [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels      |
 | [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
 | [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
@@ -50,7 +50,8 @@ conventions, see:
 | Chapter                                                   | Scope                                                                                     |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [Workspace](features/workspace.md)                        | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](features/inbox.md)                                | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
+| [Inbox](features/inbox.md)                                | Home controls, filters, chat and Project rows, gestures, chat management, and Undo        |
+| [Projects](features/projects.md)                          | Project forms, computer folders, moving chats, ordering, archiving, and deletion          |
 | [Workspace search](features/workspace-search.md)          | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
 | [For You](features/for-you.md)                            | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
 | [Conversation](features/conversation.md)                  | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
@@ -63,22 +64,23 @@ conventions, see:
 | [Custom connectors](features/custom-connectors.md)        | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
 | [Computers](features/computers.md)                        | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
 | [Remote sessions](features/remote-sessions.md)            | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
-| [Artifacts](features/artifacts.md)                        | Artifact catalog, preview framing, continuous browsing, unified Find, and quoting         |
+| [Artifacts](features/artifacts.md)                        | Catalog, preview access, Details, continuous browsing, Find and Quote                     |
 | [Document viewers](features/document-viewers.md)          | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
-| [Media viewers](features/media-viewers.md)                | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
+| [Media viewers](features/media-viewers.md)                | Images, video and audio, PDFs, hosted websites and presentations                          |
 | [Sharing](features/sharing.md)                            | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](features/settings.md)                          | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
+| [Settings](features/settings.md)                          | Navigation, preferences, Proactive services, usage filters, tools and licenses            |
 | [Models](features/models.md)                              | Model picker, subscriptions & limits, and subscription token usage                        |
 | [Credits](features/credits.md)                            | Read-only credit balance, member balances, and credit usage                               |
 | [Notifications](features/notifications.md)                | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Developer options](features/developer-options.md)        | Build commit, feature switches, run debug logs, push diagnostics, and iOS Debug catalog   |
 | [Home screen](features/home-screen.md)                    | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets      |
 
 ### 4. Platform-only specifications
 
-| Platform | Chapter                                            | Scope                                                                  |
-| -------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| Android  | [App updates](platform/android/app-updates.md)     | Check timing, Settings indicator and entry, Play/APK downloads, and required updates |
+| Platform | Chapter                                                    | Scope                                                                  |
+| -------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Android  | [App updates](platform/android/app-updates.md)             | Settings indicator, Play and APK downloads, installation and recovery  |
+| Android  | [This phone](platform/android/this-phone.md)               | Linking, availability, background sessions and folder access           |
+| Android  | [Developer options](platform/android/developer-options.md) | Build commit, feature switches, run debug logs and push diagnostics    |
 
 ## What belongs in `mobile/design/`
 

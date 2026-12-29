@@ -4,7 +4,8 @@ import {
   CircleCheck,
   CircleX,
   Download,
-  Maximize2,
+  Maximize,
+  Minimize,
   Share2,
   Star,
 } from "lucide-react";
@@ -124,9 +125,18 @@ export function HostedSiteBannerActions({
         type="button"
         data-okou-banner-fullscreen=""
         aria-label="Enter fullscreen"
-        className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+        aria-pressed="false"
+        className={cn(
+          buttonVariants({ variant: "quiet", size: "icon-sm" }),
+          "group aria-pressed:fixed aria-pressed:top-3 aria-pressed:right-3 aria-pressed:visible aria-pressed:bg-background aria-pressed:shadow-md",
+        )}
       >
-        <Maximize2 size={16} aria-hidden />
+        <Maximize size={16} aria-hidden className="group-aria-pressed:hidden" />
+        <Minimize
+          size={16}
+          aria-hidden
+          className="hidden group-aria-pressed:block"
+        />
       </button>
       <span className="mx-1 h-4 border-l border-border" aria-hidden />
       <a

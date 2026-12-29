@@ -961,14 +961,13 @@ internal fun TestChatListScreen(
     manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
-    management?.let { active ->
+    val names = remember(chatActionsEnabled) { WorkspaceNamePresentation() }
+    (names.editor as? ChatManagement)?.let { active ->
         ChatManagementPanel(
             management = active,
             list = state,
-            dismiss = { management = null },
+            names = names,
             perform = { performRowAction(active.target.id, it).let {} },
-            rename = { null },
             setStatus = { null },
             move = {},
             nameProject = {},
@@ -983,8 +982,7 @@ internal fun TestChatListScreen(
         performRowAction = performRowAction,
         moveFocus = null,
         onMoveFocusFinished = {},
-        manageChat =
-            manageChat ?: { target, restore -> management = ChatManagement(target, restore) },
+        manageChat = manageChat ?: names::manageChat,
         renameProject = { _, _ -> },
         setProjectArchived = { _, _ -> false },
         stepProject = { _, _ -> false },

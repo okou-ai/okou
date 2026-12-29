@@ -225,7 +225,7 @@ describe("standalone Computer Use host directory", () => {
     await api.syncComputerUseHostState(current.connection, currentOptions);
 
     const publishedBeforeRead = context.mocks.ably.publish.mock.calls.length;
-    const batchedBeforeRead = context.mocks.ably.batchPublish.mock.calls.length;
+    const controlBeforeRead = context.mocks.runnerControl.mock.calls.length;
 
     const directory = await api.listComputerUseHosts(member);
 
@@ -265,7 +265,7 @@ describe("standalone Computer Use host directory", () => {
       context.mocks.ably.publish.mock.calls.slice(publishedBeforeRead),
     ).toStrictEqual([]);
     expect(
-      context.mocks.ably.batchPublish.mock.calls.slice(batchedBeforeRead),
+      context.mocks.runnerControl.mock.calls.slice(controlBeforeRead),
     ).toStrictEqual([]);
   });
 

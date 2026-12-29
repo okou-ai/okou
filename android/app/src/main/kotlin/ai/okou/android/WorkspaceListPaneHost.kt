@@ -61,7 +61,8 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
                     { restoreFocus -> names.openProjectCreation(restoreFocus) }
                 },
             // Beside its list, the chat is already in view.
-            returnToChat = state.actions::returnToChat.takeIf { frame.listWidth == null },
+            returnToChat =
+                state.conversationActions::returnToChat.takeIf { frame.listWidth == null },
         )
     }
     if (namePresentation?.restoreCreationFocus == true) {
@@ -181,6 +182,7 @@ internal fun WorkspaceListPaneHost(
     val chrome = state.chrome
     val actions = state.actions
     val hubActions = state.hubActions
+    val conversationActions = state.conversationActions
     val hub = frame.hub
     val activeHubSearch = frame.activeHubSearch
     val listWidth = frame.listWidth
@@ -343,8 +345,8 @@ internal fun WorkspaceListPaneHost(
                         },
                     )
                 },
-                onOpenChat = actions::openHubChat,
-                onOpenMessage = actions::openSearchMessage,
+                onOpenChat = conversationActions::openHubChat,
+                onOpenMessage = conversationActions::openSearchMessage,
                 onOpenSearchWorkflow = hubActions::openSearchWorkflow,
                 onOpenSearchArtifact = hubActions::openSearchArtifact,
                 onOpenSearchConnector = hubActions::openSearchConnector,
@@ -363,7 +365,7 @@ internal fun WorkspaceListPaneHost(
                 onCreateCustomConnectorFocusRestored = { chrome.restoreCreateCustomFocus = false },
                 onSelectComputersScope = hubActions::selectComputersScope,
                 onSelectComputerItem = hubActions::selectComputerItem,
-                onOpenCloudActiveChat = actions::openCloudActiveChat,
+                onOpenCloudActiveChat = conversationActions::openCloudActiveChat,
                 onManageCloudLimit = financialActions?.manageCloudLimit(state.platform),
             )
         } else {
@@ -389,15 +391,15 @@ internal fun WorkspaceListPaneHost(
                 startupRecovery = startupRecovery,
                 ground = ground,
                 snackbar = models.snackbar,
-                onOpenChat = actions::openListChat,
-                onOpenProvisionalChat = actions::openProvisionalChat,
+                onOpenChat = conversationActions::openListChat,
+                onOpenProvisionalChat = conversationActions::openProvisionalChat,
                 onRowAction = { id, action -> actions.rowAction(id, action) },
                 onMoveFocusFinished = { request ->
                     if (chrome.moveFocus == request) chrome.moveFocus = null
                 },
                 onRenameFocusFinished = actions::finishRenameFocus,
                 onConfirmProjectDelete = { id -> chrome.confirmingProjectDelete = id },
-                onNewChat = { actions.startNewChat(it) },
+                onNewChat = { conversationActions.startNewChat(it) },
                 onOpenForYou = actions::openForYou,
                 barLeading = { WorkspaceProfileButtonHost(state, frame.updateAvailable) },
                 barTrailing = { WorkspaceSearchButtonHost(state, frame) },

@@ -239,6 +239,24 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
+    fun freePlanShowsTheEffectiveModelAndExplainsDisabledChoices() {
+        render(ToolFixture(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false))
+        text(nanoBananaLabel).assertIsDisplayed()
+        modelPicker().assertIsEnabled().performClick()
+        selectable(nanoBananaLabel).assertIsSelected()
+        selectable("Flux Pro v1.1").assertDoesNotExist()
+        selectable(sunburstLabel)
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Requires a paid plan",
+                ),
+            )
+    }
+
+    @Test
     fun planDowngradeDuringPendingImageSaveKeepsChoiceVisibleAndHonorsFallbackClick() {
         val sunburstId = "openai/gpt-image-2.6-sunburst"
         val nanoBananaId = "google/gemini-nano-banana-3"

@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.62.0](https://github.com/okou-ai/okou/compare/desktop-v1.61.1...desktop-v1.62.0) (2026-12-29)
+
+
+### Features
+
+* **desktop:** open the active coding agent in a native window ([#60760](https://github.com/okou-ai/okou/issues/60760)) ([a721222](https://github.com/okou-ai/okou/commit/a721222906820ab454ec0b2930bac1afd7194982))
+
+
+### Bug Fixes
+
+* **app:** open terminal and desktop in the electron device panel ([#60755](https://github.com/okou-ai/okou/issues/60755)) ([e866633](https://github.com/okou-ai/okou/commit/e866633fd5d943d0664b03bc86224e1de34c64bb))
+* **app:** separate in-window fullscreen from opening a new window ([#60759](https://github.com/okou-ai/okou/issues/60759)) ([894405d](https://github.com/okou-ai/okou/commit/894405d995e5e22fb07b74a1720a491bb954c122))
+
+## [1.61.1](https://github.com/okou-ai/okou/compare/desktop-v1.61.0...desktop-v1.61.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** integrate mac window controls into the chat sidebar ([#60732](https://github.com/okou-ai/okou/issues/60732)) ([35cd676](https://github.com/okou-ai/okou/commit/35cd676d3949a474d1c46bdf09c7be4e395e2e55))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.61.0](https://github.com/okou-ai/okou/compare/desktop-v1.60.4...desktop-v1.61.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+
+
+### Bug Fixes
+
+* avoid unnecessary reconnects on agent exit and mac capture interruptions ([#60728](https://github.com/okou-ai/okou/issues/60728)) ([f7943c5](https://github.com/okou-ai/okou/commit/f7943c527b3451071052b205f4c41f664802fbda))
+* **desktop:** add native context menus to chat ([#60690](https://github.com/okou-ai/okou/issues/60690)) ([7aa23cf](https://github.com/okou-ai/okou/commit/7aa23cf34f3c4479aeae9ac295bb5ae7b8b9d904))
+* **desktop:** allow terminal sessions on this mac ([#60724](https://github.com/okou-ai/okou/issues/60724)) ([1f9857b](https://github.com/okou-ai/okou/commit/1f9857b5a65718ffb1ebc5c8247861d0ee59e162))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.60.4](https://github.com/okou-ai/okou/compare/desktop-v1.60.3...desktop-v1.60.4) (2026-12-28)
 
 

@@ -19,6 +19,7 @@ import { clearMockListStripeInvoices } from "../signals/external/stripe-client";
 import { clearAllDetached, settleIncludingAbort } from "../signals/utils";
 import type { RouteEntry } from "../signals/route-entry";
 import { beginCaseDatabase } from "../test-fixtures/case-database";
+import { runnerControlHttp } from "./runner-control-http";
 import { getApiTestMocks, type ApiTestMocks } from "./mocks";
 
 export interface TestAppCacheNode {
@@ -30,6 +31,7 @@ export interface TestAppCacheNode {
 export interface TestContext {
   readonly signal: AbortSignal;
   readonly mocks: ApiTestMocks;
+  readonly registerRunnerControl: ReturnType<typeof runnerControlHttp>;
   readonly sessionHistoryBlobs: Map<string, Uint8Array>;
   readonly appCache: WeakMap<AbortSignal, TestAppCacheNode>;
 }
@@ -89,6 +91,7 @@ export function testContext(): TestContext {
       return controller.signal;
     },
     mocks: getApiTestMocks(),
+    registerRunnerControl: runnerControlHttp(getApiTestMocks()),
     sessionHistoryBlobs: new Map<string, Uint8Array>(),
     appCache: new WeakMap<AbortSignal, TestAppCacheNode>(),
   };

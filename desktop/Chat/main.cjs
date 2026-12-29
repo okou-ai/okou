@@ -7,14 +7,15 @@ const {
   Menu,
   shell,
 } = require("electron");
+const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  configureNavigation,
   secure,
   internal,
   trustedFrame,
-  permissionRequestHandler,
   acceptsIdentity,
   previewAPI,
   canNavigate,
@@ -36,6 +37,13 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
+// Keep the workspace switcher at 46 pt. By default Electron mirrors the
+// buttons' top inset below them, moving the switcher when the inset changes.
+const chatTitleBar = {
+  titleBarStyle: "hidden",
+  titleBarOverlay: { height: 46 },
+  trafficLightPosition: { x: 10, y: 19 },
+};
 let exiting = false;
 
 function finish(event) {
@@ -49,71 +57,6 @@ function finish(event) {
 
 function fail() {
   finish("failed");
-}
-
-function configureNavigation(contents, origin, allowed) {
-  const openExternal = (url) => {
-    if (secure(url)) shell.openExternal(url).catch(() => {});
-  };
-  contents.on("will-navigate", (event) => {
-    if (allowed(event.url)) return;
-    event.preventDefault();
-    if (internal(contents.getURL(), origin)) openExternal(event.url);
-  });
-  contents.on("will-redirect", (event) => {
-    if (event.isMainFrame && !allowed(event.url)) event.preventDefault();
-  });
-  contents.on("will-attach-webview", (event) => event.preventDefault());
-  contents.setWindowOpenHandler(({ url }) => {
-    if (!internal(contents.getURL(), origin)) return { action: "deny" };
-    // The Web connector flows open a synchronous placeholder before obtaining
-    // the provider URL. Preserve their WindowProxy, close and postMessage APIs.
-    if (url === "about:blank") {
-      return {
-        action: "allow",
-        overrideBrowserWindowOptions: {
-          width: 640,
-          height: 760,
-          webPreferences: {
-            ...preferences,
-            preload: undefined,
-            additionalArguments: [],
-          },
-        },
-      };
-    }
-    if (internal(url, origin)) {
-      contents.loadURL(url).catch(fail);
-    } else {
-      openExternal(url);
-    }
-    return { action: "deny" };
-  });
-  contents.on("did-create-window", (popup) => {
-    const child = popup.webContents;
-    const restrict = (event) => {
-      if (
-        event.isMainFrame &&
-        event.url !== "about:blank" &&
-        !secure(event.url)
-      ) {
-        event.preventDefault();
-      }
-    };
-    child.on("will-navigate", restrict);
-    child.on("will-redirect", restrict);
-    child.setWindowOpenHandler(() => ({ action: "deny" }));
-    child.on("will-attach-webview", (event) => event.preventDefault());
-  });
-  contents.session.setPermissionCheckHandler(
-    (wc, permission, url) =>
-      wc === contents &&
-      internal(url, origin) &&
-      ["media", "notifications"].includes(permission),
-  );
-  contents.session.setPermissionRequestHandler(
-    permissionRequestHandler(contents, origin),
-  );
 }
 
 // Poll only an idle hidden window. A failed check leaves its Web app intact.
@@ -203,6 +146,7 @@ async function openChat(config, lines) {
     minHeight: 580,
     show: false,
     title: "Okou",
+    ...chatTitleBar,
     webPreferences: {
       ...preferences,
       preload: path.join(__dirname, "preload.cjs"),
@@ -216,9 +160,11 @@ async function openChat(config, lines) {
   });
   const contents = win.webContents;
   const trusted = (event) => trustedFrame(event, contents, origin);
-  configureNavigation(contents, origin, (url) =>
-    canNavigate(url, origin, signInOrigin),
-  );
+  configureNavigation(contents, origin, {
+    allowed: (url) => canNavigate(url, origin, signInOrigin),
+    preferences,
+    shell,
+  });
   if (config.previewCredential) {
     // Keep the preview value in the main process. Re-evaluate redirects and
     // never forward the header on behalf of another frame, origin or popup.
@@ -275,6 +221,7 @@ async function openChat(config, lines) {
   );
 
   let ready = false;
+  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
   let wantsWindow = false;
   contents.on("before-input-event", (event, input) => {
     if (!ready || exiting) return;
@@ -356,9 +303,9 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
-  ipcMain.on("chat:open", (event, action, connectionId) => {
+  ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
     if (exiting || !ready || !trusted(event)) return;
-    const request = computerRequest(action, connectionId);
+    const request = computerRequest(action, connectionId, sessionId);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;
@@ -373,6 +320,7 @@ async function start() {
     setTimeout(fail, 15000).unref();
     const win = new BrowserWindow({
       show: false,
+      ...chatTitleBar,
       webPreferences: {
         ...preferences,
         preload: path.join(__dirname, "preload.cjs"),
@@ -384,6 +332,9 @@ async function start() {
     );
     if (!isolated || !win.webContents.getLastWebPreferences().sandbox)
       return fail();
+    // The web surface must reach the top of the window, including on launch
+    // before the first chat is shown.
+    if (win.getContentSize()[1] !== win.getSize()[1]) return fail();
     return finish("smoke-ok");
   }
   const lines = readline.createInterface({ input: process.stdin });

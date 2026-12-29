@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,7 +16,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.*
-import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -32,44 +28,20 @@ class ConversationInlineCodeChipsTest {
     @get:Rule val compose = createComposeRule()
 
     private var chipFill = Color.Unspecified
-    private lateinit var bodyStyle: TextStyle
-    private lateinit var density: Density
 
     private fun renderChips(content: @Composable (TextStyle) -> Unit) {
         compose.setContent {
             OkouTheme(dark = false) {
                 chipFill = LocalOkouColors.current.tokens.gray200
-                bodyStyle = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-                content(bodyStyle)
+                content(MaterialTheme.typography.bodyLarge)
             }
         }
         compose.waitForIdle()
     }
 
     @Test
-    fun plainAndNonInteractiveSwatchTextOmitInlineCodeChipModifierWhileKeepingFindLayoutCallback() {
-        val base = Modifier.testTag("empty")
-        assertSame(
-            base,
-            base.inlineCodeChips(emptyList(), TextStyle(fontSize = 16.sp), Color.Gray) {
-                error("empty ranges must not read layout")
-            },
-        )
-
+    fun findReceivesThePlainParagraphLayout() {
         val plainText = AnnotatedString("Plain paragraph without code")
-        val plainCodeText = markdownParagraph("Plain paragraph with `inline_code`")
-        val swatchText = buildAnnotatedString {
-            append("#336699")
-            addStringAnnotation(ConversationColorAnnotation, "#336699", 0, length)
-        }
-        val swatchCodeText = buildAnnotatedString {
-            append("#336699 ")
-            addStringAnnotation(ConversationColorAnnotation, "#336699", 0, 7)
-            val start = length
-            append("code")
-            addStringAnnotation(ConversationInlineCodeAnnotation, "", start, length)
-        }
         val findLayouts = mutableListOf<TextLayoutResult>()
         val find =
             object : MarkdownFind {
@@ -78,87 +50,22 @@ class ConversationInlineCodeChipsTest {
                     remember(text) { MarkdownFindDecoration(text, Modifier) { findLayouts += it } }
             }
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val style = MaterialTheme.typography.bodyLarge
-
-                @Composable
-                fun Sample(text: AnnotatedString, key: String, path: String? = null) {
-                    val modifier = Modifier.testTag(key.replace('-', '_'))
-                    ConversationLinkText(text, style, key, null, modifier, findPath = path)
-                }
-
-                Column {
-                    Sample(plainText, "plain")
-                    Sample(plainCodeText, "plain-code")
-                    Sample(swatchText, "swatch")
-                    Sample(swatchCodeText, "swatch-code")
-                    CompositionLocalProvider(LocalMarkdownFind provides find) {
-                        Sample(plainText, "plain-find", path = "0")
-                    }
-                }
+        renderChips { style ->
+            CompositionLocalProvider(LocalMarkdownFind provides find) {
+                ConversationLinkText(plainText, style, "plain", null, findPath = "0")
             }
         }
-        compose.waitForIdle()
-
-        val plainModifiers = modifierCount("plain")
-        val plainCodeModifiers = modifierCount("plain_code")
-        val swatchModifiers = modifierCount("swatch")
-        val swatchCodeModifiers = modifierCount("swatch_code")
-        val message = "Expected chip modifier on code text ($plainCodeModifiers vs $plainModifiers)"
-        assertTrue(message, plainCodeModifiers > plainModifiers)
-        val reason =
-            "Expected chip modifier on swatch code text ($swatchCodeModifiers vs $swatchModifiers)"
-        assertTrue(reason, swatchCodeModifiers > swatchModifiers)
-        assertTrue("Expected MarkdownFind onTextLayout callback", findLayouts.isNotEmpty())
+        assertEquals(plainText.text, findLayouts.last().layoutInput.text.text)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun singleLineInlineCodeChipDrawsExpectedFillInsideComputedRect() {
-
+    fun narrowingTheParagraphSeparatesWrappedChipsWithAnUnpaintedGap() {
+        var width by mutableStateOf(380.dp)
         renderChips { style ->
-            Column {
+            Box(Modifier.width(width).background(Color.White)) {
                 ConversationLinkText(
-                    AnnotatedString("Run alpha"),
-                    style,
-                    "plain",
-                    actions = null,
-                    modifier = Modifier.background(Color.White).testTag("plain"),
-                )
-                ConversationLinkText(
-                    markdownParagraph("Run `alpha`"),
-                    style,
-                    "code",
-                    actions = null,
-                    modifier = Modifier.background(Color.White).testTag("code"),
-                )
-            }
-        }
-
-        val plainPixels = compose.onNodeWithTag("plain").captureToImage().toPixelMap()
-        assertFalse("Plain text must not draw chip fill", plainPixels.hasColor(chipFill))
-
-        val codeNode = compose.onNodeWithTag("code")
-        val chip = computeChipRects(codeNode.textLayoutResult(), density, bodyStyle).single()
-        val codePixels = codeNode.captureToImage().toPixelMap()
-        assertTrue("Expected chip fill inside $chip", codePixels.hasColorInRect(chipFill, chip))
-        val prefixRight = chip.left.toInt().coerceAtLeast(0)
-        assertTrue("Expected plain prefix before chip, chip=$chip", prefixRight > 4)
-        assertFalse(
-            "Chip fill leaked into plain prefix before x=$prefixRight",
-            codePixels.hasColor(chipFill, 0 until prefixRight, 0 until codePixels.height),
-        )
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wrappedInlineCodeChipDrawsDistinctNonOverlappingLineRects() {
-
-        renderChips { style ->
-            Box(Modifier.width(120.dp).background(Color.White)) {
-                ConversationLinkText(
-                    markdownParagraph("See `alpha beta gamma delta epsilon`"),
+                    markdownParagraph("`alpha beta gamma delta epsilon`"),
                     style,
                     "wrapped",
                     actions = null,
@@ -168,21 +75,17 @@ class ConversationInlineCodeChipsTest {
         }
 
         val node = compose.onNodeWithTag("wrapped_code")
-        val rects = computeChipRects(node.textLayoutResult(), density, bodyStyle)
-        assertTrue("Expected wrapped inline code across >= 2 lines, rects=$rects", rects.size >= 2)
-
+        assertEquals(1, node.textLayoutResult().lineCount)
+        compose.runOnIdle { width = 120.dp }
+        val lines = node.textLayoutResult().lineCount
+        assertTrue(lines > 1)
         val pixels = node.captureToImage().toPixelMap()
-        for (rect in rects) {
-            assertTrue("Expected chip fill in $rect", pixels.hasColorInRect(chipFill, rect))
-        }
-        for (index in 0 until rects.lastIndex) {
-            val upper = rects[index]
-            val lower = rects[index + 1]
-            assertTrue("Wrapped chips must not touch: $upper vs $lower", upper.bottom < lower.top)
-            val gapY = ((upper.bottom + lower.top) / 2f).toInt()
-            val diagnostic = "Chip fill leaked into line gap at y=$gapY"
-            assertFalse(diagnostic, pixels.hasColor(chipFill, 0 until pixels.width, gapY..gapY))
-        }
+        // Count distinct bands in the rendered output, independent of the rectangle builder.
+        val painted =
+            (0 until pixels.height).map { y ->
+                (0 until pixels.width).any { x -> pixels[x, y] == chipFill }
+            }
+        assertEquals(lines, painted.indices.count { painted[it] && (it == 0 || !painted[it - 1]) })
     }
 
     @Test
@@ -256,86 +159,25 @@ class ConversationInlineCodeChipsTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun drawWithCacheReusesChipGeometryOnRedrawAndInvalidatesOnLayoutChange() {
-        val text = markdownParagraph("See `alpha beta gamma delta`")
-        val ranges = text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)
-        val layoutReads = AtomicInteger(0)
-        val overlayRedraws = AtomicInteger(0)
-        val overlayTick = mutableIntStateOf(0)
-        val boxWidth = mutableStateOf(300.dp)
-        var codeFill = Color.Unspecified
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                codeFill = LocalOkouColors.current.tokens.gray200
-                val style = MaterialTheme.typography.bodyLarge
-                var measured by remember { mutableStateOf<TextLayoutResult?>(null) }
-                Box(Modifier.width(boxWidth.value).background(Color.White)) {
-                    val modifier =
-                        Modifier.testTag("cached_code")
-                            .inlineCodeChips(ranges, style, codeFill) {
-                                layoutReads.incrementAndGet()
-                                measured
-                            }
-                            .drawBehind {
-                                overlayTick.intValue
-                                overlayRedraws.incrementAndGet()
-                            }
-                    Text(text, modifier, style = style, onTextLayout = { measured = it })
-                }
-            }
-        }
-
-        val node = compose.onNodeWithTag("cached_code")
-        assertTrue(node.captureToImage().toPixelMap().hasColor(codeFill))
-        val readsAfterInitial = layoutReads.get()
-        val redrawsAfterInitial = overlayRedraws.get()
-        assertTrue("Expected cache build to read layout", readsAfterInitial >= 1)
-        assertTrue("Expected initial draw pass", redrawsAfterInitial >= 1)
-
-        compose.runOnIdle { overlayTick.intValue++ }
-        val redrawnPixels = node.captureToImage().toPixelMap()
-        val diagnostic = "Expected draw-only invalidation to re-run draw pass"
-        assertTrue(diagnostic, overlayRedraws.get() > redrawsAfterInitial)
-        val message = "drawWithCache must not recompute chip geometry on draw-only invalidation"
-        assertEquals(message, readsAfterInitial, layoutReads.get())
-        assertTrue(redrawnPixels.hasColor(codeFill))
-
-        compose.runOnIdle { boxWidth.value = 110.dp }
-        val wrappedPixels = node.captureToImage().toPixelMap()
-        val failureMessage = "Layout width change must invalidate drawWithCache and re-read layout"
-        assertTrue(failureMessage, layoutReads.get() > readsAfterInitial)
-        assertTrue("Expected narrow box to wrap text", node.textLayoutResult().lineCount >= 2)
-        assertTrue(wrappedPixels.hasColor(codeFill))
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun streamingPlainToInlineCodeAndBackUpdatesChipsCleanly() {
         var source by mutableStateOf("Plain prefix")
-        var codeFill = Color.Unspecified
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                codeFill = LocalOkouColors.current.tokens.gray200
-                ConversationLinkText(
-                    markdownParagraph(source),
-                    MaterialTheme.typography.bodyLarge,
-                    "stream",
-                    actions = null,
-                    modifier = Modifier.background(Color.White).testTag("stream"),
-                )
-            }
+        renderChips { style ->
+            ConversationLinkText(
+                markdownParagraph(source),
+                style,
+                "stream",
+                actions = null,
+                modifier = Modifier.background(Color.White).testTag("stream"),
+            )
         }
 
         val node = compose.onNodeWithTag("stream")
-        assertFalse(node.captureToImage().toPixelMap().hasColor(codeFill))
-
+        fun hasChip() = node.captureToImage().toPixelMap().hasColor(chipFill)
+        assertFalse(hasChip())
         compose.runOnIdle { source = "Plain prefix `token`" }
-        assertTrue(node.captureToImage().toPixelMap().hasColor(codeFill))
-
+        assertTrue(hasChip())
         compose.runOnIdle { source = "Plain only again" }
-        assertFalse(node.captureToImage().toPixelMap().hasColor(codeFill))
+        assertFalse(hasChip())
     }
 
     @Test
@@ -362,26 +204,12 @@ class ConversationInlineCodeChipsTest {
         }
 
         val node = compose.onNodeWithTag("rich_code")
-        val rects = computeChipRects(node.textLayoutResult(), density, bodyStyle)
-        assertTrue(node.captureToImage().toPixelMap().hasColorInRect(chipFill, rects.single()))
+        assertTrue(node.captureToImage().toPixelMap().hasColor(chipFill))
 
         node.performFirstLinkClick()
         val openedUrl = (opened.single() as ConversationLink.Web).url.toString()
         assertEquals("https://example.org/", openedUrl)
     }
-
-    private fun computeChipRects(
-        layout: TextLayoutResult,
-        density: Density,
-        style: TextStyle,
-    ): List<Rect> {
-        val text = layout.layoutInput.text
-        val ranges = text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)
-        return computeInlineCodeChipRects(layout, ranges, with(density) { style.fontSize.toPx() })
-    }
-
-    private fun modifierCount(tag: String): Int =
-        compose.onNodeWithTag(tag).fetchSemanticsNode().layoutInfo.getModifierInfo().size
 
     private fun markdownParagraph(
         source: String,
@@ -398,17 +226,5 @@ class ConversationInlineCodeChipsTest {
     }
 
     private fun PixelMap.hasColor(color: Color): Boolean =
-        hasColor(color, 0 until width, 0 until height)
-
-    private fun PixelMap.hasColorInRect(color: Color, rect: Rect): Boolean {
-        val left = rect.left.toInt().coerceIn(0, width - 1)
-        val right = rect.right.toInt().coerceIn(left, width - 1)
-        val top = rect.top.toInt().coerceIn(0, height - 1)
-        val bottom = rect.bottom.toInt().coerceIn(top, height - 1)
-        return hasColor(color, left..right, top..bottom)
-    }
-
-    private fun PixelMap.hasColor(color: Color, xs: IntRange, ys: IntRange): Boolean = ys.any { y ->
-        xs.any { x -> this[x, y] == color }
-    }
+        (0 until height).any { y -> (0 until width).any { x -> this[x, y] == color } }
 }

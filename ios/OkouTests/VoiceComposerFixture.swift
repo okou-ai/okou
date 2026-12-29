@@ -69,6 +69,7 @@ final class VoiceComposerState: Sendable {
     var quotaApproved = false
     var audioUploads = 0
     var staged: XCTestExpectation?
+    var discardGate: VoiceResponseGate?
     var packetOffsets: [Int] = []
     var samples: Int?
     var uploadedAudioBytes: [Int] = []
@@ -81,7 +82,7 @@ final class VoiceComposerState: Sendable {
   }
   let value = Mutex(State())
 
-  func uploadVoice(_ request: URLRequest) throws -> ChatHTTPResponse {
+  func uploadVoice(_ request: URLRequest) async throws -> ChatHTTPResponse {
     struct Patch: Decodable {
       let offset: Int
       let packets: [String]
@@ -89,7 +90,10 @@ final class VoiceComposerState: Sendable {
       let discard: Bool
     }
     let patch = try JSONDecoder().decode(Patch.self, from: chatRequestBody(request))
-    if patch.discard { return ChatHTTPResponse(body: #"{"offset":0}"#) }
+    if patch.discard {
+      if let gate = value.withLock({ $0.discardGate }) { await gate.wait() }
+      return ChatHTTPResponse(body: #"{"offset":0}"#)
+    }
     value.withLock {
       $0.packetOffsets.append(patch.offset)
       $0.samples = patch.samples
@@ -126,7 +130,7 @@ final class VoiceComposerFixture: Sendable {
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
       case ("PATCH", "/api/uploads/voice", nil):
-        return try state.uploadVoice(request)
+        return try await state.uploadVoice(request)
       case ("POST", "/api/uploads/prepare/private", nil):
         let uploadURL = try XCTUnwrap(
           URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)

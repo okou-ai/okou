@@ -7,23 +7,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.TextRange
 
-enum class SettingsDestination {
-    Overview,
-    Instructions,
-    ModelAccounts,
-    ModelUsage,
-    CreditBalance,
-    MemberCreditBalances,
-    CreditUsage,
-    Account,
-    ProactiveServices,
-    BuiltInTools,
-    DeveloperOptions,
-    FeatureSwitches,
-    OpenSourceLicenses,
-    OpenSourceLicenseDetail,
-}
-
 @Composable
 fun rememberLicenseSearchInput(): CommittedSearchInput =
     rememberSaveable(

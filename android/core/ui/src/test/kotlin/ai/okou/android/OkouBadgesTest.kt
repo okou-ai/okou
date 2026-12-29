@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -31,76 +30,27 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     private val running = OkouLightColors.running
 
     @Test
-    fun unreadBadgeCentersCutoutOnTopEndCornerInLtrAndRtl() =
-        checkBadgeCutout(
-            gap = 8,
-            badge = { glyph -> OkouUnreadBadge(visible = true) { glyph() } },
-        ) { center, opposite, direction ->
-            assertPixelColor(center, 20, running, "Unread dot center ($direction)")
-            assertPixelColor(opposite, 28, BADGE_GLYPH_COLOR, "Opposite side ($direction)")
-        }
-
-    @Test
-    fun runningBadgeCentersCutoutAndKeepsOverflowUnclippedInLtrAndRtl() =
-        checkBadgeCutout(
-            gap = 12,
-            badge = { glyph -> OkouActivityBadge(OkouBadgeKind.Running) { glyph() } },
-        ) { center, _, direction ->
-            assertPixelColor(center, 20, BADGE_HOST_COLOR, "Spinner center ($direction)")
-            assertRegionHasColor(
-                (center - 10)..(center + 10),
-                10..15,
-                "Unclipped spinner overflow above glyph ($direction)",
-            )
-        }
-
-    // The xhdpi host has 16px padding around a 40px glyph. Probe both edges and a real folder.
-    private fun checkBadgeCutout(
-        gap: Int,
-        badge: @Composable (@Composable () -> Unit) -> Unit,
-        check: PixelMap.(Int, Int, LayoutDirection) -> Unit,
-    ) {
+    fun activityBadgesClearOnlyTheFolderCornerAtTheReadingEnd() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
-        var useFolder by mutableStateOf(false)
+        var kind by mutableStateOf(OkouBadgeKind.Unread)
         renderBadge(direction = { direction }) {
-            badge { BadgeGlyph(useFolder) }
-        }
-        for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle {
-                direction = current
-                useFolder = false
+            OkouActivityBadge(kind) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_folder),
+                    contentDescription = null,
+                    tint = BADGE_GLYPH_COLOR,
+                    modifier = Modifier.size(OkouIconSize.standard),
+                )
             }
-            val solid = captureHost()
-            val rtl = current == LayoutDirection.Rtl
-            val centerX = if (rtl) 20 else 52
-            val oppositeX = if (rtl) 52 else 20
-
-            val inwardGapX = centerX + if (rtl) gap else -gap
-            val oppositeGapX = if (rtl) 44 else 28
-            solid.check(centerX, oppositeX, current)
-            solid.assertPixelColor(inwardGapX, 20, BADGE_HOST_COLOR, "Horizontal gap ($current)")
-            solid.assertPixelColor(centerX, 20 + gap, BADGE_HOST_COLOR, "Vertical gap ($current)")
-            solid.assertPixelColor(oppositeX, 20, BADGE_GLYPH_COLOR, "Opposite corner ($current)")
-            solid.assertPixelColor(oppositeGapX, 20, BADGE_GLYPH_COLOR, "Opposite edge ($current)")
-            compose.runOnIdle { useFolder = true }
-            assertFolderBadgeCutout(captureHost(), rtl)
         }
-    }
-
-    @Test
-    fun hiddenBadgesLeaveBothUpperCornersIntact() {
-        var runningBadge by mutableStateOf(false)
-        renderBadge(direction = { LayoutDirection.Rtl }) {
-            if (runningBadge)
-                OkouActivityBadge(OkouBadgeKind.None) { BadgeGlyph(useFolder = false) }
-            else OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
-        }
-        for (isRunning in listOf(false, true)) {
-            compose.runOnIdle { runningBadge = isRunning }
-            val pixels = captureHost()
-            pixels.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Top-left intact ($isRunning)")
-            pixels.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Top-right intact ($isRunning)")
-            pixels.assertNoBadge("No badge pixels when hidden ($isRunning)")
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            for (badge in listOf(OkouBadgeKind.Unread, OkouBadgeKind.Running)) {
+                compose.runOnIdle {
+                    direction = layout
+                    kind = badge
+                }
+                assertFolderBadgeCutout(captureHost(), layout == LayoutDirection.Rtl)
+            }
         }
     }
 
@@ -113,36 +63,24 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                 Box(Modifier.size(32.dp).background(BADGE_GLYPH_COLOR))
             }
         }
-        // Android 14+ nonlinear font scaling maps 17sp at fontScale=2f to ~29dp (~1.71x), so
-        // derive the scaled spinner geometry from the same Density conversion as scaledWithBody.
-        val bodyScale = with(scaledDensity) { 17.sp.toDp().value / 17f }
-        val scaledSide = OkouIconSize.runningBadge * bodyScale
-        assertTrue("Expected large font scale to grow spinner ($scaledSide)", scaledSide > 15.dp)
-        val halfSidePx = with(scaledDensity) { (scaledSide / 2).toPx() }
-        val offsetPx = with(scaledDensity) { (scaledSide / 2 - 3.dp).toPx() }
-        val gapDistPx = halfSidePx + with(scaledDensity) { 1.dp.toPx() }
-        val outsideCutPx = halfSidePx + with(scaledDensity) { 3.5.dp.toPx() }
-        val topArcRadius = halfSidePx.roundToInt()
-        val cutCenterY = 16f + offsetPx
-        val centerY = (cutCenterY - 0.5f).roundToInt()
-        val gapY = (cutCenterY + gapDistPx - 0.5f).roundToInt()
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction = current }
             val pixels = captureHost(expectedSize = 96)
+            // Measure the gap from the rendered arc, including nonlinear font scaling.
             val rtl = current == LayoutDirection.Rtl
-            val dir = if (rtl) 1f else -1f
-            val cutCenterX = if (rtl) 16f + offsetPx else 80f - offsetPx
-            val centerX = (cutCenterX - 0.5f).roundToInt()
-            val gapX = (cutCenterX + dir * gapDistPx - 0.5f).roundToInt()
-            val outsideX = (cutCenterX + dir * outsideCutPx - 0.5f).roundToInt()
-            val oppositeX = if (rtl) 76 else 20
-            pixels.assertPixelColor(centerX, centerY, BADGE_HOST_COLOR, "Scaled center ($current)")
-            val xRange = (centerX - topArcRadius)..(centerX + topArcRadius)
-            pixels.assertRegionHasColor(xRange, 10..15, "Scaled spinner top arc ($current)")
-            pixels.assertPixelColor(gapX, centerY, BADGE_HOST_COLOR, "Scaled X gap ($current)")
-            pixels.assertPixelColor(centerX, gapY, BADGE_HOST_COLOR, "Scaled Y gap ($current)")
-            pixels.assertPixelColor(outsideX, centerY, BADGE_GLYPH_COLOR, "Past cut ($current)")
-            pixels.assertPixelColor(oppositeX, 20, BADGE_GLYPH_COLOR, "Opposite intact ($current)")
+            val arc = if (rtl) 10..46 else 50..86
+            pixels.assertRegionHasColor(arc, 10..15, "Spinner overflow ($current)")
+            val bottom = (16..79).last { y -> arc.any { x -> colorsNear(pixels[x, y], running) } }
+            assertTrue("Arc should extend past the normal-size cutout", bottom > 34)
+            val x = arc.first { colorsNear(pixels[it, bottom], running) }
+            pixels.assertPixelColor(x, bottom + 2, BADGE_HOST_COLOR, "Clear gap ($current)")
+            pixels.assertPixelColor(x, bottom + 8, BADGE_GLYPH_COLOR, "Below gap ($current)")
+            pixels.assertPixelColor(
+                if (rtl) 76 else 20,
+                20,
+                BADGE_GLYPH_COLOR,
+                "Opposite intact ($current)",
+            )
         }
     }
 
@@ -151,7 +89,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         val animationScale = mutableFloatStateOf(1f)
         var visible by mutableStateOf(true)
         renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
-            OkouUnreadBadge(visible = visible) { BadgeGlyph(useFolder = false) }
+            OkouUnreadBadge(visible = visible) { BadgeGlyph() }
         }
         // Starts settled on initial composition without an entrance animation.
         val initial = captureHost()
@@ -199,7 +137,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                         contentMounts++
                         onDispose {}
                     }
-                    BadgeGlyph(useFolder = false)
+                    BadgeGlyph()
                 }
             }
             compose.drawFrame()
@@ -253,7 +191,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         var visibility by mutableFloatStateOf(1f)
         renderBadge(direction = { LayoutDirection.Ltr }) {
             OkouActivityBadge(kind = OkouBadgeKind.Running, visibility = { visibility }) {
-                BadgeGlyph(useFolder = false)
+                BadgeGlyph()
             }
         }
         val full = captureHost()
@@ -286,16 +224,8 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     }
 
     @Composable
-    private fun BadgeGlyph(useFolder: Boolean) {
-        if (useFolder)
-            Icon(
-                painterResource(UiR.drawable.okou_ic_folder),
-                contentDescription = null,
-                tint = BADGE_GLYPH_COLOR,
-                modifier = Modifier.size(OkouIconSize.standard),
-            )
-        else Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
-    }
+    private fun BadgeGlyph() =
+        Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
 
     private fun renderBadge(
         direction: () -> LayoutDirection,

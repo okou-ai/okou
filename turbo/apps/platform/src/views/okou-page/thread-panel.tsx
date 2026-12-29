@@ -141,6 +141,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
     <FullscreenPanel
       as="aside"
       fullscreen={fullscreen}
+      onExitFullscreen={toggleFullscreen}
       className={
         fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
       }
@@ -220,7 +221,7 @@ function ThreadSharedArtifactDetail({
         >
           <ExternalLink size={16} />
           {t(($) => {
-            return $.artifacts.sidebar.openSharedConversation;
+            return $.artifacts.actions.openNewWindow;
           })}
         </a>
       </div>

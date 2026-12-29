@@ -474,7 +474,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val save = text("Save").assertIsEnabled()
             assertMissing(NET_FAIL)
             fixture.rejectConnection = true
-            save.clickAndExpect { compose.waitText(NET_FAIL) }
+            save.clickAndExpect { compose.waitForRetryError(NET_FAIL) }
             input.assertIsFocused()
             compose.waitText("Meeting calendar")
             save.assertIsEnabled()

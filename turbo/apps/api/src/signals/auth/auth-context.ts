@@ -255,9 +255,7 @@ const agentAuth$ = command(
       ...(agentAuth.chatThreadId
         ? { chatThreadId: agentAuth.chatThreadId }
         : {}),
-      ...(agentAuth.browserSessionId
-        ? { browserSessionId: agentAuth.browserSessionId }
-        : {}),
+      browserSessionId: agentAuth.browserSessionId,
       ...(agentAuth.nodeAssignment
         ? { nodeAssignment: agentAuth.nodeAssignment }
         : {}),

@@ -739,7 +739,7 @@ fun ConnectorDetails(
             confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
             action = action?.takeIf { it.target == manualRenameEditor.target },
-            save = { model.submitRename(manualRenameEditor, it) },
+            save = { model.submitRename(manualRenameEditor, it, unnamedAccount) },
             cancel = { if (!busy) returnFromRename(manualRenameEditor) },
             readFeedback =
                 rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
@@ -921,7 +921,7 @@ fun ConnectorDetails(
                                         confirmedDisplayName = confirmedAccountDisplayName,
                                         canModify = canModify && confirmedAccount != null,
                                         action = action?.takeIf { it.target == editor.target },
-                                        save = { model.submitRename(editor, it) },
+                                        save = { model.submitRename(editor, it, unnamedAccount) },
                                         skip = { if (!busy) closePostConnectNaming(editor) },
                                         onRemoteNamed = { closePostConnectNaming(editor) },
                                         readFeedback = sheetReadFeedback,
@@ -1765,5 +1765,4 @@ internal fun ConnectorProgress(label: Int) {
 }
 
 @Composable
-fun ConnectorSavedAccount.label() =
-    displayName ?: identity ?: stringResource(R.string.connector_account)
+fun ConnectorSavedAccount.label() = savedLabel ?: stringResource(R.string.connector_account)

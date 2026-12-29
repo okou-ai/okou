@@ -11,6 +11,46 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.1](https://github.com/okou-ai/okou/compare/api-v3.125.0...api-v3.125.1) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** remove expired sandbox token compatibility ([#60798](https://github.com/okou-ai/okou/issues/60798)) ([bfd14f9](https://github.com/okou-ai/okou/commit/bfd14f94056dc03724b3f32a8ca0ccc88f7656dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/db bumped to 3.55.1
+    * @okouai/pi-agent-runtime bumped to 1.59.84
+
+## [3.125.0](https://github.com/okou-ai/okou/compare/api-v3.124.0...api-v3.125.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+* decouple remote agent access from chat runs ([#60703](https://github.com/okou-ai/okou/issues/60703)) ([f033bb2](https://github.com/okou-ai/okou/commit/f033bb2904aac3c4b4a8a3da3acb551dbbe102cd))
+
+
+### Bug Fixes
+
+* **api:** batch runner control over http and recover missed input notifications ([#60645](https://github.com/okou-ai/okou/issues/60645)) ([e35ed72](https://github.com/okou-ai/okou/commit/e35ed72590e2ba7f28e344c4ad361edd9005e8d5))
+* **api:** unarchive chats on integration replies for all users ([#60721](https://github.com/okou-ai/okou/issues/60721)) ([3570f9a](https://github.com/okou-ai/okou/commit/3570f9a724c4849712649d07ae94cb6bbfce81ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.0
+    * @okouai/core bumped to 8.1050.0
+    * @okouai/db bumped to 3.55.0
+    * @okouai/pi-agent-runtime bumped to 1.59.83
+
 ## [3.124.0](https://github.com/okou-ai/okou/compare/api-v3.123.0...api-v3.124.0) (2026-12-28)
 
 

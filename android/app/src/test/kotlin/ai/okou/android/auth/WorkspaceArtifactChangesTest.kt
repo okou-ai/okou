@@ -195,17 +195,17 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             val visit = checkNotNull(owner.visit.value)
             owner.close(first)
             assertSame(visit, owner.visit.value)
-            visit.state.first { it.canCreate }
+            val preview = visit.state.first { it.canCreate }
             sharing.createStatus = 503
             sharing.linkAvailable = false
-            visit.create()
-            visit.state.first { it.outcomeUnconfirmed && it.progress == null }
+            visit.create(preview)
+            val unconfirmed = visit.state.first { it.outcomeUnconfirmed && it.progress == null }
             expectCurrent { assertNull(catalog.value.reading) }
             assertEquals(1, fixture.catalogScopes.size)
 
             fixture.removedCatalogIds = setOf(fixture.summary.id)
             sharing.linkAvailable = true
-            visit.create()
+            visit.create(unconfirmed)
             visit.state.first { it.link != null }
             catalog.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
             runStep { owner.close(visit) }
@@ -221,14 +221,14 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         val owner = ready.sharing
         assertTrue(owner.open(CHAT_PERSONAL, SHARE_ANSWER_ID))
         val visit = checkNotNull(owner.visit.value)
-        visit.state.first { it.canCreate }
+        val preview = visit.state.first { it.canCreate }
         withGate { gate ->
             val path = "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility"
             api.interceptCommandPath(path, method = "POST") {
                 gate.hold()
                 null
             }
-            visit.create()
+            visit.create(preview)
             gate.awaitEntered()
             runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             assertFalse(owner.available)

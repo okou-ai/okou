@@ -31,7 +31,7 @@ use self::{
     authority::{Authority, Binding, BusinessError, Connection, Open, SanitizedBrowser},
     rpc::Budget,
 };
-use crate::{RemoteInitError, authority_invalidation};
+use crate::RemoteInitError;
 
 const RECONNECT_WINDOW: Duration = Duration::from_secs(30);
 const MAX_UNBOUND_INVALIDATIONS: usize = 32;
@@ -92,47 +92,15 @@ impl BrowserRuntime {
     }
 }
 
-// The legacy publisher has no retry response. Keep its fail-closed policy.
-enum FenceOverflow {
-    CancelAdmission,
-    Retry,
-}
-
-impl BrowserRuntime {
-    fn invalidate_run(
-        &self,
-        id: RunId,
-        scope: BrowserInvalidation,
-        overflow: FenceOverflow,
-    ) -> bool {
+impl BrowserControl for BrowserRuntime {
+    fn invalidate(&self, id: RunId, scope: BrowserInvalidation) -> bool {
         let owner = self
             .runs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .get(&id)
             .and_then(Weak::upgrade);
-        owner.is_none_or(|owner| owner.invalidate(scope, overflow))
-    }
-}
-
-impl BrowserControl for BrowserRuntime {
-    fn invalidate(&self, id: RunId, scope: BrowserInvalidation) -> bool {
-        self.invalidate_run(id, scope, FenceOverflow::Retry)
-    }
-}
-
-impl runner_provider::AblySideMessageHandler for BrowserRuntime {
-    fn handle(&self, message: &ably_subscriber::Message) -> bool {
-        if message.name.as_deref() != Some("browser-authority-invalidated") {
-            return false;
-        }
-        if let Some((id, instance)) =
-            authority_invalidation::parse_scope(&message.data, "instanceId")
-        {
-            let scope = instance.map_or(BrowserInvalidation::Run, BrowserInvalidation::Instance);
-            self.invalidate_run(id, scope, FenceOverflow::CancelAdmission);
-        }
-        true
+        owner.is_none_or(|owner| owner.invalidate(scope))
     }
 }
 
@@ -209,7 +177,7 @@ impl Run {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn invalidate(&self, scope: BrowserInvalidation, overflow: FenceOverflow) -> bool {
+    fn invalidate(&self, scope: BrowserInvalidation) -> bool {
         let mut state = self.state();
         if let Some(active) = &state.active
             && scope.matches(active.binding.instance_id, active.binding.primary_window_id)
@@ -230,10 +198,7 @@ impl Run {
             if pending.invalidated.len() < MAX_UNBOUND_INVALIDATIONS {
                 pending.invalidated.insert(scope);
             } else {
-                match overflow {
-                    FenceOverflow::CancelAdmission => pending.cancel.cancel(),
-                    FenceOverflow::Retry => return false,
-                }
+                return false;
             }
         }
         true

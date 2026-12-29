@@ -14,6 +14,77 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1383.0](https://github.com/okou-ai/okou/compare/app-v0.1382.1...app-v0.1383.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add challenge templates to create behind a feature switch ([#60505](https://github.com/okou-ai/okou/issues/60505)) ([7223b79](https://github.com/okou-ai/okou/commit/7223b7937a568f746ae71807d681bdd6f6195a78))
+* **app:** share the folder picker and default agent session names to the working folder ([#60752](https://github.com/okou-ai/okou/issues/60752)) ([20b14c1](https://github.com/okou-ai/okou/commit/20b14c1db2e4df9be0518d0e2aca3a38aa76e981))
+* **desktop:** open the active coding agent in a native window ([#60760](https://github.com/okou-ai/okou/issues/60760)) ([a721222](https://github.com/okou-ai/okou/commit/a721222906820ab454ec0b2930bac1afd7194982))
+
+
+### Bug Fixes
+
+* **app:** open terminal and desktop in the electron device panel ([#60755](https://github.com/okou-ai/okou/issues/60755)) ([e866633](https://github.com/okou-ai/okou/commit/e866633fd5d943d0664b03bc86224e1de34c64bb))
+* **app:** separate in-window fullscreen from opening a new window ([#60759](https://github.com/okou-ai/okou/issues/60759)) ([894405d](https://github.com/okou-ai/okou/commit/894405d995e5e22fb07b74a1720a491bb954c122))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/ui bumped to 1.38.21
+
+## [0.1382.1](https://github.com/okou-ai/okou/compare/app-v0.1382.0...app-v0.1382.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** integrate mac window controls into the chat sidebar ([#60732](https://github.com/okou-ai/okou/issues/60732)) ([35cd676](https://github.com/okou-ai/okou/commit/35cd676d3949a474d1c46bdf09c7be4e395e2e55))
+
+## [0.1382.0](https://github.com/okou-ai/okou/compare/app-v0.1381.0...app-v0.1382.0) (2026-12-28)
+
+
+### Features
+
+* connect mcp agents to approved devices and connector apis ([#60711](https://github.com/okou-ai/okou/issues/60711)) ([1db3620](https://github.com/okou-ai/okou/commit/1db3620bb67fb2f8c3689cdef587913e809c7d80))
+* decouple remote agent access from chat runs ([#60703](https://github.com/okou-ai/okou/issues/60703)) ([f033bb2](https://github.com/okou-ai/okou/commit/f033bb2904aac3c4b4a8a3da3acb551dbbe102cd))
+
+
+### Bug Fixes
+
+* **app:** keep optional client work from blocking uploads and chat actions ([#60715](https://github.com/okou-ai/okou/issues/60715)) ([7aca701](https://github.com/okou-ai/okou/commit/7aca70109cbb61012592d2d7ade2e8f866706d87))
+* **app:** keep voice quota plans open across chat navigation ([#60629](https://github.com/okou-ai/okou/issues/60629)) ([140969f](https://github.com/okou-ai/okou/commit/140969f893d9098ae504efde926ea624d25e66d6))
+* **app:** preserve route cancellation in chrome profile tunnel reads ([#60706](https://github.com/okou-ai/okou/issues/60706)) ([56d1020](https://github.com/okou-ai/okou/commit/56d10205cde78c4dca9a47160519dfe0e288aa5a))
+* **app:** respect the panel setting when cmd+shift+o opens a new chat ([#60723](https://github.com/okou-ai/okou/issues/60723)) ([2bdb100](https://github.com/okou-ai/okou/commit/2bdb10093b443fee927ec776a28dce0a087da7b7))
+* avoid unnecessary reconnects on agent exit and mac capture interruptions ([#60728](https://github.com/okou-ai/okou/issues/60728)) ([f7943c5](https://github.com/okou-ai/okou/commit/f7943c527b3451071052b205f4c41f664802fbda))
+* **chat:** align photo and video frames in mixed galleries ([#60640](https://github.com/okou-ai/okou/issues/60640)) ([91bf760](https://github.com/okou-ai/okou/commit/91bf76023fd399d755130feb2e8f54dcbaa65747))
+* **desktop:** add native context menus to chat ([#60690](https://github.com/okou-ai/okou/issues/60690)) ([7aa23cf](https://github.com/okou-ai/okou/commit/7aa23cf34f3c4479aeae9ac295bb5ae7b8b9d904))
+* **desktop:** allow terminal sessions on this mac ([#60724](https://github.com/okou-ai/okou/issues/60724)) ([1f9857b](https://github.com/okou-ai/okou/commit/1f9857b5a65718ffb1ebc5c8247861d0ee59e162))
+* **ui:** raise muted text contrast and expand coarse-pointer button hit targets ([#60695](https://github.com/okou-ai/okou/issues/60695)) ([4e8f007](https://github.com/okou-ai/okou/commit/4e8f007cde990765ae4fbcc8fdef5913cdc8280e))
+
+
+### Refactoring
+
+* **app:** retire four released chat and workspace switches ([#60707](https://github.com/okou-ai/okou/issues/60707)) ([dc75aa1](https://github.com/okou-ai/okou/commit/dc75aa14999a4ea81caf9c5f0e613312ce1ecea6))
+* **platform:** remove 30 withcleanup calls and document the frontend ban ([#60714](https://github.com/okou-ai/okou/issues/60714)) ([76c396a](https://github.com/okou-ai/okou/commit/76c396a79879a2c4bfa8295a987fb3a56aa84cee))
+
+
+### Performance Improvements
+
+* **app:** eliminate default-theme flash in presentation template previews ([#60726](https://github.com/okou-ai/okou/issues/60726)) ([ecab30b](https://github.com/okou-ai/okou/commit/ecab30b8b3b7029f208392e328f4e2b1627faeb6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.0
+    * @okouai/core bumped to 8.1050.0
+    * @okouai/ui bumped to 1.38.20
+
 ## [0.1381.0](https://github.com/okou-ai/okou/compare/app-v0.1380.0...app-v0.1381.0) (2026-12-28)
 
 

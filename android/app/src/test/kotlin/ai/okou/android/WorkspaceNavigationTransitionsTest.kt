@@ -39,7 +39,23 @@ internal class WorkspaceNavigationTransitionsTest {
             find: Boolean = false,
             reset: Boolean = true,
             clear: Boolean = false,
-        ) = assertEquals(BackStep.NavigateSettings(next, reset, clear), backStep(cur, direct, find))
+        ) {
+            val expected = BackStep.NavigateSettings(next, reset, clear)
+            assertEquals(expected, backStep(cur, direct, find))
+            val screen = WorkspaceScreen.Settings(cur, 2)
+            val stack =
+                testOuterStack(
+                    screen,
+                    wf = Route(Mode.Chat, "wf-1"),
+                    wsDepth = 2,
+                    direct = direct,
+                    fromWf = true,
+                )
+            val preview =
+                next?.let { WorkspaceScreen.Settings(it, 2) } ?: WorkspaceScreen.Workspace(2)
+            assertEquals(preview, stack[stack.lastIndex - 1])
+            assertEquals(WorkspacePageDirection.Pop, workspaceScreenDirection(screen, preview))
+        }
 
         val detail = Dest.OpenSourceLicenseDetail
         check(Dest.OpenSourceLicenses, detail, direct = true, find = true, reset = false)
@@ -51,6 +67,21 @@ internal class WorkspaceNavigationTransitionsTest {
         check(null, Dest.CreditBalance, direct = true)
         check(Dest.Overview, Dest.CreditBalance)
         check(Dest.Overview, Dest.CreditUsage)
+    }
+
+    @Test
+    fun dismissingInstructionsKeepsTheOverviewEntry() {
+        val instructions = WorkspaceScreen.Settings(Dest.Instructions, 2)
+        assertEquals("settings-Overview", instructions.key)
+        assertEquals(3, instructions.depth)
+        assertEquals(
+            listOf(WorkspaceScreen.Workspace(2), instructions),
+            testOuterStack(instructions, wsDepth = 2),
+        )
+        assertEquals(
+            BackStep.NavigateSettings(Dest.Overview, true, false),
+            backStep(Dest.Instructions),
+        )
     }
 
     @Test
@@ -96,14 +127,25 @@ internal class WorkspaceNavigationTransitionsTest {
     }
 
     @Test
-    fun pushLinkReturnCapsAtLimitAndReportsRetiredEntries() {
-        val e = (1..4).map { linkReturn("chat-$it") }
-        val first = pushLinkReturn(emptyList(), 0, e[0], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[0]), emptyList(), 1), first)
-        val second = pushLinkReturn(first.kept, first.nextDepth, e[1], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[0], e[1]), emptyList(), 2), second)
-        val third = pushLinkReturn(second.kept, second.nextDepth, e[2], 2)
-        assertEquals(LinkReturnPushResult(listOf(e[1], e[2]), listOf(e[0]), 3), third)
+    fun backAfterLinkEvictionRestoresOnlyRetainedChatsAndResetsDepth() {
+        val a = linkReturn("chat-a")
+        val b = linkReturn("chat-b")
+        val c = linkReturn("chat-c")
+        val first = pushLinkReturn(emptyList(), 0, a, 2)
+        assertEquals(LinkReturnPushResult(listOf(a), emptyList(), 1), first)
+        val second = pushLinkReturn(first.kept, first.nextDepth, b, 2)
+        assertEquals(LinkReturnPushResult(listOf(a, b), emptyList(), 2), second)
+        val third = pushLinkReturn(second.kept, second.nextDepth, c, 2)
+        assertEquals(LinkReturnPushResult(listOf(b, c), listOf(a), 3), third)
+
+        val current = WorkspaceNavigation(target = Target.Chat("chat-d"))
+        val previous = popLinkReturn(third.kept, third.nextDepth, current)
+        assertEquals(c.navigation, previous.nextNavigation)
+        assertEquals(2, previous.nextDepth)
+        val last = popLinkReturn(previous.remaining, previous.nextDepth, previous.nextNavigation)
+        assertEquals(b.navigation, last.nextNavigation)
+        assertTrue(last.remaining.isEmpty())
+        assertEquals(0, last.nextDepth)
     }
 
     @Test

@@ -1,12 +1,14 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.RenameForm
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -982,12 +985,7 @@ class ConnectorModel(
         val target = state.target ?: return
         if (state.detail.failure == ConnectorReadFailure.Unavailable) return
         val account = state.accounts.data?.firstOrNull { it.id == id } ?: return
-        renameEditor =
-            ConnectorRenameEditor(
-                target,
-                id,
-                account.displayName ?: account.identity ?: fallbackName,
-            )
+        renameEditor = ConnectorRenameEditor(target, id, account.savedLabel ?: fallbackName)
     }
 
     fun openPostConnectNaming(id: String): Boolean {
@@ -1001,10 +999,15 @@ class ConnectorModel(
         return true
     }
 
-    fun submitRename(editor: ConnectorRenameEditor, name: String) {
-        if (renameEditor !== editor) return
-        if (rename(editor.accountId, name, compareDisplayNameOnly = editor.postConnect)) {
-            editor.submitted = name.trimJsWhitespace()
+    internal fun submitRename(
+        editor: ConnectorRenameEditor,
+        form: RenameForm,
+        fallbackName: String,
+    ) {
+        if (renameEditor !== editor || mutableState.value.target != editor.target.target) return
+        val name = editor.draft.nameToSave(form) ?: return
+        if (rename(editor.accountId, name, fallbackName, postConnect = editor.postConnect)) {
+            editor.submitted = name
         }
     }
 
@@ -1016,24 +1019,37 @@ class ConnectorModel(
         if (renameEditor?.target?.target == target) renameEditor = null
     }
 
-    fun rename(id: String, name: String, compareDisplayNameOnly: Boolean = false): Boolean {
+    internal fun rename(
+        id: String,
+        name: String,
+        fallbackName: String = "",
+        postConnect: Boolean = false,
+    ): Boolean {
         if (!canStartAction()) return false
         val state = mutableState.value
         val selected = state.target ?: return false
         val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
         val confirmedName =
-            if (compareDisplayNameOnly) account.displayName
-            else account.displayName ?: account.identity
+            if (postConnect) account.displayName.orEmpty() else account.savedLabel ?: fallbackName
         val form =
             renameForm(
                 name,
-                confirmedName.orEmpty(),
+                confirmedName,
                 enabled = true,
                 maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
                 normalize = String::trimJsWhitespace,
             )
         if (!form.canSave) return false
         val target = ConnectorAccountTarget(selected, id)
+        val editor = renameEditor
+        // Reentry can temporarily clear the scoped list without retiring the account.
+        fun retired(current: ConnectorUiState) =
+            !authorized() ||
+                renameEditor !== editor ||
+                current.target != selected ||
+                current.detail.failure == ConnectorReadFailure.Unavailable ||
+                (current.accounts.isConfirmed && current.currentAccount(id) == null)
+
         return authorization.change(
             target,
             ConnectorResult.Renamed,
@@ -1046,7 +1062,19 @@ class ConnectorModel(
                 }
             },
         ) {
-            val saved = service.rename(target.target, id, form.name)
+            // Selection gates a pending send, but must not hide a response after dispatch.
+            val saved =
+                retryUnexecutedWrite(
+                    canWrite = authorized,
+                    awaitRetired = { mutableState.first(::retired) },
+                ) {
+                    service.rename(selected, id, form.name) {
+                        val current = mutableState.value
+                        if (retired(current)) throw CancellationException("Rename target retired")
+                        // Without confirmation at dispatch, report a save failure to the editor.
+                        check(current.accounts.data != null) { "Unconfirmed rename account" }
+                    }
+                }
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
     }

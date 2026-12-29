@@ -100,7 +100,7 @@ class ConnectorServiceTest {
                     .enabled,
             )
             val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
-            val actual = service.rename(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, "Renamed")
+            val actual = service.rename(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, "Renamed") {}
             assertEquals("Renamed", actual)
             val after = service.accounts(CONNECTOR_CALENDAR)
             assertEquals("Renamed", after.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.displayName)

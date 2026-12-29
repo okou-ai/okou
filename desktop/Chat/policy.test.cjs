@@ -3,6 +3,9 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
   computerRequest,
+  configureNavigation,
+  canOpenExternal,
+  secure,
   trustedFrame,
   permissionRequestHandler,
   previewAPI,
@@ -14,6 +17,43 @@ const {
 } = require("./policy.cjs");
 
 const origin = "https://app.okou.ai";
+const deviceLink = "http://192.168.4.1/";
+const externalLinks = [
+  deviceLink,
+  "http://device.local:8080/setup?step=1#network",
+  "https://example.org/path?q=a%20b#details",
+];
+const blockedLinks = [
+  "http://user@192.168.4.1/",
+  "http://:password@device.local/",
+  "https://user:password@example.org/",
+  "file:///tmp/file",
+  "mailto:contact@example.org",
+  "javascript:void(0)",
+  "data:text/plain,example",
+  "not a URL",
+];
+
+test("HTTP is only allowed for links handed off to the system browser", () => {
+  const clerk = "https://clerk.okou.ai";
+  for (const url of externalLinks) {
+    assert.equal(canOpenExternal(url, origin), true, url);
+    assert.equal(canNavigate(url, origin, clerk), false, url);
+  }
+  assert.equal(canOpenExternal(origin + "/chats/123", origin), false);
+  for (const url of blockedLinks) {
+    assert.equal(canOpenExternal(url, origin), false, url);
+    assert.equal(secure(url), false, url);
+  }
+  for (const url of [
+    deviceLink,
+    "http://app.okou.ai",
+    "http://clerk.okou.ai",
+  ]) {
+    assert.equal(secure(url), false, url);
+    assert.equal(canNavigate(url, origin, clerk), false, url);
+  }
+});
 
 test("only the configured top frame can complete sign-in or refresh", () => {
   const mainFrame = { url: origin + "/chats/123" };
@@ -166,6 +206,20 @@ test("the public API must serve the same preview over HTTPS", () => {
   }
 });
 
+test("Agent pop-outs require a device and a public session name", () => {
+  const id = "95460738-d1e0-443c-935b-47bdeedb4926";
+  assert.deepEqual(computerRequest("agent", id, "my_repo-2"), {
+    action: "agent",
+    connectionId: id,
+    agentName: "my_repo-2",
+  });
+  for (const name of [undefined, ["one"], "t7", "a".repeat(33), "x\n", "a/b"]) {
+    assert.equal(computerRequest("agent", id, name), null);
+  }
+  assert.equal(computerRequest("agent", "other", "one"), null);
+  assert.equal(computerRequest("desktop", id, "one"), null);
+});
+
 test("computer requests accept panel names or a single typed viewer target", () => {
   const id = "95460738-d1e0-443c-935b-47bdeedb4926";
   for (const action of ["desktop", "terminal"]) {
@@ -189,4 +243,323 @@ test("computer requests accept panel names or a single typed viewer target", () 
   for (const action of ["show\nfailed", "signOut", "exec", {}, ["chrome"]]) {
     assert.equal(computerRequest(action), null);
   }
+});
+
+const { EventEmitter } = require("node:events");
+const { installContextMenu } = require("./context-menu.cjs");
+
+test("only a terminal can target a specific shell on a specific computer", () => {
+  const connectionId = "40000000-0000-4000-8000-000000000001";
+  const sessionId = "40000000-0000-4000-8000-000000000002";
+  assert.deepEqual(computerRequest("terminal", connectionId, sessionId), {
+    action: "terminal",
+    connectionId,
+    sessionId,
+  });
+  assert.equal(computerRequest("terminal", connectionId, "unknown"), null);
+  assert.equal(computerRequest("terminal", undefined, sessionId), null);
+  assert.equal(computerRequest("desktop", connectionId, sessionId), null);
+  assert.equal(computerRequest("logs", undefined, sessionId), null);
+});
+
+function navigation() {
+  const opened = [];
+  const chat = Object.assign(new EventEmitter(), {
+    getURL: () => origin + "/chats/123",
+    setWindowOpenHandler(handler) {
+      this.open = handler;
+    },
+    session: {
+      setPermissionCheckHandler(handler) {
+        this.check = handler;
+      },
+      setPermissionRequestHandler(handler) {
+        this.request = handler;
+      },
+    },
+  });
+  configureNavigation(chat, origin, {
+    allowed: (url) => canNavigate(url, origin, null),
+    preferences: { sandbox: true },
+    shell: { openExternal: async (url) => opened.push(url) },
+  });
+  return { chat, opened };
+}
+
+test("separate links leave chat once, while navigation and sign-in stay in the app", () => {
+  const { chat, opened } = navigation();
+  const links = [
+    origin + "/connectors?scope=remote-control&localAgent=mac&session=a%2Bb",
+    origin + "/browsers/123",
+    ...externalLinks,
+  ];
+  chat.emit("will-navigate", {
+    url: origin + "/chats/456",
+    preventDefault: assert.fail,
+  });
+  const popup = chat.open({ url: "about:blank" });
+  assert.equal(popup.action, "allow");
+  assert.equal(popup.overrideBrowserWindowOptions.webPreferences.sandbox, true);
+  for (const url of [...links, ...blockedLinks]) {
+    assert.equal(chat.open({ url }).action, "deny");
+  }
+  chat.getURL = () => "https://clerk.okou.ai/transfer";
+  assert.equal(chat.open({ url: links[0] }).action, "deny");
+  assert.deepEqual(opened, links);
+});
+
+test("window expansion requires no native fullscreen permission", async () => {
+  const { chat } = navigation();
+  for (const [sender, site, isMainFrame, allowed] of [
+    [chat, origin, true, false],
+    [chat, origin, false, false],
+    [chat, "https://clerk.okou.ai", true, false],
+    [{}, origin, true, false],
+  ]) {
+    const details = { isMainFrame, requestingUrl: site + "/chats/123" };
+    assert.equal(
+      chat.session.check(sender, "fullscreen", site, details),
+      allowed,
+    );
+    const granted = await new Promise((resolve) =>
+      chat.session.request(sender, "fullscreen", resolve, details),
+    );
+    assert.equal(granted, allowed);
+  }
+});
+
+function chatWindow() {
+  const mainFrame = { url: origin + "/chats/123" };
+  const session = new EventEmitter();
+  const handlers = new Map();
+  const downloads = [],
+    opened = [],
+    writes = [],
+    reveals = [],
+    menus = [];
+  const sender = Object.assign(new EventEmitter(), {
+    session,
+    mainFrame,
+    downloadURL: (url) => downloads.push(url),
+  });
+  const event = { sender, senderFrame: mainFrame };
+  let ready = true;
+  installContextMenu(
+    { webContents: sender, isDestroyed: () => false },
+    origin,
+    () => ready,
+    {
+      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+      Menu: {
+        buildFromTemplate: (items) => ({
+          popup: (options) => menus.push({ items, options }),
+        }),
+      },
+      app: { getPath: () => "/downloads" },
+      shell: {
+        showItemInFolder: (p) => reveals.push(p),
+        openExternal: async (url) => opened.push(url),
+      },
+      clipboard: {
+        write: async (items) => writes.push(...items),
+        writeText: async (text) => writes.push(text),
+      },
+      ClipboardItem: class {
+        constructor(parts) {
+          this.parts = parts;
+        }
+      },
+    },
+  );
+  return {
+    event,
+    menus,
+    downloads,
+    opened,
+    writes,
+    reveals,
+    setReady(value) {
+      ready = value;
+    },
+    native(params) {
+      sender.emit(
+        "context-menu",
+        {},
+        { frame: mainFrame, editFlags: {}, ...params },
+      );
+    },
+    menu: (actions, file, from = event) =>
+      handlers.get("chat:menu")(from, actions, file),
+    deliver: (id, value, from = event) =>
+      handlers.get("chat:deliver")(from, id, value),
+    choose(label) {
+      const { items, options } = menus.at(-1);
+      const item = items.find((i) => i.label === label);
+      assert.ok(item, label);
+      item.click();
+      options.callback();
+    },
+  };
+}
+
+test("the link menu opens and copies the original HTTP or HTTPS URL", async () => {
+  const w = chatWindow();
+  w.setReady(false);
+  w.native({ linkURL: deviceLink });
+  w.setReady(true);
+  w.native({ frame: { url: origin }, linkURL: deviceLink });
+  for (const linkURL of blockedLinks) w.native({ linkURL });
+  assert.equal(w.menus.length, 0);
+  for (const linkURL of externalLinks) {
+    const before = w.menus.length;
+    w.native({ linkURL });
+    assert.equal(w.menus.length, before + 1, linkURL);
+    const { items } = w.menus.at(-1);
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["Open Link in Browser", "Copy Link"],
+    );
+    await items[0].click();
+    await items[1].click();
+  }
+  assert.deepEqual(w.opened, externalLinks);
+  assert.deepEqual(w.writes, externalLinks);
+  assert.deepEqual(w.downloads, []);
+});
+
+test("only verified main-frame targets have a menu; editing overrides links and selections", async () => {
+  const w = chatWindow();
+  w.setReady(false);
+  w.native({ isEditable: true });
+  assert.equal(w.menu(["copyReply"]), undefined);
+  w.setReady(true);
+  w.native({ frame: { url: origin }, linkURL: "https://example.org/" });
+  w.native({ linkURL: origin + "/chats/123" });
+  w.native({ mediaType: "image", linkURL: "https://example.org/x" });
+  w.native({});
+  assert.equal(
+    w.menu(["copyReply"], undefined, {
+      ...w.event,
+      senderFrame: { url: origin },
+    }),
+    undefined,
+  );
+  await w.menu([
+    "constructor",
+    "-",
+    "toString",
+    "inspectElement",
+    "openFile",
+    "copyImage",
+  ]);
+  assert.equal(w.menus.length, 0);
+  w.native({ selectionText: "word", editFlags: { canCopy: true } });
+  assert.deepEqual(
+    w.menus.at(-1).items.map((i) => i.role ?? i.label),
+    ["copy", "Look Up"],
+  );
+  w.native({
+    isEditable: true,
+    selectionText: "secret",
+    linkURL: deviceLink,
+    editFlags: {
+      canCopy: false,
+      canCut: false,
+      canUndo: true,
+      canRedo: false,
+      canPaste: true,
+      canSelectAll: true,
+    },
+  });
+  assert.deepEqual(
+    w.menus
+      .at(-1)
+      .items.filter((i) => i.role)
+      .map((i) => [i.role, i.enabled]),
+    [
+      ["undo", true],
+      ["redo", false],
+      ["cut", false],
+      ["copy", false],
+      ["paste", true],
+      ["pasteAndMatchStyle", true],
+      ["selectAll", true],
+    ],
+  );
+});
+
+test("copy is bound to a native choice, one delivery and one page", async () => {
+  const w = chatWindow();
+  const file = { key: "artifact-42", name: "chart.png" };
+  const menu = w.menu(["-", "copyImage", "-", "openFile", "reveal", "-"], file);
+  assert.deepEqual(
+    w.menus[0].items.map((i) => i.label ?? i.type),
+    ["Copy Image", "separator", "Open in Preview"],
+  );
+  w.choose("Copy Image");
+  const choice = await menu;
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  assert.equal(
+    await w.deliver(choice.ticket, bytes, { ...w.event, senderFrame: null }),
+    false,
+  );
+  assert.equal(await w.deliver(choice.ticket, bytes), true);
+  assert.equal(await w.deliver(choice.ticket, bytes), false);
+  const [image] = w.writes;
+  assert.deepEqual(Object.keys(image.parts), ["image/png"]);
+  assert.deepEqual(
+    new Uint8Array(await image.parts["image/png"].arrayBuffer()),
+    bytes,
+  );
+  const own = w.menu(["copyMessage"]);
+  w.choose("Copy Message");
+  assert.deepEqual(await own, { action: "copyMessage" });
+  const stale = w.menu(["copyImage"], file);
+  w.choose("Copy Image");
+  w.event.sender.emit("did-start-navigation", {
+    isMainFrame: true,
+    isSameDocument: false,
+  });
+  assert.equal(await w.deliver((await stale).ticket, bytes), false);
+  const canceled = w.menu(["copyReply"]);
+  w.menus.at(-1).options.callback();
+  assert.equal(await canceled, undefined);
+  assert.equal(w.writes.length, 1);
+});
+
+test("Finder is offered only after a successful matching download; executable files never get an open command", async () => {
+  const w = chatWindow();
+  const file = { key: "attachment-1", name: "../test.command" };
+  const actions = ["saveFile", "openFile", "reveal"];
+  const save = async (url) => {
+    const menu = w.menu(actions, file);
+    assert.deepEqual(
+      w.menus.at(-1).items.map((i) => i.label),
+      ["Save As…"],
+    );
+    w.choose("Save As…");
+    return w.deliver((await menu).ticket, url);
+  };
+  assert.equal(await save("file:///tmp/other"), false);
+  assert.equal(await save(deviceLink), false);
+  const url = "https://files.example.org/content";
+  for (const state of ["cancelled", "completed"]) {
+    assert.equal(await save(url), true);
+    const item = Object.assign(new EventEmitter(), {
+      getURLChain: () => [url],
+      getSavePath: () => __filename,
+      setSaveDialogOptions: (options) => {
+        assert.equal(options.defaultPath, "/downloads/test.command");
+      },
+    });
+    w.event.sender.session.emit("will-download", {}, item, {});
+    assert.equal(item.listenerCount("done"), 0);
+    w.event.sender.session.emit("will-download", {}, item, w.event.sender);
+    item.emit("done", {}, state);
+  }
+  assert.deepEqual(w.downloads, [url, url]);
+  const menu = w.menu(actions, file);
+  w.choose("Show in Finder");
+  await menu;
+  assert.deepEqual(w.reveals, [__filename]);
 });

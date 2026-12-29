@@ -431,6 +431,25 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         }
 
     @Test
+    fun deletionWaitsForAQueuedPositionSaveAndKeepsItClearedAfterReopening() = runTest {
+        val dir = temporary.newFolder()
+        withLeaseAndCloseStore(cache(dir)) { lease ->
+            lease.save(checkpoint())
+            // Joining starts this delayed scroll save. Await it even if deletion skips the join.
+            val queued =
+                async(start = CoroutineStart.LAZY) {
+                    lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor("old", 15f))
+                }
+            lease.deleteHistory(CHAT_PERSONAL, precedingPositionWrite = queued)
+            assertTrue(queued.await())
+            assertNull(lease.loadReadingAnchor(CHAT_PERSONAL))
+        }
+        val reopened = openLease(cache(dir))
+        assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
+        assertNull(reopened.loadHistory(CHAT_PERSONAL))
+    }
+
+    @Test
     fun aFailedPositionRewriteCannotRestoreADeletedChatsPositionAfterReopening() = runTest {
         val dir = temporary.newFolder()
         val pos = ConversationAnchor("old", 15f)

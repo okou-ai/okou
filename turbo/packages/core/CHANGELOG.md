@@ -17,6 +17,37 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1051.0](https://github.com/okou-ai/okou/compare/core-v8.1050.0...core-v8.1051.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add challenge templates to create behind a feature switch ([#60505](https://github.com/okou-ai/okou/issues/60505)) ([7223b79](https://github.com/okou-ai/okou/commit/7223b7937a568f746ae71807d681bdd6f6195a78))
+
+## [8.1050.0](https://github.com/okou-ai/okou/compare/core-v8.1049.1...core-v8.1050.0) (2026-12-28)
+
+
+### Features
+
+* decouple remote agent access from chat runs ([#60703](https://github.com/okou-ai/okou/issues/60703)) ([f033bb2](https://github.com/okou-ai/okou/commit/f033bb2904aac3c4b4a8a3da3acb551dbbe102cd))
+
+
+### Bug Fixes
+
+* **api:** unarchive chats on integration replies for all users ([#60721](https://github.com/okou-ai/okou/issues/60721)) ([3570f9a](https://github.com/okou-ai/okou/commit/3570f9a724c4849712649d07ae94cb6bbfce81ce))
+
+
+### Refactoring
+
+* **app:** retire four released chat and workspace switches ([#60707](https://github.com/okou-ai/okou/issues/60707)) ([dc75aa1](https://github.com/okou-ai/okou/commit/dc75aa14999a4ea81caf9c5f0e613312ce1ecea6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.0
+
 ## [8.1049.1](https://github.com/okou-ai/okou/compare/core-v8.1049.0...core-v8.1049.1) (2026-12-28)
 
 

@@ -1,3 +1,4 @@
+import { standaloneTerminal } from "../../signals/remote-terminal.ts";
 import { Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -10,16 +11,19 @@ import { getNodeCapabilities } from "./remote-node-actions.tsx";
 export function MacViewerPrompt({
   connectionId,
   action,
+  onConfirm,
   onClose,
 }: {
   readonly connectionId: string;
   readonly action: "desktop" | "terminal";
+  readonly onConfirm?: () => void;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const open = useSet(openMacViewer$);
+  const sessionId = useGet(standaloneTerminal.sessionId$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
       return c.id === connectionId;
@@ -28,7 +32,12 @@ export function MacViewerPrompt({
   const connection = device?.connections.find((c) => {
     return c.id === connectionId;
   });
-  const available = getNodeCapabilities(device, connection, now(), mac)[action];
+  const available =
+    getNodeCapabilities(device, connection, now(), mac)[action] &&
+    (action !== "terminal" ||
+      onConfirm ||
+      !sessionId ||
+      mac?.supportsTerminalSession);
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-5">
       <h2 className="max-w-full truncate text-base font-medium">
@@ -37,8 +46,16 @@ export function MacViewerPrompt({
       {available ? (
         <Button
           onClick={() => {
-            open(action, connectionId);
-            onClose();
+            if (onConfirm) {
+              onConfirm();
+            } else {
+              open(
+                action,
+                connectionId,
+                action === "terminal" ? sessionId : undefined,
+              );
+              onClose();
+            }
           }}
         >
           {t(($) => {

@@ -510,6 +510,11 @@ import { mcpThreadSnapshotContract as OriginalMcpThreadSnapshotContract } from "
 import { mcpThreadSnapshotContract } from "./mcp-chat-snapshots";
 import { mcpChatCommandContract as OriginalMcpChatCommandContract } from "../contracts/mcp-chat-tools";
 import { mcpChatCommandContract } from "./mcp-chat-tools";
+import {
+  mcpConnectContract as OriginalMcpConnectContract,
+  mcpDialerContract as OriginalMcpDialerContract,
+} from "../contracts/mcp-connect";
+import { mcpConnectContract, mcpDialerContract } from "./mcp-connect";
 import { mcpConnectorsContract as OriginalMcpConnectorsContract } from "../contracts/mcp-connectors";
 import { mcpConnectorsContract } from "./mcp-connectors";
 import { mcpOAuthContract as OriginalMcpOAuthContract } from "../contracts/mcp-oauth";
@@ -1214,6 +1219,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],
   [mcpThreadSnapshotContract, OriginalMcpThreadSnapshotContract],
   [mcpChatCommandContract, OriginalMcpChatCommandContract],
+  [mcpConnectContract, OriginalMcpConnectContract],
+  [mcpDialerContract, OriginalMcpDialerContract],
   [mcpConnectorsContract, OriginalMcpConnectorsContract],
   [mcpOAuthContract, OriginalMcpOAuthContract],
   [mcpServerContract, OriginalMcpServerContract],

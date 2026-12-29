@@ -136,7 +136,7 @@ private final class DesktopSession {
     case command(String)
     case refresh
     case localExit
-    case failed(UInt32)
+    case failed(UInt32, Error)
     case closed
   }
 
@@ -151,6 +151,7 @@ private final class DesktopSession {
   private let cursor = Cursor()
   private var localCursor = false
   private var catalog = DisplayCatalog()
+  private var recovery = CaptureRecovery()
   private var codec: UInt8 = 0
   private var stream: SCStream?
   private var config: SCStreamConfiguration?
@@ -214,10 +215,8 @@ private final class DesktopSession {
           privacyOwner = nil
         }
         try reportPrivacy(result)
-      case .failed(let epoch):
-        guard catalog.epoch == epoch else { continue }
-        if switching { try await refresh() }
-        if catalog.epoch == epoch { throw CocoaError(.fileReadUnknown) }
+      case .failed(let epoch, let error):
+        try await recover(epoch, after: error)
       case .command(let line):
         try await command(line)
       }
@@ -235,7 +234,7 @@ private final class DesktopSession {
       let next = Capture(
         width: width, height: height, flags: codec == 0 ? flags : (flags & 64) | Int(codec),
         fps: flags & 4 != 0 ? 120 : 60, input: input,
-        failed: { continuation.yield(.failed(epoch)) })
+        failed: { continuation.yield(.failed(epoch, $0)) })
     else { throw CocoaError(.fileReadUnknown) }
     capture = next
     return next
@@ -279,12 +278,25 @@ private final class DesktopSession {
     capture = nil
   }
 
-  private func refresh(requested: UInt32? = nil) async throws {
+  private func recover(_ epoch: UInt32, after error: Error) async throws {
+    guard catalog.epoch == epoch else { return }
+    guard switching, CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { throw error }
+    let delay = try recovery.delay(after: error)
+    await stop()
+    try await Task.sleep(for: delay)
+    // Retire the decoder even if the display is unchanged. Only the viewer's
+    // matching READY can start the replacement stream and accept input again.
+    try await refresh(restarting: true)
+  }
+
+  private func refresh(requested: UInt32? = nil, restarting: Bool = false) async throws {
     let epoch = catalog.epoch
     guard
-      catalog.update(try DisplaySource.active(), primary: CGMainDisplayID(), requested: requested)
+      catalog.update(
+        try DisplaySource.active(), primary: CGMainDisplayID(), requested: requested,
+        restarting: restarting)
     else { return }
-    if catalog.epoch != epoch { await stop() }
+    if catalog.epoch != epoch && capture != nil { await stop() }
     if catalog.current == nil && enablingPrivacy {
       privacy.stop()
       try reportPrivacy(.unavailable)
@@ -328,6 +340,9 @@ private final class DesktopSession {
   }
 
   private func resume(_ source: DisplaySource) async throws {
+    guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
+      throw CocoaError(.fileReadNoPermission)
+    }
     let epoch = catalog.epoch
     let activating = enablingPrivacy
 
@@ -348,7 +363,7 @@ private final class DesktopSession {
       try await refresh()
       guard catalog.epoch == epoch else { return owner }
       guard let display = content.displays.first(where: { $0.displayID == source.id }) else {
-        throw CocoaError(.fileReadUnknown)
+        throw SCStreamError(.noCaptureSource)
       }
       let next = try capture ?? prepare(source)
       try await start(display, source: source, capture: next, excluding: owner)
@@ -356,7 +371,11 @@ private final class DesktopSession {
     }
 
     guard activating else {
-      _ = try await startStream()
+      do {
+        _ = try await startStream()
+      } catch {
+        try await recover(epoch, after: error)
+      }
       return
     }
     let owner = try await PrivacyActivation().start(
@@ -474,10 +493,12 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   }
 
   let input: Input
-  private let failed: () -> Void
+  private let failed: (Error) -> Void
   private var closed = false
 
-  init?(width: Int, height: Int, flags: Int, fps: Int, input: Input, failed: @escaping () -> Void) {
+  init?(
+    width: Int, height: Int, flags: Int, fps: Int, input: Input, failed: @escaping (Error) -> Void
+  ) {
     self.failed = failed
     self.input = input
     let interval = fps * (flags & 64 != 0 ? 30 : 2)
@@ -526,7 +547,7 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
     input.release()
-    failed()
+    failed(error)
   }
 
   // Drain the last access unit before the next catalog packet. A late

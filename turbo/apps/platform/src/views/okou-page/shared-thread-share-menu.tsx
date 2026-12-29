@@ -58,6 +58,7 @@ export function MessageShareMenu({
                 iconSize="sm"
                 className={copied ? "gap-1 px-1.5" : undefined}
                 aria-label={copied ? copiedLabel : label}
+                data-desktop-action="shareReply"
                 data-testid="chat-message-share"
               >
                 {copied ? <Check /> : <Share2 />}

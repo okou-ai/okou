@@ -11,7 +11,7 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { ArrowUpRight, Play } from "lucide-react";
+import { ExternalLink, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
@@ -225,8 +225,10 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
           rel="noopener noreferrer"
           className="inline-flex shrink-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:mt-2"
         >
-          {copy.open}
-          <ArrowUpRight size={15} aria-hidden />
+          {t(($) => {
+            return $.artifacts.actions.openNewWindow;
+          })}
+          <ExternalLink size={15} aria-hidden />
         </a>
       </div>
       <div className="mt-3 mb-1 flex min-h-7 items-center justify-between md:mt-6">

@@ -38,13 +38,17 @@ function activeRun(auth: { runId: string; orgId: string; userId: string }) {
   );
 }
 
+export function remoteCredentialActive(expiresAt: number) {
+  return sql`${remoteDeviceStatementTime()} < (to_timestamp(${expiresAt}) AT TIME ZONE 'UTC')`;
+}
+
 // Pass a statement-time predicate so a credential revoked between admission
 // and a write (or the final grant read) cannot authorize that operation.
 export const agentCredential$ = computed((get) => {
   const auth = get(organizationAuthContext$);
   if (auth.tokenType === "remote-agent") {
     return {
-      active: sql`${remoteDeviceStatementTime()} < (to_timestamp(${auth.expiresAt}) AT TIME ZONE 'UTC')`,
+      active: remoteCredentialActive(auth.expiresAt),
       browserSessionId: auth.browserSessionId,
       expiresAt: auth.expiresAt,
     };
@@ -60,10 +64,7 @@ export const agentCredential$ = computed((get) => {
         .innerJoin(chatThreads, eq(chatThreads.id, runs.chatThreadId))
         .where(activeRun(auth)),
     ),
-    // Existing sandbox Chrome tickets must renew with the same UUID. Require
-    // browserSessionId after old issuers and rollback targets retire and
-    // the last two-hour credentials and their owners finish draining (#60703).
-    browserSessionId: auth.browserSessionId ?? auth.runId,
+    browserSessionId: auth.browserSessionId,
     expiresAt: undefined,
   };
 });

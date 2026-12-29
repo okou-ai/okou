@@ -20,6 +20,8 @@ registers. Set up **Computer use**, manage the **Chrome extension** when
 enabled, view logs, check for updates or take this Mac online or offline.
 Neither setup blocks chat. The sidebar and device directory match the Web
 app. Registered Macs appear under **My devices** alongside other devices.
+When this Mac is online, you can open its **Terminal**. **Desktop** is
+available only for other computers.
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
@@ -68,11 +70,16 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
-In the chat window the device name opens Dashboard. **Terminal** and
-**Desktop** open a separate native window. A link asks you to open the
-session before connecting. Switching viewers asks before disconnecting the
-current one. Returning to chat keeps it connected. Closing the viewer
-disconnects it and leaves shell tasks running.
+In the chat window, select a computer to open Dashboard. **Terminal** and
+**Desktop** open as tabs in the same panel. Use **Open in a new window**
+to launch the native viewer. Shared links ask for confirmation before
+connecting. Closing the panel or viewer disconnects it and leaves shell
+tasks running.
+
+With `localCodingAgents` enabled, **Open in a new window** on an active
+**Agent** tab attaches the native terminal to that named session. Manage
+sessions in the panel. Viewers share input and window size. Closing the
+window disconnects the viewer and leaves the agent running.
 
 ### Native Status navigation
 
@@ -81,7 +88,7 @@ The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘2 opens Logs and ⌘3 opens Settings.
 
 **Status** manages this Mac. Open **Computers** (⌘2) after signing in and
-selecting a workspace to browse other computers. Search and filters only
+selecting a workspace to browse computers. Search and filters only
 change the sidebar. Selecting a computer automatically loads its resource
 usage, network traffic and connection route in **Dashboard**. For shared
 computers, Desktop checks access as the dashboard loads. You can connect

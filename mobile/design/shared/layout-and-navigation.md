@@ -120,16 +120,15 @@ clear of them at rest.
 ## Full-screen entry screens
 
 Workspace preparation and selection, empty workspace access, access recovery,
-signing out, and required-update gates share one leading-aligned full-screen
+signing out and Android required updates share a leading-aligned full-screen
 entry shell so the brand stays anchored from step to step. Screen-specific
-sign-in steps, session restoration, invitation/workspace buttons, and error
-copy live in [Workspace](../features/workspace.md#sign-in) and
-[App updates](../platform/android/app-updates.md).
+sign-in steps, session restoration, invitation/workspace buttons, and errors
+live in [Workspace](../features/workspace.md#sign-in).
 
 | Element | Shared specification |
 | --- | --- |
 | Page | `Background` edge-to-edge, `24` page insets, content centered vertically below the brand and capped at the `440` readable width. |
-| Brand | The OKOU wordmark, `96` wide in `OnBackground`, at the top leading edge (on iOS wrapped in a `>= 44pt` `Okou home` link; first-party sign-in uses its centered `76`/`60` hierarchy per [Workspace](../features/workspace.md#sign-in)). |
+| Brand | Place the `96`-wide OKOU wordmark in `OnBackground` at the top leading edge. On iOS wrap it in a `>= 44pt` `Okou home` link. [Sign-in](../features/workspace.md#sign-in) has its own wordmark layout. |
 | Titles and body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart. The page scrolls when text scales up. |
 | Actions | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below the actions. |
 | Load failure | The shared `52` round mark (`user-round-x`) over the failure heading, muted explanation, and recovery actions. |
@@ -143,9 +142,24 @@ changes and material status updates to assistive technologies.
   of `116dp`, or `48dp` with a pinned bottom action). TalkBack reads the
   wordmark once as the app's name. Loading entry steps reveal a `20dp`
   indeterminate indicator after `250ms` (static arc at reduced motion).
-- **iOS:** Uses the shared entry shell on recovery and selection screens;
-  required updates instead present a centered non-dismissible empty-state view
-  (`download` glyph on the `52pt` circle, compact primary CTA, no wordmark).
+- **iOS** uses the shared entry shell on recovery and selection screens.
+
+### Required updates
+
+When the installed build is no longer supported, replace the workspace with
+a non-dismissible update screen. Keep it in place after cancellation, a
+return from the store or a restart until a supported build can open. If the
+distribution or an eligible release is unknown, keep a way to check again.
+
+- **Android** uses the entry shell with wordmark, `Update Okou to continue`
+  and `This version is no longer supported. Update to keep working.` Keep
+  the installed version, reason and [channel actions](../platform/android/app-updates.md)
+  available. Suspend push registration and notification sync while blocked.
+- **iOS** uses a centered empty state without the wordmark. Show `download`
+  in the `52` circle, `Update required` and `This build no longer supports
+  the current API. Install the latest Okou build to continue.` Show progress
+  while identifying the distribution, then a compact primary `Open App Store`,
+  `Open TestFlight` or `Try again` action as appropriate.
 
 ## External links
 

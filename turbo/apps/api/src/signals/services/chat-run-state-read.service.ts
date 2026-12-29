@@ -56,7 +56,6 @@ export interface ChatThreadForRunRow {
   readonly userId: string;
   readonly orgId: string;
   readonly title: string | null;
-  readonly archived: boolean;
   readonly projectId: string | null;
   readonly muted: boolean;
   readonly hidden: boolean;
@@ -117,7 +116,6 @@ interface JoinedThreadCallbackFields {
   readonly joinedThreadId: string | null;
   readonly joinedUserId: string | null;
   readonly joinedTitle: string | null;
-  readonly joinedArchived: boolean | null;
   readonly joinedProjectId: string | null;
   readonly joinedMuted: boolean | null;
   readonly joinedHidden: boolean | null;
@@ -129,7 +127,6 @@ const joinedThreadCallbackColumns = Object.freeze({
   joinedThreadId: chatThreads.id,
   joinedUserId: chatThreads.userId,
   joinedTitle: chatThreads.title,
-  joinedArchived: chatThreads.archived,
   joinedProjectId: chatThreads.projectId,
   joinedMuted: chatThreads.muted,
   joinedHidden: chatThreads.hidden,
@@ -152,7 +149,6 @@ function buildReadyCallbackContext(args: {
   if (
     !thread?.joinedThreadId ||
     !thread.joinedUserId ||
-    thread.joinedArchived === null ||
     thread.joinedMuted === null ||
     thread.joinedHidden === null
   ) {
@@ -176,7 +172,6 @@ function buildReadyCallbackContext(args: {
       userId: thread.joinedUserId,
       orgId: args.orgId,
       title: thread.joinedTitle,
-      archived: thread.joinedArchived,
       projectId: thread.joinedProjectId,
       muted: thread.joinedMuted,
       hidden: thread.joinedHidden,

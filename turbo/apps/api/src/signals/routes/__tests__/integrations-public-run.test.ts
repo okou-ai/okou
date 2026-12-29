@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomInt, randomUUID } from "node:crypto";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 
@@ -22,7 +20,6 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsSlackReadRoutes } from "../integrations-slack-read";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
@@ -134,14 +131,9 @@ async function slackDelivery(
 }
 
 async function slackInbox(
-  options: {
-    readonly removeHome?: boolean;
-    readonly external?: boolean;
-    readonly actor?: ApiTestUser;
-  } = {},
+  options: { readonly removeHome?: boolean; readonly external?: boolean } = {},
 ) {
   const owner = await publicChatActor(context, {
-    actor: options.actor,
     restoreEnvironment: () => {
       context.mocks.slack.chat.postMessage.mockResolvedValue({
         ok: true,
@@ -1390,17 +1382,14 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it.each([
-    { staff: true, muted: false, archived: false },
-    { staff: false, muted: false, archived: true },
-    { staff: true, muted: true, archived: true },
+    { muted: false, archived: false },
+    { muted: true, archived: true },
   ])(
-    "keeps Slack follow-ups read and sets archived=$archived for staff=$staff, muted=$muted",
+    "keeps Slack follow-ups read and sets archived=$archived for muted=$muted",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async ({ staff, muted, archived }) => {
-      const actor = bdd.user(
-        staff ? { orgId: createUniqueStaffOrgIdFixture() } : {},
-      );
-      const inbox = await slackInbox({ actor });
+    async ({ muted, archived }) => {
+      const inbox = await slackInbox();
+      const { actor } = inbox.owner;
       const first = await inbox.receive(inbox.dm("Track the launch", 1));
       await reply(first, "The launch has started");
       const threadId = threadOf(first);
@@ -1501,7 +1490,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-057 sends a Telegram billing recovery link and reopens the chat for an opted-in user",
+    "integrations.bdd-057 sends a Telegram billing recovery link and reopens the chat when a Run exhausts credits",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await telegramInbox();
@@ -1509,10 +1498,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const { actor } = inbox.owner;
       const threadId = threadOf(execution);
       await chat.requestSetThreadArchived(actor, threadId, true, [204]);
-      inbox.owner.ownsFeatureSwitches();
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.UnarchiveIntegrationReplies]: true,
-      });
       await callbacks.requestAgentComplete(
         {
           runId: execution.runId,

@@ -3,9 +3,6 @@ import { i18n } from "../../i18n/index.ts";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
 import { ROUTES } from "../route-paths.ts";
-import { waitLoopUntil } from "../utils.ts";
-import { workspaceChatComposerSignals$ } from "../okou-page/workspace-composer-signals.ts";
-import type { DraftSignals } from "../okou-page/chat-draft.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { eventDrivenChatThreads$ } from "./chat-thread-event-sourcing.ts";
 
@@ -27,46 +24,6 @@ export const takeForkLanding$ = command(
     }
     set(pendingLanding$, null);
     return landing.projectId === projectId ? landing.threadId : null;
-  },
-);
-
-// Wait for the destination editor and draft merge, independently of the
-// subsequent server save. A side pane can display the same reference.
-const LANDING_POLL_MS = 16;
-const LANDING_POLL_LIMIT = 120;
-
-export const markForkLanding$ = command(
-  async (
-    { get },
-    threadId: string,
-    draft: DraftSignals,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    const { editor } = get(workspaceChatComposerSignals$).editor;
-    let polls = 0;
-    await waitLoopUntil(
-      () => {
-        polls += 1;
-        if (
-          !editor.isDestroyed &&
-          editor.view.dom.isConnected &&
-          !get(draft.composerDraftHandoff$)
-        ) {
-          const reference = editor.view.dom.querySelector<HTMLElement>(
-            `[data-chat-thread-mention="${threadId}"]`,
-          );
-          if (reference) {
-            reference.dataset.landed = "";
-          }
-          // The member can remove the reference while the draft is loading.
-          return true;
-        }
-        return polls >= LANDING_POLL_LIMIT;
-      },
-      LANDING_POLL_MS,
-      signal,
-    );
   },
 );
 

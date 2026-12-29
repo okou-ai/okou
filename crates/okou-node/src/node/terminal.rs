@@ -110,12 +110,29 @@ struct SessionList {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
     List,
-    Create { cwd: Option<PathBuf> },
-    Attach { id: Uuid },
-    End { id: Uuid },
-    Take { id: Uuid },
-    Input { id: Uuid, data: String },
-    Resize { id: Uuid, cols: u16, rows: u16 },
+    Create {
+        cwd: Option<PathBuf>,
+    },
+    Attach {
+        id: Uuid,
+    },
+    End {
+        id: Uuid,
+    },
+    Take {
+        id: Uuid,
+    },
+    Input {
+        id: Uuid,
+        data: String,
+        #[serde(default)]
+        ack: bool,
+    },
+    Resize {
+        id: Uuid,
+        cols: u16,
+        rows: u16,
+    },
 }
 
 // Use the installed Ghostty startup files, never modify the user's dotfiles.
@@ -481,12 +498,13 @@ impl Hub {
         let session = sessions.get(&id).ok_or(io::ErrorKind::NotFound)?;
         Ok(session.snapshot(id, viewer))
     }
-    fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) {
+    fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) -> bool {
         if let Some(session) = self.sessions().get(&id)
             && session.screen().controller == viewer
         {
-            let _ = session.input.try_send((viewer, data));
+            return session.input.try_send((viewer, data)).is_ok();
         }
+        false
     }
 }
 
@@ -598,8 +616,12 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
                 }
                 continue;
             }
-            Request::Input { id, data } if attached == Some(id) => {
-                hub.input(id, viewer, data.into_bytes());
+            Request::Input { id, data, ack } if attached == Some(id) => {
+                let accepted = hub.input(id, viewer, data.into_bytes());
+                if ack {
+                    write_json(&mut out, &json!({"type":"inputQueued","accepted":accepted}))
+                        .await?;
+                }
                 continue;
             }
             Request::Resize { id, cols, rows } if attached == Some(id) => {

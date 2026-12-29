@@ -120,6 +120,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Browse posters, illustrations and custom image templates by category in the composer.",
     enabled: true,
   },
+  [FeatureSwitchKey.ChallengeTemplates]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
+    enabled: false,
+  },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
     description: "Open Christmas templates from the Create card.",
@@ -279,13 +285,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Open each chat reply with the agent's avatar and name inside the reading column, and pick messages to share from a checkbox column beside them.",
     enabled: false,
-  },
-  [FeatureSwitchKey.UnarchiveIntegrationReplies]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Bring archived chats back to the chat list when Okou replies through an integration. Muted chats stay archived.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.CloudBrowserPanel]: {
     maintainer: "tongx@okou.ai",

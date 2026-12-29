@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
  * cancels and restarts without a transient [onFinish] flicker, and [cancel] stops the active burst.
  *
  * Workspace-session failures and access denials clear any queued trailing rerun so authorization
- * loss stops cleanly. Non-authorization failures with a queued trailing rerun suppress [onFailure]
- * until the burst settles.
+ * loss stops cleanly. Other failures defer [onFailure] until the queued refresh settles. A caller
+ * can use [rerunPendingOnFailure] to drop that refresh based on the remaining retry budget.
  */
 class CoalescedRead<T : Any>(
     private val scope: CoroutineScope,
@@ -30,6 +30,7 @@ class CoalescedRead<T : Any>(
     private val onFinish: () -> Unit = {},
     private val onSessionFailure: (Exception) -> Unit = {},
     private val isAccessDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
+    private val rerunPendingOnFailure: (remainingRetries: Int) -> Boolean = { true },
     private val retryDelay: (Exception, Int) -> Long? = { error, retries ->
         error.boundedApiRetryDelayMillis(retries)
     },
@@ -76,10 +77,12 @@ class CoalescedRead<T : Any>(
         start()
     }
 
-    fun cancel() {
+    /** A temporary pause can keep the existing delay. Eligibility is checked again when it ends. */
+    fun cancel(keepScheduledRetry: Boolean = false) {
         val retiring = job
         pending = false
         if (retiring == null) return
+        if (keepScheduledRetry && retryWait === retiring) return
         retiring.cancel()
         finish(retiring)
     }
@@ -103,7 +106,7 @@ class CoalescedRead<T : Any>(
                         if (!current()) return@launch
                         var completed: T? = null
                         val error =
-                            retryBoundedRead(
+                            retryBoundedReadWithRemaining(
                                 canRead = ::current,
                                 retryDelay = retryDelay,
                                 awaitRetry = { wait, _ ->
@@ -114,7 +117,7 @@ class CoalescedRead<T : Any>(
                                         if (retryWait === owner) retryWait = null
                                     }
                                 },
-                            ) {
+                            ) { remaining ->
                                 pending = false
                                 try {
                                     completed = read()
@@ -123,6 +126,9 @@ class CoalescedRead<T : Any>(
                                     throw cancelled
                                 } catch (failure: Exception) {
                                     ensureActive()
+                                    if (pending && !rerunPendingOnFailure(remaining)) {
+                                        pending = false
+                                    }
                                     failure
                                 }
                             }
@@ -130,10 +136,11 @@ class CoalescedRead<T : Any>(
                         if (!current()) return@launch
                         if (error != null) {
                             val denied = isAccessDenied(error)
-                            if (denied || error.isWorkspaceSessionFailure()) {
+                            val sessionFailure = error.isWorkspaceSessionFailure()
+                            if (denied || sessionFailure) {
                                 pending = false
                             }
-                            if (error.isWorkspaceSessionFailure()) {
+                            if (sessionFailure) {
                                 onSessionFailure(error)
                                 if (!current()) return@launch
                             }

@@ -1,8 +1,9 @@
+import { SidebarFullscreenAction } from "../okou-page/sidebar-fullscreen-action.tsx";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Download, List, Loader2, Maximize2, Table2, X } from "lucide-react";
+import { Download, List, Loader2, Table2, X } from "lucide-react";
 import {
   BrandGoogleDrive,
   BrandGoogleSheets,
@@ -40,6 +41,8 @@ import {
 } from "../../signals/markdown-table-export.ts";
 import {
   expandedMarkdownTable$,
+  markdownTableFullscreen$,
+  toggleMarkdownTableFullscreen$,
   setMarkdownTableExpanded$,
 } from "../../signals/markdown-table-reader.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -330,7 +333,7 @@ function ExpandTableTrigger() {
         />
       }
     >
-      <Maximize2 className="size-4" aria-hidden="true" />
+      <Table2 className="size-4" aria-hidden="true" />
     </DialogTrigger>
   );
 }
@@ -393,16 +396,24 @@ function ExpandableTableDialog({
   const signal = useViewSignal();
   const expanded = useGet(expandedMarkdownTable$) === node;
   const setExpanded = useSet(setMarkdownTableExpanded$);
+  const fullscreen = useGet(markdownTableFullscreen$) && expanded;
+  const toggle = useSet(toggleMarkdownTableFullscreen$);
   const listViewAvailable = dimensions.columns > 1 && dimensions.rows > 0;
   return (
     <Dialog
       open={expanded && !suspended}
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        if (!open && fullscreen && details.reason === "escape-key") {
+          details.cancel();
+          toggle();
+          return;
+        }
         setExpanded(node, open, signal);
       }}
     >
       {children}
       <DialogContent
+        mode={fullscreen ? "fullscreen" : "windowed"}
         maxWidth={1440}
         // The bullet list is much taller than the table; top anchoring keeps
         // the header and view toggle still when the view switches.
@@ -422,6 +433,11 @@ function ExpandableTableDialog({
           <div className="flex shrink-0 items-center gap-1">
             {listViewAvailable ? <TableViewSegments /> : null}
             {exportMenu}
+            <SidebarFullscreenAction
+              alwaysVisible
+              fullscreen={fullscreen}
+              onToggleFullscreen={toggle}
+            />
             <DialogClose
               render={
                 <IconButton

@@ -1,306 +1,162 @@
 # Media viewers
 
-Catalog, preview framing, continuous browsing, unified Find, and quoting live in
-[Artifacts](artifacts.md). Document, code, diff, archive, and database viewers
-live in [Document viewers](document-viewers.md).
-
-Both Android and iOS fetch signed media without app credentials or shared
-cookies, reuse an application-owned
-[disposable media cache](../shared/state-and-feedback.md#data-patterns)
-(ignoring rotating URL signatures while honoring canonical file versions and
-access revocation), and keep restricted `Preview only` status off the media
-canvas. While waiting for media to load, Android uses
-[full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons),
-whereas iOS shows a quiet loading indicator (`Loading result…` for images,
-audio, and PDFs, `Loading page…` over hosted web previews, or a centered
-spinner on the video and image-pager stages).
+Use
+[preview access, actions and framing](artifacts.md#preview-framing-and-containers),
+[continuous browsing](artifacts.md#continuous-browsing) and
+[media loading states](../shared/state-and-feedback.md#full-screen-media-skeletons)
+across chat, search, resources and favorites. Keep signed media separate from
+account credentials. See [Document viewers](document-viewers.md) for reading
+and inspecting files.
 
 ## Image viewer
 
-Both Android and iOS show any available thumbnail immediately while upgrading to
-the original, support pinch-to-zoom, pan, and double-tap zoom/fit (`1x ↔ 3x`,
-maximum zoom `>= 4x`), let a zoomed image own pan ahead of horizontal paging,
-expose accessible `Zoom in` and `Zoom out` actions, render animated and
-oversized (`> 16 MP`) images safely within memory limits, and never draw an
-on-canvas `Preview only` overlay over the image.
+Show any available thumbnail immediately and preserve the viewpoint as the
+original arrives. Fit without cropping. Support pinch, pan, double-tap between
+`1×` and `3×`, at least `4×` maximum zoom and accessible `Zoom in` /
+`Zoom out`. Give the image pan priority while zoomed. Keep controls clear of
+the image. [Image details](artifacts.md#details) covers metadata and access.
 
-### Platform differences (Image viewer)
+### Android
 
-- **Android:**
-  - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
-    `0dp` image corners/elevation, clipped zoom). Uses the
-    [preview transition](../shared/motion.md) every preview has; wide
-    expand/collapse reflows in place. Report restricted access inside
-    `Image details` so the full fitted image stays unobstructed.
-  - **States:** Show accessible thumbnail immediately while upgrading to the
-    original (preserving zoom/viewpoint); without a thumbnail, show the `250ms`
-    shimmering skeleton (`Loading image…` with animations off). Terminal failure
-    retains any thumbnail with a bottom `FloatingControl` `Couldn’t load image`
-    pill (or the shared load-failure state without thumbnail). Confirmed
-    expiry/deletion/revocation shows `Image unavailable` and removes
-    original-dependent actions while retaining Back and paging. For a failed
-    [sent image attachment](conversation.md#sent-attachments), offer `Try again`
-    on the settled page, including after process restoration. Recheck access to
-    the same file before restoring the image and actions.
-  - **Animated images:** OS-supported animated images (multi-frame GIF, Animated
-    WebP, Animated HEIF, and other platform-supported animated formats) decode
-    and play automatically on the active page using their encoded loop count,
-    with no playback control bar. Keep animation playing while zoomed instead of
-    replacing playback with static tiles, pause when the screen is not active,
-    and hold static frame 0 on adjacent pager pages or whenever reduced motion
-    is enabled.
-  - **Gestures & accessibility:** Native double-tap zoom/fit, pinch, pan, and
-    inertia (image owns pan while zoomed; pager owns swipe at fit); preserve
-    zoom point across expand/rotate. Provide TalkBack custom actions (`Zoom in`,
-    `Zoom out`, `Fit image`, pan directions, adjacent pages) and keyboard arrow
-    paging/panning.
-  - **Image details:** On the settled image, place `Image details` (`info`)
-    first in the
-    [action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
-    Open the shared adaptive panel with the filename and scrollable
-    [read-only detail cards](../shared/components.md#read-only-detail-cards).
-    Allow inspection in preview-only mode without granting export. Dismiss back
-    to the same image, zoom, and position, restoring keyboard focus to the menu
-    trigger. Keep details open when a sent attachment switches from its local
-    copy to the same uploaded original; close on page change, file replacement,
-    or loss of access.
-    - _Basic information:_ Original pixel dimensions in viewing orientation,
-      pixel count, file format, file size (exact byte count alongside rounded
-      size; extracted size for archive entries), image type, known color space,
-      `Play count` when known (including first play, or `Infinite`), and
-      `Access` (`Preview only`) when download/export is restricted. A
-      single-frame GIF is static; reduced motion does not change image type. For
-      SVG, show `No fixed resolution` even when a raster cover is rendered.
-    - _Capture information:_ Recorded capture time and offset, camera, lens,
-      aperture, shutter speed, ISO, focal length, 35 mm equivalent, exposure
-      compensation, white balance, and flash.
-    - _Location & Other information:_ Embedded coordinates/altitude, software,
-      artist, and copyright only (never request device location or display owner
-      IDs or serial numbers).
-    - Omit missing optional values and empty groups (omitting the group heading
-      when only Basic information is present). Read details on demand from the
-      current original; keep known fields if metadata is unreadable. If only a
-      thumbnail is available or the original is not an identifiable image,
-      explain that original image details are unavailable without substituting
-      preview dimensions while still showing `Access: Preview only` when
-      restricted.
-- **iOS:**
-  - Renders standard static images (`<= 16 MP`) in a native scroll zoom stage
-    (`1x ↔ 3x` double-tap, max `>= 4x`, VoiceOver custom actions `Zoom in` and
-    `Zoom out` with label `"Image. Pinch to zoom, or double tap."`).
-  - Routes oversized (`> 16 MP`), animated (GIF, APNG, WebP, HEIF), and SVG
-    images into an isolated, script-free local web view restricted to that
-    single local image with no network access, so the platform web engine tiles
-    large originals and plays animations safely without allocating a full bitmap
-    in app memory.
-  - Terminal failures replace the stage with the full-screen
-    `"Unable to open result"` empty state and `"Retry"` rather than retaining
-    the thumbnail under a bottom error pill. Preview-only images support
-    full-screen viewing and zoom without exposing the original for export.
-  - `Image details`, Reduced Motion frame-0 holding, and TalkBack pan/fit/page
-    custom actions are currently Android-only.
+Use a flat `Surface` stage with clipped zoom. Preserve zoom point through
+rotation and pane changes. Provide `Fit image`, directional pan and adjacent
+page actions to assistive technology. Arrow keys pan when zoomed and page at
+fit.
+
+Play supported animations on the active page, including while zoomed,
+respecting their loop count. Omit a playback bar. Pause offscreen. Hold the
+first frame on adjacent pages and under reduced motion.
+
+Keep a usable thumbnail with a bottom `Couldn’t load image` pill on temporary
+failure, or show the shared failure state if none exists. Offer `Try again` for
+a failed [sent attachment](conversation.md#sent-attachments), including after
+reopening. Confirmed expiry, deletion or revocation shows `Image unavailable`
+and removes original-dependent actions. Keep Back and paging.
+
+### iOS
+
+Announce `Image. Pinch to zoom, or double tap.` Support large, animated and
+vector originals without allowing scripts or external content. On failure
+replace the stage with `Unable to open result` and `Retry`.
 
 ## Video and audio playback
 
-Both Android and iOS show video poster thumbnails on in-chat cards and tiles,
-pause automatically on view disappearance or backgrounding, fetch signed media
-without app credentials or cookies, and keep any `Preview only` restriction off
-the video stage.
+Show posters on video cards and tiles. Pause when leaving the viewer or
+backgrounding the app.
 
-### Platform differences (Video and audio playback)
+### Android playback
 
-- **Android:**
-  - **Full-screen video viewer:** Hosts videos and video avatars (`Avatar` rows
-    keep their label and `video` icon) with `0dp` stage padding above a
-    reserved bottom Material 3 control bar (keeping portrait and landscape
-    frames unobscured, a known poster visible from opening until the first frame
-    under the shared play mark, `16:9` `250ms` shimmering skeleton
-    `Loading video…` on cold reads; `Video unavailable` / `Source unavailable` /
-    `Couldn’t load preview` on errors). Keep restricted `Preview only` status in
-    `Details` rather than overlaying the video frame.
-  - **Shared playback bar (video & audio):** Play/Pause (`play` / `pause`,
-    replaying from start after completion), scrubbing progress slider (without
-    triggering pager swipes), tabular elapsed/total time, playback speed
-    selector, and player-level mute (`volume-2` / `volume-x`). Ring Play/Pause
-    with a circular spinner after `250ms` of buffering instead of swapping the
-    bar out.
-    - _Playback speed:_ A `TextButton` (`labelLarge` with tabular digits, at
-      least `48 × 48dp` target) shows the active rate (`0.5x`, `0.75x`, `1x`,
-      `1.25x`, `1.5x`, `2x`) and opens the shared anchored action menu with
-      radio selection (`1x` labeled `Normal`, trailing `check`) while preserving
-      pitch. Uses `OnSurfaceVariant` at `1x`, and `OnSurface` with a SemiBold
-      weight when another rate is active, never the brand amber.
-    - _Mute:_ A standard `IconButton` toggles player-level mute without changing
-      system volume. When resolved tracks have no audio track, keep the button
-      in place as a disabled `volume-x` control announcing `No audio track`.
-    - _Responsive layout:_ Single-row bar when width leaves `>= 160dp` for the
-      progress slider; two-row bar on portrait phones (full-width slider above
-      controls); dedicated time row below controls on narrow/large-font layouts
-      (such as `320dp` at `200%`). Reserve space for hour-format elapsed and
-      total time and the widest speed label at the current text scale from
-      first display. Keep the time slot empty until the duration is known.
-      Mounting, buffering and duration discovery keep the slider, controls
-      and video frame in place.
-  - **Playback lifecycle:** Inline/attachment video tiles start playing
-    immediately on tap; catalog, search, resource, card, swiped-neighbor, and
-    foreground-resumed videos open paused on the poster without fetching remote
-    video bytes until Play. Speed and mute controls stay usable before Play.
-    Pause automatically on audio focus loss, headphone disconnect, page swipe,
-    or backgrounding; keep one active player on the settled page and preserve
-    per-item visit position, speed, and mute across pager swipes, configuration
-    changes, and URL renewal (resetting on a fresh preview visit without leaking
-    mute across items). If a staged audio or video file fails to play, switch
-    to the same attachment's available stream at the current position, speed,
-    and mute setting. Continue only if playback is still requested on the
-    active page. Block input to the entire bar during a swipe. Keep using
-    the current playback and track state, including when the player pauses or
-    finishes loading. Release a departing player on schedule.
-- **iOS:**
-  - Uses the native system media player (supporting system fullscreen, Picture
-    in Picture, AirPlay, scrubbing, and native playback-speed selection).
-  - Video previews show a centered spinner while resolving and autoplay on
-    entry (without a poster stage before playback, and hiding toolbar
-    download/share when `Preview only` disallows download), while audio
-    previews start paused. Starting
-    playback claims the shared playback audio session so Silent Mode does not
-    mute output; if another call or recording blocks the audio session, playback
-    pauses and shows a retryable error banner:
-    `"Audio is unavailable right now. End any call or recording in another app, then try again."`.
-    Load or playback failures show `"Unable to open result"` with `"Retry"`.
-  - Paused-on-entry non-inline videos, custom `No audio track` control state,
-    and per-item playback memory across swipes are currently Android-only.
+A tapped inline or attachment video starts immediately. Catalog, search,
+resource, result-card and adjacent videos open paused on their posters, as do
+foreground returns. Wait for Play before loading remote video in those cases.
+Preserve the `Avatar` label and `video` icon on video avatars.
+
+Keep the poster under the
+[play badge](../shared/foundations.md#color-exceptions) until the first frame.
+Use a `16:9` placeholder without a poster. Keep the whole video visible above
+the bar. Show `Video unavailable`, `Source unavailable` or
+`Couldn’t load preview` as appropriate.
+
+Use one playback bar for video and audio.
+
+- **Play and pause** use `play` and `pause`. Replay from the beginning after
+  completion. Ring the button with progress after 250 ms of buffering.
+  Scrubbing stays with the slider.
+- **Speed** offers `0.5x`, `0.75x`, `1x` (`Normal`), `1.25x`, `1.5x` and `2x`
+  with a checked choice. Preserve pitch. Show the rate with tabular digits and
+  [speed emphasis](../shared/foundations.md#color-exceptions).
+- **Mute** switches `volume-2` / `volume-x` for this player only. Keep
+  `volume-x` disabled and announce `No audio track` for silent media. Mute and
+  speed are available before Play.
+- **Layout** fits one row when the slider has at least `160` available.
+  Otherwise put the full-width slider above controls. Move time below on narrow
+  screens or at large sizes. Reserve the widest speed and hour-format elapsed
+  and total times from the start. Leave time blank until known.
+
+Keep one active player on the settled page. Disable bar input during a swipe.
+Pause on audio focus loss, headphone disconnect or page change. Preserve each
+item’s position, speed, mute and play or pause choice through recovery of the
+same media. Keep per-item settings through paging and resize, resetting them
+for a fresh visit.
+
+### iOS playback
+
+Use the system player with fullscreen, Picture in Picture, AirPlay, scrubbing
+and native speed selection. Video opens with a centered spinner and starts on
+entry. Audio starts paused. Playback can be heard in Silent Mode.
+
+If a call or recording prevents playback, pause and show a retryable banner.
+
+> Audio is unavailable right now. End any call or recording in another app, then try again.
+
+Use `Unable to open result` and `Retry` for load or playback failures.
 
 ## PDF viewer
 
-Both Android and iOS render PDFs natively in-app with multi-page vertical
-scroll, pinch/double-tap zoom, pan, text selection, and password unlocking,
-without overlaying `Preview only` on PDF pages.
+Use native multipage vertical scrolling, pinch and double-tap zoom, pan, text
+selection and password entry. iOS uses Quick Look for both files and extracted
+ZIP entries, including thumbnail scrubbing and link handling.
 
-### Platform differences (PDF viewer)
+Android adds a fast-scroll scrubber,
+[Find](artifacts.md#find-and-filter-in-previews) and
+[Quote](artifacts.md#text-selection-quoting-into-chat). Keep forms and image
+selection disabled. Suspend sequence swipes and arrow paging during zoom,
+selection or a PDF dialog.
 
-- **Android:**
-  - Renders PDFs natively inside the full-screen viewer with vertical multi-page
-    scroll, pinch/double-tap zoom, pan, text selection, fast-scroll page
-    scrubber, and password unlocking (disabling form filling and image
-    selection). Keep restricted `Preview only` status in `Details` rather than
-    overlaying PDF pages.
-  - **States:** Cold remote reads use a `3:4` `250ms` shimmering skeleton
-    (`Loading PDF…`); terminal errors show centered `Couldn’t load PDF`,
-    `Couldn’t open PDF`, `Source unavailable`, `PDF unavailable`, or
-    `You don’t have access to this artifact` with the shared failure actions.
-    Lock pager swipe and arrow paging while zoomed, selecting text, or
-    displaying a PDF dialog.
-  - **Passwords & links:** Prompt for locked PDFs via the shared confirmation
-    dialog with masked input and visibility toggle
-    and show `Incorrect password. Try again.` inline. Allow cancellation
-    even while checking the password. Keep the preview locked with the
-    `lock` glyph and a tonal `Unlock` action after cancellation. Devices
-    without platform support show
-    `Password-protected PDFs aren’t supported on this device`. Confirm
-    validated web/email links behind an `Open link?` dialog before handing off
-    externally.
-  - Supports unified in-preview [Find](artifacts.md#find-and-filter-in-previews)
-    and text-selection [Quote](artifacts.md#text-selection-quoting-into-chat).
-- **iOS:**
-  - Renders PDFs (both top-level artifacts and extracted ZIP PDF entries) inside
-    native **Quick Look**, which owns multi-page scrolling, zoom, text
-    selection, password entry, thumbnail scrubber, and link handling directly.
-  - Preview-only PDFs use the same viewer without the file sharing action.
-    Custom `3:4` skeletons, unified in-preview Find, text-selection `Quote`,
-    and custom `Open link?` confirmation dialogs are currently Android-only.
+- Use a `3:4` placeholder. Keep the appropriate
+  [failure actions](artifacts.md#waiting-and-failure) for `Couldn’t load PDF`,
+  `Couldn’t open PDF`, `Source unavailable`, `PDF unavailable` or
+  `You don’t have access to this artifact`.
+- Use a masked password with visibility toggle. Show
+  `Incorrect password. Try again.` inline. Allow cancellation even while
+  checking. Leave the document locked with `lock` and `Unlock` after
+  cancellation. Where unsupported show
+  `Password-protected PDFs aren’t supported on this device`.
+- Confirm supported web and email links with `Open link?` before
+  [external handoff](../shared/layout-and-navigation.md#external-links).
 
 ## Presentation viewer
 
-Both Android and iOS render hosted HTML presentations and hosted websites in an
-isolated ephemeral HTTPS web viewer with no app tokens, cookies, or native
-bridge, restricting in-view navigation to the content's own origin and handing
-user-activated external links off to the system browser.
+### Hosted websites and presentations
 
-### Platform differences (Presentation viewer)
+From any entry, open the live website or HTML presentation in the full
+viewport. Reserve covers for cards and lists. Isolate the page from signed-in
+app content. Keep navigation within that site. Open user-activated external web
+and email links in the
+[browser or mail app](../shared/layout-and-navigation.md#external-links). A
+failed handoff leaves the page visible with feedback.
 
-- **Android:**
-  - Renders both hosted HTML presentations and hosted websites full-viewport
-    (`0dp` stage padding, `16:9` `250ms` shimmering skeleton `Loading preview…`,
-    isolated HTTPS content origin with no app tokens or native bridge,
-    same-origin navigation in-view, user-activated external `http`/`https` and
-    `mailto:` links handed off to Custom Tabs / mail apps without entering the
-    authenticated web view, deferred activation behind overlays, scroll
-    preservation across refreshes). If a handoff fails, keep the page visible
-    and show the [link error](../shared/layout-and-navigation.md#external-links)
-    in the preview Snackbar.
-  - File-backed `.pptx` files use the standard summary fallback card.
-  - Places `Open in browser` in the toolbar (opening the authorized preview URL
-    in Custom Tabs and restoring focus to it on return). Reports refresh
-    failures while a hosted page remains visible in a bottom `FloatingControl`
-    pill. Hands off horizontal swipes to the pager only at horizontal scroll
-    edges (keeping vertical scroll and pinch zoom inside the hosted web view).
-  - If the viewer receives a certificate warning, even for an embedded resource,
-    cancel the load and show `Couldn’t load preview` immediately. Do not offer a
-    bypass or automatically retry on resume. A new authorization received after
-    the failure can reload the same URL.
-- **iOS:**
-  - Uses the same isolated non-persistent web viewer (no app tokens, cookies,
-    or native bridge; web inspector disabled; inline media playback enabled;
-    same-origin navigation only; user-tapped `http`/`https`/`mailto` links hand
-    off to the system browser) for **both** hosted HTML presentations and hosted
-    websites.
-  - Overlays a floating `"Loading page…"` capsule while loading, automatically
-    renews an expired signed HTML preview URL once on authorization failure or
-    expiry before showing an inline retryable error row, places
-    `Share website link` (`share`) in the toolbar for hosted and published site
-    URLs (file, reference, and published HTML presentations use the file
-    download/share action instead), and offers `"Open in browser"` alongside
-    `"Retry"` on hosted-site resolution failure (in-webview HTTP/navigation
-    failures show the inline `"Retry"` error row).
-  - File-backed `.pptx` files open in native **Quick Look** rather than a
-    fallback summary card.
+Use a temporary authorized address for a restricted preview. Keep
+[link sharing](sharing.md#artifact-sharing-export-and-access) on the current
+public or owner address, including a confirmed custom domain. Never share
+temporary access links.
+
+- **Android** uses a `16:9` placeholder. `Open in browser` launches a Custom
+  Tab. Preserve scroll during refresh and show temporary failure in a bottom
+  pill. Keep vertical scrolling and pinch inside the page. Hand horizontal
+  swipes to the pager at the edge. A certificate warning, including for
+  embedded content, stops loading with `Couldn’t load preview`. Offer no bypass
+  or automatic retry on return. A newly authorized visit can load again.
+- **iOS** shows `Loading page…` in a floating capsule. Allow inline playback.
+  Recover an expired preview once before offering inline `Retry`. If the site
+  cannot be resolved also offer `Open in browser`. Use `Share website link` for
+  hosted or published sites and file actions for file, reference or published
+  HTML presentations.
+
+### Presentation files
+
+Open `.pptx` files as a summary in the Android reading frame or in Quick Look
+on iOS. Keep authorized file actions available.
 
 ## Verification
 
-- Verify immediate thumbnail-to-original image upgrade, pinch/pan/double-tap
-  (`1x ↔ 3x`, max `>= 4x`), zoomed-pan priority over paging, accessible
-  `Zoom in`/`Zoom out`, memory-safe animated and `> 16 MP` rendering,
-  credential/cookie-free signed media transport, auto-pause on disappear, no
-  on-canvas `Preview only` overlay where preview-only playback is supported,
-  and isolated ephemeral HTTPS web viewing on both platforms.
-- On Android:
-  - Verify Image viewer zoom/pan/TalkBack custom actions, animated playback vs.
-    reduced-motion frame 0, full-stage unobstructed display for preview-only
-    images, and `Image details` across full/partial metadata,
-    `Access: Preview only`, SVG, and unavailable originals.
-  - Verify video paused-on-entry vs. immediate inline Play, speed menu
-    (`0.5x–2x`), player-level mute (including `No audio track`), single-row /
-    two-row / `320dp` `200%` control-bar reflow, and restricted `Preview only`
-    status kept inside `Details` without overlaying the video canvas.
-  - At a fixed `480dp` width, check both short and hour-long videos before
-    Play, during buffering and once the duration appears. Repeat with large
-    text at `320dp`. Verify the [page count](artifacts.md#continuous-browsing)
-    clears the full bar in each state.
-  - Verify a staged read failure before the first frame and during playback.
-    The stream continues with one active player and stays paused after Pause,
-    a swipe, or backgrounding.
-  - Cancel a pending PDF password check and verify that a late success
-    leaves the preview locked. Retry with `Unlock`.
-  - Verify PDF password unlocking, link confirmation, pager locking, and
-    restricted `Preview only` status kept inside `Details` without overlaying
-    PDF pages; verify hosted website and presentation WebView isolation,
-    user-activated external link handoff to Custom Tabs / mail apps, and
-    shimmering vs. reduced-motion media skeletons.
-    With no browser or mail app, check that the active preview reports the
-    failed handoff without reloading the page.
-  - Verify a certificate error alone ends presentation loading and a later
-    authorized preview remains usable if the previous load reports more errors.
-- On iOS:
-  - Verify static `<= 16 MP` native scroll zoom vs. `> 16 MP`, animated, and SVG
-    sandboxed zero-JS local web view, VoiceOver `Zoom in` / `Zoom out`, and
-    full-screen `"Unable to open result"` / `"Retry"` replacement on error.
-  - Verify native system media player autoplay for video vs. paused start for
-    audio, native fullscreen/PiP/AirPlay/speed controls, and the audio-session
-    conflict banner
-    (`"Audio is unavailable right now. End any call or recording in another app, then try again."`).
-  - Verify native Quick Look for PDF and `.pptx` files, and the isolated
-    ephemeral web viewer for both hosted presentations and hosted websites
-    (floating `"Loading page…"`, 1-time expired URL renewal,
-    `Share website link` for hosted/published sites vs. file download/share for
-    file/reference presentations, and `"Open in browser"` on hosted-site
-    resolution failure).
+- Check thumbnail replacement, zoom, large images, animation and reduced motion.
+- Check video start behavior, audio interruptions, silent tracks and per-item
+  settings.
+- Check long durations, buffering and page counts with narrow widths and large
+  text.
+- Check password cancellation, unlocking, selection, links and paging in PDFs.
+- Check restricted access, revocation and recovery without exposing private
+  links.
+- Verify live websites and slides, failed external handoff and file-backed
+  presentations.

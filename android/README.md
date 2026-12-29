@@ -1691,6 +1691,21 @@ API origins and builds without a key skip reporting.
 The Play and website builds strip the Sentry installation ID from both the
 user and device fields of crash and ANR reports before sending them. Reports
 retain the device model, OS, release, build and stack frames for diagnosis.
+They can include the main or worker thread role and an HTTP status from an API
+or signed transfer failure in the exception's cause chain. Exception messages,
+raw thread names and request details are stripped.
+
+Reports keep up to 12 recent app and Activity lifecycle transitions, low-memory
+warnings and ANR warnings. Only fixed states and warning types accompany their
+timestamps. Screen tracking, interaction breadcrumbs, automatic sessions and
+performance tracing are disabled. Reports also strip screen names restored
+from a previous launch, warning descriptions, IDs and arbitrary breadcrumb data.
+
+Sentry retries cached reports without running the send hook again. Both builds
+use a separate, stable cache directory so upgrades skip reports queued before
+these filters were in place. New offline reports still retry on later launches.
+The new cache starts without the old ANR marker, so the SDK may report the
+most recent ANR from Android's exit history once more after the upgrade.
 
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production

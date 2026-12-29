@@ -3720,7 +3720,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.51.3"
+version = "1.53.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.4.3"
+version = "0.4.5"
 dependencies = [
  "futures-util",
  "hyper",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.288.1"
+version = "0.288.4"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.39.6"
+version = "0.39.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4600,7 +4600,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.24.12"
+version = "0.24.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4669,9 +4669,8 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.32.1"
+version = "0.32.2"
 dependencies = [
- "ably-subscriber",
  "api-contracts",
  "async-trait",
  "base64 0.23.1",
@@ -4703,7 +4702,6 @@ dependencies = [
  "thiserror 2.0.26",
  "tokio",
  "tokio-rustls",
- "tokio-tungstenite",
  "tokio-util",
  "tower-layer",
  "tower-service",
@@ -4716,9 +4714,8 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.39.1"
+version = "0.39.2"
 dependencies = [
- "ably-subscriber",
  "api-contracts",
  "async-trait",
  "base64 0.23.1",
@@ -4828,7 +4825,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.39.1"
+version = "0.39.3"
 dependencies = [
  "api-contracts",
  "async-trait",

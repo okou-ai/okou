@@ -19,16 +19,13 @@ import { morningBriefEnrollments } from "@okouai/db/schema/morning-brief-enrollm
 import { nowDate } from "../../lib/time";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
-import { logger } from "../../lib/log";
-import { publishCancelToRunnerGroup$ } from "../external/realtime";
-import { joinAll, tapError } from "../utils";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
-import { parseRawRows } from "../../lib/db-raw-rows";
-import { object, string } from "zod";
+import { parseRawRows, pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
+import { object, string, type output } from "zod";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
-import { publishBrowserInvalidationsForRuns$ } from "./remote-runtime-wakeup.service";
+import { notifyRevokedRuns$ } from "./remote-runtime-wakeup.service";
 
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
@@ -257,6 +254,9 @@ const revokedMemberRunSchema = object({
   runId: string(),
   orgId: string(),
   runnerGroup: string().nullable(),
+  hostname: string().nullable(),
+  runnerId: string().nullable(),
+  heartbeatGeneration: pgInt8ToSafeIntegerSchema.nullable(),
   releasedOrgId: string().nullable(),
 });
 
@@ -275,11 +275,7 @@ const commitOrgMemberRunRevocation$ = command(
 const notifyRevokedOrgMemberRuns$ = command(
   async (
     { set },
-    cancelled: readonly {
-      readonly runId: string;
-      readonly runnerGroup: string | null;
-      readonly releasedOrgId: string | null;
-    }[],
+    cancelled: readonly output<typeof revokedMemberRunSchema>[],
     onSlotsReleased: (slots: readonly ReleasedRunSlot[]) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -291,23 +287,7 @@ const notifyRevokedOrgMemberRuns$ = command(
       }),
     );
     signal.throwIfAborted();
-    await joinAll([
-      set(publishBrowserInvalidationsForRuns$, cancelled, null, signal),
-      ...cancelled.map(async (run) => {
-        if (!run.runnerGroup) {
-          return;
-        }
-        await tapError(
-          set(publishCancelToRunnerGroup$, run.runnerGroup, run.runId, "hard"),
-          (error) => {
-            logger("OrgMemberCleanup").warn(
-              "Failed to publish membership-revoked run cancellation",
-              { runId: run.runId, error },
-            );
-          },
-        );
-      }),
-    ]);
+    await set(notifyRevokedRuns$, cancelled, signal);
     signal.throwIfAborted();
   },
 );

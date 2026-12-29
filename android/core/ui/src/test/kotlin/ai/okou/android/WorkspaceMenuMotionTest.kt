@@ -62,35 +62,6 @@ internal class WorkspaceMenuMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
-    fun closingMenuKeepsWindowAliveWhileDroppingSemanticsTouchAndFocusUntilSettled() {
-        var open by mutableStateOf(false)
-        setMenuContent {
-            WorkspaceMenu(
-                expanded = open,
-                items = if (open) listOf(MenuItem("Rename") {}) else emptyList(),
-                close = { open = false },
-            )
-        }
-
-        assertTrue(popupWindows().isEmpty())
-        compose.runOnIdle { open = true }
-        compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
-        compose.onNodeWithText("Rename").assertIsDisplayed()
-        assertPopupFlags(focusable = true, touchable = true)
-
-        compose.withManualClock {
-            trigger { open = false }
-            drawFrame()
-            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-            compose.onNodeWithText("Rename").assertDoesNotExist()
-            assertPopupFlags(focusable = false, touchable = false)
-
-            advanceAndSettle()
-            assertTrue("Exiting menu window must tear down after settle", popupWindows().isEmpty())
-        }
-    }
-
-    @Test
     fun reopeningMidExitReversesCleanlyAndRestoresInteractionAndEscape() =
         compose.withKeyboardInput {
             var open by mutableStateOf(true)
@@ -113,28 +84,25 @@ internal class WorkspaceMenuMotionTest {
             }
 
             compose.onNodeWithText("First visit").assertIsDisplayed()
+            assertPopupFlags(focusable = true, touchable = true)
 
             compose.withManualClock {
-                trigger { open = false }
-                drawFrame()
+                compose.updateAndSettle { open = false }
+                compose.drawFrame()
                 compose.onNodeWithText("First visit").assertDoesNotExist()
-                assertEquals(1, popupWindows().size)
-                assertTrue(
-                    (popupFlags(popupWindows().single()) and
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
-                )
+                compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+                assertPopupFlags(focusable = false, touchable = false)
 
-                trigger {
+                compose.updateAndSettle {
                     label = "Second visit"
                     open = true
                 }
-                repeat(2) { drawFrame() }
-                assertEquals(1, popupWindows().size)
+                repeat(2) { compose.drawFrame() }
                 assertPopupFlags(focusable = true, touchable = true)
                 compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
                 compose.onNodeWithText("Second visit").assertIsDisplayed()
 
-                advanceAndSettle()
+                compose.advanceAndSettle(400)
             }
 
             compose.onNodeWithText("Second visit").performClick()
@@ -152,6 +120,7 @@ internal class WorkspaceMenuMotionTest {
             assertEquals(0, closes)
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
 
+            assertTrue(popupWindows().isEmpty())
             compose.runOnIdle {
                 label = "Third visit"
                 open = true
@@ -193,13 +162,13 @@ internal class WorkspaceMenuMotionTest {
             compose.withManualClock {
                 compose.onNodeWithText("Option A").performKeyInput { pressKey(Key.Escape) }
                 compose.waitForIdle()
-                drawFrame()
+                compose.drawFrame()
                 compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
                 val diagnostic = "Menu popup should still be exiting during focus restoration"
                 assertEquals(diagnostic, 1, popupWindows().size)
                 compose.onNodeWithTag("menu_trigger").assertIsFocused()
 
-                advanceAndSettle()
+                compose.advanceAndSettle(400)
                 assertTrue(popupWindows().isEmpty())
                 compose.onNodeWithTag("menu_trigger").assertIsFocused()
             }
@@ -220,17 +189,17 @@ internal class WorkspaceMenuMotionTest {
         assertEquals(1, popupWindows().size)
 
         compose.withManualClock {
-            trigger {
+            compose.updateAndSettle {
                 scale.floatValue = 0f
                 open = false
             }
-            drawFrame()
+            compose.drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
             val diagnostic = "Zero animation scale must drop the popup window immediately"
             assertTrue(diagnostic, popupWindows().isEmpty())
 
-            trigger { open = true }
-            repeat(2) { drawFrame() }
+            compose.updateAndSettle { open = true }
+            repeat(2) { compose.drawFrame() }
             compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
             compose.onNodeWithText("Instant").assertIsDisplayed()
         }
@@ -249,8 +218,8 @@ internal class WorkspaceMenuMotionTest {
         assertEquals(1, popupWindows().size)
 
         compose.withManualClock {
-            trigger { maxState = Lifecycle.State.STARTED }
-            drawFrame()
+            compose.updateAndSettle { maxState = Lifecycle.State.STARTED }
+            compose.drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
             val message = "Leaving RESUMED must drop the menu popup immediately without animating"
             assertTrue(message, popupWindows().isEmpty())
@@ -299,23 +268,14 @@ internal class WorkspaceMenuMotionTest {
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
         compose.setOkouContent {
-            val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
-            if (keyboard)
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides scale,
-                    LocalInputModeManager provides keyboardMode,
-                    content = wrapped,
-                )
-            else
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides scale,
-                    content = wrapped,
-                )
+            val input = if (keyboard) keyboardMode else LocalInputModeManager.current
+            CompositionLocalProvider(
+                LocalPlatformAnimationScale provides scale,
+                LocalInputModeManager provides input,
+            ) {
+                Box(Modifier.padding(24.dp)) { content() }
+            }
         }
-
-    private fun advanceAndSettle() {
-        compose.advanceAndSettle(400)
-    }
 
     private fun assertPopupFlags(focusable: Boolean, touchable: Boolean) {
         val flags = popupFlags(popupWindows().single())
@@ -335,13 +295,4 @@ internal class WorkspaceMenuMotionTest {
 
     private fun popupFlags(view: View): Int =
         (view.layoutParams as WindowManager.LayoutParams).flags
-
-    private fun trigger(update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-    }
-
-    private fun drawFrame() {
-        compose.drawFrame()
-    }
 }

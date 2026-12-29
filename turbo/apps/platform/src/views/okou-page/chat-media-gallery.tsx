@@ -1,7 +1,15 @@
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { Expand, ImageOff, Loader2, PanelRight, Play } from "lucide-react";
+import {
+  Eye,
+  ExternalLink,
+  ImageOff,
+  Loader2,
+  PanelRight,
+  Play,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, ButtonGroup, cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
@@ -248,7 +256,7 @@ function ImagePreviewActions({
         className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
       >
         {quote}
-        {/* The default expand indicator passes clicks through to the image link,
+        {/* The preview indicator passes clicks through to the image link,
           including modified clicks that open the original in another tab. */}
         <span
           aria-hidden="true"
@@ -257,7 +265,7 @@ function ImagePreviewActions({
             previewEnabled && "xl:hidden",
           )}
         >
-          <Expand size={16} />
+          <Eye size={16} />
         </span>
         {previewEnabled && (
           <>
@@ -283,19 +291,53 @@ function ImagePreviewActions({
               className={buttonClass}
               showTooltip
               aria-label={t(($) => {
-                return $.artifacts.actions.enlargeImage;
+                return $.artifacts.actions.viewImage;
               })}
               onClick={() => {
                 onOpen("dialog");
               }}
             >
-              <Expand size={16} />
+              <Eye size={16} />
             </Button>
           </>
         )}
       </ButtonGroup>
     </div>
   );
+}
+
+function useGalleryPreview() {
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const menu = useDesktopFileMenu();
+  const preview = async (
+    item: ChatMedia,
+    imagePreviewMode?: ImagePreviewMode,
+  ) => {
+    if (item.card) {
+      await open({ ...item.card, imagePreviewMode }, signal);
+    } else if (item.kind === "image") {
+      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+    }
+  };
+  return {
+    preview,
+    contextMenu(event: React.MouseEvent, item: ChatMedia) {
+      menu(event, {
+        url: item.url,
+        filename:
+          item.card?.signals.filename ?? attachmentFilenameFromUrl(item.url),
+        threadId: item.threadId,
+        label: item.label,
+        image: item.kind === "image",
+        preview: () => {
+          return preview(item, "sidebar");
+        },
+        shareAvailable: !!item.card,
+      });
+    },
+  };
 }
 
 function MediaPreviewLink({
@@ -312,9 +354,7 @@ function MediaPreviewLink({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openMarkdownArtifact$);
-  const openImage = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
+  const { preview, contextMenu } = useGalleryPreview();
   const label = t(
     ($) => {
       return $.chat.attachments.previewFile;
@@ -324,21 +364,16 @@ function MediaPreviewLink({
     },
   );
   const showActions = item.kind === "image" && ready;
-  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
-    if (item.card) {
-      detach(
-        open({ ...item.card, imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    } else if (item.kind === "image") {
-      detach(
-        openImage({ ...galleryImageInput(item), imagePreviewMode }, signal),
-        Reason.DomCallback,
-      );
-    }
+  const openPreview = (mode?: ImagePreviewMode) => {
+    detach(preview(item, mode), Reason.DomCallback);
   };
   const link = (
     <a
+      onContextMenu={(event) => {
+        if (ready) {
+          contextMenu(event, item);
+        }
+      }}
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -363,7 +398,7 @@ function MediaPreviewLink({
       {children}
       {ready && item.kind === "video" && (
         <span className="grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70">
-          <Expand size={16} />
+          {item.card ? <Play size={16} /> : <ExternalLink size={16} />}
         </span>
       )}
     </a>
@@ -747,6 +782,7 @@ export function ChatMediaGalleryView({
   };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  const { contextMenu } = useGalleryPreview();
   if (items[0]?.layout) {
     return <ImageCollection gallery={gallery} />;
   }
@@ -765,6 +801,9 @@ export function ChatMediaGalleryView({
                   return (
                     <ToggleButton
                       key={media.url}
+                      onContextMenu={(event) => {
+                        contextMenu(event, media);
+                      }}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
                       onLoadCapture={({ target }) => {

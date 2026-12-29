@@ -184,6 +184,5 @@ export function requestTelegramAuth(
       }
       await completed.promise;
     },
-    dispose,
   };
 }

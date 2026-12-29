@@ -433,7 +433,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await expect(
     within(panel).findByText(/Allow access in Remote Devices/),
   ).resolves.toBeInTheDocument();
-  const popout = await findFastControl("link", "Open in a new tab", panel);
+  const popout = await findFastControl("link", "Open in a new window", panel);
   expect(popout).toHaveAttribute(
     "href",
     `/connectors?scope=remote-control&desktop=${connectionId}`,
@@ -1076,7 +1076,7 @@ test.each([
     await setupPage({
       context,
       path: url.pathname + "?actionId=" + request.actionId,
-      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: false },
     });
     await expect(screen.findByText("Build Mac")).resolves.toBeInTheDocument();
     expect(screen.getByText("Check the preview")).toBeInTheDocument();
@@ -1122,7 +1122,7 @@ test.each([
     await setupPage({
       context,
       path: url.pathname + "?actionId=" + request.actionId,
-      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: true },
+      featureSwitches: { [FeatureSwitchKey.RemoteAgentSessions]: false },
     });
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       message,

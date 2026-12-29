@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.142.2](https://github.com/okou-ai/okou/compare/ios-v0.142.1...ios-v0.142.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** keep optional client work from blocking uploads and chat actions ([#60715](https://github.com/okou-ai/okou/issues/60715)) ([7aca701](https://github.com/okou-ai/okou/commit/7aca70109cbb61012592d2d7ade2e8f866706d87))
+* **mobile:** align sharing and banking, retire shell cards and clarify gmail errors ([#60700](https://github.com/okou-ai/okou/issues/60700)) ([8c9b9c5](https://github.com/okou-ai/okou/commit/8c9b9c5ad4ea85758cc461d819cd4ccff9dfafbe))
+
 ## [0.142.1](https://github.com/okou-ai/okou/compare/ios-v0.142.0...ios-v0.142.1) (2026-12-28)
 
 

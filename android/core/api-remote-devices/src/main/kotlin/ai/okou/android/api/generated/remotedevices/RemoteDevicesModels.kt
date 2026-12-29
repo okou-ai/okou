@@ -102,6 +102,7 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsAgent`: Boolean? = null,
+    val `supportsBrowser`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,

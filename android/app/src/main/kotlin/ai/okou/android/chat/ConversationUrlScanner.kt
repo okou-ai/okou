@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.settings.CodexResetRequest
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -27,7 +28,7 @@ internal sealed interface ExternalConversationActionBlock : ConversationActionBl
 
     data class WorkspaceAction(
         override val originalUrl: String,
-        val request: ConversationWorkspaceRequest,
+        val request: CodexResetRequest,
     ) : ExternalConversationActionBlock
 
     data class BrowserAuthorization(
@@ -252,7 +253,7 @@ internal fun classifyExternalConversationActionUrl(
             return invalid
         return ExternalConversationActionBlock.WorkspaceAction(
             value,
-            ConversationWorkspaceRequest.Reset(
+            CodexResetRequest(
                 accountId.lowercase(Locale.ROOT),
                 checkNotNull(keys[0]).lowercase(Locale.ROOT),
             ),

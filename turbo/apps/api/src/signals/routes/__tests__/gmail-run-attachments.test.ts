@@ -567,8 +567,12 @@ test("one approved card queues an isolated file input, even when the original ru
       body: { ...body, authorizedConnectionId: oauth.connectionId },
     });
   };
+  context.mocks.runnerControl.mockClear();
   await accept(approved(), [201]);
   await accept(approved(), [201]);
+  expect(context.mocks.runnerControl).toHaveBeenCalledWith("active-input", {
+    runIds: [runId],
+  });
   expect(calls).toStrictEqual(["message", "invoice", "items"]);
   const inputId = gmailAttachmentInputId(threadId, reply.id);
   const queued = await fixture.chat.listThreadEvents(actor, threadId);

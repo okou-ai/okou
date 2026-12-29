@@ -11,12 +11,14 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
   private var target: String?
   private var mode: ViewerSession.Mode?
 
-  func open(id: String, mode: ViewerSession.Mode, model: DesktopModel) {
+  func open(id: String, mode: ViewerSession.Mode, sessionId: String?, model: DesktopModel) {
     guard let owner = model.chatIdentity else { return }
     NSApplication.shared.activate(ignoringOtherApps: true)
     if let window {
       window.makeKeyAndOrderFront(nil)
-      if target == id && self.mode == mode { return }
+      if target == id && self.mode == mode,
+        sessionId == nil || directory.viewer?.terminal?.current == sessionId
+      { return }
       if directory.viewer != nil {
         let alert = NSAlert()
         alert.messageText = "Switch remote sessions?"
@@ -32,7 +34,7 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
     let viewer = DesktopWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
       styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-    viewer.title = mode == .desktop ? "Remote Desktop" : "Terminal"
+    viewer.title = mode.title
     viewer.contentMinSize = NSSize(width: 720, height: 460)
     viewer.isReleasedWhenClosed = false
     viewer.collectionBehavior = [.fullScreenNone]
@@ -44,7 +46,7 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
     directory.visible = true
     directory.mount(model)
     let view = ChatViewer(
-      model: model, directory: directory, connectionId: id, mode: mode,
+      model: model, directory: directory, connectionId: id, mode: mode, sessionId: sessionId,
       close: { [weak viewer] in viewer?.performClose(nil) })
     let host = NSHostingView(rootView: view)
     host.sizingOptions = []
@@ -91,6 +93,7 @@ private struct ChatViewer: View {
   @ObservedObject var directory: ComputersModel
   let connectionId: String
   let mode: ViewerSession.Mode
+  let sessionId: String?
   let close: () -> Void
   @State private var started = false
 
@@ -99,8 +102,9 @@ private struct ChatViewer: View {
     // A directory fallback selection must never redirect a request to a different Mac.
     let computer = inventory.computers.first { $0.connection.id == connectionId }
     let reachable = computer?.reachable(inventory.presence[connectionId]) == true
-    let supported = mode == .desktop ? computer?.supportsDesktop : computer?.supportsTerminal
-    let available = reachable && supported == true && connectionId != model.localConnectionId
+    let supported = computer.map(mode.supported(by:))
+    let available = reachable && supported == true
+      && (mode != .desktop || connectionId != model.localConnectionId)
       && !inventory.loading && !inventory.failed && model.chatIdentity != nil && model.canShow(.computers)
     Group {
       if let session = directory.viewer {
@@ -126,9 +130,9 @@ private struct ChatViewer: View {
     }
     .onChange(of: available, initial: true) {
       guard available, !started, let computer, let client = model.computerClient else { return }
-      directory.open(computer, client: client, mode: mode)
+      directory.open(computer, client: client, mode: mode, sessionId: sessionId)
       started = directory.viewer != nil
-      directory.window?.title = computer.name + (mode == .desktop ? " — Remote Desktop" : " — Terminal")
+      directory.window?.title = computer.name + " — " + mode.title
     }
     .onChange(of: directory.viewer == nil) {
       if started && directory.viewer == nil { close() }

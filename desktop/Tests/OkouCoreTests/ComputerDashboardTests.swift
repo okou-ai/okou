@@ -91,7 +91,8 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
 final class ComputerDashboardTests: XCTestCase {
   private func computer(
     _ name: String, id: String = hostID, shared: Bool = false,
-    resources: Bool = true, desktop: Bool = false, terminal: Bool = false
+    resources: Bool = true, desktop: Bool = false, terminal: Bool = false,
+    agent: Bool = false, localHost: String? = nil
   ) throws -> RemoteComputer {
     try XCTUnwrap(
       RemoteComputer(
@@ -99,11 +100,11 @@ final class ComputerDashboardTests: XCTestCase {
           id: name, displayName: name, accessAllowed: false, accessExpiresAt: nil,
           connections: [
             .init(
-              supportsTerminal: terminal, supportsRemoteDesktop: desktop, id: id,
+              supportsTerminal: terminal, supportsAgent: agent, supportsRemoteDesktop: desktop, id: id,
               kind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
-        excluding: nil))
+        localHost: localHost))
   }
 
   private func client(
@@ -195,9 +196,12 @@ final class ComputerDashboardTests: XCTestCase {
     }
   }
 
-  func testOwnedAndSharedTerminalsRequireVerificationAndUseTheRefreshedToken() async throws {
-    for shared in [false, true] {
-      let device = try computer("Build", shared: shared, resources: false, terminal: true)
+  func testTerminalsRequireVerificationAndUseTheRefreshedToken() async throws {
+    for device in [
+      try computer("Build", resources: false, terminal: true),
+      try computer("Shared", shared: true, resources: false, terminal: true),
+      try computer("This Mac", desktop: true, terminal: true, localHost: hostID),
+    ] {
       var prompted = false
       let cancelled = client("verify.test") {
         prompted = true
@@ -216,6 +220,14 @@ final class ComputerDashboardTests: XCTestCase {
       XCTAssertTrue(prompted)
       XCTAssertEqual(offer.target.nodeId, hostID)
     }
+  }
+
+  func testThisMacRejectsDesktopEvenWhenTheHostAdvertisesScreenSharing() async throws {
+    let local = try computer("This Mac", desktop: true, terminal: true, localHost: hostID)
+    do {
+      _ = try await client("viewer.test").offer(for: local, purpose: .desktop)
+      XCTFail("This Mac cannot view its own desktop")
+    } catch ComputerFailure.unsupported {}
   }
 
   func testSharedDashboardRespectsServerDenial() async throws {
@@ -285,10 +297,44 @@ final class ComputerDashboardTests: XCTestCase {
     } catch ComputerFailure.denied {}
   }
 
+  func testAgentUsesNamedAttachmentAndNewViewerIDAfterScreenRestore() async throws {
+    let computer = try computer("This Mac", terminal: true, agent: true, localHost: hostID)
+    let client = try client("viewer.test", helper: makePeer(), onAccess: { _ in })
+    var screens = [Data]()
+    var output = Data()
+    do {
+      try await client.terminal(computer, agentName: "my-repo", network: { _ in }) { terminal in
+        terminal.display = { [weak terminal] event in
+          switch event {
+          case .snapshot(_, let bytes): screens.append(bytes)
+          case .control(true):
+            guard let terminal, let id = terminal.current else { return XCTFail("Missing viewer") }
+            terminal.end(id)
+            terminal.resize(columns: 98, rows: 30)
+            terminal.input(Data("hello".utf8))
+          case .output(let bytes): output.append(bytes)
+          default: break
+          }
+        }
+      }
+      XCTFail("Detach should return to the disconnected viewer")
+    } catch ComputerFailure.agentUnavailable {}
+    XCTAssertEqual(screens, [Data("test".utf8), Data()])
+    XCTAssertEqual(output, Data("ok".utf8))
+  }
+
   func testTerminalOnlyHostCreatesShellAndWaitsForControlBeforeAllowingInput() async throws {
+    try await assertInteractiveTerminal(computer("Build", resources: false, terminal: true))
+  }
+
+  func testThisMacCanSendInputAndReadOutputThroughItsOwnTerminal() async throws {
+    try await assertInteractiveTerminal(
+      computer("This Mac", desktop: true, terminal: true, localHost: hostID))
+  }
+
+  private func assertInteractiveTerminal(_ computer: RemoteComputer) async throws {
     var accessed: String?
     let client = try client("viewer.test", helper: makePeer(), onAccess: { accessed = $0 })
-    let computer = try computer("Build", resources: false, terminal: true)
     let echoed = expectation(description: "Interactive terminal output")
     let task = Task {
       try await client.terminal(computer, network: { _ in }) { terminal in
@@ -542,6 +588,22 @@ final class ComputerDashboardTests: XCTestCase {
             assert data.read(1) == b""
             clip, data = clipboard(7)
             clip.sendall(frame(b"\x01"+frame(b"resumed")))
+            sys.stdin.buffer.read()
+            sys.exit(0)
+        if opening == dict(target="svc:control", operation="terminal", authorization={"ticket":"agent-grant"}):
+            channel.sendall(frame(message(dict(type="opened"))))
+            assert json.loads(read(request)[4:]) == dict(type="attach", name="my-repo")
+            for index in (1, 2):
+                view = "20000000-0000-0000-0000-00000000000" + str(index)
+                channel.sendall(frame(message(dict(type="snapshot", id=view, name="my-repo",
+                    cols=80, rows=24, bytes=4 if index == 1 else 0))))
+                if index == 1:
+                    channel.sendall(frame(message(dict(type="output", data="dGU=")))
+                                    + frame(message(dict(type="output", data="c3Q="))))
+                assert json.loads(read(request)[4:]) == dict(type="resize", id=view, cols=98, rows=30)
+                assert json.loads(read(request)[4:]) == dict(type="input", id=view, data="hello")
+            channel.sendall(frame(message(dict(type="output", data="b2s=")))
+                            + frame(message(dict(type="detached"))))
             sys.stdin.buffer.read()
             sys.exit(0)
         if opening["operation"] == "terminal":

@@ -188,6 +188,7 @@ public actor NodeProcessManager {
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
+    "node.agent-pty.v1",
   ]
   public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyTimeout: Duration = .seconds(5)

@@ -242,11 +242,13 @@ internal class ConversationShareLinkTest : ConversationShareRootTestFixture() {
         text("Only selected messages are included").assertIsDisplayed()
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick().assertIsOn()
         awaitText("1 selected")
-        text("Select all").clickAndExpect { awaitText("2 selected") }
         // The audience stands beside the button that makes the link.
         val audience = tag("conversation_share_audience").assertTextEquals("Anyone with the link")
         clickThrough(audience, text("Only me"))
         audience.assertTextEquals("Only me")
+        clickBeforeNextFrame(text("Select all"), create)
+        awaitText("2 selected")
+        assertTrue(sharing.creates.isEmpty())
         create.assertIsEnabled().clickAndExpect { awaitText("Link created") }
         val created = sharing.creates.single()
         val url = conversationShareUrl(checkNotNull(created.id)).toString()
@@ -280,6 +282,32 @@ internal class ConversationShareLinkTest : ConversationShareRootTestFixture() {
         closeToDraft()
         desc("Chat actions").assertIsDisplayed()
         assertEquals(1, sharing.creates.size)
+    }
+
+    @Test
+    fun replyPreviewAndManageAccessRequireFreshTapsAfterAudienceChanges() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        openReplyPreview()
+        val create = panelAction("Create link")
+        val privateChoice = text("Only me")
+        clickBeforeNextFrame(privateChoice.performScrollTo(), create)
+        privateChoice.assertIsSelected()
+        assertTrue(sharing.creates.isEmpty())
+        create.assertIsEnabled().clickAndExpect { awaitText("Link created") }
+        val created = sharing.creates.single()
+        assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+
+        openAccess(awaitTitle = true)
+        scrollClick("Anyone with the link")
+        val save = panelAction("Save")
+        val workspace = text("People in this workspace")
+        clickBeforeNextFrame(workspace.performScrollTo(), save)
+        workspace.assertIsSelected()
+        assertAllTrue(sharing.visibilityReads.isEmpty(), sharing.edits.isEmpty())
+        save.assertIsEnabled().clickAndExpect { awaitText("Link created") }
+        assertEquals(listOf(created.id), sharing.visibilityReads.toList())
+        val expected = UpdateConversationShareVisibilityRequestAudience.ORGANIZATION
+        assertEquals(expected, sharing.edits.single().audience)
     }
 
     @Test

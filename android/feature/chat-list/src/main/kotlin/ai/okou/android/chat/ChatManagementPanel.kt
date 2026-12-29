@@ -94,14 +94,14 @@ internal fun EditorPanel(
 fun ChatManagementPanel(
     management: ChatManagement,
     list: ChatListUiState,
-    dismiss: () -> Unit,
+    names: WorkspaceNamePresentation,
     perform: (ChatRowAction) -> Unit,
-    rename: (String) -> RenameSubmission?,
     setStatus: (String?) -> RenameSubmission?,
     move: (String?) -> Unit,
     nameProject: () -> Unit,
     chats: ChatListModel? = null,
 ) {
+    val dismiss = { names.dismiss(management) }
     val clearFailure: (ChatRowActionFailure) -> Unit = { failure ->
         chats?.dismissRowActionFailure(failure)
     }
@@ -183,7 +183,7 @@ fun ChatManagementPanel(
                         },
                     dismiss = ::close,
                     saved = dismiss,
-                    save = rename,
+                    save = { form -> chats?.let { names.submitRename(current.editor, form, it) } },
                 ) ?: return
             is ChatManagementPage.Status ->
                 chatStatusPage(list, thread, current, failure, clearFailure, ::close, setStatus)

@@ -178,20 +178,20 @@
       "downloadArtifact": "Télécharger l'artéfact",
       "downloadMarkdownAs": "Télécharger au format {{format}}",
       "downloadOptions": "Options de téléchargement",
-      "enlargeImage": "Agrandir l’image",
       "enterFullscreen": "Passer en plein écran",
       "exitFullscreen": "Quitter le plein écran",
       "markdownExportFailed": "Échec de l’exportation. Sélectionnez un format pour réessayer.",
       "more": "Plus d'actions sur l'artéfact",
       "nextImage": "Artéfact d'image suivant",
       "openInSidebar": "Ouvrir dans la barre latérale",
-      "openNewTab": "Ouvrir dans un nouvel onglet",
+      "openNewWindow": "Ouvrir dans une nouvelle fenêtre",
       "openSplitView": "Ouvrir en vue partagée",
       "previousImage": "Artéfact d'image précédent",
       "resetZoom": "Réinitialiser le zoom",
       "retry": "Réessayer",
       "share": "Partager",
       "shareArtifact": "Partager l'artéfact",
+      "viewImage": "Voir l’image",
       "zoomIn": "Zoomer",
       "zoomOut": "Dézoomer"
     },
@@ -434,7 +434,6 @@
         "text": "texte",
         "video": "vidéo"
       },
-      "slideTitle": "Slide {{number}}",
       "unavailable": "Aperçu {{kind}} indisponible.",
       "videoLabel": "Aperçu vidéo pour {{filename}}"
     },
@@ -458,7 +457,6 @@
       "updateFailed": "Impossible de modifier l’accès"
     },
     "sidebar": {
-      "openSharedConversation": "Ouvrir la conversation partagée",
       "panelTitle": "Artéfacts",
       "singularTitle": "Artéfact",
       "unavailable": "Cet artéfact n'est plus disponible."
@@ -1207,7 +1205,6 @@
     "notFound": "Navigateur introuvable",
     "open": "Ouvrir le navigateur {{name}}",
     "openAction": "Ouvrir",
-    "openNewPage": "Ouvrir ce navigateur dans une nouvelle page",
     "panel": {
       "notLive": "Navigateur non actif",
       "start": "Démarrer le navigateur",
@@ -1615,6 +1612,7 @@
       },
       "capabilities": "Que peut faire Okou ?",
       "create": {
+        "challengeTemplates": "Modèles de concours",
         "description": "Transformez vos idées en créations prêtes à partager.",
         "documentFormats": "Document · PDF · Feuille de calcul",
         "title": "Créer"
@@ -4095,7 +4093,6 @@
     "imageError": "Aperçu indisponible",
     "included": "Contenu inclus",
     "nextPage": "Page d’exemple suivante",
-    "openLarger": "Ouvrir l’aperçu agrandi",
     "page": "Page {{page}}",
     "previousPage": "Page d’exemple précédente",
     "title": "Document"
@@ -5532,7 +5529,6 @@
     "download": "Débit descendant",
     "expired": "Session expirée. Vérifiez les droits d’accès et reconnectez-vous.",
     "frames": "Actualisation de l’écran",
-    "fullscreen": "Basculer en plein écran",
     "history": "Débit descendant · 60 s",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
@@ -5540,7 +5536,6 @@
     "offline": "Vérifiez que l’appareil est en ligne.",
     "options": "Options du bureau",
     "pathRelay": "Relais du chemin actif",
-    "popout": "Ouvrir dans un nouvel onglet",
     "primaryDisplay": "Principal",
     "privacy": "Écran de confidentialité",
     "privacyBlack": "Écran noir",
@@ -6510,9 +6505,7 @@
     },
     "mermaid": {
       "diagramLabel": "Diagramme",
-      "expand": "Agrandir le diagramme",
-      "fillView": "Agrandir la vue",
-      "restoreView": "Rétablir la vue",
+      "expand": "Voir le diagramme",
       "viewSource": "Source du diagramme"
     },
     "notFound": {

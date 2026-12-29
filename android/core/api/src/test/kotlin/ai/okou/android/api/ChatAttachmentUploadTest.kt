@@ -225,9 +225,12 @@ class ChatAttachmentUploadTest {
     private inner class Multipart(name: String) : Upload(folder.newFile(name)) {
         private val chunk = 5L * 1024 * 1024
         val size = chunk + 16L
+        val prepareCalls = AtomicInteger()
         val part1Calls = AtomicInteger()
         val part2Calls = AtomicInteger()
-        val abortCalls = AtomicInteger()
+        private val id: String
+            get() = if (prepareCalls.get() == 1) UPLOAD_ID else NEW_ID
+
         var part1: (Int) -> MockResponse = { retry() }
         var part2: () -> MockResponse = { okPut() }
 
@@ -237,27 +240,26 @@ class ChatAttachmentUploadTest {
 
         override fun dispatch(request: RecordedRequest): MockResponse =
             when (request.requestUrl!!.encodedPath) {
-                "/api/uploads/prepare" ->
-                    prepareMultipartJson(baseUrl, file.name, size, chunk).toJsonResponse()
-                "/put/part1" -> part1(part1Calls.incrementAndGet())
-                "/put/part2" -> {
+                "/api/uploads/prepare" -> {
+                    prepareCalls.incrementAndGet()
+                    prepareMultipartJson(baseUrl, file.name, size, chunk, id).toJsonResponse()
+                }
+                "/put/$id/part1" -> part1(part1Calls.incrementAndGet())
+                "/put/$id/part2" -> {
                     part2Calls.incrementAndGet()
                     part2()
                 }
                 "/api/uploads/multipart/complete" -> {
                     completeCalls.incrementAndGet()
-                    """{"id":"$UPLOAD_ID","url":"$ARTIFACT_URL"}""".toJsonResponse()
-                }
-                "/api/uploads/multipart/abort" -> {
-                    abortCalls.incrementAndGet()
-                    """{"id":"$UPLOAD_ID"}""".toJsonResponse()
+                    check(request.body.readUtf8().contains("upload-$id"))
+                    """{"id":"$id","url":"$ARTIFACT_URL"}""".toJsonResponse()
                 }
                 else -> error("Unexpected path ${request.path}")
             }
     }
 
     @Test
-    fun multipartUploadsRunPartsConcurrentlyAndRetryFailedPartWithoutAbort() = runTest {
+    fun multipartUploadsRunPartsConcurrentlyAndRetryFailedPart() = runTest {
         val upload = Multipart("large.bin")
         val part1Arrived = CountDownLatch(1)
         val part2Arrived = CountDownLatch(1)
@@ -282,7 +284,7 @@ class ChatAttachmentUploadTest {
         }
         assertEquals(2, upload.part1Calls.get())
         assertEquals(1, upload.part2Calls.get())
-        assertEquals(0, upload.abortCalls.get())
+        assertEquals(1, upload.prepareCalls.get())
         assertEquals(1, upload.completeCalls.get())
         upload.assertProgress()
     }
@@ -297,26 +299,26 @@ class ChatAttachmentUploadTest {
         }
         upload.part1 = {
             check(part2Arrived.await(5, TimeUnit.SECONDS))
-            if (upload.abortCalls.get() == 0) retry() else okPut()
+            if (upload.prepareCalls.get() == 1) retry() else okPut()
         }
         upload.withClient {
-            releaseLatches(part2Arrived) { assertEquals(UPLOAD_ID, send().id) }
+            releaseLatches(part2Arrived) { assertEquals(NEW_ID, send().id) }
         }
         assertEquals(5, upload.part1Calls.get())
         assertEquals(2, upload.part2Calls.get())
-        assertEquals(1, upload.abortCalls.get())
+        assertEquals(2, upload.prepareCalls.get())
         assertEquals(1, upload.completeCalls.get())
     }
 
     @Test
-    fun multipartUploadAbortsWhenPartRetriesExhaust() = runTest {
+    fun multipartUploadReportsTheStorageErrorAfterOneRestart() = runTest {
         val upload = Multipart("exhaust.bin")
         upload.withClient {
             val error = expectFailure<SignedTransferHttpException> { send(upload.size) }
             assertEquals(503, error.status)
         }
         assertEquals(5, upload.part1Calls.get())
-        assertEquals(2, upload.abortCalls.get())
+        assertEquals(2, upload.prepareCalls.get())
         assertEquals(0, upload.completeCalls.get())
         assertFalse(100 in upload.progress)
     }
@@ -337,8 +339,9 @@ class ChatAttachmentUploadTest {
         filename: String,
         size: Long,
         partSize: Long,
+        id: String,
     ): String =
-        """{"id":"$UPLOAD_ID","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","multipart":{"uploadId":"upload-1","partSize":$partSize,"parts":[{"partNumber":1,"uploadUrl":"$baseUrl/put/part1"},{"partNumber":2,"uploadUrl":"$baseUrl/put/part2"}]}}"""
+        """{"id":"$id","filename":"$filename","contentType":"application/octet-stream","size":$size,"url":"$ARTIFACT_URL","multipart":{"uploadId":"upload-$id","partSize":$partSize,"parts":[{"partNumber":1,"uploadUrl":"$baseUrl/put/$id/part1"},{"partNumber":2,"uploadUrl":"$baseUrl/put/$id/part2"}]}}"""
 
     private companion object {
         const val NEW_ID = "6ab23456-2345-4abc-8000-1234567890ab"

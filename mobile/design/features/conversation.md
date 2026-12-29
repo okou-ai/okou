@@ -615,7 +615,7 @@ and [color exceptions](../shared/foundations.md#color-exceptions)).
     under a synthesized Okou header), `24dp` optical clearance below. **View run
     logs** opens the run debugger URL via
     [External links](../shared/layout-and-navigation.md#external-links)
-    (updating immediately with [Developer options](developer-options.md)).
+    (updating immediately with [Developer options](../platform/android/developer-options.md)).
     **Copy reply** includes tables, image descriptions, permitted links, and
     [inline Options text](conversation-cards.md#options-preview-and-confirmation),
     superseding any pending reply/table/code copy (`Reply copied` on Android 12L

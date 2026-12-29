@@ -177,20 +177,20 @@
       "downloadArtifact": "下载成果",
       "downloadMarkdownAs": "下载为 {{format}}",
       "downloadOptions": "下载选项",
-      "enlargeImage": "放大图片",
       "enterFullscreen": "进入全屏",
       "exitFullscreen": "退出全屏",
       "markdownExportFailed": "导出失败。选择一种格式可重试。",
       "more": "更多成果操作",
       "nextImage": "下一张图片成果",
       "openInSidebar": "在侧边栏中打开",
-      "openNewTab": "在新标签页打开",
+      "openNewWindow": "在新窗口打开",
       "openSplitView": "在分屏中打开",
       "previousImage": "上一张图片成果",
       "resetZoom": "重置缩放",
       "retry": "重试",
       "share": "分享",
       "shareArtifact": "分享成果",
+      "viewImage": "查看图片",
       "zoomIn": "放大",
       "zoomOut": "缩小"
     },
@@ -432,7 +432,6 @@
         "text": "文本",
         "video": "视频"
       },
-      "slideTitle": "第 {{number}} 页",
       "unavailable": "无法预览 {{kind}}。",
       "videoLabel": "{{filename}} 的视频预览"
     },
@@ -456,7 +455,6 @@
       "updateFailed": "无法更新访问权限"
     },
     "sidebar": {
-      "openSharedConversation": "打开分享的对话",
       "panelTitle": "成果",
       "singularTitle": "成果",
       "unavailable": "这个成果已不再可用。"
@@ -1196,7 +1194,6 @@
     "notFound": "未找到浏览器",
     "open": "打开 {{name}} 浏览器",
     "openAction": "打开",
-    "openNewPage": "在新页面中打开这个浏览器",
     "panel": {
       "notLive": "浏览器未在运行",
       "start": "启动浏览器",
@@ -1596,6 +1593,7 @@
       },
       "capabilities": "Okou 能做什么",
       "create": {
+        "challengeTemplates": "比赛模板",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
@@ -4027,7 +4025,6 @@
     "imageError": "预览暂不可用",
     "included": "包含内容",
     "nextPage": "下一页样张",
-    "openLarger": "查看大图",
     "page": "第 {{page}} 页",
     "previousPage": "上一页样张",
     "title": "文档"
@@ -5453,7 +5450,6 @@
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
     "frames": "画面更新",
-    "fullscreen": "切换全屏",
     "history": "下行速率 · 60 秒",
     "input": "远程控制",
     "latency": "往返延迟",
@@ -5461,7 +5457,6 @@
     "offline": "设备不可用。请确认设备在线。",
     "options": "桌面选项",
     "pathRelay": "当前路径中继",
-    "popout": "在新标签页打开",
     "primaryDisplay": "主屏",
     "privacy": "隐私屏幕",
     "privacyBlack": "黑屏",
@@ -6425,9 +6420,7 @@
     },
     "mermaid": {
       "diagramLabel": "图表",
-      "expand": "放大图表",
-      "fillView": "铺满视图",
-      "restoreView": "还原视图",
+      "expand": "查看图表",
       "viewSource": "图表源码"
     },
     "notFound": {

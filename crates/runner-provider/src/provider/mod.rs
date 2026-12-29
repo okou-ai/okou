@@ -4,7 +4,6 @@
 //! filesystem acquisition. Complete HTTP publications enter the same executor.
 
 mod api;
-mod api_ably_supervisor;
 mod api_cancellation_reconciliation;
 mod builtin_firewall_catalog;
 mod connector_runtime_sync;
@@ -28,7 +27,7 @@ use crate::error::ProviderResult;
 use runner_types::ids::RunId;
 use runner_types::types::{CompleteRequest, ExecutionContext, HeartbeatState};
 
-/// The local owners used by the API provider's two control transports.
+/// The local owners used by the Runner's HTTP control handlers.
 pub struct RunControl {
     pub cancellations: crate::RunCancellationRegistry,
     pub input: crate::ActiveInputNotifications,
@@ -57,11 +56,6 @@ impl BrowserInvalidation {
 pub trait BrowserControl: Send + Sync {
     /// False when a pending admission could not retain the exact scope.
     fn invalidate(&self, run_id: RunId, scope: BrowserInvalidation) -> bool;
-}
-
-pub trait AblySideMessageHandler: BrowserControl {
-    /// Return `true` when the message was recognized and consumed.
-    fn handle(&self, message: &ably_subscriber::Message) -> bool;
 }
 
 /// When terminal reporting may release a caller relative to finalization.

@@ -24,7 +24,7 @@ async fn provider() -> TestResult<(tempfile::TempDir, TcpListener, Arc<ApiProvid
         http,
         "synthetic-runner-token".into(),
         ApiProviderConfig {
-            ably_side_message_handler: None,
+            browser_control: None,
             runner_identity: RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1)?,
             group: "test".into(),
         },

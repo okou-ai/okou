@@ -67,22 +67,10 @@ struct ChatAttachmentUpload {
       prepared = try await client.request("/api/uploads/prepare", method: "POST", body: body)
     }
     if let multipart = prepared.multipart {
-      do {
-        try await uploadParts(
-          multipart, source: (file, size), contentType: prepared.contentType, restart: restart,
-          progress: progress)
-        try Task.checkCancellation()
-      } catch {
-        // Cancellation must not prevent cleanup of an allocated multipart upload.
-        let body = try JSONEncoder().encode(
-          AbortMultipart(id: prepared.id, filename: prepared.filename, uploadId: multipart.uploadId)
-        )
-        _ = await Task {
-          try? await client.data(
-            "/api/uploads/multipart/abort", method: "POST", body: body)
-        }.value
-        throw error
-      }
+      try await uploadParts(
+        multipart, source: (file, size), contentType: prepared.contentType, restart: restart,
+        progress: progress)
+      try Task.checkCancellation()
       // A lost completion response can still mean that storage committed the file.
       let completed: CompletedMultipart = try await client.request(
         "/api/uploads/multipart/complete", method: "POST",
@@ -156,7 +144,7 @@ struct ChatAttachmentUpload {
           }
         }
       }
-      // Surface a failed part immediately so the group cancels and drains its siblings before abort.
+      // Surface a failed part immediately so the group cancels and drains its siblings before a restart.
       while !group.isEmpty { _ = try await group.next() }
     }
   }
@@ -238,10 +226,5 @@ struct ChatAttachmentUpload {
     let filename: String
     let uploadId: String
     let partCount: Int
-  }
-  private struct AbortMultipart: Encodable {
-    let id: String
-    let filename: String
-    let uploadId: String
   }
 }

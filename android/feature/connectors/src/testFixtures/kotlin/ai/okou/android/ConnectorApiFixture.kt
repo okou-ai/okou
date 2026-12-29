@@ -237,6 +237,7 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
+    @Volatile var onPermissionReadReply: (() -> Unit)? = null
     @Volatile var firewallGrantReadStatus: Int? = null
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
@@ -295,6 +296,7 @@ class ConnectorApiFixture(
     @Volatile var loseRenameReply = false
     @Volatile var loseDisconnectReply = false
     @Volatile var rejectRename = false
+    @Volatile var renameHandler: ((String?) -> MockResponse?)? = null
     @Volatile var renameReplyGate: CountDownLatch? = null
     @Volatile var impactCount = 2L
     @Volatile var failImpactReads = false
@@ -471,11 +473,11 @@ class ConnectorApiFixture(
                             return rejected(it)
                         }
                     }
-                    if (
+                    val readsPermissionCatalog =
                         request.method == "GET" &&
                             parts.getOrNull(1) == "connector-catalog" &&
                             parts.getOrNull(3) == "permissions"
-                    ) {
+                    if (readsPermissionCatalog) {
                         val gate = firewallCatalogGate
                         firewallCatalogStarted?.countDown()
                         gate?.await()
@@ -552,6 +554,12 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (
+                        readsPermissionCatalog ||
+                            (request.method == "GET" && path == "/api/connector-permissions")
+                    ) {
+                        onPermissionReadReply?.invoke()
+                    }
                     if (path == "/api/custom-connectors" && request.method == "GET") {
                         onCustomDirectoryReply?.invoke()
                     }
@@ -1493,6 +1501,9 @@ class ConnectorApiFixture(
                         renameRequests.incrementAndGet()
                         if (rejectRename) return rejected(503)
                         val name = requestBody.textOrNull("displayName")
+                        renameHandler?.invoke(name)?.let {
+                            return it
+                        }
                         account.name = name
                         if (loseRenameReply) rejected(503) else json(account.row(id))
                     }

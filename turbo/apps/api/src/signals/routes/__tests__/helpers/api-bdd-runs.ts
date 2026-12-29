@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { singleton } from "../../../../lib/singleton";
-import { runnerBrowserInvalidateSchema } from "@okouai/api-contracts/contracts/runner-control";
-import { RUNNER_HEARTBEAT_GENERATION_HEADER } from "@okouai/api-contracts/contracts/runner-primitives";
+import type { runnerBrowserInvalidateSchema } from "@okouai/api-contracts/contracts/runner-control";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
@@ -534,6 +533,12 @@ export function createRunsApi(context: TestContext) {
     };
     const hostname = options.hostname ?? `runner-${identity.runnerId}.okou.app`;
     const authorization = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
+    context.registerRunnerControl(
+      hostname,
+      identity.runnerId,
+      identity.heartbeatGeneration,
+      options.browserInvalidationReply,
+    );
     server.use(
       http.post(
         `https://${hostname}/runners/${identity.runnerId}/control/runs/:runId/dispatch`,
@@ -573,26 +578,6 @@ export function createRunsApi(context: TestContext) {
             runId: envelope.executionContext.runId,
             disposition: "accepted",
           });
-        },
-      ),
-      http.post(
-        `https://${hostname}/runners/${identity.runnerId}/control/runs/browser/invalidate`,
-        async ({ request }) => {
-          if (request.headers.get("authorization") !== authorization) {
-            return new HttpResponse(null, { status: 401 });
-          }
-          if (
-            request.headers.get(RUNNER_HEARTBEAT_GENERATION_HEADER) !==
-            String(identity.heartbeatGeneration)
-          ) {
-            return new HttpResponse(null, { status: 409 });
-          }
-          const batch = runnerBrowserInvalidateSchema.parse(
-            await request.json(),
-          );
-          return options.browserInvalidationReply
-            ? await options.browserInvalidationReply(batch)
-            : HttpResponse.json({ unresolvedRunIds: [] });
         },
       ),
       http.get(

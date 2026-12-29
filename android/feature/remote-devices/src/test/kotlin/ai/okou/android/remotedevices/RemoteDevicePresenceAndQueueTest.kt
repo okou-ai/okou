@@ -237,7 +237,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
             }
 
             runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            loadMembers(h)
+            openSharingPanel(h, device)
             assertTrue(h.ui.orgMembers?.isNotEmpty() == true)
             runStep { h.model.requestRemoteUpdate(device.id) }
             assertEquals(HostState.Checking, h.ui.presenceByHostId["host-1"]?.state)

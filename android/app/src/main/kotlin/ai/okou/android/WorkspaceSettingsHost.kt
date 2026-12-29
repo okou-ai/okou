@@ -184,7 +184,7 @@ internal fun WorkspaceSettingsScreenHost(
                         scroll,
                         state.actions::openSettingsPage,
                         onBack,
-                        state.actions::openUsageChat,
+                        state.conversationActions::openUsageChat,
                     )
                 }
         }
@@ -420,6 +420,7 @@ internal fun WorkspaceOverlayHost(
     val models = state.models
     val chrome = state.chrome
     val actions = state.actions
+    val conversationActions = state.conversationActions
     val hub = state.hub
     val chats = models.chats
     val composer = models.composer
@@ -430,7 +431,7 @@ internal fun WorkspaceOverlayHost(
         LaunchedEffect(cards, chatId, session.detailPaneVisible) {
             cards.onConversationChanged(chatId, session.detailPaneVisible)
         }
-        ConversationCardOverlayHost(cards, actions::reportBrowserUnavailable)
+        ConversationCardOverlayHost(cards, conversationActions::reportBrowserUnavailable)
     }
     if (composer != null) {
         WorkspaceReplyForkHost(
@@ -446,12 +447,12 @@ internal fun WorkspaceOverlayHost(
             isSourceVisible = { id, fork -> state.isInputVisible(WorkspaceTarget.Chat(id), fork) },
         ) { created ->
             val latest = models.listState.value
-            val confirmed = latest.threads.firstOrNull { it.id == created && it.hidden != true }
-            if (confirmed != null) actions.openChat(confirmed)
+            val confirmed = latest.threads.visibleChat(created)
+            if (confirmed != null) conversationActions.openChat(confirmed)
             else {
                 latest.acceptedNewChats
                     .firstOrNull { it.threadId == created }
-                    ?.let(actions::openProvisionalChat)
+                    ?.let(conversationActions::openProvisionalChat)
             }
         }
     }
@@ -480,17 +481,14 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        ProjectRenameDialogHost(chats, models.listState.value, editor) {
-                            names.dismiss(editor)
-                        }
+                        ProjectRenameDialogHost(chats, models.listState.value, editor, names)
                     is ChatManagement -> {
                         val target = editor.target
                         ChatManagementPanel(
                             management = editor,
                             list = models.listState.value,
-                            dismiss = { names.dismiss(editor) },
+                            names = names,
                             perform = { actions.rowAction(target.id, it, target.fromConversation) },
-                            rename = { chats.renameThread(target.id, it, target.fromConversation) },
                             setStatus = {
                                 chats.setChatStatus(target.id, it, target.fromConversation)
                             },

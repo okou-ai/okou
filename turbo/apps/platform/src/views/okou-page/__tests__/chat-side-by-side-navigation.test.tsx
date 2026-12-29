@@ -140,6 +140,9 @@ test("chat-navigation-artifact-sidebar-007 the embedded thumbnail transforms the
   await waitFor(() => {
     return expect(dialog.querySelector("img")).toHaveAttribute("src", url);
   });
+  const open = await findAction("link", "Open in a new window", dialog);
+  expect(open).toHaveAttribute("href", url);
+  expect(open).toHaveAttribute("target", "_blank");
 });
 const launchUrl = "https://summit.okou.app/";
 const title = "Launch dashboard";
@@ -185,9 +188,18 @@ test("chat-navigation-artifact-sidebar-011 fullscreen and list navigation keep t
   click(list);
   click((await screen.findByText(title)).closest("button")!);
   const reopened = await preview();
+  const original = location.href;
+  const frame = within(reopened).getByTitle(title + " preview");
+  const link = await findAction("link", "Open in a new window", reopened);
+  expect(link).toHaveAttribute("href", launchUrl);
+  expect(link).toHaveAttribute("target", "_blank");
   click(await findAction("button", "Enter fullscreen", reopened));
   await preview();
-  click(await findAction("button", "Exit fullscreen", reopened));
+  expect(location.href).toBe(original);
+  await userEvent.keyboard("{Escape}");
+  await findAction("button", "Enter fullscreen", reopened);
+  expect(location.href).toBe(original);
+  expect(within(reopened).getByTitle(title + " preview")).toBe(frame);
   await preview();
   click(await findAction("button", "Close artifact", reopened));
   await waitFor(() => {
@@ -272,7 +284,7 @@ test("chat-navigation-artifact-sidebar-010 an expanded diagram owns its image wh
   expect(source.open).toBeTruthy();
   const inline = await within(side).findByRole("img", { name: "Diagram" });
   const original = inline.getAttribute("src")!;
-  const expand = await findAction("button", "Expand diagram", side);
+  const expand = await findAction("button", "View diagram", side);
   click(expand);
   const layer = await screen.findByTestId("artifact-diagram-lightbox");
   const image = await within(layer).findByRole("img");
@@ -300,7 +312,7 @@ test("chat-navigation-artifact-sidebar-010 an expanded diagram owns its image wh
     return expect(within(side).getByRole("document")).toHaveFocus();
   });
   await expect(
-    findAction("button", "Exit fullscreen", side),
+    findAction("button", "Enter fullscreen", side),
   ).resolves.toBeVisible();
 });
 

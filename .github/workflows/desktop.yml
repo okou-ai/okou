@@ -352,6 +352,18 @@ jobs:
           print(result.stdout)
           PY
 
+      - name: Exercise packaged chat menus on macOS
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          # Use the same verified Electron runtime as the helper. Keep the
+          # local fixture outside the signed app and its resource whitelist.
+          runner="$(mktemp -d "$RUNNER_TEMP/chat-menu.XXXXXX")"
+          ditto -x -k desktop/.cache/electron-*-darwin-arm64.zip "$runner"
+          "$runner/Electron.app/Contents/MacOS/Electron" desktop/Chat/context-menu.smoke.cjs \
+            "desktop/out/Okou Dev-darwin-arm64/Okou Dev.app/Contents/Helpers/Okou Chat.app/Contents/Resources/app"
+
       - name: Stage preview package
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

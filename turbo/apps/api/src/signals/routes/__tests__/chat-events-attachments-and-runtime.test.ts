@@ -28,10 +28,8 @@ import {
   workflowAutomationsContract,
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { MsgPack } from "ably/modular";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -41,7 +39,7 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import {
   buildArtifactKeyV2,
   buildArtifactPrefixV2,
@@ -117,29 +115,6 @@ const webhookEventsApi = sharedApp(webhookEventsContract);
 const webhookCompleteApi = sharedApp(webhookCompleteContract);
 const firewallWebhookApi = sharedApp(runWebhookContract);
 
-const VALID_TEST_ABLY_KEY = "wakeup.key:wakeup-synthetic-secret";
-
-const ablyBatchRequestSchema = array(
-  object({
-    channels: array(string()),
-    messages: array(
-      object({
-        name: string(),
-        data: string(),
-        encoding: literal("json"),
-      }),
-    ),
-  }),
-);
-
-const connectorRuntimeWakeupPayloadSchema = object({
-  runId: string(),
-  target: object({
-    kind: literal("custom"),
-    customConnectorId: string(),
-  }),
-});
-
 function s3NotFoundError(): Error {
   return Object.assign(new Error("NotFound"), {
     name: "NotFound",
@@ -147,37 +122,7 @@ function s3NotFoundError(): Error {
   });
 }
 
-function decodeAblyMsgPack(body: ArrayBuffer): unknown {
-  if (
-    typeof MsgPack !== "object" ||
-    MsgPack === null ||
-    !("decode" in MsgPack) ||
-    typeof MsgPack.decode !== "function"
-  ) {
-    throw new Error("Expected native Ably MessagePack decoder");
-  }
-  return MsgPack.decode(body);
-}
-
-function encodeAblyMsgPack(value: unknown): ArrayBuffer {
-  if (
-    typeof MsgPack !== "object" ||
-    MsgPack === null ||
-    !("encode" in MsgPack) ||
-    typeof MsgPack.encode !== "function"
-  ) {
-    throw new Error("Expected native Ably MessagePack encoder");
-  }
-  const encoded: unknown = MsgPack.encode(value);
-  if (!(encoded instanceof ArrayBuffer)) {
-    throw new Error("Expected Ably MessagePack ArrayBuffer output");
-  }
-  return encoded;
-}
-
 function configureBaseChatEnvironment(): void {
-  // Ensure the Ably singleton captures a valid appId.keyId:secret format on first use.
-  mockEnv("ABLY_API_KEY", VALID_TEST_ABLY_KEY);
   fixture.chatCallbacks.acceptChatObjectStorage();
   fixture.api.acceptStorageDownloads();
   fixture.api.acceptTelemetryIngest();
@@ -1544,22 +1489,15 @@ describe("official connector runtime placeholders", () => {
 
 describe("connector runtime wakeups", () => {
   it(
-    "connector-runtime-wakeups-002 uses the native Ably HTTP batch contract: accepted",
+    "connector-runtime-wakeups-002 wakes only the assigned Run for a deleted custom connector",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const previousBatchMode = context.mocks.ably.useRealBatchPublish();
-      onTestFinished(() => {
-        context.mocks.ably.useRealBatchPublish.mockReturnValue(
-          previousBatchMode,
-        );
-      });
-
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
       configureBaseChatEnvironment();
       fixture.mockPiObjectStore();
 
-      const [runnerGroup, , customConnector] = await Promise.all([
+      const { 2: customConnector } = await Promise.all([
         fixture.api.configureRunnerGroup(),
         bdd.bootstrapLimitedFreeOnboarding(actor),
         accept(
@@ -1601,41 +1539,7 @@ describe("connector runtime wakeups", () => {
         ).status,
       ).toBe("running");
 
-      const expectedChannel = `runner-group:${runnerGroup}`;
-      const ablyRequests: {
-        readonly contentType: string | null;
-        readonly batches: ReturnType<typeof ablyBatchRequestSchema.parse>;
-      }[] = [];
-
-      context.mocks.ably.useRealBatchPublish.mockReturnValue(true);
-      server.use(
-        http.post(
-          "https://main.realtime.ably.net/messages",
-          async ({ request }) => {
-            const decoded = ablyBatchRequestSchema.parse(
-              decodeAblyMsgPack(await request.arrayBuffer()),
-            );
-            ablyRequests.push({
-              contentType: request.headers.get("content-type"),
-              batches: decoded,
-            });
-            const batchResponses = decoded.map((spec) => {
-              return {
-                successCount: spec.channels.length,
-                failureCount: 0,
-                results: spec.channels.map((channel) => {
-                  return { channel, messageId: `msg-${randomUUID()}` };
-                }),
-              };
-            });
-            return HttpResponse.arrayBuffer(encodeAblyMsgPack(batchResponses), {
-              status: 201,
-              headers: { "content-type": "application/x-msgpack" },
-            });
-          },
-        ),
-      );
-
+      context.mocks.runnerControl.mockClear();
       const deleted = await accept(
         customConnectorByIdApi.delete({
           headers: fixture.sessionHeaders(actor),
@@ -1645,23 +1549,15 @@ describe("connector runtime wakeups", () => {
       );
       expect(deleted.status).toBe(204);
 
-      expect(ablyRequests).toHaveLength(1);
-      expect(ablyRequests[0]?.contentType).toContain("application/x-msgpack");
-      const batch = ablyRequests[0]?.batches[0];
-      expect(batch?.channels).toStrictEqual([expectedChannel]);
-      const wakeupMessage = batch?.messages.find((message) => {
-        return message.name === "connector-runtime-sync";
-      });
-      if (!wakeupMessage) {
-        throw new Error("Expected a connector-runtime-sync wakeup message");
-      }
-      const parsedPayload = connectorRuntimeWakeupPayloadSchema.parse(
-        JSON.parse(wakeupMessage.data),
-      );
-      expect(parsedPayload).toStrictEqual({
-        runId: chatRun.runId,
-        target: { kind: "custom", customConnectorId },
-      });
+      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
+        [
+          "connector-runtime/wake",
+          {
+            runIds: [chatRun.runId],
+            targets: [{ kind: "custom", customConnectorId }],
+          },
+        ],
+      ]);
 
       const remaining = await accept(
         customConnectorsApi.list({

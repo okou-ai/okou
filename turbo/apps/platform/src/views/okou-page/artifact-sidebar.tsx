@@ -1,3 +1,4 @@
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import { ownedAttachment$ } from "../../signals/artifact-deletion.ts";
@@ -7,16 +8,11 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
-import {
-  currentHostedSiteUrl,
-  hostedSiteUrlChanges$,
-} from "../../signals/hosted-site-url-changes.ts";
+import { ArrowLeft, X } from "lucide-react";
+import { useLoadable, useSet } from "ccstate-react";
 import {
   panelHeaderClassName,
   Button,
-  buttonVariants,
   FullscreenPanel,
   useMediaQuery,
 } from "@okouai/ui";
@@ -26,7 +22,11 @@ import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { publicAttachmentUrl } from "./attachment-url.ts";
+import { ArtifactWindowAction } from "./artifact-window-action.tsx";
+import {
+  artifactSupportsFullscreen,
+  type ArtifactTitleLink,
+} from "./artifact-display.ts";
 import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
 import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
@@ -35,14 +35,12 @@ import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-ca
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactActionSeparator,
-  ArtifactActionTooltip,
   ArtifactDownloadMenu,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
   type ArtifactDownloadSyncTarget,
   type ArtifactImageNavigationActions,
 } from "./artifact-actions.tsx";
-import type { ArtifactTitleLink } from "./artifact-display.ts";
 import { ArtifactTitle, useArtifactTitle } from "./artifact-title.tsx";
 
 // ---------------------------------------------------------------------------
@@ -165,6 +163,14 @@ function useSidebarDeletion(
   };
 }
 
+// A private catalog file can have no public share URL. Open the reader
+// by file identity so it performs its own access check.
+function readerUrl(detail: CatalogArtifactDetail | undefined, url: string) {
+  return detail && "file" in detail
+    ? artifactReferencePath(detail.file.id, detail.file.filename)
+    : url;
+}
+
 export function ArtifactSidebarContent({
   catalogDetail,
   actionsPending = false,
@@ -217,6 +223,7 @@ export function ArtifactSidebarContent({
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
+      onExitFullscreen={toggleFullscreen}
       className={
         fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
       }
@@ -231,6 +238,7 @@ export function ArtifactSidebarContent({
       }
     >
       <ArtifactSidebarHeader
+        windowUrl={readerUrl(catalogDetail, url)}
         actionsPending={actionsPending || deletion.pending}
         sharePending={share.state === "loading"}
         managementAction={
@@ -259,6 +267,8 @@ export function ArtifactSidebarContent({
       />
       <div className="min-h-0 flex-1 overflow-hidden bg-background">
         <ArtifactPreviewContent
+          threadId={threadId}
+          shareAvailable={artifactRef.shareAvailable}
           surface="sidebar"
           resource={resource}
           shareUrl={shareUrl}
@@ -281,6 +291,7 @@ export function ArtifactSidebarContent({
 }
 
 function ArtifactSidebarHeader({
+  windowUrl,
   imagePosition,
   actionsPending,
   sharePending,
@@ -303,6 +314,7 @@ function ArtifactSidebarHeader({
 }: {
   actionsPending: boolean;
   sharePending: boolean;
+  windowUrl: string;
   managementAction: ReactNode;
   shareUrl?: string | null;
   imagePosition?: string;
@@ -362,6 +374,7 @@ function ArtifactSidebarHeader({
         )}
       </div>
       <ArtifactSidebarActions
+        windowUrl={windowUrl}
         actionsPending={actionsPending}
         sharePending={sharePending}
         managementAction={managementAction}
@@ -382,6 +395,7 @@ function ArtifactSidebarHeader({
 }
 
 function ArtifactSidebarActions({
+  windowUrl,
   actionsPending,
   sharePending,
   managementAction,
@@ -399,6 +413,7 @@ function ArtifactSidebarActions({
 }: {
   actionsPending: boolean;
   sharePending: boolean;
+  windowUrl: string;
   managementAction: ReactNode;
   shareUrl?: string | null;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
@@ -437,11 +452,23 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
-        <SidebarFullscreenAction
-          testId="artifact-sidebar-fullscreen-toggle"
-          fullscreen={fullscreen}
-          onToggleFullscreen={onToggleFullscreen}
-        />
+        {kind && artifactSupportsFullscreen(kind) && (
+          <SidebarFullscreenAction
+            testId="artifact-sidebar-fullscreen-toggle"
+            fullscreen={fullscreen}
+            onToggleFullscreen={onToggleFullscreen}
+          />
+        )}
+        {url && !sharePending && (
+          <ArtifactWindowAction
+            url={windowUrl}
+            publication={
+              artifactKind === "hosted-site" ||
+              artifactKind === "presentation-html"
+            }
+            shareUrl={shareUrl}
+          />
+        )}
       </ArtifactPreviewActionGroup>
       <ArtifactCloseAction onClose={onClose} />
     </div>
@@ -472,7 +499,6 @@ function ArtifactSidebarPreviewActions({
   const { t } = useTranslation();
   return (
     <>
-      {kind === "html" && <ArtifactOpenExternalAction url={url} />}
       {shareAvailable && (
         <ArtifactShareButton
           surface="sidebar"
@@ -498,31 +524,6 @@ function ArtifactSidebarPreviewActions({
       />
       {managementAction}
     </>
-  );
-}
-
-function ArtifactOpenExternalAction({ url }: { url: string }) {
-  const { t } = useTranslation();
-  const changes = useGet(hostedSiteUrlChanges$);
-  return (
-    <ArtifactActionTooltip
-      label={t(($) => {
-        return $.artifacts.actions.openNewTab;
-      })}
-    >
-      <a
-        href={currentHostedSiteUrl(publicAttachmentUrl(url), changes)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t(($) => {
-          return $.artifacts.actions.openNewTab;
-        })}
-        data-testid="artifact-sidebar-open-external"
-        className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-      >
-        <ExternalLink size={16} />
-      </a>
-    </ArtifactActionTooltip>
   );
 }
 

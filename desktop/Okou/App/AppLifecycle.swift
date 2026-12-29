@@ -925,11 +925,17 @@ extension AppDelegate {
 
   private func present(_ request: DesktopChatRequest) {
     switch request.action {
+    case .agent:
+      guard model.canShow(.computers), let id = request.connectionId, let name = request.agentName
+      else { return }
+      chatViewer.open(id: id, mode: .agent(name), sessionId: nil, model: model)
     case .desktop, .terminal:
       guard model.canShow(.computers), let id = request.connectionId,
-        id != model.localConnectionId
+        request.action == .terminal || id != model.localConnectionId
       else { return }
-      chatViewer.open(id: id, mode: request.action == .desktop ? .desktop : .terminal, model: model)
+      chatViewer.open(
+        id: id, mode: request.action == .desktop ? .desktop : .terminal,
+        sessionId: request.sessionId, model: model)
     case .chrome, .permissions:
       guard request.action != .chrome || model.chromeAvailable else { return }
       model.setWindowMode(.status)

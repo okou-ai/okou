@@ -62,7 +62,7 @@ impl Harness {
             .unwrap(),
             TOKEN.into(),
             ApiProviderConfig {
-                ably_side_message_handler: None,
+                browser_control: None,
                 runner_identity: identity,
                 group: "test".into(),
             },
@@ -220,9 +220,16 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
             .collect(),
     )
     .await;
-    h.enable();
     let a = RunId::new_v4();
     let b = RunId::new_v4();
+    let revoked = CancellationToken::new();
+    let mut control = h.provider.run_control().unwrap();
+    control.browser = Some(Arc::new(Windows {
+        instance: Uuid::new_v4(),
+        full: b,
+        revoked: revoked.clone(),
+    }));
+    h.ingress.enable_run_control(control);
     let first = h.registry.register(a).await.unwrap();
     let second = h.registry.register(b).await.unwrap();
     let gate = first.handle().transfer_guard().await;
@@ -246,6 +253,17 @@ async fn cancellation_is_registration_scoped_coalesced_and_joined() {
     .await
     .unwrap();
     assert!(!second.handle().signals().cooperative_user().is_cancelled());
+    // The transfer guard still holds a's cancellation. Revoking that Run's
+    // Browser and waking the other Run must both make progress.
+    let notice = h.post(
+        "browser/invalidate",
+        json!({"runIds":[a],"instanceId":null}),
+    );
+    assert_eq!(
+        timeout(Duration::from_secs(2), notice).await.unwrap(),
+        json!({"unresolvedRunIds":[]})
+    );
+    assert!(revoked.is_cancelled());
     assert!(!first.token().is_cancelled());
     h.post("active-input", json!({"runIds":[b]})).await;
     timeout(Duration::from_secs(2), input.wait_until_next_read())

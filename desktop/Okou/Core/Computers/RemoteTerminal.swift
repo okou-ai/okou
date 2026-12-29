@@ -21,6 +21,8 @@ public final class RemoteTerminal {
   private struct Event: Decodable {
     let type: String
     let id: String?
+    let name: String?
+    let bytes: Int?
     let ids: [String]?
     let titles: [String: String]?
     let cols: Int?
@@ -39,6 +41,7 @@ public final class RemoteTerminal {
   private struct Command: Encodable {
     let type: String
     var id: String?
+    var name: String?
     var cols: Int?
     var rows: Int?
     var data: String?
@@ -46,6 +49,7 @@ public final class RemoteTerminal {
     var needsControl: Bool { type == "input" || type == "resize" }
   }
 
+  public let agentName: String?
   public private(set) var ids: [String] = []
   public private(set) var titles: [String: String] = [:]
   public private(set) var current: String?
@@ -55,6 +59,7 @@ public final class RemoteTerminal {
   public private(set) var busy = false
   public private(set) var finished = false
   public private(set) var recent: [String]
+  private let initialSessionId: String?
   private enum SelectionReason { case opening, returning }
   @ObservationIgnored private var nextSelection: SelectionReason? = .opening
   @ObservationIgnored private var requestControl = false
@@ -64,14 +69,19 @@ public final class RemoteTerminal {
   private let disconnected: @Sendable () -> Void
   @ObservationIgnored private var selection: Command?
   @ObservationIgnored private var grid: Grid?
+  private static let replayLimit = 8 * 1024 * 1024
   @ObservationIgnored private var replay: Data?
+  @ObservationIgnored private var agentReplayBytes: Int?
   @ObservationIgnored private var pending: [(packet: Data, requiresControl: Bool)] = []
   @ObservationIgnored private var sending: Task<Void, Never>?
   @ObservationIgnored private var closed = false
 
   init(
-    channel: ComputerChannel, recent: [String] = [], disconnected: @escaping @Sendable () -> Void
+    channel: ComputerChannel, recent: [String] = [], agentName: String? = nil, sessionId: String? = nil,
+    disconnected: @escaping @Sendable () -> Void
   ) {
+    self.agentName = agentName
+    initialSessionId = sessionId
     self.recent = recent
     self.channel = channel
     self.disconnected = disconnected
@@ -79,7 +89,11 @@ public final class RemoteTerminal {
 
   func run() async throws {
     defer { close() }
-    enqueue(Command(type: "list"))
+    if let agentName {
+      enqueue(Command(type: "attach", name: agentName))
+    } else {
+      enqueue(Command(type: "list"))
+    }
     while !closed {
       let packet = try await channel.message()
       try Task.checkCancellation()
@@ -99,7 +113,7 @@ public final class RemoteTerminal {
   }
 
   public func create() {
-    guard ids.count < 16 else { return }
+    guard agentName == nil, ids.count < 16 else { return }
     select(Command(type: "create"), requestControl: true)
   }
 
@@ -108,19 +122,19 @@ public final class RemoteTerminal {
   }
 
   public func takeControl() {
-    guard let current, !busy, !controlling else { return }
+    guard agentName == nil, let current, !busy, !controlling else { return }
     enqueue(Command(type: "take", id: current))
   }
 
   public func end(_ id: String) {
-    guard current == id, controlling, !busy else { return }
+    guard agentName == nil, current == id, controlling, !busy else { return }
     revoke()
     busy = true
     enqueue(Command(type: "end", id: id))
   }
 
   private func attach(_ id: String, requestControl: Bool) {
-    guard ids.contains(id), current != id else { return }
+    guard agentName == nil, ids.contains(id), current != id else { return }
     select(Command(type: "attach", id: id), requestControl: requestControl)
   }
 
@@ -154,6 +168,10 @@ public final class RemoteTerminal {
   func receive(_ data: Data) throws {
     guard !closed else { return }
     let event = try JSONDecoder().decode(Event.self, from: data)
+    if let agentName {
+      try receiveAgent(event, name: agentName)
+      return
+    }
     switch event.type {
     case "list":
       guard let list = event.ids, Set(list).count == list.count,
@@ -167,7 +185,14 @@ public final class RemoteTerminal {
       // attached shell should cause a selection, never a background update.
       if let reason = nextSelection {
         nextSelection = nil
-        if let id = recent.last ?? ids.first {
+        if reason == .opening, let initialSessionId {
+          // The requested shell may have ended while the native window opened.
+          guard ids.contains(initialSessionId) else {
+            unavailable = true
+            return
+          }
+          attach(initialSessionId)
+        } else if let id = recent.last ?? ids.first {
           // After shell exit or output lag, respect the host's current controller.
           attach(id, requestControl: reason == .opening)
         } else if reason == .opening {
@@ -200,15 +225,7 @@ public final class RemoteTerminal {
       replay = Data()
     case "output":
       guard selection == nil, current != nil else { return }
-      guard let value = event.data, let bytes = Data(base64Encoded: value) else {
-        throw ComputerFailure.unsupported
-      }
-      if let count = replay?.count {
-        guard count + bytes.count <= 8 * 1024 * 1024 else { throw ComputerFailure.unsupported }
-        replay?.append(bytes)
-      } else if !busy {
-        display?(.output(bytes))
-      }
+      try output(event)
     case "control":
       guard selection == nil, current != nil, let grid else { return }
       guard let control = event.control else { throw ComputerFailure.unsupported }
@@ -245,6 +262,60 @@ public final class RemoteTerminal {
       ready = false
       enqueue(Command(type: "list"))
     default: throw ComputerFailure.unsupported
+    }
+  }
+
+  // An Agent stream has a single named session and a shared writer. A new
+  // snapshot replaces the viewer ID, including when leaving the alternate screen.
+  private func receiveAgent(_ event: Event, name: String) throws {
+    switch event.type {
+    case "snapshot":
+      guard event.name == name, let id = event.id, UUID(uuidString: id) != nil,
+        let bytes = event.bytes, (0...Self.replayLimit).contains(bytes)
+      else { throw ComputerFailure.unsupported }
+      revoke()
+      current = id
+      grid = try event.grid()
+      replay = Data()
+      agentReplayBytes = bytes
+      busy = true
+    case "output":
+      guard current != nil else { throw ComputerFailure.unsupported }
+      try output(event)
+    case "size":
+      guard controlling else { throw ComputerFailure.unsupported }
+      let size = try event.grid()
+      if size != grid {
+        grid = size
+        display?(.size(size))
+      }
+    case "unavailable", "detached":
+      throw ComputerFailure.agentUnavailable
+    default: throw ComputerFailure.unsupported
+    }
+    // Unlike a shell there is no control frame to mark the end of replay.
+    if let replay, let grid, let agentReplayBytes {
+      guard replay.count <= agentReplayBytes else { throw ComputerFailure.unsupported }
+      guard replay.count == agentReplayBytes else { return }
+      self.replay = nil
+      self.agentReplayBytes = nil
+      display?(.snapshot(grid, replay))
+      ready = true
+      busy = false
+      controlling = true
+      display?(.control(true))
+    }
+  }
+
+  private func output(_ event: Event) throws {
+    guard let value = event.data, let bytes = Data(base64Encoded: value) else {
+      throw ComputerFailure.unsupported
+    }
+    if let count = replay?.count {
+      guard count + bytes.count <= Self.replayLimit else { throw ComputerFailure.unsupported }
+      replay?.append(bytes)
+    } else if !busy {
+      display?(.output(bytes))
     }
   }
 

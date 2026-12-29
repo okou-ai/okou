@@ -10,7 +10,7 @@ import {
   ChevronDown,
   Globe,
   Loader2,
-  Maximize2,
+  Scaling,
   Plus,
   RotateCw,
   Settings,
@@ -598,7 +598,7 @@ function WindowSettingsMenu({
             detach(onSync(), Reason.DomCallback);
           }}
         >
-          <Maximize2 size={14} />
+          <Scaling size={14} />
           {t(($) => {
             return $.browserViewer.syncSize;
           })}

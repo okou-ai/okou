@@ -262,6 +262,7 @@ async function registerDirectRunnerForTest() {
   const authorization = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
   const dispatchedRuns = new Map<string, DispatchedRunInfo>();
   mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
+  context.registerRunnerControl(hostname, runnerId, 1);
   server.use(
     http.post(
       `https://${hostname}/runners/${runnerId}/control/runs/:runId/dispatch`,

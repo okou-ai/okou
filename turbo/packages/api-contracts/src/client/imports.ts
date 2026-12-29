@@ -1177,6 +1177,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "mcp-connect",
+    contracts: ["mcpConnectContract", "mcpDialerContract"],
+    bindings: [],
+  },
+  {
     module: "mcp-connectors",
     contracts: ["mcpConnectorsContract"],
     bindings: [],

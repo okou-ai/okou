@@ -150,7 +150,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             workChip.performClick().assertIsSelected()
             save.assertIsEnabled()
             fixture.rejectConnection = true
-            save.clickAndExpect { compose.waitText(NAMING_UI_NET_FAIL) }
+            save.clickAndExpect { compose.waitForRetryError(NAMING_UI_NET_FAIL) }
             compose.onAllNodes(hasText(NAMING_UI_NET_FAIL)).assertCountEquals(1)
             workChip.assertIsSelected()
             input.assertTextContains("Work")

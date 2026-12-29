@@ -2,6 +2,7 @@ import {
   requestRemoteBatch$,
   approveRemoteBatch$,
   standaloneRequest,
+  readStandaloneRequest$,
 } from "../services/remote-batch-approval";
 
 import {
@@ -442,36 +443,24 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const accessRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(standaloneEnabled$))) {
+  // Owners also review requests from MCP, which does not issue standalone Agent sessions.
+  if (
+    get(organizationAuthContext$).tokenType !== "session" &&
+    !(await get(standaloneEnabled$))
+  ) {
     return missing;
   }
   signal.throwIfAborted();
   set(setResHeader$, "Cache-Control", "no-store");
   const { actionId } = get(pathParamsOf(remoteDevicesContract.accessRequest));
-  const [row] = await get(db$)
-    .select({
-      items: requests.payload,
-      approved: requests.approvedAt,
-      denied: requests.deniedAt,
-    })
-    .from(requests)
-    .where(
-      and(
-        standaloneRequest(get(remoteIdentity$), actionId),
-        get(agentCredential$)?.active,
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  if (!row) {
-    return missing;
-  }
-  const status = row.approved
-    ? ("approved" as const)
-    : row.denied
-      ? ("denied" as const)
-      : ("pending" as const);
-  return { status: 200 as const, body: { actionId, items: row.items, status } };
+  const request = await set(
+    readStandaloneRequest$,
+    get(remoteIdentity$),
+    actionId,
+    get(agentCredential$)?.active,
+    signal,
+  );
+  return request ? { status: 200 as const, body: request } : missing;
 });
 
 const approveRequest$ = command(
@@ -530,10 +519,6 @@ const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const decideAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(standaloneEnabled$))) {
-    return missing;
-  }
-  signal.throwIfAborted();
   const body = await get(bodyResultOf(remoteDevicesContract.decideAccess));
   signal.throwIfAborted();
   if (!body.ok) {

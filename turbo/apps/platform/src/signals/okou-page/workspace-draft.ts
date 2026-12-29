@@ -1,7 +1,6 @@
 import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import { command, state, type Command } from "ccstate";
 import { currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
-import { withCleanup } from "../utils.ts";
 import {
   createDraftSignals,
   createRestoredAttachment,
@@ -82,18 +81,9 @@ function createWorkspaceDraftHandoffSync(
       if (!get(draft.composerDraftHandoff$)) {
         return;
       }
-      // Finishing consumes and applies the handoff before its first await.
-      // Persist that domain change even if attachment reconciliation rejects.
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      await withCleanup(
-        set(draft.finishComposerDraftHandoff$, restored, signal),
-        () => {
-          if (!signal.aborted) {
-            return set(queueDraftSync$, signal);
-          }
-          return undefined;
-        },
-      );
+      await set(draft.finishComposerDraftHandoff$, restored, signal);
+      signal.throwIfAborted();
+      await set(queueDraftSync$, signal);
     },
   );
 }
@@ -149,33 +139,14 @@ function createWorkspaceDraftLoad(
         return;
       }
 
-      const attachments = restoredDraft.attachments.map(
-        createRestoredAttachment,
-      );
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-      await withCleanup(
-        set(
-          draft.seed$,
-          {
-            content: restoredDraft.content,
-            userMessage: restoredDraft.userMessage,
-            attachments,
-          },
-          signal,
-        ),
-        () => {
-          // Save only actual removals, including a user removal during rebuild.
-          // A sibling rebuild failure must not strand a confirmed 404 in storage.
-          if (
-            !signal.aborted &&
-            attachments.some((attachment) => {
-              return !get(draft.attachments$).includes(attachment);
-            })
-          ) {
-            return set(queueDraftSync$, signal);
-          }
-          return undefined;
+      await set(
+        draft.seed$,
+        {
+          content: restoredDraft.content,
+          userMessage: restoredDraft.userMessage,
+          attachments: restoredDraft.attachments.map(createRestoredAttachment),
         },
+        signal,
       );
     },
   );

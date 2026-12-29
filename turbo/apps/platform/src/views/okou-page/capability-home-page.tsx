@@ -14,6 +14,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
+import {
+  forkLandingReady$,
+  markForkLanding$,
+} from "../../signals/okou-page/workspace-composer-signals.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeExploreKind,
@@ -42,6 +46,7 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
@@ -435,6 +440,7 @@ function CapabilityCards({
               button
             );
           })}
+          <ChallengeTemplateEntry />
         </div>
       </section>
       {!developer && <WorkflowCapabilityCard signals={signals} />}
@@ -635,6 +641,8 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const landingReady = useGet(forkLandingReady$);
+  const markLanding = useSet(markForkLanding$);
   return (
     <ChatPageLayout
       header={
@@ -644,7 +652,7 @@ export function CapabilityHomePage({
         </ChatPageHeader>
       }
       footer={
-        <ChatComposerFooter>
+        <ChatComposerFooter ref={landingReady ? markLanding : undefined}>
           <ChatComposer signals={signals} layout="home" />
         </ChatComposerFooter>
       }

@@ -110,13 +110,13 @@ class ConversationSharingTest {
         val _ = picker.settled()
         picker.toggle(prompt.id)
         picker.toggle(reply.id)
-        picker.create()
+        picker.create(picker.state.value)
         assertEquals(ConversationSharePanel.Link, picker.settled().panel)
         assertEquals(listOf(prompt.id, reply.id), service.attempts.single().eventIds)
         val direct = createVisit(service, replyId = reply.id) { history }
         direct.prepare()
         assertEquals(ConversationSharePanel.Review, direct.settled().panel)
-        direct.create()
+        direct.create(direct.state.value)
         assertEquals(ConversationSharePanel.Link, direct.settled().panel)
         assertEquals(listOf(prompt.id, reply.id), service.attempts.last().eventIds)
     }
@@ -133,14 +133,14 @@ class ConversationSharingTest {
         reply.prepare()
         val expected = listOf(question.id, card.id, confirmation.id)
         assertEquals(expected, reply.settled().rows.map { it.message.id })
-        reply.create()
+        reply.create(reply.state.value)
         assertEquals(ConversationSharePanel.Link, reply.settled().panel)
         assertEquals(expected, service.attempts.single().eventIds)
         val picker = createVisit(service) { history }
         picker.prepare()
         assertEquals(expected, picker.settled().rows.map { it.message.id })
         picker.toggle(card.id)
-        picker.create()
+        picker.create(picker.state.value)
         assertEquals(ConversationSharePanel.Link, picker.settled().panel)
         assertEquals(listOf(card.id), service.attempts.last().eventIds)
     }
@@ -175,7 +175,7 @@ class ConversationSharingTest {
         val preview = visit.settled()
         assertEquals(ConversationSharePanel.Review, preview.panel)
         assertEquals(listOf(steer.id, answer.id), preview.rows.map { it.message.id })
-        visit.create()
+        visit.create(preview)
         assertEquals(ConversationSharePanel.Link, visit.settled().panel)
         val request = service.attempts.single()
         assertEquals(listOf(steer.id, answer.id), request.eventIds)
@@ -196,7 +196,7 @@ class ConversationSharingTest {
             visit.prepare()
             assertTrue(visit.settled().canSelectAudience)
             history = updatedHistory
-            visit.create()
+            visit.create(visit.state.value)
             val unavailable = visit.settled()
             assertEquals(ConversationSharePanel.Review, unavailable.panel)
             assertEquals(problem, unavailable.problem)
@@ -243,17 +243,46 @@ class ConversationSharingTest {
         visit.toggleAll()
         // A revocation and an arrival while choosing cannot change what gets published.
         history = transcript(reply, message(10, HistoryRole.User).copy(runId = "next"))
-        visit.create()
+        visit.create(visit.state.value)
         val refreshed = visit.settled()
         assertEquals(Problem.ChangedSelection, refreshed.problem)
         assertEquals(setOf(reply.id), refreshed.selected)
         assertNull(refreshed.panel)
         assertEquals(emptyList<CreateConversationShareRequest>(), service.attempts)
-        visit.create()
+        visit.create(refreshed)
         assertEquals(ConversationSharePanel.Link, visit.settled().panel)
         val created = service.attempts.single()
         assertEquals(listOf(reply.id), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PUBLIC, created.audience)
+    }
+
+    @Test
+    fun createRequiresTheReviewedMessageIdsAndAudience() = runTest {
+        val prompt = message(1, HistoryRole.User)
+        val reply = message(2, HistoryRole.Assistant)
+        val service = ShareService()
+        val visit = createVisit(service) { transcript(prompt, reply) }
+        visit.prepare()
+        val _ = visit.settled()
+        visit.toggle(prompt.id)
+        val promptOnly = visit.state.value
+        visit.toggle(prompt.id)
+        visit.toggle(reply.id)
+        val replyOnly = visit.state.value
+
+        visit.create(promptOnly)
+        assertEquals(replyOnly, visit.settled())
+        visit.selectAudience(ShareAudience.PRIVATE)
+        val privateReply = visit.state.value
+        visit.create(replyOnly)
+        assertEquals(privateReply, visit.settled())
+        assertAllTrue(service.attempts.isEmpty(), service.reads.isEmpty())
+
+        visit.create(privateReply)
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        val request = service.attempts.single()
+        assertEquals(listOf(reply.id), request.eventIds)
+        assertEquals(CreateConversationShareRequestAudience.PRIVATE, request.audience)
     }
 
     @Test
@@ -266,7 +295,7 @@ class ConversationSharingTest {
         assertEquals(listOf(created.id), service.reads)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.ORGANIZATION)
-        visit.saveAccess()
+        visit.saveAccess(visit.state.value)
         val changed = checkNotNull(visit.settled().link)
         assertEquals(ShareAudience.ORGANIZATION, changed.audience)
         assertEquals(created.id, changed.id)
@@ -283,19 +312,27 @@ class ConversationSharingTest {
         visit.prepare()
         val _ = visit.settled()
         visit.toggle(prompt.id)
+        val publicChoice = visit.state.value
         visit.selectAudience(ShareAudience.PRIVATE)
-        visit.create()
+        visit.create(visit.state.value)
         val unconfirmed = visit.settled()
         assertEquals(Problem.Unconfirmed, unconfirmed.problem)
+        assertEquals(ShareAudience.PRIVATE, unconfirmed.audience)
+        assertNull(unconfirmed.panel)
         assertFalse(unconfirmed.canSelectAudience)
         assertTrue(unconfirmed.canCreate)
         visit.selectAudience(ShareAudience.PUBLIC)
+        visit.toggle(prompt.id)
         visit.backFromPanel()
-        assertEquals(ShareAudience.PRIVATE, visit.state.value.audience)
-        assertNull(visit.state.value.panel)
+        visit.create(publicChoice)
+        assertEquals(unconfirmed, visit.settled())
+        val original = service.attempts.single()
+        assertEquals(listOf(original.id), service.reads)
+        assertEquals(CreateConversationShareRequestAudience.PRIVATE, original.audience)
+        assertEquals(listOf(prompt.id), original.eventIds)
         service.failBeforeCreate = false
         service.rejectSize = true
-        visit.create()
+        visit.create(unconfirmed)
         val oversized = visit.settled()
         assertEquals(Problem.TooLarge, oversized.problem)
         assertEquals(setOf(prompt.id), oversized.selected)
@@ -303,12 +340,40 @@ class ConversationSharingTest {
         assertEquals(2, service.attempts.size)
         assertEquals(service.attempts[0], service.attempts[1])
         visit.selectAudience(ShareAudience.ORGANIZATION)
-        visit.create()
+        visit.create(visit.state.value)
         assertEquals(Problem.TooLarge, visit.settled().problem)
         assertEquals(2, service.attempts.size)
         visit.toggle(prompt.id)
         assertNull(visit.state.value.problem)
         assertEquals(emptySet<String>(), visit.state.value.selected)
+    }
+
+    @Test
+    fun saveRequiresTheReviewedLinkAndIntendedAudienceBeforeReadingAccess() = runTest {
+        val service = ShareService()
+        val (previous, _) = createPrivateLink(service)
+        previous.manageAccess()
+        previous.selectAudience(ShareAudience.ORGANIZATION)
+        val otherLink = previous.state.value
+        previous.close()
+
+        val (visit, created) = createPrivateLink(service)
+        visit.manageAccess()
+        visit.selectAudience(ShareAudience.PUBLIC)
+        val makePublic = visit.state.value
+        visit.selectAudience(ShareAudience.ORGANIZATION)
+        val workspaceOnly = visit.state.value
+        visit.saveAccess(otherLink)
+        assertEquals(workspaceOnly, visit.settled())
+        visit.saveAccess(makePublic)
+        assertEquals(workspaceOnly, visit.settled())
+        assertAllTrue(service.reads.isEmpty(), service.updates.isEmpty())
+
+        visit.saveAccess(workspaceOnly)
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        assertEquals(listOf(created.id), service.reads)
+        val audience = UpdateConversationShareVisibilityRequestAudience.ORGANIZATION
+        assertEquals(audience, service.updates.single().audience)
     }
 
     @Test
@@ -318,12 +383,15 @@ class ConversationSharingTest {
         val id = created.id
         visit.manageAccess()
         visit.selectAudience(ShareAudience.PUBLIC)
-        visit.saveAccess()
+        val reviewed = visit.state.value
+        visit.saveAccess(reviewed)
         val failed = visit.settled()
         assertEquals(Problem.AccessUnconfirmed, failed.problem)
         assertEquals(ShareAudience.PRIVATE, failed.link?.audience)
         assertFalse(checkNotNull(failed.link).accessConfirmed)
         assertEquals(ShareAudience.PUBLIC, failed.audience)
+        visit.saveAccess(reviewed)
+        assertEquals(failed, visit.settled())
         assertEquals(listOf(id), service.reads)
         visit.selectAudience(ShareAudience.PRIVATE)
         assertTrue(visit.state.value.canSaveAccess)
@@ -333,14 +401,14 @@ class ConversationSharingTest {
         visit.manageAccess()
         assertEquals(ShareAudience.PUBLIC, visit.state.value.audience)
         service.readError = 500
-        visit.saveAccess()
+        visit.saveAccess(visit.state.value)
         val unchecked = visit.settled()
         assertEquals(Problem.AccessCheckFailed, unchecked.problem)
         assertEquals(failed.link, unchecked.link)
         assertEquals(ShareAudience.PUBLIC, unchecked.audience)
         assertTrue(unchecked.canSaveAccess)
         service.readError = null
-        visit.saveAccess()
+        visit.saveAccess(unchecked)
         val confirmed = checkNotNull(visit.settled().link)
         assertEquals(id, confirmed.id)
         assertEquals(ShareAudience.PUBLIC, confirmed.audience)
@@ -355,8 +423,9 @@ class ConversationSharingTest {
         assertEquals(ShareAudience.PRIVATE, created.audience)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.PUBLIC)
+        val reviewed = visit.state.value
         service.changeAccessElsewhere(ShareAudience.ORGANIZATION, "revision-2")
-        visit.saveAccess()
+        visit.saveAccess(reviewed)
         val changed = visit.settled()
         assertTrue(service.updates.isEmpty())
         val organizationLink = checkNotNull(changed.link)
@@ -367,7 +436,10 @@ class ConversationSharingTest {
         assertEquals(Problem.AccessChanged, changed.problem)
         assertEquals(ConversationSharePanel.Access, changed.panel)
         assertTrue(changed.canSaveAccess)
-        visit.saveAccess()
+        visit.saveAccess(reviewed)
+        assertEquals(changed, visit.settled())
+        assertEquals(listOf(created.id), service.reads)
+        visit.saveAccess(changed)
         val saved = visit.settled()
         val expected =
             UpdateConversationShareVisibilityRequest(
@@ -391,7 +463,7 @@ class ConversationSharingTest {
         visit.selectAudience(ShareAudience.ORGANIZATION)
         for (status in listOf(429, 500)) {
             service.readError = status
-            visit.saveAccess()
+            visit.saveAccess(visit.state.value)
             val failed = visit.settled()
             assertEquals(Problem.AccessCheckFailed, failed.problem)
             assertFalse(failed.statusIsError(actionFailed = true))
@@ -408,14 +480,14 @@ class ConversationSharingTest {
         val (visit, initial) = createPrivateLink(service)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.ORGANIZATION)
-        visit.saveAccess()
+        visit.saveAccess(visit.state.value)
         val settled = visit.settled()
         assertEquals(initial, settled.link)
         assertEquals(Problem.AccessRejected, settled.problem)
         assertEquals(ShareAudience.ORGANIZATION, settled.audience)
         assertEquals(1, service.updates.size)
         service.accessError = 409
-        visit.saveAccess()
+        visit.saveAccess(settled)
         val conflict = visit.settled()
         assertEquals(initial.copy(accessConfirmed = false), conflict.link)
         assertEquals(Problem.AccessUnconfirmed, conflict.problem)
@@ -429,14 +501,14 @@ class ConversationSharingTest {
             val (visit, initial) = createPrivateLink(service)
             visit.manageAccess()
             visit.selectAudience(ShareAudience.ORGANIZATION)
-            visit.saveAccess()
+            visit.saveAccess(visit.state.value)
             val uncertain = visit.settled()
             assertEquals(Problem.AccessUnconfirmed, uncertain.problem)
             assertFalse(uncertain.statusIsError())
             assertEquals(initial.copy(accessConfirmed = false), uncertain.link)
 
             service.accessError = status
-            visit.saveAccess()
+            visit.saveAccess(uncertain)
             val rejected = visit.settled()
             assertEquals(Problem.AccessRejected, rejected.problem)
             assertTrue(rejected.statusIsError())
@@ -466,7 +538,7 @@ class ConversationSharingTest {
         val _ = visit.settled()
         visit.toggleAll()
         visit.selectAudience(ShareAudience.PRIVATE)
-        visit.create()
+        visit.create(visit.state.value)
         return visit to checkNotNull(visit.settled().link)
     }
 

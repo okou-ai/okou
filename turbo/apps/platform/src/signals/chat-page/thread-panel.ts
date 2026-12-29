@@ -281,7 +281,6 @@ export function createThreadPanelSignals(
     }),
     toggleFullscreen$: command(async ({ set }, signal: AbortSignal) => {
       signal.throwIfAborted();
-      set(imageCanvas.reset$);
       set(internalFullscreen$, (fullscreen) => {
         return !fullscreen;
       });

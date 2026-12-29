@@ -1,3 +1,5 @@
+import { ArtifactWindowAction } from "./artifact-window-action.tsx";
+import { useDesktopFileMenu } from "./desktop-menu.ts";
 import {
   useAttachmentLink,
   useOpenAttachmentPreview,
@@ -25,8 +27,8 @@ import {
   Download,
   Image,
   Loader2,
-  Maximize2,
-  Minimize2,
+  Maximize,
+  Minimize,
   Play,
   RotateCw,
   Video,
@@ -109,7 +111,7 @@ function ArtifactDialogFullscreenButton({
       }
       onClick={onClick}
     >
-      {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+      {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
     </DialogIconButton>
   );
 }
@@ -233,6 +235,8 @@ function DialogPreview({
   );
   return (
     <ArtifactPreviewContent
+      threadId={preview.threadId}
+      shareAvailable={preview.shareAvailable}
       surface="dialog"
       resource={resource}
       resourceUrl$={preview.resourceUrl$}
@@ -330,7 +334,7 @@ function ArtifactPreviewDialogActions({
     toggleLightboxDialogFullscreen$,
   );
   const share = useLoadable(preview.shareUrl$);
-  const shareUrl = useLastResolved(preview.shareUrl$);
+  const shareUrl = share.state === "hasData" ? share.data : undefined;
   const downloadMetadata = artifact ?? preview;
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const showShare = preview.shareAvailable !== false;
@@ -392,6 +396,16 @@ function ArtifactPreviewDialogActions({
             onClick={() => {
               toggleLightboxDialogFullscreen();
             }}
+          />
+        )}
+        {share.state === "hasData" && (
+          <ArtifactWindowAction
+            url={preview.url}
+            publication={
+              preview.artifactKind === "hosted-site" ||
+              preview.artifactKind === "presentation-html"
+            }
+            shareUrl={shareUrl}
           />
         )}
       </ArtifactPreviewActionGroup>
@@ -625,7 +639,17 @@ export function FileAttachmentChip({
   const link = useAttachmentLink(
     canPreview ? null : { filename, url, contentType },
   );
+  const menu = useDesktopFileMenu();
   const props = {
+    onContextMenu: (event: React.MouseEvent) => {
+      menu(event, {
+        url,
+        filename,
+        threadId,
+        shareAvailable: canPreview && shareAvailable !== false,
+        preview: canPreview ? activate : undefined,
+      });
+    },
     "aria-label": label,
     className: `${FILE_CHIP_CLASSES} hover:bg-state-hover`,
   };

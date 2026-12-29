@@ -75,8 +75,12 @@ vi.hoisted(() => {
 test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Transcribe and neither buffer is lost", async () => {
   const connected = context.mocks.deferred<(data: Float32Array) => void>();
   const uploaded = context.mocks.deferred<ArrayBuffer>();
+  const microphoneStopped = context.mocks.deferred<void>();
   context.mocks.browser.voiceInput({
     rms: 0.25,
+    onTrackStop: () => {
+      microphoneStopped.resolve();
+    },
     onPcmCapture: (emit) => {
       return connected.resolve(emit);
     },
@@ -131,6 +135,7 @@ test("chat-capability-voice-draft-loading-001 the tray opens with the microphone
     return expect(uploaded.settled()).toBeTruthy();
   });
   const bytes = await uploaded.promise;
+  expect(microphoneStopped.settled()).toBeTruthy();
   const samples = new Int16Array(bytes, 44);
   expect(samples).toHaveLength(8192);
   expect(
@@ -1455,37 +1460,46 @@ async function transcribeInSplitChat(title: string) {
   return limit;
 }
 
-test("Back dismisses the side chat's voice upgrade after navigating to Workflows", async () => {
-  const limit = await transcribeInSplitChat(sideChat);
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
-  expect(location.pathname).toBe("/workflows");
-  expect(
-    within(await findVoiceChat(sideChat)).getByText("Transcribing"),
-  ).toBeVisible();
-  const destinationUrl = location.href;
-  limit.respond();
-  const chooser = await screen.findByRole("dialog", {
-    name: "Choose a plan",
-  });
-  await expect(
-    within(chooser).findByRole("article", { name: "Team plan" }),
-  ).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    expect(new URLSearchParams(location.search).get("settings")).toBe(
-      "billing",
+test.each([nextChat, "Workflows"])(
+  "Back dismisses the side chat's voice upgrade after navigating to %s",
+  async (destination) => {
+    const limit = await transcribeInSplitChat(sideChat);
+    click(await findFastControl("link", destination));
+    if (destination === nextChat) {
+      await findEnabledButton("Voice input", await findVoiceChat(nextChat));
+    } else {
+      await screen.findByRole("heading", { name: "Workflows" });
+    }
+    expect(location.pathname).toBe(
+      destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
     );
-  });
+    expect(
+      within(await findVoiceChat(sideChat)).getByText("Transcribing"),
+    ).toBeVisible();
+    const destinationUrl = location.href;
+    limit.respond();
+    const chooser = await screen.findByRole("dialog", {
+      name: "Choose a plan",
+    });
+    await expect(
+      within(chooser).findByRole("article", { name: "Team plan" }),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      const params = new URLSearchParams(location.search);
+      expect(params.get("settings")).toBe("billing");
+      expect(params.get("billingView")).toBe("plans");
+    });
 
-  window.history.back();
-  await waitFor(() => {
-    expect(location.href).toBe(destinationUrl);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  await expect(
-    findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
-  ).resolves.toBeEnabled();
-});
+    window.history.back();
+    await waitFor(() => {
+      expect(location.href).toBe(destinationUrl);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(
+      findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
+    ).resolves.toBeEnabled();
+  },
+);
 
 async function expectUninterruptedDraft(container: HTMLElement) {
   const editor = await within(container).findByRole("textbox", {

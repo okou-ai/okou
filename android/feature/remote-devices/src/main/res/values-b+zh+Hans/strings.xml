@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">允许 30 天</string>
     <string name="computers_policy_active">部分授权</string>
     <string name="computers_policy_blocked">已阻止</string>
+    <string name="computers_policy_syncing">已保存，正在同步…</string>
+    <string name="computers_policy_unconfirmed">已保存，当前权限未确认</string>
     <string name="computers_policy_block">阻止访问</string>
     <string name="computers_policy_stop_network">停止网络访问</string>
     <string name="computers_sharing">共享</string>
@@ -93,6 +95,7 @@
     <string name="computers_sharing_choose_members">选择成员</string>
     <string name="computers_sharing_no_members">工作区中还没有其他成员。</string>
     <string name="computers_sharing_members_failed">无法加载成员列表</string>
+    <string name="computers_sharing_members_refresh_failed">无法刷新，当前显示上次加载的成员列表。</string>
     <string name="computers_sharing_loading_members">正在加载成员</string>
     <string name="computers_rename">重命名电脑</string>
     <string name="computers_rename_label">电脑名称</string>

@@ -1,5 +1,31 @@
 # Changelog
 
+## [11.69.1](https://github.com/okou-ai/okou/compare/cli-v11.69.0...cli-v11.69.1) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1051.0
+    * @okouai/pi-agent-runtime bumped to 1.59.84
+
+## [11.69.0](https://github.com/okou-ai/okou/compare/cli-v11.68.0...cli-v11.69.0) (2026-12-28)
+
+
+### Features
+
+* decouple remote agent access from chat runs ([#60703](https://github.com/okou-ai/okou/issues/60703)) ([f033bb2](https://github.com/okou-ai/okou/commit/f033bb2904aac3c4b4a8a3da3acb551dbbe102cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.119.0
+    * @okouai/core bumped to 8.1050.0
+    * @okouai/pi-agent-runtime bumped to 1.59.83
+
 ## [11.68.0](https://github.com/okou-ai/okou/compare/cli-v11.67.0...cli-v11.68.0) (2026-12-28)
 
 

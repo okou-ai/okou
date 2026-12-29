@@ -14,7 +14,6 @@ import { server } from "../../../../mocks/server";
 import { integrationsTelegramRoutes } from "../../integrations-telegram";
 import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
 import { publicRunOwner } from "./public-run-owner";
-import { deleteFeatureSwitchesForUser } from "./feature-switches";
 import { createRouteMocks } from "./route-test";
 
 /** Own normal onboarding, Telegram linking and cleanup while the user exists. */
@@ -28,7 +27,6 @@ export function createPublicTelegramActor(
   if (!actor.orgId) {
     throw new Error("Telegram tests require an owned workspace");
   }
-  const orgId = actor.orgId;
   const names = [
     "TELEGRAM_OFFICIAL_BOT_TOKEN",
     "TELEGRAM_OFFICIAL_BOT_USERNAME",
@@ -76,7 +74,6 @@ export function createPublicTelegramActor(
       }
     };
   }
-  let cleanupFeatures = false;
   let acceptedState = captureExternalState();
   let previousState: (() => void) | undefined;
   onTestFinished(() => {
@@ -89,45 +86,26 @@ export function createPublicTelegramActor(
       lifecycle.restoreEnvironment?.();
     },
     afterRuns: async () => {
-      const link = await settleIncludingAbort(async () => {
-        session();
-        const client = setupApp({
-          context,
-          routes: integrationsTelegramRoutes,
-        })(integrationsTelegramContract);
-        const status = await accept(
-          client.getLinkStatus({
+      session();
+      const client = setupApp({
+        context,
+        routes: integrationsTelegramRoutes,
+      })(integrationsTelegramContract);
+      const status = await accept(
+        client.getLinkStatus({
+          headers: { authorization: "Bearer clerk-session" },
+          query: { botId: OFFICIAL_TELEGRAM_BOT_ID },
+        }),
+        [200],
+      );
+      if (status.body.linked) {
+        await accept(
+          client.unlink({
             headers: { authorization: "Bearer clerk-session" },
             query: { botId: OFFICIAL_TELEGRAM_BOT_ID },
           }),
-          [200],
+          [204],
         );
-        if (status.body.linked) {
-          await accept(
-            client.unlink({
-              headers: { authorization: "Bearer clerk-session" },
-              query: { botId: OFFICIAL_TELEGRAM_BOT_ID },
-            }),
-            [204],
-          );
-        }
-      });
-      const features = await settleIncludingAbort(async () => {
-        if (cleanupFeatures) {
-          await deleteFeatureSwitchesForUser(context, {
-            userId: actor.userId,
-            orgId,
-          });
-        }
-      });
-      const errors = [link, features].flatMap((result) => {
-        return result.ok ? [] : [result.error];
-      });
-      if (errors.length === 1) {
-        throw errors[0];
-      }
-      if (errors.length > 1) {
-        throw new AggregateError(errors, "Telegram cleanup failed");
       }
     },
   });
@@ -159,9 +137,6 @@ export function createPublicTelegramActor(
     run,
     session,
     rememberExecution: owner.rememberExecution,
-    ownsFeatureSwitches() {
-      cleanupFeatures = true;
-    },
     onboard: () => {
       bdd.acceptStorageWrites();
       return run(async () => {

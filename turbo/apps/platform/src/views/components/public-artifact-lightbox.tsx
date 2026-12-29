@@ -1,3 +1,4 @@
+import { ArtifactWindowAction } from "../okou-page/artifact-window-action.tsx";
 import { ArtifactDiagramLightbox } from "./artifact-diagram-lightbox.tsx";
 import {
   PreserveScrollAnchor,
@@ -9,14 +10,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  Download,
-  Loader2,
-  Maximize2,
-  Minimize2,
-  Share2,
-  X,
-} from "lucide-react";
+import { Download, Loader2, Maximize, Minimize, Share2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -122,12 +116,15 @@ function PublicArtifactDialog({
               </div>
             </div>
             <PublicArtifactActions
+              url={current.preview.url}
               signals={signals}
               supportsFullscreen={artifactSupportsFullscreen(
                 current.preview.kind,
               )}
               downloading={downloadState.state === "loading"}
-              downloadAvailable={resource.state === "hasData"}
+              downloadAvailable={
+                resource.state === "hasData" && !!resource.data
+              }
               onDownload={() => {
                 detach(download(pageSignal), Reason.DomCallback);
               }}
@@ -153,6 +150,7 @@ function PublicArtifactDialog({
 }
 
 function PublicArtifactActions({
+  url,
   signals,
   downloading,
   downloadAvailable,
@@ -160,6 +158,7 @@ function PublicArtifactActions({
   onDownload,
 }: {
   readonly signals: PublicArtifactPreviewSignals;
+  readonly url: string;
   readonly downloading: boolean;
   readonly downloadAvailable: boolean;
   readonly supportsFullscreen: boolean;
@@ -214,9 +213,10 @@ function PublicArtifactActions({
           })}
           onClick={toggleFullscreen}
         >
-          {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
         </Button>
       )}
+      {downloadAvailable && <ArtifactWindowAction url={url} />}
       <Button
         variant="quiet"
         size="icon-sm"

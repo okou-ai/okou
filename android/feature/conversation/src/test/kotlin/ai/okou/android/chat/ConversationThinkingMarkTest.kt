@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.unit.dp
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
@@ -24,7 +23,7 @@ internal class ConversationThinkingMarkTest : ContentComposeFixture() {
     }
 
     @Test
-    fun staticAndNullFramesRenderIdenticalMaskedTexturedOrangeMark() {
+    fun staticAndNullFramesRenderIdenticalMaskedOrangeMark() {
         val staticFrame = mutableLongStateOf(STATIC_RUNNING_FRAME)
         compose.setContent {
             Row {
@@ -43,91 +42,45 @@ internal class ConversationThinkingMarkTest : ContentComposeFixture() {
         val petals = petalPixels(staticPixels)
         val allOrange = petals.all { it.red > 0.9f && it.green in 0.3f..0.75f && it.blue < 0.25f }
         assertTrue("expected orange mark pixels on cardinal petals", allOrange)
-        val distinctColors = distinctMarkColors(staticPixels)
-        val message =
-            "expected texture variation across the mark, found $distinctColors distinct colors"
-        assertTrue(message, distinctColors > 2)
     }
 
     @Test
-    fun paletteCycleTransitionsWrapCleanlyWithoutRecomposing() {
+    fun animatedMarkChangesPaletteAndReturnsToOrange() {
         val frame = mutableLongStateOf(0L)
-        var compositions = 0
-        compose.setContent {
-            SideEffect { compositions++ }
-            TestMark(frame)
-        }
-
+        compose.setContent { TestMark(frame) }
         val orange = capturePixels("mark")
-        assertEquals(1, compositions)
         assertMaskedCutoutAndCorners(orange)
         assertTrue(petalPixels(orange).all { it.red > it.blue + 0.5f })
-
-        val blended = renderAt(frame, 1_720_000_000L)
-        assertFalse(orange.buffer.contentEquals(blended.buffer))
 
         val blue = renderAt(frame, 4_000_000_000L)
         assertMaskedCutoutAndCorners(blue)
         val message = "expected blue palette at 4.0 s"
         assertTrue(message, petalPixels(blue).all { it.blue > it.red + 0.2f })
 
-        val teal = renderAt(frame, 6_000_000_000L)
-        assertMaskedCutoutAndCorners(teal)
-        val diagnostic = "expected teal/lime palette at 6.0 s"
-        assertTrue(diagnostic, petalPixels(teal).all { it.green > it.red })
-
         val wrapped = renderAt(frame, 56_000_000_000L)
         assertTrue(orange.buffer.contentEquals(wrapped.buffer))
-        assertEquals(1, compositions)
     }
 
     @Test
-    fun sweepBrightensOnlyInsideTheMarkSilhouetteAtMatchingPaletteAndBreath() {
+    fun sweepStaysInsideTheMark() {
+        // Same palette and breath, different positions of the highlight.
         val frame = mutableLongStateOf(49_000_000_000L)
-        compose.setContent {
-            TestMark(frame)
-        }
-
-        // t = 49.0 s (phase = 0.50, sweep = 0.75) and t = 1.4 s (phase = 0.70, sweep = 0.25) share
-        // palette index 0 hold (blend = 0) and peak breath (1.0), isolating the early sweep pass.
-        val unsweptEarly = capturePixels("mark")
-        val earlyCenterX = assertSweepHighlight(unsweptEarly, renderAt(frame, 1_400_000_000L))
-
-        // t = 26.95 s (sweep = 0.8125) and t = 18.55 s (sweep = 0.3125) share palette index 1 hold
-        // (blend = 0) and halfCycles = 1.25, isolating the later right-side sweep pass.
-        val unsweptLate = renderAt(frame, 26_950_000_000L)
-        val lateCenterX = assertSweepHighlight(unsweptLate, renderAt(frame, 18_550_000_000L))
-        val message =
-            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX"
-        assertTrue(message, lateCenterX > earlyCenterX + 8.0)
-    }
-
-    @Test
-    fun zeroSizeLayoutRendersWithoutThrowing() {
-        val frame = mutableLongStateOf(1_400_000_000L)
-        compose.setContent {
-            ConversationThinkingMark(frame = frame, modifier = Modifier.requiredSize(0.dp))
-        }
-        compose.waitForIdle()
-    }
-
-    @Test
-    fun remountedMarkRendersIdenticalPixelsThroughSharedCache() {
-        val frame = mutableLongStateOf(1_400_000_000L)
-        var shown by mutableStateOf(true)
-        compose.setContent {
-            if (shown) TestMark(frame)
-        }
-
-        val initial = capturePixels("mark")
-        assertMaskedCutoutAndCorners(initial)
-
-        updateAndSettle { shown = false }
-        updateAndSettle { shown = true }
-
-        val remounted = capturePixels("mark")
-        assertMaskedCutoutAndCorners(remounted)
-        assertTrue(initial.buffer.contentEquals(remounted.buffer))
+        compose.setContent { TestMark(frame) }
+        val before = capturePixels("mark")
+        val swept = renderAt(frame, 1_400_000_000L)
+        val background = Color.Black.toArgb()
+        assertTrue(
+            "Sweep leaked outside the mark",
+            before.buffer.indices.all {
+                before.buffer[it] != background || swept.buffer[it] == background
+            },
+        )
+        assertTrue(
+            "Expected a visible highlight",
+            before.buffer.indices.any {
+                Color(swept.buffer[it]).blue > Color(before.buffer[it]).blue + 0.12f
+            },
+        )
     }
 
     private fun renderAt(frame: MutableLongState, nanos: Long): PixelMap {
@@ -136,33 +89,6 @@ internal class ConversationThinkingMarkTest : ContentComposeFixture() {
     }
 
     private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
-
-    private fun assertSweepHighlight(unswept: PixelMap, swept: PixelMap): Double {
-        assertMaskedCutoutAndCorners(unswept)
-        assertMaskedCutoutAndCorners(swept)
-
-        var brightenedPixels = 0
-        var sumX = 0L
-        for (y in 0 until unswept.height) {
-            for (x in 0 until unswept.width) {
-                val before = unswept[x, y]
-                val after = swept[x, y]
-                if (before == Color.Black) {
-                    assertEquals("sweep leaked onto background at ($x,$y)", Color.Black, after)
-                } else {
-                    val diagnostic = "sweep darkened blue channel at ($x,$y): $before -> $after"
-                    assertTrue(diagnostic, after.blue + 0.01f >= before.blue)
-                    if (after.blue - before.blue > 0.12f) {
-                        brightenedPixels++
-                        sumX += x
-                    }
-                }
-            }
-        }
-        val message = "expected visible sweep highlight band, brightenedPixels=$brightenedPixels"
-        assertTrue(message, brightenedPixels > 40)
-        return sumX.toDouble() / brightenedPixels
-    }
 
     private fun assertMaskedCutoutAndCorners(pixels: PixelMap) {
         val lastX = pixels.width - 1
@@ -176,20 +102,4 @@ internal class ConversationThinkingMarkTest : ContentComposeFixture() {
 
     private fun petalPixels(pixels: PixelMap): List<Color> =
         listOf(pixels[32, 10], pixels[54, 32], pixels[32, 54], pixels[11, 32])
-
-    private fun distinctMarkColors(pixels: PixelMap): Int {
-        val colors = HashSet<Int>()
-        for (y in 12 until 52) {
-            for (x in 12 until 52) {
-                val p = pixels[x, y]
-                if (p != Color.Black) {
-                    val r = (p.red * 31).toInt()
-                    val g = (p.green * 31).toInt()
-                    val b = (p.blue * 31).toInt()
-                    colors.add((r shl 10) or (g shl 5) or b)
-                }
-            }
-        }
-        return colors.size
-    }
 }

@@ -51,10 +51,13 @@ final class ComputerViewerTests: XCTestCase {
   }
 
   func testDirectoryRequiresLivePresenceOnlyForOwnedComputers() async throws {
-    XCTAssertNil(RemoteComputer(device(), excluding: host))
-    let owned = try XCTUnwrap(RemoteComputer(device(), excluding: nil))
-    let shared = try XCTUnwrap(RemoteComputer(device(shared: true), excluding: nil))
-    let old = try XCTUnwrap(RemoteComputer(device(v3: false), excluding: nil))
+    let local = try XCTUnwrap(RemoteComputer(device(), localHost: host))
+    let owned = try XCTUnwrap(RemoteComputer(device(), localHost: nil))
+    let shared = try XCTUnwrap(RemoteComputer(device(shared: true), localHost: nil))
+    let old = try XCTUnwrap(RemoteComputer(device(v3: false), localHost: nil))
+    XCTAssertFalse(local.reachable(nil))
+    XCTAssertFalse(local.supportsDesktop)
+    XCTAssertTrue(owned.supportsDesktop)
     XCTAssertFalse(owned.reachable(nil))
     XCTAssertFalse(
       owned.reachable(.init(id: "another", osVersion: "14", status: .online, lastSeenAt: "")))
@@ -65,7 +68,7 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertFalse(old.supportsDesktop)
     XCTAssertFalse(old.supportsTerminal)
     let url = try XCTUnwrap(URL(string: "https://example.test"))
-    for computer in [owned, shared] {
+    for computer in [local, owned, shared] {
       XCTAssertEqual(
         computer.terminalURL(platform: url)?.absoluteString,
         "https://example.test/computers?scope=remote-control&terminal=\(host)&sidebar=1")
@@ -720,6 +723,46 @@ extension ComputerViewerTests {
     let writes = await wire.output
     XCTAssertTrue(writes.allSatisfy { $0.count <= 65536 })
     XCTAssertEqual(writes.dropFirst().reduce(Data(), +), packet)
+  }
+
+  func testChatPopoutAttachesOnlyTheRequestedShell() async throws {
+    for available in [true, false] {
+      let wire = Wire()
+      let term = RemoteTerminal(
+        channel: wire.channel, recent: [host], sessionId: session, disconnected: {})
+      let ids = available ? [host, session] : [host]
+      let list = try JSONSerialization.data(withJSONObject: ["type": "list", "ids": ids])
+      try term.receive(list)
+      try term.receive(list)
+      await term.flush()
+      let commands = try await wire.terminalCommands()
+      XCTAssertEqual(commands.compactMap { $0["type"].string }, available ? ["attach"] : [])
+      XCTAssertEqual(commands.compactMap { $0["id"].string }, available ? [session] : [])
+      XCTAssertEqual(term.unavailable, !available)
+    }
+  }
+
+  func testAgentDoesNotFallBackToAnotherSessionOrSendInputDuringReplay() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, agentName: "work", disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    XCTAssertThrowsError(
+      try receive(
+        #"{"type":"snapshot","name":"other","id":"\#(session)","cols":80,"rows":24,"bytes":0}"#))
+    try receive(#"{"type":"snapshot","name":"work","id":"\#(session)","cols":80,"rows":24,"bytes":1}"#)
+    term.input(Data("early".utf8))
+    try receive(#"{"type":"output","data":"YQ=="}"#)
+    term.input(Data("ready".utf8))
+    await term.flush()
+    term.close()
+    let commands = try await wire.terminalCommands()
+    XCTAssertEqual(commands.map { $0["data"].string }, ["ready"])
+    XCTAssertThrowsError(
+      try RemoteTerminal(channel: wire.channel, agentName: "gone", disconnected: {})
+        .receive(Data(#"{"type":"unavailable"}"#.utf8))
+    ) { error in
+      guard case ComputerFailure.agentUnavailable = error else { return XCTFail("Wrong error") }
+    }
   }
 
   func testEmptyDirectoryCreatesOnceAndLastExitDoesNotReopenShell() async throws {

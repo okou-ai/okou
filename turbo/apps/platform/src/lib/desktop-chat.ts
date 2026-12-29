@@ -9,6 +9,9 @@ export interface DesktopComputer {
   readonly chromeAvailable: boolean;
   readonly chromeProfiles: number;
   readonly computersAvailable: boolean;
+  readonly supportsLocalTerminal?: boolean;
+  readonly supportsAgentViewer?: boolean;
+  readonly supportsTerminalSession?: boolean;
   readonly canCheckForUpdates: boolean;
   readonly busy: boolean;
   readonly access?: string;
@@ -31,7 +34,9 @@ export interface DesktopComputerBridge {
   readonly open: (
     ...request:
       | [action: MacPanel]
+      | [action: "agent", connectionId: string, name: string]
       | [action: "terminal" | "desktop", connectionId: string]
+      | [action: "terminal", connectionId: string, sessionId: string]
   ) => void;
 }
 

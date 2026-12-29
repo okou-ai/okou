@@ -8,11 +8,7 @@ import { and, eq, isNotNull, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishConnectorRuntimeSyncBatch$ } from "../external/realtime";
-import {
-  connectorRuntimeWakeupBatches,
-  type ConnectorRuntimeWakeup,
-} from "./connector-runtime-wakeup-batches";
+import { sendRunnerControl } from "../external/runner-control";
 import { settle } from "../utils";
 
 const L = logger("ConnectorRuntimeWakeup");
@@ -49,99 +45,6 @@ function connectorRuntimeWakeupCondition(scope: ConnectorRuntimeWakeupScope) {
   return and(...conditions);
 }
 
-const publishConnectorRuntimeWakeupRows$ = command(
-  async (
-    { set },
-    args: ConnectorRuntimeWakeupBusinessArgs & {
-      readonly rows: readonly {
-        readonly runId: string;
-        readonly runnerGroup: string | null;
-      }[];
-    },
-  ): Promise<void> => {
-    const { rows, targets } = args;
-    const wakeups: ConnectorRuntimeWakeup[] = [];
-    const wakeupKeys = new Set<string>();
-    for (const row of rows) {
-      if (!row.runnerGroup) {
-        continue;
-      }
-      for (const target of targets) {
-        const targetKey = connectorRuntimeTargetKey(target);
-        const wakeupKey = `${row.runId}:${targetKey}`;
-        if (wakeupKeys.has(wakeupKey)) {
-          continue;
-        }
-        wakeupKeys.add(wakeupKey);
-        wakeups.push({
-          runId: row.runId,
-          runnerGroup: row.runnerGroup,
-          target,
-        });
-      }
-    }
-
-    const batches = connectorRuntimeWakeupBatches(wakeups);
-    const pending = batches.values();
-    let failedBatchCount = 0;
-    let failedWakeupCount = 0;
-    let firstFailure:
-      | { readonly wakeup: ConnectorRuntimeWakeup; readonly error: unknown }
-      | undefined;
-    async function publishBatches(): Promise<void> {
-      for (const batch of pending) {
-        const outcome = await settle(
-          set(
-            publishConnectorRuntimeSyncBatch$,
-            batch.runnerGroup,
-            batch.messages,
-          ),
-        );
-        if (!outcome.ok) {
-          failedBatchCount += 1;
-          failedWakeupCount += batch.wakeups.length;
-          const [wakeup] = batch.wakeups;
-          if (wakeup) {
-            firstFailure ??= { wakeup, error: outcome.error };
-          }
-        }
-      }
-    }
-    // Bound request concurrency per mutation; this is not a cross-instance rate limiter.
-    await Promise.all(
-      Array.from({ length: Math.min(4, batches.length) }, publishBatches),
-    );
-
-    if (firstFailure) {
-      L.warn("Failed to publish connector runtime sync wakeups", {
-        orgId: args.scope.orgId,
-        scopedToUser: args.scope.userId !== undefined,
-        targetCount: targets.length,
-        examinedRunCount: rows.length,
-        batchCount: batches.length,
-        failedBatchCount,
-        failedWakeupCount,
-        firstFailedRunId: firstFailure.wakeup.runId,
-        firstFailedRunnerGroup: firstFailure.wakeup.runnerGroup,
-        firstFailedTarget: firstFailure.wakeup.target,
-        error: firstFailure.error,
-      });
-    }
-    L.debug("Published connector runtime sync wakeups", {
-      orgId: args.scope.orgId,
-      scopedToUser: args.scope.userId !== undefined,
-      targetCount: targets.length,
-      examinedRunCount: rows.length,
-      matchedWakeupCount: wakeups.length,
-      publishedWakeupCount: wakeups.length - failedWakeupCount,
-      failedWakeupCount,
-      batchCount: batches.length,
-      publishedBatchCount: batches.length - failedBatchCount,
-      failedBatchCount,
-    });
-  },
-);
-
 /** Post-commit notification owns its read and never receives a database handle. */
 export const publishConnectorRuntimeSyncWakeups$ = command(
   async (
@@ -175,27 +78,27 @@ export const publishBestEffortConnectorRuntimeWakeups$ = command(
       db
         .select({
           runId: activeAgentRuns.runId,
-          runnerGroup: activeAgentRuns.runnerGroup,
+          hostname: activeAgentRuns.runnerHostname,
+          runnerId: activeAgentRuns.runnerId,
+          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         })
         .from(activeAgentRuns)
         .where(connectorRuntimeWakeupCondition(args.scope)),
     );
-    const result = read.ok
-      ? await settle(
-          set(publishConnectorRuntimeWakeupRows$, {
-            scope: args.scope,
-            targets,
-            rows: read.value,
-          }),
-        )
-      : read;
-    if (!result.ok) {
+    if (!read.ok) {
       L.warn("Failed to discover connector runtime sync wakeups", {
         orgId: args.scope.orgId,
         scopedToUser: args.scope.userId !== undefined,
         targetCount: targets.length,
-        error: result.error,
+        error: read.error,
       });
+      return;
     }
+    // Every Run from this scoped read is authorized for exactly this target set.
+    await sendRunnerControl(
+      read.value,
+      { path: "runs/connector-runtime/wake", targets },
+      new AbortController().signal,
+    );
   },
 );

@@ -47,7 +47,7 @@
 //! [`sandbox_finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L809-L829)
 //! follows this ordering. The broader lifecycle is exercised by
 //! [`signals`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/signals.rs),
-//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_ably_supervisor.rs),
+//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_cancellation_reconciliation.rs),
 //! [`job activation`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/job_activation.rs),
 //! [`sandbox finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L697-L732),
 //! and the focused
@@ -378,8 +378,7 @@ impl RunCancellationHandle {
     }
 
     /// Deliver an asynchronous API observation only while its captured
-    /// registration remains live. Keep existing Ably and LocalProvider entry
-    /// points unchanged; all paths share the same monotonic signal updates.
+    /// registration remains live.
     pub async fn request_reconciled_cancellation(&self, mode: RunCancellationMode) -> bool {
         let Some(_transfer_guard) = self.live_transfer_guard().await else {
             return false;

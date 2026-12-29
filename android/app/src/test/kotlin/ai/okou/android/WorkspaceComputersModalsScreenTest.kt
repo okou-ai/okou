@@ -63,6 +63,42 @@ private fun ComputersHub(
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceComputerAccessFocusTest : ActivityComposeFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun bothPanesShowTheSavedPolicyAndAllowRevocationBeforeRefresh() {
+        val refresh = SuspendGate()
+        var holdDirectory = false
+        val service =
+            DirectoryStub(
+                listHandler = {
+                    if (holdDirectory) {
+                        refresh.hold()
+                        throw httpError(400)
+                    }
+                    listOf(ownedDevice())
+                },
+            )
+        val model = buildModel(service)
+        compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
+        val access = tag("computer-agent-access-row")
+        completeOnExit(refresh.release) {
+            access.scrollAndClick()
+            text("Allow for 1 hour").performClick()
+            compose.runOnIdle { holdDirectory = true }
+            tag("computer-access-confirm").clickAndSettle()
+            access.performScrollTo().assertIsEnabled().assertTextContains("Saved, syncing…")
+            text("Agent access · Saved, syncing…").assertIsDisplayed()
+
+            access.performClick()
+            text("Stop access and ask every time").clickAndSettle()
+            assertEquals(RemoteDevicePolicyChoice.Ask, service.accessCalls.last())
+            refresh.release.signalAndAwait {
+                access.assertIsEnabled().assertTextContains("Saved, access unconfirmed")
+                text("Agent access · Saved, access unconfirmed").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     @KeyboardInput
     fun accessReviewReturnsToTheChosenDurationBeforeLeavingTheSheet() {
         val model = buildModel(DirectoryStub())
@@ -504,6 +540,48 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     }
 
     @Test
+    fun sharingSeparatesInitialFailureFromCachedRefreshFeedback() {
+        val loadFailure = "Couldn’t load members"
+        val refreshFailure = "Couldn’t refresh. Showing the last loaded members."
+        val alice = WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)
+        var fail = true
+        val model =
+            buildModel(
+                DirectoryStub(
+                    orgMembersHandler = {
+                        if (fail) throw httpError(400)
+                        listOf(alice)
+                    },
+                ),
+            )
+        fun resumeWithFailure(failure: Boolean) = onIdle {
+            model.foregroundChanged(false)
+            fail = failure
+            model.foregroundChanged(true)
+        }
+        compose.setContent { ComputersHub(model, selected = "dev-owned") }
+        tag("computer-sharing-row").scrollAndClick()
+        text("Selected members").clickAndSettle()
+        assertDisplayed(loadFailure)
+        assertMissing(refreshFailure)
+
+        resumeWithFailure(false)
+        text("Alice").assertDisplayedAndClick()
+        resumeWithFailure(true)
+        assertDisplayed(refreshFailure)
+        assertMissing(loadFailure)
+        text("Alice").assertIsOn()
+
+        resumeWithFailure(false)
+        assertMissing(refreshFailure)
+        text("Alice").assertIsOn()
+        resumeWithFailure(true)
+        assertDisplayed(refreshFailure)
+        text("Cancel").clickAndSettle()
+        assertMissing(refreshFailure)
+    }
+
+    @Test
     @KeyboardInput
     fun sharingSheetUsesDelayedSkeletonShowsInlineErrorAndRestoresFocus() {
         val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
@@ -742,8 +820,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     OkouApp(
                         models =
                             OkouAppModels(
+                                identity = identity,
                                 chats = chats,
-                                history = history,
+                                authorizedHistory = history,
                                 composer = composer,
                                 computers = computers,
                             ),

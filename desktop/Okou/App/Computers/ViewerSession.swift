@@ -5,9 +5,29 @@ import SwiftUI
 
 @MainActor @Observable
 final class ViewerSession {
-  enum Mode { case desktop, terminal }
+  enum Mode: Equatable {
+    case desktop, terminal, agent(String)
+
+    var title: String {
+      switch self {
+      case .desktop: "Remote Desktop"
+      case .terminal: "Terminal"
+      case .agent(let name): "Agent — \(name)"
+      }
+    }
+
+    func supported(by computer: RemoteComputer) -> Bool {
+      switch self {
+      case .desktop: computer.supportsDesktop
+      case .terminal: computer.supportsTerminal
+      case .agent: computer.supportsAgent
+      }
+    }
+  }
+
   let mode: Mode
   private(set) var recent: [String]
+  private var requestedSession: String?
   var quality: DesktopQuality {
     didSet {
       guard oldValue != quality else { return }
@@ -38,9 +58,10 @@ final class ViewerSession {
 
   init(
     computer: RemoteComputer, client: ComputerClient, mode: Mode, recent: [String],
-    quality: DesktopQuality
+    quality: DesktopQuality, sessionId: String? = nil
   ) {
     self.mode = mode
+    requestedSession = sessionId
     self.recent = recent
     self.quality = quality
     self.computer = computer
@@ -54,10 +75,14 @@ final class ViewerSession {
       guard let self, !Task.isCancelled else { return }
       self.performance.record(sample, video: self.input?.hasVideo == true)
     }
+    let sessionId = requestedSession
     task = Task { [weak self, client, computer, mode, recent, quality] in
       do {
-        if mode == .terminal {
-          try await client.terminal(computer, recent: recent, network: network) {
+        if mode != .desktop {
+          let name: String? = if case .agent(let name) = mode { name } else { nil }
+          try await client.terminal(
+            computer, recent: recent, agentName: name, sessionId: sessionId, network: network
+          ) {
             [weak self] terminal in
             try Task.checkCancellation()
             self?.console = TerminalConsole(terminal: terminal)
@@ -122,7 +147,10 @@ final class ViewerSession {
     shortcutStatus = .paused
     input?.close()
     input = nil
-    if let terminal { recent = terminal.recent }
+    if let terminal {
+      recent = terminal.recent
+      if requestedSession != nil, let selected = terminal.current { requestedSession = selected }
+    }
     terminal?.close()
     terminal = nil
     console = nil

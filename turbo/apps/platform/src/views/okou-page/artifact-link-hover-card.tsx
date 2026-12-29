@@ -211,7 +211,7 @@ function ArtifactHoverCardPrimaryAction({
       >
         <ExternalLink size={16} />
         {t(($) => {
-          return $.artifacts.actions.openNewTab;
+          return $.artifacts.actions.openNewWindow;
         })}
       </a>
     );
