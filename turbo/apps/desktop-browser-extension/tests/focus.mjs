@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { clearField, clickNode } from "./driver-commands.mjs";
 import { prepareProfile } from "./profile.mjs";
 
 const documents = {
@@ -161,7 +162,7 @@ const documents = {
 };
 
 // This runs in the extension service worker before the production entry point.
-function connectHost(base) {
+function connectHost(base, clearField, clickNode) {
   const replies = new Map();
   const run = crypto.randomUUID();
   const group = crypto.randomUUID();
@@ -205,7 +206,7 @@ function connectHost(base) {
     const { object } = await cdp("DOM.resolveNode", {
       backendNodeId: input.backendDOMNodeId,
     });
-    return { objectId: object.objectId, backendNodeId: input.backendDOMNodeId };
+    return object;
   }
   async function focusField(cdp, role, name) {
     const { objectId } = await resolveNode(cdp, role, name);
@@ -219,7 +220,7 @@ function connectHost(base) {
     const objectId = await focusField(cdp, role, name);
     await cdp("Runtime.callFunctionOn", {
       objectId,
-      functionDeclaration: "function() { this.select && this.select(); }",
+      functionDeclaration: clearField,
     });
     await cdp("Input.insertText", { text });
   }
@@ -233,25 +234,8 @@ function connectHost(base) {
     throw Error("Expected " + expected);
   }
   async function click(cdp, role, point) {
-    const { objectId, backendNodeId } = await resolveNode(cdp, role);
-    if (!point) {
-      const { model } = await cdp("DOM.getBoxModel", { backendNodeId });
-      const [left, top, , , right, bottom] = model.border;
-      point = { x: (left + right) / 2, y: (top + bottom) / 2 };
-    }
-    await cdp("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration:
-        "function(x, y) { let topDoc = this.ownerDocument; }",
-      arguments: [{ value: point.x }, { value: point.y }],
-    });
-    for (const type of ["mousePressed", "mouseReleased"])
-      await cdp("Input.dispatchMouseEvent", {
-        type,
-        ...point,
-        button: "left",
-        clickCount: 1,
-      });
+    const { objectId } = await resolveNode(cdp, role);
+    await clickNode(cdp, objectId, point);
   }
   async function createForm(editorId) {
     const url = base + "/create";
@@ -924,7 +908,7 @@ test(
     });
     await writeFile(
       join(dir, "test-host.js"),
-      "(" + connectHost.toString() + ")(" + JSON.stringify(base) + ");",
+      `(${connectHost})(${JSON.stringify(base)}, ${JSON.stringify(clearField)}, ${clickNode});`,
     );
     await writeFile(
       join(dir, "entry.js"),
