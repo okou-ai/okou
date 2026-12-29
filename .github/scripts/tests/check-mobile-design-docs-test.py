@@ -498,19 +498,35 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("Ordinary prose words", joined)
         self.assertEqual(14, len(errors), errors)
 
-    def test_reports_missing_feature_switch_key_file(self):
-        root = self.make_repo(
+    def test_reports_missing_or_unparsed_feature_switch_key_file(self):
+        missing_root = self.make_repo(
             {
                 "mobile/design/README.md": "# Mobile design\n\n- [P](principles.md)\n",
                 "mobile/design/principles.md": "# Principles\n",
             },
             include_switch_keys=False,
         )
-        errors = audit.violations(root)
-        self.assertEqual(1, len(errors), errors)
+        missing_errors = audit.violations(missing_root)
+        self.assertEqual(1, len(missing_errors), missing_errors)
         self.assertIn(
             "turbo/packages/core/src/feature-switch-key.ts:1: missing feature switch key source",
-            errors[0],
+            missing_errors[0],
+        )
+
+        empty_root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [P](principles.md)\n",
+                "mobile/design/principles.md": "# Principles\n",
+                "turbo/packages/core/src/feature-switch-key.ts": (
+                    'export const FeatureSwitchKey = { Google: "_googleOAuthRemediation" } as const;\n'
+                ),
+            }
+        )
+        empty_errors = audit.violations(empty_root)
+        self.assertEqual(1, len(empty_errors), empty_errors)
+        self.assertIn(
+            "turbo/packages/core/src/feature-switch-key.ts:1: no internal feature switch keys parsed",
+            empty_errors[0],
         )
 
     def test_main_accepts_explicit_root(self):

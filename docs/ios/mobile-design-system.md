@@ -164,9 +164,10 @@ bounds matter alongside the box.
 | --- | --- |
 | System menu, toolbar/composer action, labeled row | `menu`, `toolbar`, `standard` (`20 pt`) |
 | Supporting inline, reference, disclosure / accessory | `inline`, `reference`, `accessory` (`16 pt`) |
-| Warning badge | `badge` (`14 pt`) |
+| Warning badge / working spinner | `badge`, `runningIndicator` (`14 pt`); `runningBadge` (`10 pt`) |
 | Feature illustration / media overlay | `large` (`24 pt`) / `mediaOverlay` (`32 pt`) |
 | Empty state / document preview | `emptyState` (`24 pt`) / `filePreview` (`48 pt`) |
+| Model and partner marks | `toolbarMark` (`18 pt`), `providerMark` (`20 pt`), `partnerLogo` (`24 pt`), `partnerLogoLarge` (`36 pt`) |
 
 - `OkouToolbarIcon` caps artwork scaling at XXXL to fit native action geometry;
   text and native menu labels retain full Dynamic Type. Glyph size and touch

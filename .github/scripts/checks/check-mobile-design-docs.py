@@ -351,6 +351,11 @@ def violations(repo_root: Path) -> list[str]:
             f"{FEATURE_SWITCH_KEY_REL}:1: missing feature switch key source "
             "required for mobile design boundary checks"
         )
+    elif design_files and not switch_keys:
+        errors.append(
+            f"{FEATURE_SWITCH_KEY_REL}:1: no internal feature switch keys parsed "
+            "from feature switch source"
+        )
     switch_re = (
         re.compile(r"\b(" + "|".join(sorted(map(re.escape, switch_keys))) + r")\b")
         if switch_keys

@@ -25,8 +25,9 @@ is recorded here or in
   navigation stacks, `chevron-left` Back, `•••` overflow, and a trailing `✕`
   close button—paired with native **Liquid Glass** for floating bar controls
   and subtle `0.5pt` hairlines on cards, resting fields, and outline buttons.
-  In-flow content draws no shadows; only floating suggestion panels and raised
-  selected segments carry soft elevation. For the SwiftUI/UIKit component map,
+  In-flow content draws no shadows except the whole-stack For You deck; only
+  floating suggestion panels, raised selected segments, and that stack carry
+  soft elevation. For the SwiftUI/UIKit component map,
   see the [Mobile Design System](../../../docs/ios/mobile-design-system.md#component-index).
 
 ## Press, hover, focus, and selection

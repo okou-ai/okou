@@ -162,7 +162,7 @@ rules to Android executable tokens in `designsystem/foundations/`:
 | Spacing | `OkouSpace` (`hairline` through `hero`) implementing the shared mobile spacing scale in `dp` |
 | Radius | `OkouRadius` (`inline` through `sheet`) and `OkouShapes` (`extraSmall` 14, `small` 8, `medium` 16, `large` 20, `extraLarge` 28; capsules use `CircleShape`) |
 | Controls | `OkouControl` (`minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, `chipHeight` 36, segment 48, logo tiles 44 / 64) |
-| Layout | `OkouSpace` / `pageInset` (`16dp`, `pageInsetWide` `24dp` at `>= 600dp`); pane and width rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md) |
+| Layout | `OkouControl.pageInset` (`16dp`), `OkouControl.pageInsetWide` (`24dp` at `>= 600dp`), `OkouControl.readableWidth` (`440dp`); pane and width rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md) |
 | Motion | `OkouMotion`: shared tokens (`press`, `transition`, `disclosure()`, `dock()`, `composer()`, `send()`) plus Android-only `page()` (`360ms`), `chromeMillis` (`200ms`, titles and sheet levels), `holdRevealMillis` (`400ms`), and `pressedScale` (`95%`); honor reduced motion via `rememberReducedMotion()` |
 | Elevation | Zero elevation on controls, cards, chips, fields, composer, and floating controls; Material elevation only on floating layers (menus, sheets, dialogs). `OkouElevation` holds reference constants; nothing draws control shadows |
 | Haptics | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions; long press and swipe thresholds stay Android's |
