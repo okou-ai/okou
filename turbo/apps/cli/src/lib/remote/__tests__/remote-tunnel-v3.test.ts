@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -166,13 +167,19 @@ describe("CLI Tunnel v3 native QUIC", () => {
     return grants;
   }
 
-  it.each([
+  it.for([
     ["fs", "svc:fs"],
     ["rsync", "svc:exec"],
   ] as const)(
     "retires the %s daemon after one scoped ticket",
-    async (service, operation) => {
+    async ([service, operation], { onTestFinished }) => {
       const runId = randomUUID();
+      onTestFinished(async () => {
+        await rm("/tmp/okou-computers-" + runId, {
+          recursive: true,
+          force: true,
+        });
+      });
       vi.stubEnv("TMPDIR", await cli.directory());
       vi.stubEnv("OKOU_TOKEN", makeSandboxToken(runId));
       const expiry = Math.floor(Date.now() / 1000) + 3;
