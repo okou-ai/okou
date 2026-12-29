@@ -54,7 +54,7 @@ type Review = Details & {
   readonly filename?: string | undefined;
   readonly owner: string;
   readonly finish: (value: string | null) => void;
-  readonly completed: Promise<string | null>;
+  readonly closed: EventTarget;
 };
 
 const pending$ = state<Review | null>(null);
@@ -115,10 +115,9 @@ export const requestDriveReview$ = command(
     const owner = get(authenticatedSessionKey$);
     const details = await set(reviewDetails$, request, signal);
     signal.throwIfAborted();
-    // Picker can deliver multiple files at once. Show each provider
-    // question individually and never reuse the preceding answer.
+    // A picked file can outlive the view asking the current question.
+    // Wait for the dialog to close without inheriting its answer or abort.
     while (
-      get(driveReview$) &&
       "approval" in request &&
       request.approval.toolName === "download_file_content"
     ) {
@@ -126,7 +125,18 @@ export const requestDriveReview$ = command(
       if (!current) {
         break;
       }
-      await current.completed;
+      const available = createDeferredPromise<void>(
+        { rejection: "owner" },
+        signal,
+      );
+      current.closed.addEventListener(
+        "close",
+        () => {
+          available.resolve();
+        },
+        { once: true, signal },
+      );
+      await available.promise;
       signal.throwIfAborted();
     }
     if (
@@ -146,13 +156,14 @@ export const requestDriveReview$ = command(
       owner,
       filename: request.filename,
       finish: reply.resolve,
-      completed: reply.promise,
+      closed: new EventTarget(),
     };
     using _pending = {
       [Symbol.dispose]() {
         if (get(pending$) === review) {
           set(pending$, null);
         }
+        review.closed.dispatchEvent(new Event("close"));
       },
     };
     set(pending$, review);

@@ -991,19 +991,25 @@ test("Drive remediation asks to connect the regular Drive account without a temp
   });
   await expect(
     findFastControl("button", "Connect Google Drive", dialog),
-  ).resolves.toBeVisible();
+  ).resolves.toBeEnabled();
   await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Connect Google Drive" }),
+    ).not.toBeInTheDocument();
+  });
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
   expect(sdk.accessTokens).toStrictEqual([]);
 });
 
-test("in a remediated Chat, Picker opens with ordinary OAuth and imports supported bytes through the member API", async () => {
-  const sdk = installGoogleSdk(context, { resourceKey: false });
+function configureMemberPicker(
+  precedingFiles: google.picker.DocumentObject[] = [],
+) {
+  const sdk = installGoogleSdk(context, { resourceKey: false, precedingFiles });
   configurePicker();
   mockDriveAccounts(() => {
     return [personalDrive, workDrive];
   });
-  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
   context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
     return respond(200, {
       kind: "ready",
@@ -1012,6 +1018,28 @@ test("in a remediated Chat, Picker opens with ordinary OAuth and imports support
       expiresAt: "2027-01-01T00:00:00.000Z",
     });
   });
+  return sdk;
+}
+
+async function selectMemberFiles() {
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  await selectPersonalFile();
+}
+
+async function selectPersonalFile() {
+  await clickUploadFromDrive();
+  click(await findDriveAccount(personalDrive.externalEmail));
+  const picker = await findGooglePicker();
+  click(await findFastControl("button", "Select Planning brief", picker));
+}
+
+test("in a remediated Chat, Picker opens with ordinary OAuth and imports supported bytes through the member API", async () => {
+  const sdk = configureMemberPicker();
   const downloads: unknown[] = [];
   context.mocks.api(googleDrivePickerContract.download, ({ respond, body }) => {
     downloads.push(body);
@@ -1026,15 +1054,7 @@ test("in a remediated Chat, Picker opens with ordinary OAuth and imports support
       return new HttpResponse(null, { status: 200 });
     },
   );
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
-  });
-  await clickUploadFromDrive();
-  click(await findDriveAccount(personalDrive.externalEmail));
-  const picker = await findGooglePicker();
-  click(await findFastControl("button", "Select Planning brief", picker));
+  await selectMemberFiles();
   await expect(uploaded.promise).resolves.toBe(selectedBytes);
   expect(downloads).toStrictEqual([
     {
@@ -1045,4 +1065,155 @@ test("in a remediated Chat, Picker opens with ordinary OAuth and imports support
   ]);
   expect(sdk.accessTokens).toStrictEqual(["picker-user"]);
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
+});
+
+function downloadPrompt(requestId: string) {
+  return {
+    error: {
+      code: "GOOGLE_DRIVE_REVIEW_REQUIRED",
+      message: "Approve this download",
+    },
+    approval: {
+      requestId,
+      email: personalDrive.externalEmail,
+      toolName: "download_file_content" as const,
+      payload: {
+        v: 1 as const,
+        source: "google-workspace-drive-mcp",
+        message: "Download this file?",
+        requestedSchema: {
+          type: "object" as const,
+          properties: {
+            approval_choice: {
+              type: "string" as const,
+              enum: ["ALLOW_ONCE", "DENY_ONCE"],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    },
+  };
+}
+
+test.each(["dismiss", "deny"] as const)(
+  "Picker keeps the next file's approval independent after %s",
+  async (action) => {
+    configureMemberPicker([
+      {
+        id: "notes",
+        name: "Notes",
+        mimeType: "application/pdf",
+        sizeBytes: 128,
+      },
+    ]);
+    const notes = crypto.randomUUID();
+    const brief = crypto.randomUUID();
+    const answers: unknown[] = [];
+    context.mocks.api(
+      googleDrivePickerContract.download,
+      ({ respond, body }) => {
+        if (body.answer) {
+          answers.push({ fileId: body.fileId, ...body.answer });
+          if (body.answer.choice === "DENY_ONCE") {
+            return respond(403, {
+              error: { code: "FORBIDDEN", message: "Denied" },
+            });
+          }
+          return respond(200, { kind: "file", content: btoa(selectedBytes) });
+        }
+        return respond(
+          403,
+          downloadPrompt(body.fileId === "notes" ? notes : brief),
+        );
+      },
+    );
+    context.mocks.upload.success(selectedFile);
+    await selectMemberFiles();
+    const dialog = () => {
+      return screen.getByRole("dialog", { name: "Upload from Google Drive" });
+    };
+    await waitFor(() => {
+      expect(within(dialog()).getByText("Notes")).toBeInTheDocument();
+    });
+    if (action === "dismiss") {
+      await userEvent.keyboard("{Escape}");
+    } else {
+      click(await findFastControl("button", "Deny", dialog()));
+    }
+    await waitFor(() => {
+      expect(within(dialog()).getByText("Planning brief")).toBeInTheDocument();
+    });
+    click(await findFastControl("button", "Allow once", dialog()));
+    await expect(
+      findFastControl("button", "Remove Planning brief"),
+    ).resolves.toBeEnabled();
+    expect(screen.queryByText("Notes")).not.toBeInTheDocument();
+    expect(answers).toStrictEqual([
+      ...(action === "deny"
+        ? [{ fileId: "notes", requestId: notes, choice: "DENY_ONCE" }]
+        : []),
+      { fileId: "selected-file", requestId: brief, choice: "ALLOW_ONCE" },
+    ]);
+  },
+);
+
+test("leaving a connection dialog preserves the pending file review for its original chat", async () => {
+  const first = continuityThread(990, 1, "Earlier chat");
+  const second = continuityThread(990, 2, "Project brief");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 990,
+    threads: [first, second],
+  });
+  configureMemberPicker();
+  const requestId = crypto.randomUUID();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, { connector: googleDriveCatalogItem("not-connected") });
+  });
+  context.mocks.api(
+    googleDrivePickerContract.download,
+    async ({ respond, body, withSignal }) => {
+      if (!body.answer) {
+        await withSignal(release.promise);
+        return respond(403, downloadPrompt(requestId));
+      }
+      expect(body.chatThreadId).toBe(second.id);
+      expect(body.answer).toStrictEqual({ requestId, choice: "ALLOW_ONCE" });
+      return respond(200, { kind: "file", content: btoa(selectedBytes) });
+    },
+  );
+  context.mocks.upload.success(selectedFile);
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: "/chats/" + first.id,
+    featureSwitches: { [FeatureSwitchKey.GoogleDriveOAuthRemediation]: true },
+  });
+  click(continuitySidebarLink(second.id));
+  await screen.findByText("Project brief", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await selectPersonalFile();
+  await findFastControl("button", "Cancel upload Planning brief");
+  const menu = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", menu));
+  await chooseAnotherGoogleAccount();
+  await screen.findByRole("dialog", { name: "Connect Google Drive" });
+  await act(() => {
+    release.resolve();
+  });
+  window.history.back();
+  await screen.findByText("Earlier chat", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  const review = await screen.findByRole("dialog", {
+    name: "Upload from Google Drive",
+  });
+  expect(within(review).getByText("Planning brief")).toBeInTheDocument();
+  click(await findFastControl("button", "Allow once", review));
+  click(continuitySidebarLink(second.id));
+  await expect(
+    findFastControl("button", "Remove Planning brief"),
+  ).resolves.toBeEnabled();
 });

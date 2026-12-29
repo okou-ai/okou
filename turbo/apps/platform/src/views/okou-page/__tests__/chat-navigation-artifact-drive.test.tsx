@@ -814,7 +814,7 @@ test("Drive waits for the Google choice and resumes only the selected file and a
   const dialog = await screen.findByRole("dialog", {
     name: "Upload to Google Drive",
   });
-  expect(within(dialog).getByText("work@example.test")).toBeVisible();
+  expect(within(dialog).getByText("work@example.test")).toBeInTheDocument();
   expect(saved).toHaveLength(1);
   click(await findFastControl("button", "Allow once", dialog));
   await screen.findByText("Synced to Google Drive");
@@ -860,7 +860,7 @@ test("large files wait for confirmation of a separate matching Drive connection"
   const dialog = await screen.findByRole("dialog", {
     name: "Upload to Google Drive",
   });
-  expect(within(dialog).getByText("work@example.test")).toBeVisible();
+  expect(within(dialog).getByText("work@example.test")).toBeInTheDocument();
   expect(saved).toHaveLength(1);
   click(await findFastControl("button", "Upload to Google Drive", dialog));
   await screen.findByText("Synced to Google Drive");

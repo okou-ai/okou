@@ -119,22 +119,19 @@ export function gmailActionQuestion(
   }
 }
 
-// A member may open a confirmation before its catalog metadata resolves.
+// Keep the product name stable throughout a member confirmation.
 export function approvalConnectorName(
   slug: string | undefined,
   label: string | undefined,
   remediation: boolean,
 ) {
-  if (!remediation || (label && label !== slug)) {
-    return label ?? slug;
-  }
-  if (slug === "google-workspace-drive-mcp") {
+  if (remediation && slug === "google-workspace-drive-mcp") {
     return "Google Drive";
   }
-  if (slug === "google-workspace-slides-mcp") {
+  if (remediation && slug === "google-workspace-slides-mcp") {
     return "Google Slides";
   }
-  return slug;
+  return label ?? slug;
 }
 
 export function isGmail(slug: string) {

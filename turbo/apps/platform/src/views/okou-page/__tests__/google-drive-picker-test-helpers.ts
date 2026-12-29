@@ -14,16 +14,19 @@ export function installGoogleSdk(
   {
     loaded = true,
     resourceKey = true,
+    precedingFiles = [],
     token = "picker-account-b",
   }: {
     readonly loaded?: boolean;
     readonly resourceKey?: boolean;
+    readonly precedingFiles?: readonly google.picker.DocumentObject[];
     readonly token?: string;
   } = {},
 ) {
   const picked: google.picker.ResponseObject = {
     action: "picked",
     docs: [
+      ...precedingFiles,
       {
         id: "selected-file",
         name: "Planning brief",
