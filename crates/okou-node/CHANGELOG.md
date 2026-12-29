@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.1](https://github.com/okou-ai/okou/compare/okou-node-v1.53.0...okou-node-v1.53.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+
 ## [1.53.0](https://github.com/okou-ai/okou/compare/okou-node-v1.52.0...okou-node-v1.53.0) (2026-12-28)
 
 

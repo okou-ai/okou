@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.62.1](https://github.com/okou-ai/okou/compare/desktop-v1.62.0...desktop-v1.62.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.62.0](https://github.com/okou-ai/okou/compare/desktop-v1.61.1...desktop-v1.62.0) (2026-12-29)
 
 
