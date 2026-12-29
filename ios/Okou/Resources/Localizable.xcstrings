@@ -1697,17 +1697,22 @@
     },
     "Dismiss": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "忽略" } }
+        "de": { "stringUnit": { "state": "translated", "value": "Ausblenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descartar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ignorer" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "हटाएँ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Abaikan" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ignora" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "閉じる" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "닫기" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Dispensar" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "忽略" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "忽略" } }
       }
     },
     "Automation paused": {
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动化已暂停" } }
-      }
-    },
-    "Automation enabled": {
-      "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已启用自动化" } }
       }
     },
     "Chat archived": {

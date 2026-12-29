@@ -140,6 +140,8 @@ card naming and describing the automation, the optional note
 
 Place filled `Enable` beside secondary `Dismiss`. On iOS, check AI data
 sharing consent before enabling. Keep progress on the initiating action.
+When the card itself confirms activation, bring its new heading into view
+even if the reader scrolled down.
 Confirm success with `Automation enabled` (a `circle-check` toast on iOS).
 
 If enabling succeeds but the reminder stays because dismissal failed, use
@@ -181,7 +183,8 @@ Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
 - Open from an empty or filtered Inbox. Check the unread dot before and
   after viewing the front card and switching workspaces.
 - Check the stack, dock and long content in light and dark themes, large
-  text, reduced motion and a short window above the keyboard.
+  text, reduced motion and a short window above the keyboard. Check that
+  the confirmation is visible after scrolling to the end of a long reminder.
 - Compare draft preparation with immediate send. Verify consent, the
   original destination and a single submission.
 - Check custom direction files, dictation and collapse. On Android compare
