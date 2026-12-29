@@ -4016,42 +4016,32 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   // Isolated cases discard unfinished Runs without a teardown completion
   // that would replay an expired sandbox token after the clock resets.
-  async function startChat(actor: ApiTestUser, model: string | null) {
+  async function startChat(
+    actor: ApiTestUser,
+    options: { model: string } | { threadId: string },
+  ) {
     const sent = await chat.requestSendEvent(
       actor,
-      { prompt: "Check for updates", model },
+      { prompt: "Check for updates", ...options },
       [201],
     );
     if (sent.status !== 201) {
-      throw new Error("Expected a new chat");
+      throw new Error("Expected the chat message to be accepted");
     }
     return sent.body.threadId;
   }
 
-  async function createWorkflowInActiveChat() {
-    const actor = workflows.user();
-    initRuntimeMocks();
-    signIn(actor);
-    const [group] = await joinAll([
-      runs.configureRunnerGroup(),
-      provisionOrg(actor),
-    ]);
-    const threadId = await startChat(actor, null);
-    const execution = await runs.nextReceivedExecution(group);
+  async function createSchedule(
+    actor: ApiTestUser,
+    schedule: WorkflowSchedule,
+  ) {
+    const { id: threadId } = await chat.createThread(actor, { model: null });
     const workflowId = await workflows.createWorkflow(actor, {
       name: `schedule-${randomUUID()}`,
       chatThreadId: threadId,
       visibility: "private",
       instruction: "Summarize the latest changes.",
     });
-    return { actor, workflowId, threadId, execution };
-  }
-
-  function cronHeaders() {
-    return { authorization: `Bearer ${env("CRON_SECRET")}` };
-  }
-
-  async function addSchedule(workflowId: string, schedule: WorkflowSchedule) {
     const { body } = await accept(
       automations.create({
         headers,
@@ -4060,7 +4050,26 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       }),
       [201],
     );
-    return { id: body.id };
+    return { threadId, params: { id: body.id } };
+  }
+
+  async function scheduleInActiveChat(schedule: WorkflowSchedule) {
+    const actor = workflows.user();
+    initRuntimeMocks();
+    signIn(actor);
+    // Only dispatch needs the funded workspace and Runner group.
+    const [group, { threadId, params }] = await joinAll([
+      runs.configureRunnerGroup(),
+      createSchedule(actor, schedule),
+      provisionOrg(actor),
+    ]);
+    await startChat(actor, { threadId });
+    const execution = await runs.nextReceivedExecution(group);
+    return { actor, params, threadId, execution };
+  }
+
+  function cronHeaders() {
+    return { authorization: `Bearer ${env("CRON_SECRET")}` };
   }
 
   async function pendingInput(threadId: string, createdAt: string) {
@@ -4090,9 +4099,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(0);
-      const { actor, workflowId, threadId } =
-        await createWorkflowInActiveChat();
-      const queuedLoop = await addSchedule(workflowId, {
+      const {
+        actor,
+        params: queuedLoop,
+        threadId,
+      } = await scheduleInActiveChat({
         type: "loop",
         intervalSeconds: 300,
       });
@@ -4157,16 +4168,17 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronExecuteWorkflowAutomationsContract);
       atMinute(2);
-      const { workflowId, threadId, execution } =
-        await createWorkflowInActiveChat();
-
       // Pausing leaves the input queued behind the chat Run. Editing recalls it.
       const once = {
         type: "once",
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const oneTime = await addSchedule(workflowId, once);
+      const {
+        params: oneTime,
+        threadId,
+        execution,
+      } = await scheduleInActiveChat(once);
       atMinute(3);
       await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
@@ -4231,7 +4243,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const setup = await setupNativeRunMember();
       const { actor, runner } = setup;
       await enableDebugRun(actor);
-      const threadId = await startChat(actor, CLAUDE_MODEL);
+      const threadId = await startChat(actor, { model: CLAUDE_MODEL });
       const execution = runner.nextAccepted(0);
       const launched = { threadId, runId: execution.runId };
       expect(execution).toMatchObject({
