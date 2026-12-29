@@ -147,12 +147,12 @@ export interface InitOutput {
     readonly wasmirohconnection_remoteEndpointId: (a: number, b: number) => void;
     readonly wasmirohconnection_waitClosed: (a: number) => any;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_12872: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_12874: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_12874: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_12876: (a: number, b: number, c: any, d: any) => void;
     readonly __wasm_bindgen_func_elem_2329: (a: number, b: number, c: any) => void;
     readonly __wasm_bindgen_func_elem_4686: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_5771: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_12721: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_5773: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_12723: (a: number, b: number) => void;
     readonly __wasm_bindgen_func_elem_4466: (a: number, b: number) => void;
     readonly __wasm_bindgen_func_elem_4960: (a: number, b: number) => void;
     readonly __wasm_bindgen_func_elem_5015: (a: number, b: number) => void;
