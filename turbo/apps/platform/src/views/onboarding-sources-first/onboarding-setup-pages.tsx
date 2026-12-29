@@ -393,7 +393,7 @@ export function OnboardingExperiencePage() {
                     },
               );
             }}
-            className="grid gap-3 sm:grid-cols-3 sm:gap-4"
+            className="grid gap-y-3 sm:min-h-[300px] sm:grid-cols-3 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
           >
             <OnboardingPosterCard
               value="no"
