@@ -684,12 +684,12 @@ class RemoteDeviceActionModel(
             val existing = snapshot.entries[request.key]
             if (existing != null && existing.request != request) return@update snapshot
             val updated = transform(existing ?: Entry(request))
+            // A failed follow-up can outlive access. Keep the new choice when review reopens.
             val normalized =
                 if (
                     updated.approval == ApprovalState.Cancelled ||
                         updated.approval == ApprovalState.Unavailable ||
-                        (updated.approval != ApprovalState.Submitting &&
-                            updated.followup != FollowupState.Idle)
+                        (updated.approval != ApprovalState.Submitting && !updated.followup.canSend)
                 ) {
                     updated.copy(chosenDuration = RemoteDeviceDuration.HOUR_1)
                 } else {

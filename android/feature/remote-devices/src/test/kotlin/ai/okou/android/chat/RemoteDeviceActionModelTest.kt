@@ -988,7 +988,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun continueAccessResetsChosenDurationAfterExternalGrant() = runFixture { fixture ->
+    fun failedContinueResetsDurationButAllowsANewChoiceAfterRevocation() = runFixture { fixture ->
         fixture.setExecPolicy()
         val card = serviceRequest()
 
@@ -1004,12 +1004,22 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
         fixture.beforeSend = { throw networkError() }
         fixture.continueAccess(card)
+        assertEquals(Followup.Failed, fixture.followup(card))
         assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
 
         fixture.setExecPolicy()
         fixture.emitDirectoryChange()
         assertEquals(Status.Ready, fixture.status(card))
-        assertEquals(RemoteDeviceDuration.HOUR_1, fixture.state(card).choice.duration)
+        val oneHour = fixture.state(card).choice
+        assertEquals(RemoteDeviceDuration.HOUR_1, oneHour.duration)
+
+        fixture.beforeSend = {}
+        fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
+        assertEquals(RemoteDeviceDuration.HOURS_24, fixture.state(card).choice.duration)
+        runStep { fixture.model.allow(oneHour) }
+        fixture.allow(card)
+        assertEquals(listOf(RemoteDeviceDuration.HOURS_24), fixture.grantDurations)
+        assertEquals(Followup.Sent, fixture.followup(card))
     }
 
     @Test
