@@ -14,42 +14,78 @@ final class ComputerOrientation {
   // even when the current window is as narrow as a phone.
   static var followsSystemRotation: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-  private weak var landscapeView: UIView?
-  private weak var activeWindow: UIWindow?
+  typealias Failure = @Sendable (any Error) -> Void
+  typealias Request =
+    @MainActor (UIWindowScene, UIInterfaceOrientationMask, @escaping Failure) -> Void
+
+  private let request: Request
+  private weak var viewer: UIView?
+  private weak var landscapeWindow: UIWindow?
+  private var requestID: UUID?
+
+  init(
+    request: @escaping Request = { scene, mask, failure in
+      #if DEBUG || STAGING
+        if ComputerPicturePreview.enabled,
+          ProcessInfo.processInfo.arguments.contains("--computer-deny-rotation")
+        {
+          DispatchQueue.global().async { failure(CocoaError(.userCancelled)) }
+          return
+        }
+      #endif
+      scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask), errorHandler: failure)
+    }
+  ) {
+    self.request = request
+  }
 
   func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
     if Self.followsSystemRotation { return .all }
-    guard landscapeView != nil, let activeWindow,
-      window == nil || window === activeWindow
+    guard viewer != nil, let landscapeWindow,
+      window == nil || window === landscapeWindow
     else { return .portrait }
     return .landscape
   }
 
   func rotate(_ view: UIView, landscape: Bool, failed: @escaping @MainActor () -> Void) {
-    let window = view.window ?? (landscapeView === view ? activeWindow : nil)
+    let window = view.window ?? (viewer === view ? landscapeWindow : nil)
     guard !Self.followsSystemRotation, let window, let scene = window.windowScene else {
       failed()
       return
     }
-    landscapeView = landscape ? view : nil
-    activeWindow = landscape ? window : nil
+    let id = UUID()
+    requestID = id
+    viewer = view
+    landscapeWindow = landscape ? window : nil
     var controller = window.rootViewController
     while let current = controller {
       current.setNeedsUpdateOfSupportedInterfaceOrientations()
       controller = current.presentedViewController
     }
     let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
-    let geometry = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
-    scene.requestGeometryUpdate(geometry) { [weak self, weak window] _ in
-      self?.landscapeView = nil
-      self?.activeWindow = nil
-      window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-      failed()
+    // UIKit can report denial off the main queue. A MainActor callback would
+    // trap at entry before it could dispatch recovery to the main queue.
+    request(scene, mask) { @Sendable [weak self, weak window] _ in
+      DispatchQueue.main.async { [weak self, weak window] in
+        guard let self, self.requestID == id else { return }
+        let view = self.viewer
+        self.reset()
+        window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if let window, view?.window === window { failed() }
+      }
     }
   }
 
   func release(_ view: UIView) {
-    if landscapeView === view { rotate(view, landscape: false) {} }
+    guard viewer === view else { return }
+    if landscapeWindow != nil { rotate(view, landscape: false) {} }
+    reset()
+  }
+
+  private func reset() {
+    requestID = nil
+    viewer = nil
+    landscapeWindow = nil
   }
 }
 
