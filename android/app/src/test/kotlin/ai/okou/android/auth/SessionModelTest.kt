@@ -674,7 +674,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val original = model.readyWorkspace()
             val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
             step { actions.activate(remoteDeviceRequest) }
-            step { actions.allow(remoteDeviceRequest) }
+            step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
             val actualStatus = actions.currentState(remoteDeviceRequest).status
             assertEquals(ActionModel.Status.Approving, actualStatus)
 
@@ -723,7 +723,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val ready = model.readyWorkspace()
         val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
         step { actions.activate(remoteDeviceRequest) }
-        step { actions.allow(remoteDeviceRequest) }
+        step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
         assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
         return ready
     }
@@ -746,7 +746,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
+            requireCurrent: () -> Unit,
         ): ApprovedRemoteDevice {
+            requireCurrent()
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
@@ -759,6 +761,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             threadId: String,
             duration: RemoteDeviceDuration,
             batch: RemoteDeviceRequest?,
+            requireCurrent: () -> Unit,
         ) {
             error("Unexpected service grant")
         }
