@@ -109,6 +109,15 @@ Ably owns online status and reconnects. Notifications carry no grants,
 credentials or operation payloads. Each new device session requires an attached
 host and a fresh registration check with the API.
 
+For standalone nodes, each `realtime-token` response identifies one concrete
+channel with both `subscribe` and `presence` and supplies a `clientId`. If either
+changes, the node closes the old subscription before using the new credential
+on a fresh connection. It keeps the same registered endpoint. A failed initial
+subscription or an unexpectedly terminated listener retries with jittered
+exponential backoff capped at five minutes. Repeated target changes share this
+limit. An explicit host authorization denial or replacement stops recovery.
+Ordinary disconnections stay within the subscriber's reconnect loop.
+
 The API excludes hosts below their product's minimum version from new
 connections. Registration and state sync return HTTP 426. A host that
 advertises `node.update.v1` can also receive `updateRequested` when renewing

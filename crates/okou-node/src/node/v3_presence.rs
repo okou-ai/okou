@@ -179,7 +179,14 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
             }
         };
         match event {
-            None | Some(Event::Error { .. }) => return,
+            None => {
+                tracing::warn!("V3 presence subscription ended unexpectedly");
+                return;
+            }
+            Some(Event::Error { code, .. }) => {
+                tracing::warn!(code, "V3 presence subscription failed");
+                return;
+            }
             Some(Event::Disconnected { .. }) => {
                 tracing::info!("V3 presence disconnected");
                 host.attached().store(false, Ordering::Release);

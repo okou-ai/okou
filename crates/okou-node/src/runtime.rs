@@ -20,6 +20,8 @@ use crate::node::iroh::identity::{
 use crate::node::ticket::TicketKeys;
 use crate::node::v3_presence;
 
+mod presence;
+
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -293,12 +295,6 @@ impl Host for Device {
     }
 
     async fn presence(&self, grant: &DeviceGrant, stop: CancellationToken) -> Result<(), String> {
-        if grant.channel.is_empty() {
-            return Err("Registration returned an empty V3 presence channel".into());
-        }
-        let (client, mut requests) = v3_presence::Client::new();
-        self.node.set_v3(client.clone());
-        let _catalog = crate::node::catalog::start(self.node.clone(), client.clone());
         let update_requested = Arc::new(tokio::sync::Notify::new());
         let updates = async {
             if let Some(exe) = &self.service
@@ -312,83 +308,61 @@ impl Host for Device {
                 tracing::warn!(%error, "Node updates unavailable");
             }
         };
-        let listen = async {
-            let _ = v3_presence::listen(
-                grant.presence_config(self.api.clone()),
-                v3_presence::Host::Device(&client),
-                stop.cancelled(),
-            )
-            .await;
-            client.disconnect();
-            let _ = self.running.set_connected(false);
-        };
-        let control = async {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let mut show_chat_hint = true;
+        let connected = |online| {
+            let _ = self.running.set_connected(online);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
-            let mut show_chat_hint = true;
-            while let Some(request) = requests.recv().await {
-                match request.route {
-                    "updateRequested" => update_requested.notify_one(),
-                    "v3Ready" | "v3Offline" => {
-                        let online = request.route == "v3Ready";
-                        let _ = self.running.set_connected(online);
-                        #[cfg(any(target_os = "macos", target_os = "linux"))]
-                        if self.service.is_none()
-                            && std::io::IsTerminal::is_terminal(&std::io::stdout())
-                        {
-                            let state = if online {
-                                crate::terminal::tr("is online", "已上线")
-                            } else {
-                                crate::terminal::tr("is offline", "已离线")
-                            };
-                            println!("{} {state}", self.options.host_name);
-                            if online && show_chat_hint {
-                                crate::terminal::print_chat_hint(
-                                    &self.options.host_name,
-                                    &self.options.api_url,
-                                );
-                                show_chat_hint = false;
-                            }
-                        }
-                    }
-                    "v3-access" | "agent-catalog" => match self
-                        .api
-                        .v3_access(
-                            &grant.connection_id,
-                            &grant.endpoint_id,
-                            request.route == "agent-catalog",
-                        )
-                        .await
-                    {
-                        Ok(response) => {
-                            let _ = request.reply.send(response);
-                        }
-                        Err(err) if is_fatal_authority(&err) => {
-                            self.node.revoke_all();
-                            return Err(err.to_string());
-                        }
-                        Err(_) => {}
-                    },
-                    _ => {}
+            if self.service.is_none() && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                let state = if online {
+                    crate::terminal::tr("is online", "已上线")
+                } else {
+                    crate::terminal::tr("is offline", "已离线")
+                };
+                println!("{} {state}", self.options.host_name);
+                if online && show_chat_hint {
+                    crate::terminal::print_chat_hint(
+                        &self.options.host_name,
+                        &self.options.api_url,
+                    );
+                    show_chat_hint = false;
                 }
+            }
+        };
+        let control = async |request: v3_presence::Request| {
+            match request.route {
+                "updateRequested" => update_requested.notify_one(),
+                "v3-access" | "agent-catalog" => match self
+                    .api
+                    .v3_access(
+                        &grant.connection_id,
+                        &grant.endpoint_id,
+                        request.route == "agent-catalog",
+                    )
+                    .await
+                {
+                    Ok(response) => {
+                        let _ = request.reply.send(response);
+                    }
+                    Err(err) if is_fatal_authority(&err) => return Err(err),
+                    Err(_) => {}
+                },
+                _ => {}
             }
             Ok(())
         };
-        // An unavailable presence transport leaves the device offline.
-        // The updater and authority checks live until this registration ends.
-        let supervise = async {
-            tokio::select! {
-                () = updates => {},
-                () = stop.cancelled() => {},
-            }
-        };
-        let serve = async {
-            tokio::select! {
-                result = control => { stop.cancel(); result }
-                () = stop.cancelled() => Ok(()),
-            }
-        };
-        let (result, (), ()) = tokio::join!(serve, listen, supervise);
-        result
+        let serve = presence::run(
+            &self.node,
+            &stop,
+            || grant.presence_config(self.api.clone()),
+            connected,
+            control,
+        );
+        tokio::pin!(serve);
+        tokio::select! {
+            result = &mut serve => result,
+            () = updates => serve.await,
+        }
     }
 
     fn relay_error(&self, error: String) -> String {
