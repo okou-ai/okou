@@ -1,4 +1,5 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -64,10 +65,13 @@ function installArtifactConversation(
   return file;
 }
 
-async function preview() {
+async function preview({ openInDrive = false } = {}) {
   await setupPage({
     context,
     path,
+    featureSwitches: {
+      [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: openInDrive,
+    },
     host: "app.okou.ai",
   });
   const link = await screen.findByText("Review the file");
@@ -218,7 +222,7 @@ function googleNoteUpload() {
   );
 }
 
-test("a previously uploaded original opens in Drive from the download menu", async () => {
+test("with the switch off a saved original remains a disabled status", async () => {
   installArtifactConversation("shipping.pdf", {
     status: "synced",
     id: "shipping-original",
@@ -227,6 +231,20 @@ test("a previously uploaded original opens in Drive from the download menu", asy
     webViewLink: originalUrl,
   });
   const menu = await options(await preview());
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", menu),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a previously uploaded original opens in Drive from the download menu", async () => {
+  installArtifactConversation("shipping.pdf", {
+    status: "synced",
+    id: "shipping-original",
+    name: "shipping.pdf",
+    originalUploaded: true,
+    webViewLink: originalUrl,
+  });
+  const menu = await options(await preview({ openInDrive: true }));
   const open = await findNamedMenuItem("Open in Google Drive", menu);
   expect(open).toHaveAttribute("href", originalUrl);
   expect(open).toHaveAttribute("target", "_blank");
@@ -240,7 +258,7 @@ test("a saved document opens its editable copy and original separately", async (
     originalUploaded: true,
     originalWebViewLink: originalUrl,
   });
-  const menu = await options(await preview());
+  const menu = await options(await preview({ openInDrive: true }));
   await expect(
     findNamedMenuItem("Open in Google Docs", menu),
   ).resolves.toHaveAttribute("href", docsUrl);
@@ -255,7 +273,7 @@ test("a Docs link alone only opens the editable copy when both files are saved",
     ...documentResult,
     originalUploaded: true,
   });
-  const menu = await options(await preview());
+  const menu = await options(await preview({ openInDrive: true }));
   await expect(
     findNamedMenuItem("Open in Google Docs", menu),
   ).resolves.toHaveAttribute("href", docsUrl);
@@ -288,7 +306,7 @@ test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a 
           });
     },
   );
-  const panel = await preview();
+  const panel = await preview({ openInDrive: true });
   const menu = await options(panel);
   click(await findNamedMenuItem("Upload to Google Drive", menu));
   const success = await screen.findByText("Synced to Google Drive");
@@ -587,8 +605,8 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
   await screen.findByText("Synced to Google Drive");
   const menu = await options(dialog);
   await expect(
-    findNamedMenuItem("Open in Google Drive", menu),
-  ).resolves.toHaveAttribute("href", originalUrl);
+    findNamedMenuItem("Upload to Google Drive", menu),
+  ).resolves.not.toHaveAttribute("aria-disabled", "true");
   click(await findNamedMenuItem("Download", menu));
   await waitFor(() => {
     expect(browser.downloads.at(-1)?.filename).toBe(file.filename);
@@ -793,7 +811,7 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
     },
   );
 
-  const panel = await preview();
+  const panel = await preview({ openInDrive: true });
   await choose(panel, "Upload to Google Docs");
   await grant.announcePendingAuthorization();
   expect(grant.popup.location.href).toBe(providerUrl);

@@ -15,7 +15,11 @@ import type {
   ChatThreadArtifactGoogleDriveRecovery,
   ChatThreadArtifactGoogleDriveSync,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -490,6 +494,7 @@ async function listArtifactFiles(
 
 function buildStatusMap(
   files: readonly zInfer<typeof driveFileSchema>[],
+  includeOriginalLink: boolean,
 ): ReadonlyMap<string, DriveSyncStatusResult> {
   const map = new Map<string, DriveSyncStatusResult>();
   for (const file of files) {
@@ -527,7 +532,9 @@ function buildStatusMap(
         map.set(key, {
           ...editor,
           originalUploaded: true,
-          originalWebViewLink: original.webViewLink,
+          ...(includeOriginalLink
+            ? { originalWebViewLink: original.webViewLink }
+            : {}),
         });
       } else if (!existing || !isNativeWorkspace) {
         map.set(key, entry);
@@ -718,7 +725,13 @@ export const googleDriveArtifactStatusLookup$ = command(
     return {
       type: "ready",
       connectionId: tokens.connection.connectorId,
-      syncedByKey: buildStatusMap(listed.files),
+      syncedByKey: buildStatusMap(
+        listed.files,
+        isFeatureEnabled(
+          FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+          featureSwitchContext,
+        ),
+      ),
     };
   },
 );

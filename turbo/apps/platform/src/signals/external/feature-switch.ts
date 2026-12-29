@@ -76,6 +76,11 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const artifactOpenInGoogleDrive$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.ArtifactOpenInGoogleDrive
+  ];
+});
 export const presentationColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
 });

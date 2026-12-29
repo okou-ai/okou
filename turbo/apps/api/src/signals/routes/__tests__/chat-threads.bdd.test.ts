@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -1933,6 +1934,22 @@ describe("Chat artifact fidelity and Drive recovery", () => {
         }),
         webViewLink: "https://drive.google.com/file/d/original-report/view",
       };
+      mockGoogleDriveFilesList(() => {
+        return { status: 200, files: [editable, original] };
+      });
+      const detail = await driveArtifactDetail(session, artifact);
+      expect(detail.body.googleDriveSync).toStrictEqual({
+        status: "synced",
+        id: editable.id,
+        name: editable.name,
+        originalUploaded: true,
+        mimeType: docsMime,
+        webViewLink: "https://docs.google.com/document/d/editable-report/edit",
+      });
+
+      await fixture.connectors.updateFeatureSwitches(session.actor, {
+        [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: true,
+      });
       for (const files of [
         [editable, original],
         [original, editable],

@@ -17,6 +17,7 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",

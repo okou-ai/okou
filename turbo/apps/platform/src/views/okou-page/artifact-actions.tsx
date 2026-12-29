@@ -56,6 +56,7 @@ import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-arti
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 import { artifactDriveCatalog } from "../../signals/artifact-preview-actions.ts";
+import { artifactOpenInGoogleDrive$ } from "../../signals/external/feature-switch.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -232,6 +233,7 @@ function useGoogleDriveAvailability(
   enabled: boolean,
 ) {
   const operationFor = useGet(googleDriveArtifactOperation$);
+  const openInDrive = useGet(artifactOpenInGoogleDrive$);
   const completedOperation = syncTarget ? operationFor(syncTarget) : undefined;
   const recovery = completedOperation?.recovery ?? syncTarget?.recovery;
   const accountReady = completedOperation?.recovery
@@ -260,6 +262,7 @@ function useGoogleDriveAvailability(
     googleDriveReady: accountReady,
     pendingAction: resolveGoogleDrivePendingAction(recovery),
     scopeRequired: completedOperation?.recovery !== undefined,
+    openInDrive,
     uploads: completedOperation?.uploads,
     googleDriveConnectionId: completedOperation
       ? completedOperation.connectionId
@@ -473,10 +476,13 @@ function originalDriveAction(
 function googleDriveCompletedAction(
   syncTarget: ArtifactDownloadSyncTarget,
   target: GoogleWorkspaceConversionTarget | undefined,
-  uploads: ReturnType<typeof useGoogleDriveAvailability>["uploads"],
+  { openInDrive, uploads }: ReturnType<typeof useGoogleDriveAvailability>,
 ): GoogleDriveCompletedAction | null {
   const { synced } = syncTarget;
   if (!target) {
+    if (!openInDrive) {
+      return synced?.originalUploaded ? { kind: "synced" } : null;
+    }
     if (uploads?.original) {
       return originalDriveAction(uploads.original.webViewLink);
     }
@@ -510,8 +516,7 @@ function primaryOwnsDriveRecovery(
   return (
     availability.scopeRequired &&
     (!syncTarget ||
-      googleDriveCompletedAction(syncTarget, target, availability.uploads) ===
-        null)
+      googleDriveCompletedAction(syncTarget, target, availability) === null)
   );
 }
 
@@ -628,7 +633,7 @@ function GoogleDriveMenuItem({
   const completed = googleDriveCompletedAction(
     syncTarget,
     target,
-    availability.uploads,
+    availability,
   );
   if (completed) {
     return <GoogleDriveCompletedMenuItem action={completed} />;
