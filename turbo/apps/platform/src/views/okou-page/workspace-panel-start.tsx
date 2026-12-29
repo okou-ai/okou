@@ -129,7 +129,7 @@ export function WorkspacePanelStart({
   ).split(MODIFIER_SLOT);
   return (
     <Panel aria-label={title}>
-      <PanelHeader className="justify-end border-b-0">
+      <PanelHeader className="justify-end border-transparent">
         <PanelControls
           close={
             <WorkspacePanelClose

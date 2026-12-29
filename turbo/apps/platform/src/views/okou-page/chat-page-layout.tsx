@@ -30,14 +30,16 @@ export function ChatPageLayout({
   readonly footer: ReactNode;
 }) {
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  const showToggle = useGet(chatPanelToggle$) === "show";
+  const panelToggle = useGet(chatPanelToggle$);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {desktop && (
         <PanelHeader
           className={cn(
-            "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0 mac-window:gap-x-10",
-            showToggle && "@container/chat-header",
+            "h-14 justify-between gap-0 bg-transparent py-0 mac-window:gap-x-10",
+            // Match the panel's right inset and reserve its divider height.
+            panelToggle ? "border-transparent pl-6" : "border-b-0 px-6",
+            panelToggle === "show" && "@container/chat-header",
           )}
         >
           {header}
