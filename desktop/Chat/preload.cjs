@@ -9,6 +9,29 @@ if (
   // Only a real context click in this frame can request one native popup.
   let contextClick;
   let settingsClick;
+  // A menu item can synthesize a click during keyboard or drag selection.
+  // Pin the exact command to that input before page handlers run.
+  let accountPress;
+  const rememberAccountPress = (event) => {
+    if (!event.isTrusted) return;
+    if (event.type === "mouseup" && event.button !== 0) return;
+    if (
+      event.type.startsWith("key") &&
+      event.key !== "Enter" &&
+      event.key !== " "
+    )
+      return;
+    const item = event.target.closest?.('[role="menuitem"][data-mac-account]');
+    if (item) {
+      accountPress = {
+        event: new WeakRef(event),
+        target: item.dataset.macAccount,
+      };
+    }
+  };
+  for (const type of ["click", "keydown", "keyup", "mouseup"]) {
+    window.addEventListener(type, rememberAccountPress, true);
+  }
   window.addEventListener(
     "click",
     (event) => {
@@ -143,7 +166,20 @@ if (
         document.querySelector('meta[name="okou-app-version"]')?.content,
       ),
     failed: () => ipcRenderer.send("chat:failed"),
-    manageAccount: () => ipcRenderer.send("chat:open", "settings"),
+    manageAccount: (action, organizationId) => {
+      if (action === undefined) {
+        ipcRenderer.send("chat:open", "settings");
+        return;
+      }
+      const target = action === "switchWorkspace" ? organizationId : action;
+      if (
+        !accountPress?.event.deref()?.eventPhase ||
+        accountPress.target !== target
+      )
+        return;
+      accountPress = undefined;
+      ipcRenderer.send("chat:account", action, organizationId);
+    },
     connector: {
       open: (attemptId, url) =>
         ipcRenderer.invoke("chat:connector", attemptId, url),

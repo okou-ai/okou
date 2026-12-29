@@ -128,12 +128,12 @@ function MacIcon() {
   return <OkouLogomark className="size-6 text-primary" />;
 }
 
-interface MacAccountProps {
+interface MacSubscriptionProps {
   readonly settings: MacSettings;
   readonly busy: boolean;
 }
 
-function MacSubscription({ settings, busy }: MacAccountProps) {
+function MacSubscription({ settings, busy }: MacSubscriptionProps) {
   const { t } = useTranslation();
   const open = useSet(openMacPanel$);
   return (
@@ -174,61 +174,6 @@ function MacSubscription({ settings, busy }: MacAccountProps) {
             return settings.syncing ? $.thisMac.syncing : $.thisMac.sync;
           })}
         </Button>
-      </PreferenceCardRow>
-    </section>
-  );
-}
-
-function MacAccount({ settings, busy }: MacAccountProps) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  return (
-    <section className="flex flex-col gap-3">
-      <SettingsSectionHeading
-        title={t(($) => {
-          return $.thisMac.account;
-        })}
-      />
-      <PreferenceCardRow
-        icon={CircleUserRound}
-        title={
-          <div className="truncate" title={settings.workspace}>
-            {settings.workspace}
-          </div>
-        }
-        description={
-          <div className="truncate" title={settings.email}>
-            {settings.email}
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center gap-2 sm:max-w-1/2 sm:justify-end">
-          <Button
-            variant="neutral"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              open("confirmWorkspace");
-            }}
-          >
-            {t(($) => {
-              return $.appShell.sidebar.workspaceSwitcher.switch;
-            })}
-          </Button>
-          <Button
-            variant="quiet"
-            size="sm"
-            className="text-destructive hover:text-destructive"
-            disabled={busy}
-            onClick={() => {
-              open("confirmSignOut");
-            }}
-          >
-            {t(($) => {
-              return $.settings.accountMenu.signOut;
-            })}
-          </Button>
-        </div>
       </PreferenceCardRow>
     </section>
   );
@@ -293,7 +238,6 @@ export function MacGeneral() {
       {settings.antigravity && (
         <MacSubscription settings={settings} busy={mac.busy} />
       )}
-      <MacAccount settings={settings} busy={mac.busy} />
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
           title={t(($) => {

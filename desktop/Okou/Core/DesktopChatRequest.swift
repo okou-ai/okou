@@ -1,12 +1,13 @@
 import Foundation
 
-/// The renderer may request native UI, never a URL, file path, shell command or grant.
+/// The renderer may request typed actions, never a URL, file path, shell command or grant.
 public struct DesktopChatRequest: Decodable, Sendable {
   public enum Action: String, Decodable, Sendable {
     case permissions, chrome, logs, settings, updates, online, offline, desktop, terminal, agent
     case keepAwake, allowSleep, accessMenu, enableAccessibility, enableScreenRecording
     case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
     case confirmWorkspace, confirmSignOut, confirmSync
+    case switchWorkspace, signOut
   }
 
   public let action: Action
@@ -14,11 +15,24 @@ public struct DesktopChatRequest: Decodable, Sendable {
   public let connectionId: String?
   public let agentName: String?
   public let sessionId: String?
+  public let currentOrgId: String?
+  public let organizationId: String?
 
   public static func parse(_ line: String) -> Self? {
     guard line.utf8.count <= 256,
       let request = try? JSONDecoder().decode(Self.self, from: Data(line.utf8))
     else { return nil }
+    if request.action == .switchWorkspace || request.action == .signOut {
+      guard let current = request.currentOrgId, current.wholeMatch(of: /org_[A-Za-z0-9]{1,64}/) != nil
+      else { return nil }
+      if request.action == .switchWorkspace {
+        guard let target = request.organizationId, target != current,
+          target.wholeMatch(of: /org_[A-Za-z0-9]{1,64}/) != nil
+        else { return nil }
+      } else if request.organizationId != nil { return nil }
+    } else if request.currentOrgId != nil || request.organizationId != nil {
+      return nil
+    }
     if request.action == .renameProfile || request.action == .stopProfile {
       guard let profile = request.profileId, UUID(uuidString: profile) != nil else { return nil }
     } else if request.profileId != nil {
