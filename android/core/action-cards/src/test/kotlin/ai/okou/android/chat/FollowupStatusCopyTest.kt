@@ -17,7 +17,7 @@ class FollowupStatusCopyTest {
             followupStatusCopy(FollowupState.Failed, failedRes = failedRes),
         )
         assertEquals(
-            ActionStatusNote(R.string.conversation_action_followup_sent),
+            ActionStatusNote(R.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),
         )
         assertEquals(
