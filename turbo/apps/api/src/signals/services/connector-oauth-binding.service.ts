@@ -144,7 +144,7 @@ export const prepareConnectorBinding$ = command(
         ok: true,
         cookie: browser.cookie,
         binding: desktop
-          ? { ...browser.binding, desktopReturn: true }
+          ? { ...browser.binding, desktopReturn: true as const }
           : browser.binding,
       } as const;
     }
