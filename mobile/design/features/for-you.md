@@ -75,8 +75,7 @@ press feedback on a contrasting surface and announce the outcome as the action h
 | `Send to a new chat` | Submit on tap and advance only on confirmation. On iOS, obtain [AI data sharing consent](../shared/state-and-feedback.md#platform-compliance-and-consent-gates) when required. |
 
 Keep progress on the chosen direction, with a `2`-unit `PrimaryAction` sending
-bar or a neutral bar for draft preparation (the read-only `Send to` chip keeps
-`FloatingControl` with an `OnSurface` label). Dim other choices to `50%`. Under
+bar or a neutral bar for draft preparation. Dim other choices to `50%`. Under
 reduced motion hold the bar at `60%`. Only visible, available controls can
 act. Leaving the page cannot retarget a submitted
 message or trigger another send.
@@ -93,7 +92,8 @@ without attaching audio.
 Back, VoiceOver escape or a tap outside closes an empty editor. With text
 present an outside tap preserves the note and on iOS lowers the keyboard.
 
-- **Android** shows a destination chip for an existing chat. Preserve the
+- **Android** shows a read-only `Send to` destination chip (`FloatingControl`
+  with an `OnSurface` label) for an existing chat. Preserve the
   note and attachments on refresh. If a refresh changes the destination or
   the suggestion’s context before submission, require a new tap on `Send`.
   Dismiss any open confirmation to skip failed uploads and ask again before

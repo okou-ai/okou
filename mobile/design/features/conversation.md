@@ -112,6 +112,24 @@ the same position and draft.
   unknown or implicit choices and private instructions. Changes to the next
   draft leave the submitted message intact.
 
+Group consecutive quotes from one source under a muted heading in the bubble.
+Use a `2`-unit leading rule, `12` start padding, selectable muted excerpt and
+the user's note with references.
+
+| Source | Heading |
+| --- | --- |
+| For You | `Suggestion` with literal title and optional rationale |
+| Forwarded chat | `Forwarded from “<title>”` |
+| Artifact | `Quoted from <filename>` |
+| Mail | `Quoted from an email draft` or `Quoted from a sent email` |
+| Reply | `Quoted from your reply` with count variants |
+
+On Android separate quotes with a `1dp` `OutlineVariant` line. Support math
+outside suggestions. Use `OnSecondaryContainer` for borders, headings and
+text under Find highlights. On iOS use `Quoted from <title>` for forwarded
+chats, `Feedback on email draft` or `Feedback on sent email` for mail and
+`Quoted passage` / `Quoted passages` for replies and artifacts.
+
 ### Inline references
 
 In [composer text](composer-tools.md#at-sign-mention-suggestions) and user
@@ -157,24 +175,6 @@ selection order.
   workspace files and computers with `@` and skills with `/`. Taps open
   `http`/`https` links, chats, and projects by their bound identity. Display
   other saved snapshots inline.
-
-Group consecutive quotes from one source under a muted heading in the bubble.
-Use a `2`-unit leading rule, `12` start padding, selectable muted excerpt and
-the user's note with references.
-
-| Source | Heading |
-| --- | --- |
-| For You | `Suggestion` with literal title and optional rationale |
-| Forwarded chat | `Forwarded from “<title>”` |
-| Artifact | `Quoted from <filename>` |
-| Mail | `Quoted from an email draft` or `Quoted from a sent email` |
-| Reply | `Quoted from your reply` with count variants |
-
-On Android separate quotes with a `1dp` `OutlineVariant` line. Support math
-outside suggestions. Use `OnSecondaryContainer` for borders, headings and
-text under Find highlights. On iOS use `Quoted from <title>` for forwarded
-chats, `Feedback on email draft` or `Feedback on sent email` for mail and
-`Quoted passage` / `Quoted passages` for replies and artifacts.
 
 ### Voice messages
 

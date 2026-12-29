@@ -121,10 +121,10 @@ other workflows, unidentified recaps and prior runs.
 - Show each connector once in wrapping read-only labels. Use the same public
   catalog name or readable alternative throughout steps and share previews.
   Number steps in muted `bodyMedium`, use `bodyMedium` Medium (`500`) `OnSurface`
-  step titles and muted descriptions, and use `labelMedium` tags (`OnSurfaceVariant`
-  on `state-hover` for connectors; `OnSurface` text and checks on
-  `state-selected` for outputs). Separate
-  outputs with dividers and checkmarks. Wrap long names and descriptions.
+  step titles and muted descriptions, and use `labelMedium` for summary,
+  connector, and output labels (`OnSurfaceVariant` on `state-hover` for
+  connectors; `OnSurface` text and checks on `state-selected` for outputs).
+  Separate outputs with dividers and checkmarks. Wrap long names and descriptions.
 - Preserve selection and keyboard focus as cards change. Target the selected
   saved message for [Quote and Fork](conversation.md#selection-quote-and-fork).
   Keep a tapped attachment in its original gallery. Apply [reply actions](conversation.md#reply-actions)

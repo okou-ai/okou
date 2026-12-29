@@ -201,8 +201,8 @@ Show available chats, Projects and unread status for the current account and
 workspace on entry. Remember disclosure and per-filter positions for that
 workspace. Start in `Chats` with Projects collapsed by default. Refresh the chat
 list silently however old its rows are, never showing a top progress bar;
-row indicators report theirs only in `Unread`, which depends on its own
-confirmed snapshot.
+report unread-indicator refresh failures only in `Unread`, which depends on its
+own confirmed snapshot.
 
 - **Android** shows one dismissible pane notice with `Retry` on the third
   consecutive refresh failure or immediately on terminal failure. Use `Unable to

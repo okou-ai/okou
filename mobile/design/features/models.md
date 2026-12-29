@@ -11,14 +11,14 @@ Preserve explicit draft and conversation overrides.
   when supported by the chosen model. Built-in `Okou` has only the model row.
 - `Model` opens `Chat models`. Show `Okou` first without a header, then one
   card per provider. Label groups with the available CLI name and version or
-  the provider name. Monochrome vendor brand marks (`OpenAI`, `Anthropic`,
-  `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`, and `FLUX`) follow
-  single-color content tinting with decorative semantics: `18` inside composer
+  the provider name. Use decorative monochrome vendor brand marks (`OpenAI`,
+  `Anthropic`, `Google Gemini`) tinted to content color: `18` inside composer
   toolbars, `16dp` on Android / `20pt` on iOS in Model list provider section
-  headers, and `20` beside Subscriptions headings. Built-in `Okou` renders at
-  `20dp` tinted `PrimaryAction` amber in Android's composer toolbar and `18pt`
-  monochrome in iOS's composer toolbar. Mark selection with a trailing check.
-  Choosing returns to the form.
+  headers, and `20` beside Subscriptions headings (for image-generation vendor
+  marks, see [Built-in tools and image model](settings.md#built-in-tools-and-image-model)).
+  Built-in `Okou` renders at `20dp` tinted `PrimaryAction` amber in Android's
+  composer toolbar and `18pt` monochrome in iOS's composer toolbar. Mark
+  selection with a trailing check. Choosing returns to the form.
 - Disable `Plan restricted` choices. Keep `Reconnect required` choices
   selectable so the member can repair access.
 - Offer supported effort values. Show `Standard` and `Fast` on eligible
