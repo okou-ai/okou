@@ -670,12 +670,76 @@ class CoalescedReadTest {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class CoalescedReadBudgetTest {
+    @Test
+    fun resumeAndSyncDuringBackoffUseTheRemainingAttemptsAtTheirOriginalTimes() = runTest {
+        val times = mutableListOf<Long>()
+        val slot =
+            SlotHarness(
+                scope = this,
+                rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+                allowFailure = true,
+            ) {
+                times += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+        slot.refresh()
+        advanceTimeBy(1_000)
+        slot.cancel(keepScheduledRetry = true)
+        advanceTimeBy(1_000)
+        slot.join()
+        slot.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertFalse(slot.running)
+        assertEquals(1, slot.failures.size)
+    }
+
+    @Test
+    fun syncDuringTheLastAttemptFollowsSuccessButCannotRestartAnExhaustedRead() = runTest {
+        for (succeeds in listOf(false, true)) {
+            val last = CompletableDeferred<Unit>()
+            val slot =
+                SlotHarness(
+                    scope = this,
+                    rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+                    allowFailure = true,
+                ) { attempt ->
+                    if (attempt == 3) last.await()
+                    if (attempt < 3 || attempt == 3 && !succeeds) throw httpError(429)
+                    "result-$attempt"
+                }
+            slot.refresh()
+            advanceUntilIdle()
+            assertEquals(3, slot.attempts)
+            slot.refresh()
+            last.complete(Unit)
+            runCurrent()
+            assertFalse(slot.running)
+
+            if (succeeds) {
+                assertEquals(listOf("result-3", "result-4"), slot.results)
+                assertTrue(slot.failures.isEmpty())
+            } else {
+                assertEquals(3, slot.attempts)
+                assertEquals(1, slot.failures.size)
+                slot.refresh()
+                runCurrent()
+                assertEquals(listOf("result-4"), slot.results)
+            }
+        }
+    }
+}
+
 private val NO_RETRY: (Exception, Int) -> Long? = { _, _ -> null }
 
 private class SlotHarness(
     scope: CoroutineScope,
     canRead: () -> Boolean = { true },
     isAccessDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
+    rerunPendingOnFailure: (Int) -> Boolean = { true },
     retryDelay: (Exception, Int) -> Long? = { error, retries ->
         error.boundedApiRetryDelayMillis(retries)
     },
@@ -700,6 +764,7 @@ private class SlotHarness(
             scope = scope,
             canRead = canRead,
             isAccessDenied = isAccessDenied,
+            rerunPendingOnFailure = rerunPendingOnFailure,
             retryDelay = retryDelay,
             onStart = {
                 starts++

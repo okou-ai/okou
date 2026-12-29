@@ -5,6 +5,7 @@ import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ class ModelUsageSettings(
         CoalescedRead(
             scope = scope,
             canRead = { authorized() && visible && foreground && mutable.value.timezone != null },
+            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 val current = mutable.value
                 val timezone = current.timezone
@@ -166,7 +168,7 @@ class ModelUsageSettings(
     }
 
     private fun stopForegroundReads() {
-        reader.cancel()
+        reader.cancel(keepScheduledRetry = visible)
         mutable.update { it.copy(data = it.data.copy(refreshFailure = null)) }
     }
 
