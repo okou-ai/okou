@@ -84,7 +84,11 @@ impl From<rustix::io::Errno> for Error {
     }
 }
 
-fn rename_exclusive(dir: BorrowedFd<'_>, source: &Path, destination: &Path) -> Result<()> {
+pub(super) fn rename_exclusive(
+    dir: BorrowedFd<'_>,
+    source: &Path,
+    destination: &Path,
+) -> Result<()> {
     match renameat_with(dir, source, dir, destination, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
         Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),

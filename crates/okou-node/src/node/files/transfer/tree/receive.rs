@@ -7,7 +7,7 @@ use crate::node::files::transfer::{
     Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat, symlinkat};
+use rustix::fs::{readlinkat, symlinkat};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::PathBuf, sync::Arc};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
@@ -41,18 +41,7 @@ impl Directory {
 // the last reference is dropped, even during the wait for the first offer.
 pub(super) struct Target {
     entry: Destination,
-    directory: Option<fs::File>,
-}
-
-fn open_directory(entry: &Destination) -> files::Result<fs::File> {
-    let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
-    Ok(openat(
-        &entry.directory.handle,
-        leaf,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
-        Mode::empty(),
-    )?
-    .into())
+    directory: Option<WriteDirectory>,
 }
 
 impl Target {
@@ -68,7 +57,8 @@ impl Target {
     fn inspect(path: PathBuf, parent: Arc<WriteDirectory>) -> files::Result<Self> {
         let entry = Destination::inspect_in(path, parent)?;
         let directory = if entry.existing.as_ref().is_some_and(fs::Metadata::is_dir) {
-            Some(open_directory(&entry)?)
+            let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
+            Some(entry.directory.open_child(leaf, None)?)
         } else {
             None
         };
@@ -81,24 +71,19 @@ impl Target {
         cancelled: &CancellationToken,
     ) -> files::Result<Directory> {
         let entry = self.entry;
-        let created = entry.existing.is_none();
-        let handle = match self.directory {
-            Some(handle) => handle,
-            None if created => {
+        let destination = match self.directory {
+            Some(dir) => dir,
+            None if entry.existing.is_none() => {
                 let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
                 native::check_active(cancelled)?;
-                mkdirat(&entry.directory.handle, leaf, attrs.mode | Mode::RWXU)?;
-                open_directory(&entry)?
+                entry.directory.create_child(leaf, attrs.mode)?
             }
             None => return Err(Error::NotDirectory),
         };
-        check_location(&entry.path, &handle)?;
+        check_location(&entry.path, &destination.handle)?;
         Ok(Directory {
             path: entry.path,
-            destination: Arc::new(WriteDirectory {
-                handle,
-                pending_mode: created.then_some(attrs.mode),
-            }),
+            destination: Arc::new(destination),
             modified: attrs.modified,
             names: HashSet::new(),
         })

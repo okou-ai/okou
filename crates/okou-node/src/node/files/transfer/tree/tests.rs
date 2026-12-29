@@ -150,6 +150,77 @@ async fn an_interrupted_batch_releases_temporary_directory_permissions() {
 }
 
 #[tokio::test]
+async fn a_new_read_only_root_cannot_replace_a_concurrent_empty_directory() {
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("root");
+    let dest = Target::pin(path.clone()).await.unwrap();
+    fs::create_dir(&path).unwrap();
+    let original = path.metadata().unwrap();
+    let mut root = dir();
+    root["directory"]["mode"] = json!(0o555);
+    let (mut peer, io) = duplex(1024);
+    frame::write_json(&mut peer, &[root, json!({"type":"leave"})])
+        .await
+        .unwrap();
+    peer.shutdown().await.unwrap();
+    assert!(receive::tree(io, dest, None).await.is_err());
+    let reply: Value = frame::read_json(&mut peer).await.unwrap();
+    assert_eq!(reply["failed"]["code"], "transfer_failed");
+    let current = path.metadata().unwrap();
+    assert_eq!(current.ino(), original.ino());
+    assert_eq!(current.mode(), original.mode());
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn directory_open_failure_leaves_no_temporary_access() {
+    use nix::sys::resource::{Resource, setrlimit};
+    use std::os::unix::fs::PermissionsExt;
+
+    // Limit descriptors in a separate process so other tests can run normally.
+    const CHILD: &str = "OKOU_TREE_LIMITED_RECEIVER";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let dest = Target::pin(root.into()).await.unwrap();
+        let mut entry = dir();
+        entry["directory"]["mode"] = json!(0o555);
+        entry["name"] = json!("child");
+        let mut entries = vec![entry; MAX_DEPTH];
+        entries[0]["name"] = json!("");
+        let (mut peer, io) = duplex(MAX_HEADER_BYTES);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.shutdown().await.unwrap();
+        setrlimit(Resource::RLIMIT_NOFILE, 32, 32).unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let error = io::Error::from_raw_os_error(libc::EMFILE).to_string();
+        assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(&error)));
+        return;
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let mut path = temp.path().join("root");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "node::files::transfer::tree::tests::directory_open_failure_leaves_no_temporary_access",
+        ])
+        .env(CHILD, &path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    loop {
+        let permissions = path.metadata().unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(permissions.readonly(), "temporary access left on {path:?}");
+        if fs::read_dir(&path).unwrap().next().is_none() {
+            break;
+        }
+        path.push("child");
+    }
+}
+
+#[tokio::test]
 async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
     for complete in [true, false] {
         let temp = tempfile::tempdir().unwrap();

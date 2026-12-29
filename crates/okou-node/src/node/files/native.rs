@@ -47,6 +47,10 @@ pub(crate) fn staging(name: &str) -> bool {
         .is_some_and(|id| id.len() == 36 && uuid::Uuid::try_parse(id).is_ok())
 }
 
+fn staging_name() -> String {
+    format!(".okou-tmp-{}", uuid::Uuid::new_v4())
+}
+
 fn kind(file_type: fs::FileType) -> Kind {
     if file_type.is_dir() {
         Kind::Directory
@@ -531,7 +535,7 @@ impl Reader for LocalFile {
 // writable until its last stage has been published or unlinked.
 pub(super) struct WriteDirectory {
     pub handle: fs::File,
-    pub pending_mode: Option<Mode>,
+    pending_mode: Option<Mode>,
 }
 
 impl WriteDirectory {
@@ -540,6 +544,41 @@ impl WriteDirectory {
             handle: pin_destination(path)?,
             pending_mode: None,
         }))
+    }
+
+    pub fn open_child(&self, name: &OsStr, pending_mode: Option<Mode>) -> Result<Self> {
+        use rustix::fs::{OFlags, openat};
+        let handle = openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )?;
+        Ok(Self {
+            handle: handle.into(),
+            pending_mode,
+        })
+    }
+
+    pub fn create_child(&self, name: &OsStr, mode: Mode) -> Result<Self> {
+        use rustix::fs::{AtFlags, mkdirat, unlinkat};
+        if mode.contains(Mode::RWXU) {
+            mkdirat(&self.handle, name, mode)?;
+            return self.open_child(name, Some(mode));
+        }
+
+        // Never leave temporary owner access at the destination if open fails.
+        // Only publish once the handle owns permission cleanup.
+        let stage = staging_name();
+        mkdirat(&self.handle, &stage, mode | Mode::RWXU)?;
+        self.open_child(stage.as_ref(), Some(mode))
+            .and_then(|child| {
+                local::rename_exclusive(self.handle.as_fd(), Path::new(&stage), Path::new(name))?;
+                Ok(child)
+            })
+            .inspect_err(|_| {
+                let _ = unlinkat(&self.handle, &stage, AtFlags::REMOVEDIR);
+            })
     }
 
     pub fn finish(self: Arc<Self>, modified: std::time::SystemTime) -> Result<()> {
@@ -578,7 +617,7 @@ impl StagedFile {
     fn create(directory: Arc<WriteDirectory>, mode: Mode) -> io::Result<(Self, fs::File)> {
         use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
-        let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
+        let name = staging_name();
         active_uploads().insert(name.clone());
         let file = openat(
             &directory.handle,
