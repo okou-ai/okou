@@ -273,7 +273,6 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -3822,7 +3821,6 @@ function ChatConnectorActionConnectModal() {
 function ActiveChatConnectorActionConnectModal() {
   const active = useGet(activeChatConnectorAction$);
   const close = useSet(closeChatConnectorActionConnectDialog$);
-  const customConnectors = useLastResolved(customConnectors$);
   const accountLabelOf = useConnectorAccountLabel();
 
   if (!active) {
@@ -3834,15 +3832,19 @@ function ActiveChatConnectorActionConnectModal() {
   }
 
   if (active.kind === "custom") {
-    const connector = customConnectors?.find((candidate) => {
-      return candidate.slug === active.connectorSlug;
-    });
-    const accountOptions = connector
-      ? defaultCustomConnectorAccountOptions(connector)
-      : null;
-    return connector && accountOptions ? (
+    const { connector, account } = active;
+    const accountOptions = defaultCustomConnectorAccountOptions(
+      connector,
+      account,
+    );
+    return accountOptions ? (
       <CustomConnectorConnectDialog
         connector={connector}
+        accountMode={
+          account
+            ? { kind: "reconnect", connectionId: account.id, account }
+            : { kind: "add" }
+        }
         accountOptions={accountOptions}
         origin={{ kind: "chat-action" }}
       />

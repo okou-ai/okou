@@ -103,7 +103,9 @@ private struct ConnectorActionCardContent: View {
 
   var body: some View {
     Button {
-      requireAIDataSharing { store.activate(action) }
+      let displayed: ChatConnectorStatus? =
+        if case .ready(let status) = state { status } else { nil }
+      requireAIDataSharing { store.activate(action, displayed: displayed) }
     } label: {
       ChatCardSummary(
         title: title, icon: "link", subtitle: account, status: summaryStatus,
@@ -129,7 +131,11 @@ private struct ConnectorActionCardContent: View {
   }
 
   private var summaryStatus: String? {
-    if let notice = resolvedPresentation?.notices[action.id] { return notice }
+    if case .ready(let status) = state, status.connected,
+      let notice = resolvedPresentation?.notices[action.id]
+    {
+      return notice.message
+    }
     switch state {
     case .loading: return String(localized: "Loading connector…")
     case .unavailable:
@@ -149,19 +155,25 @@ private struct ConnectorActionCardContent: View {
   }
 
   private func complete(_ status: ChatConnectorStatus) -> Bool {
+    guard status.connected else { return false }
+    let confirmed = resolvedPresentation?.notices[action.id]?.confirmed == true
     switch action.kind {
-    case .reconnect: false
-    case .memberApproval: resolvedPresentation?.notices[action.id] != nil
-    default: status.connected
+    case .reconnect: return confirmed
+    case .memberApproval: return status.memberAccessAllowed && confirmed
+    case .connect: return action.callbackPrompt == nil || confirmed
+    default: return true
     }
   }
   private func button(_ status: ChatConnectorStatus) -> String {
     if complete(status) { return String(localized: "Connected") }
+    if status.account?.scopeMismatch == true { return String(localized: "Review permissions") }
+    if let account = status.account, !account.ready { return String(localized: "Reconnect") }
     switch action.kind {
     case .memberApproval:
       return status.memberAccessAllowed
         ? String(localized: "Continue") : String(localized: "Review permissions")
     case .reconnect: return String(localized: "Reconnect")
+    case .connect where status.connected: return String(localized: "Continue")
     default:
       return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
     }
@@ -177,7 +189,12 @@ struct ConnectorAuthorizationSheet: View {
     NavigationStack {
       Form {
         Section {
-          Text(flow.status.label).font(.okou(.headline))
+          HStack {
+            if let icon = flow.status.builtin?.icon {
+              OkouLogoTile(size: OkouControl.logoTile) { ConnectorLogo(icon: icon) }
+            }
+            Text(flow.status.label).font(.okou(.headline))
+          }
           if let account = flow.status.account {
             LabeledContent("Account", value: account.label).textSelection(.enabled)
             if let identity = account.externalEmail ?? account.externalUsername
@@ -187,10 +204,7 @@ struct ConnectorAuthorizationSheet: View {
             }
           }
         } footer: {
-          if let account = flow.status.account, flow.methodID != account.authMethod {
-            Text("Connecting with this method replaces this account’s current authorization.")
-              .okouSectionNote()
-          } else if flow.action.isMemberApproval {
+          if flow.action.isMemberApproval {
             if !flow.memberAccessAllowed {
               Text("Allow across your chats.")
                 .okouSectionNote()
@@ -207,6 +221,18 @@ struct ConnectorAuthorizationSheet: View {
         if flow.action.isMemberApproval && !flow.memberAccessAllowed {
           Section {
             PermissionDurationPicker(selection: $flow.duration).disabled(flow.busy)
+          }
+        }
+        if let changes = flow.scopeChanges {
+          if !changes.addedScopes.isEmpty {
+            Section("New permissions") {
+              ForEach(changes.addedScopes, id: \.self) { Text($0).textSelection(.enabled) }
+            }
+          }
+          if !changes.removedScopes.isEmpty {
+            Section("Removed permissions") {
+              ForEach(changes.removedScopes, id: \.self) { Text($0).textSelection(.enabled) }
+            }
           }
         }
         if flow.needsConnection {

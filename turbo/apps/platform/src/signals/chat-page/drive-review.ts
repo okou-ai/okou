@@ -1,7 +1,7 @@
 import { command, computed, state } from "ccstate";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
-  PublicConnectorCatalogDetail,
+  PublicConnectorCatalogConnectItem,
   PublicConnectorCatalogAuthMethodDetail,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type {
@@ -43,7 +43,7 @@ type Details =
   | {
       readonly kind: "authorize";
       readonly email: string;
-      readonly connector: PublicConnectorCatalogDetail;
+      readonly connector: PublicConnectorCatalogConnectItem;
       readonly method: PublicConnectorCatalogAuthMethodDetail;
       readonly account:
         | { readonly intent: "add" }
@@ -200,6 +200,7 @@ export const authorizeDriveReview$ = command(
         method,
         options: {
           account,
+          recoveryConnector: connector,
           connectorIcon: connector.icon,
           connectorLabel: connector.label,
         },

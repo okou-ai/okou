@@ -2399,7 +2399,9 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
+      "operationTitle": "Allow this action in {{connectorName}}?",
       "otherEndpoints": "other endpoints",
+      "toolTitle": "Allow this MCP tool in {{connectorName}}?",
       "unknown": "Unknown permission",
       "updateFailed": "Couldn't update permissions"
     },
@@ -3216,6 +3218,7 @@
       "actions": "Account actions",
       "addAccount": "Add account",
       "connected": "Connected",
+      "defaultChanged": "The default account changed. Refresh and review the account before continuing.",
       "disconnectAccount": "Disconnect account",
       "disconnectDescription": "Disconnecting this account from Okou won’t delete it. Chats using it will switch to the default account if one is available.",
       "disconnectDescriptionWithCount_one": "Disconnecting this account from Okou won’t delete it. {{count}} chat will switch to the default account if one is available.",
@@ -3228,8 +3231,10 @@
       },
       "fallbackUnnamed": "Unnamed account",
       "find": "Find accounts",
+      "googleWarning": "Google may show a security warning for this connection. Review the requested access before continuing.",
       "loading": "Loading accounts…",
       "loadMore": "Load more",
+      "manage": "Manage accounts",
       "managerTitle": "Manage {{connector}} accounts",
       "namePresets": {
         "company": "Company",

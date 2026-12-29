@@ -388,6 +388,12 @@ const connectorBindings = [
     route: connectorAccountsContract.connection,
   },
   {
+    name: "connectorAccountScopeDiff",
+    domain: "connectors",
+    response: "ConnectorAccountScopeDiff",
+    route: connectorAccountsContract.scopeDiff,
+  },
+  {
     name: "connectorAccountInspect",
     domain: "connectors",
     response: "ConnectorAccountInspection",

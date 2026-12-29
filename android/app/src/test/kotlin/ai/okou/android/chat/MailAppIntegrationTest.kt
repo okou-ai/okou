@@ -108,6 +108,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
         val defaultId = "10000000-0000-4000-8000-000000000014"
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            it.expectedGmailReconnectId = CONNECTOR_GMAIL_ACCOUNT
             it.addAccount("gmail", defaultId, "Default mailbox")
             it.selectDefaultAccount(defaultId)
         }) { _, authorization ->
@@ -115,6 +116,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 openReconnectDraft()
                 text("Reconnect").performClick()
                 waitDisplayed(hasText("Draft mailbox") and inSheet)
+                waitNode(hasText("Check authorization") and inSheet)
                 assertMissing("Default mailbox", "Send")
             }
         }
@@ -191,8 +193,6 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                     content(fixture)
                     openReconnectDraft()
                     text("Reconnect").performClick()
-                    val submit = hasText("Continue to provider") and inSheet and isEnabled()
-                    awaitMatch(submit, 5_000).performClick()
                     waitIdle(5_000) {
                         val action = authorization.uiState.value.action
                         action?.authorization is ConnectorAuthorization.Browser && !action.busy
@@ -248,18 +248,20 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     private fun checkReconnectFocus(deleteDraft: Boolean) {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            it.expectedGmailReconnectId = CONNECTOR_GMAIL_ACCOUNT
         }) { _, authorization ->
             withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
                 openReconnectDraft()
                 val reconnectButton = node(hasText("Reconnect") and hasClickAction() and inPanel)
                 reconnectButton.assertDisplayedAndClick()
                 waitNode(hasText("Draft mailbox") and inSheet)
+                waitNode(hasText("Check authorization") and inSheet)
                 if (deleteDraft)
                     compose.runOnIdle {
                         fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
                         fixture.invalidateFirstDraft()
                     }
-                node(hasText("Cancel") and inSheet).performClick()
+                awaitMatch(hasText("Cancel") and inSheet and isEnabled(), 5_000).performClick()
                 compose.waitUntil(5_000) { !hasAny(inSheet) }
                 if (deleteDraft) {
                     waitNode(hasText("Discarded") and inPanel)

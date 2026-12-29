@@ -18512,6 +18512,293 @@
         }
       }
     },
+    "Manage accounts": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Konten verwalten" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Manage accounts" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Gestionar cuentas" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Gérer les comptes" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "खाते प्रबंधित करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kelola akun" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Gestisci account" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "アカウントを管理" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "계정 관리" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Gerenciar contas" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "管理账号" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "管理帳號" }
+        }
+      }
+    },
+    "Review permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Überprüfen Sie die Berechtigungen" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Review permissions" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Revisar permisos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérifier les autorisations" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुमतियों की समीक्षा करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau izin" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Esaminare le autorizzazioni" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "権限の確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "권한 검토" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Revisar permissões" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "查看权限" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檢視權限" }
+        }
+      }
+    },
+    "Update permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Berechtigungen aktualisieren" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Update permissions" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Actualizar permisos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Mettre à jour les autorisations" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुमतियाँ अद्यतन करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Perbarui izin" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Aggiorna autorizzazioni" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "権限の更新" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "권한 업데이트" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Atualizar permissões" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "更新权限" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "更新權限" }
+        }
+      }
+    },
+    "Account status unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Kontostatus nicht verfügbar" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Account status unavailable" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Estado de la cuenta no disponible" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Statut du compte indisponible" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "खाते की स्थिति उपलब्ध नहीं है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Status akun tidak tersedia" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Stato dell'account non disponibile" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "アカウントの状態を取得できません" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "계정 상태를 확인할 수 없습니다" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Status da conta indisponível" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "账号状态暂不可用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "帳號狀態暫時無法取得" }
+        }
+      }
+    },
+    "Setup incomplete": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Einrichtung unvollständig" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Setup incomplete" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Configuración incompleta" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Configuration incomplète" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सेटअप अधूरा है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Penyiapan belum lengkap" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Configurazione incompleta" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "設定が未完了" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "설정 미완료" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Configuração incompleta" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "配置未完成" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "設定尚未完成" }
+        }
+      }
+    },
+    "New permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Neue Berechtigungen" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "New permissions" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Nuevos permisos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Nouvelles autorisations" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "नई अनुमतियाँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izin baru" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nuove autorizzazioni" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "新しい権限" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "새 권한" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Novas permissões" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "新增权限" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "新增權限" }
+        }
+      }
+    },
+    "Removed permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Berechtigungen entfernt" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Removed permissions" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permisos eliminados" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autorisations supprimées" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुमतियाँ हटा दी गईं" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izin yang dihapus" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Autorizzazioni rimosse" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "削除された権限" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "제거된 권한" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permissões removidas" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已移除的权限" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已移除的權限" }
+        }
+      }
+    },
     "Reconnect required": {
       "extractionState": "manual",
       "localizations": {

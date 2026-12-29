@@ -2399,7 +2399,9 @@
       "expiresInHours_other": "Läuft in {{count}} Stunden ab",
       "loadFailed": "Berechtigungsstatus konnte nicht geladen werden",
       "memberNotFound": "Workspace-Mitglied nicht verfügbar.",
+      "operationTitle": "Diese Aktion in {{connectorName}} erlauben?",
       "otherEndpoints": "andere Endpunkte",
+      "toolTitle": "Dieses MCP-Tool in {{connectorName}} erlauben?",
       "unknown": "Unbekannte Berechtigung",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"
     },
@@ -3216,6 +3218,7 @@
       "actions": "Kontoaktionen",
       "addAccount": "Konto hinzufügen",
       "connected": "Verbunden",
+      "defaultChanged": "Das Standardkonto hat sich geändert. Aktualisiere die Seite und prüfe das Konto, bevor du fortfährst.",
       "disconnectAccount": "Konto trennen",
       "disconnectDescription": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. Betroffene Chats verwenden dann das Standardkonto, sofern vorhanden.",
       "disconnectDescriptionWithCount_one": "Wenn du dieses Konto von Okou trennst, bleibt es beim Anbieter bestehen. {{count}} Chat verwendet dann das Standardkonto, sofern vorhanden.",
@@ -3228,8 +3231,10 @@
       },
       "fallbackUnnamed": "Unbenanntes Konto",
       "find": "Konten suchen",
+      "googleWarning": "Google zeigt möglicherweise eine Sicherheitswarnung an. Prüfe die angeforderten Berechtigungen, bevor du fortfährst.",
       "loading": "Konten werden geladen…",
       "loadMore": "Mehr laden",
+      "manage": "Konten verwalten",
       "managerTitle": "{{connector}}-Konten verwalten",
       "namePresets": {
         "company": "Unternehmen",

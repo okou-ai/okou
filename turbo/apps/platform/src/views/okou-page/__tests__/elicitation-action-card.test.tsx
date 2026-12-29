@@ -1114,7 +1114,11 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   expect(queryButton("More options", card)).toBeNull();
   gate.resolve();
   click(await findEnabledButton("More options", card));
-  click(await screen.findByText("Allow for 24 hours"));
+  click(await screen.findByText("24 hours"));
+  const approve = await findEnabledButton("Allow for 24 hours", card);
+  expect(verifySession).not.toHaveBeenCalled();
+  expect(answers).toStrictEqual([]);
+  click(approve);
   await waitFor(() => {
     expect(verifySession).toHaveBeenCalledTimes(1);
   });

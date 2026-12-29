@@ -1,3 +1,4 @@
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -730,4 +731,49 @@ test("connector-redirect-pages-001 identifies Mercury and its partner banks to s
   expect(
     screen.getByRole("heading", { name: "Redirecting to Mercury…" }),
   ).toBeInTheDocument();
+});
+
+test("Delegated reconnect names the exact account and reviews changed scopes before confirmation", async () => {
+  const target = { kind: "builtin", connectorSlug: "github" } as const;
+  const personal = connectorAccountFixture(target, {
+    displayName: "Personal",
+    isDefault: false,
+    scopeMismatch: true,
+  });
+  const navigation = context.mocks.browser.locationAssign();
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target,
+        authMethod: "oauth",
+        family: "builtin",
+        account: { intent: "reconnect", connectionId: personal.id },
+        source: "cli",
+        scopes: ["read:org"],
+      },
+    });
+  });
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, personal);
+  });
+  context.mocks.api(connectorAccountsContract.scopeDiff, ({ respond }) => {
+    return respond(200, {
+      currentScopes: ["read:org"],
+      storedScopes: ["repo"],
+      addedScopes: ["read:org"],
+      removedScopes: ["repo"],
+    });
+  });
+  await setupPage({
+    context,
+    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+  });
+  await screen.findByText("Personal");
+  expect(screen.getByText("repo")).toBeVisible();
+  expect(screen.getByText("New permissions")).toBeVisible();
+  expect(screen.queryByText(personal.id)).toBeNull();
+  await findEnabledButton("Reconnect");
+  expect(navigation.calls).toStrictEqual([]);
 });

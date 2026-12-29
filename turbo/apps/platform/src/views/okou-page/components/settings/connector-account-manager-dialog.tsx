@@ -66,11 +66,14 @@ interface ConnectorAccountManagerDialogProps {
   readonly onClose: () => void;
   readonly onAdd?: () => void;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
-  readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
 }
 
 // Account health is loaded and displayed only inside this target account dialog.
-function AccountStatus({ account }: { account: ConnectorAccountConnection }) {
+export function AccountStatus({
+  account,
+}: {
+  account: ConnectorAccountConnection;
+}) {
   const { t } = useTranslation();
   const needsReconnect = account.connectionStatus === "reconnect-required";
   const needsScopeReview = account.scopeMismatch === true;
@@ -118,11 +121,9 @@ function AccountStatus({ account }: { account: ConnectorAccountConnection }) {
 function AccountActions({
   account,
   onReconnect,
-  onReviewScopes,
 }: {
   readonly account: ConnectorAccountConnection;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
-  readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
 }) {
   const { t } = useTranslation();
   const startRename = useSet(startConnectorAccountRename$);
@@ -163,10 +164,10 @@ function AccountActions({
         align="end"
         finalFocus={handingOffToRename ? false : undefined}
       >
-        {account.scopeMismatch === true && onReviewScopes ? (
+        {account.scopeMismatch === true ? (
           <DropdownMenuItem
             onClick={() => {
-              return onReviewScopes(account);
+              return onReconnect(account);
             }}
           >
             {t(($) => {
@@ -174,7 +175,8 @@ function AccountActions({
             })}
           </DropdownMenuItem>
         ) : null}
-        {account.connectionStatus !== "reconnect-required" ? (
+        {account.connectionStatus !== "reconnect-required" &&
+        !account.scopeMismatch ? (
           <DropdownMenuItem
             onClick={() => {
               return onReconnect(account);
@@ -214,14 +216,12 @@ function AccountRow({
   account,
   listed,
   onReconnect,
-  onReviewScopes,
   enableControl,
 }: {
   readonly target: ConnectorAccountTarget;
   readonly account: ConnectorAccountConnection;
   readonly listed: boolean;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
-  readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
   readonly enableControl?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -252,7 +252,7 @@ function AccountRow({
               <span className="truncate">{identity}</span>
             </>
           ) : null}
-          {needsReconnect ? (
+          {needsReconnect && !account.scopeMismatch ? (
             <>
               <span aria-hidden="true">·</span>
               <Button
@@ -273,11 +273,7 @@ function AccountRow({
       </div>
       <div className="flex shrink-0 items-center gap-3">
         {enableControl}
-        <AccountActions
-          account={account}
-          onReconnect={onReconnect}
-          onReviewScopes={onReviewScopes}
-        />
+        <AccountActions account={account} onReconnect={onReconnect} />
       </div>
     </div>
   );
@@ -315,13 +311,11 @@ function AccountsCard({
   loadable,
   target,
   onReconnect,
-  onReviewScopes,
   accessSettings,
 }: {
   readonly loadable: Loadable<ConnectorAccountList>;
   readonly target: ConnectorAccountTarget;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
-  readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
   readonly accessSettings: ReturnType<
     typeof createConnectorAccountAccessSettingsSignals
   >;
@@ -380,7 +374,6 @@ function AccountsCard({
                   account={account}
                   listed={listedIds.has(account.id)}
                   onReconnect={onReconnect}
-                  onReviewScopes={onReviewScopes}
                   enableControl={
                     <AccountPolicyControl
                       account={account}
@@ -663,7 +656,6 @@ function LoadedConnectorAccountManagerDialog({
   onClose,
   onAdd,
   onReconnect,
-  onReviewScopes,
   accessSettings,
 }: ConnectorAccountManagerDialogProps & {
   readonly accessSettings: ReturnType<
@@ -710,7 +702,6 @@ function LoadedConnectorAccountManagerDialog({
             loadable={accountsLoadable}
             target={target}
             onReconnect={onReconnect}
-            onReviewScopes={onReviewScopes}
           />
           {nextCursor ? (
             <Button

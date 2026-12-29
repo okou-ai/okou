@@ -80,13 +80,17 @@ import type {
   ConnectorAccountConnectMode,
   ConnectorAccountMutationOptions,
 } from "../../../../signals/okou-page/settings/connector-account-dialogs.ts";
+import { ScopeReview } from "./scope-review-modal.tsx";
+import { useConnectorAccountLabel } from "./use-connector-account-label.ts";
 import { MercuryDisclosure } from "./mercury-disclosure.tsx";
 
 // ---------------------------------------------------------------------------
 // Connected status text helper
 // ---------------------------------------------------------------------------
 
-function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
+export function connectedStatusText(
+  item: PlatformConnectorCatalogStatusItem,
+): string {
   const connectionStatus = builtinConnectorCurrentConnectionStatus(item);
   const reconnectReason = item.connection?.reconnectReason;
   if (
@@ -388,6 +392,10 @@ function OAuthAuthCodeConnectMethodContent({
                 options: {
                   connectorLabel: item.label,
                   connectorIcon: item.icon,
+                  displayAccount:
+                    accountMode?.kind === "reconnect"
+                      ? accountMode.account
+                      : (item.connection ?? undefined),
                   ...accountOptions,
                 },
               },
@@ -1146,10 +1154,10 @@ export function ConnectModal({
   item,
   onClose,
   origin,
-  accountLabel,
+  accountLabel: suppliedLabel,
   accountOptions,
   accountMode,
-  reconnectAuthMethod,
+  reconnectAuthMethod: suppliedMethod,
 }: {
   item: PlatformConnectorCatalogStatusItem;
   onClose: () => void;
@@ -1161,6 +1169,16 @@ export function ConnectModal({
   reconnectAuthMethod?: ConnectorAuthMethodId;
 }) {
   const { t } = useTranslation();
+  const label = useConnectorAccountLabel();
+  const selected =
+    accountOptions.account.intent === "reconnect" &&
+    item.connection?.id === accountOptions.account.connectionId
+      ? item.connection
+      : null;
+  const scopeDiff$ = selected ? item.scopeDiff$ : undefined;
+  const accountLabel =
+    suppliedLabel ?? (selected ? label(selected) : undefined);
+  const reconnectAuthMethod = suppliedMethod ?? selected?.authMethod;
   const entries = getConnectEntries(item, accountMode, reconnectAuthMethod);
   const title =
     accountLabel && accountLabel !== item.label
@@ -1173,6 +1191,18 @@ export function ConnectModal({
   const cancelConnection = useSet(cancelBuiltinConnectorConnection$);
   const verifying = useGet(reverificationPending$);
 
+  const methods = (
+    <div>
+      <ConnectMethodsContent
+        entries={entries}
+        item={item}
+        accountOptions={accountOptions}
+        accountMode={accountMode}
+        reconnectAuthMethod={reconnectAuthMethod}
+        origin={origin}
+      />
+    </div>
+  );
   const selectedConnectorSlug = item.slug;
 
   const connectFlowActive =
@@ -1211,34 +1241,43 @@ export function ConnectModal({
               <ConnectorIcon icon={item.icon} size={20} />
             </div>
             <DialogTitle>
-              {entries.length > 1
+              {scopeDiff$
                 ? t(
                     ($) => {
-                      return $.connectors.card.connectAria;
+                      return $.connectors.permissions.scopeReview.title;
                     },
                     { connector: title },
                   )
-                : title}
+                : entries.length > 1
+                  ? t(
+                      ($) => {
+                        return $.connectors.card.connectAria;
+                      },
+                      { connector: title },
+                    )
+                  : title}
             </DialogTitle>
           </div>
         </DialogHeader>
 
-        {item.connection && !accountMode && (
+        {item.connection && !accountMode && !item.scopeDiff$ && (
           <p className="wrap-anywhere text-sm text-muted-foreground">
             {connectedStatusText(item)}
           </p>
         )}
 
-        <div>
-          <ConnectMethodsContent
-            entries={entries}
-            item={item}
-            accountOptions={accountOptions}
-            accountMode={accountMode}
-            reconnectAuthMethod={reconnectAuthMethod}
-            origin={origin}
-          />
-        </div>
+        {item.connectNotice === "google-security-warning" && (
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.connectors.accounts.googleWarning;
+            })}
+          </p>
+        )}
+        {scopeDiff$ ? (
+          <ScopeReview diff$={scopeDiff$}>{methods}</ScopeReview>
+        ) : (
+          methods
+        )}
         {item.slug === "mercury" ? (
           <MercuryDisclosure className="border-t border-border/50 pt-4" />
         ) : null}

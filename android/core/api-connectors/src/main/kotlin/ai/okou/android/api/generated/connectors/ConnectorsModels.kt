@@ -2339,6 +2339,14 @@ data class ConnectorAccount(
     val `updatedAt`: String,
 )
 
+@Serializable
+data class ConnectorAccountScopeDiff(
+    val `addedScopes`: List<String>,
+    val `removedScopes`: List<String>,
+    val `currentScopes`: List<String>,
+    val `storedScopes`: List<String>,
+)
+
 @Serializable(with = ConnectorAccountInspectionResultsItemSerializer::class)
 sealed interface ConnectorAccountInspectionResultsItem
 

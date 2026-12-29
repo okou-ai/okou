@@ -450,7 +450,7 @@ test("directed-connect-page-011 The invalid saved GitHub token opens its missing
   });
   githubMethods();
   await enter("/connectors/github/connect");
-  await action("Connect");
+  await action("Reconnect");
   const dialog = await screen.findByRole("dialog");
   await expect(
     within(dialog).findByText("Account status unavailable"),
@@ -564,15 +564,8 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
   );
   const originalAgent = crypto.randomUUID();
   await enter("/connectors/github/connect?agentId=" + originalAgent);
-  await action("Connect");
-  const dialog = await screen.findByRole("dialog");
-  await expect(
-    within(dialog).findByText("Connection expired"),
-  ).resolves.toBeVisible();
-  expect(
-    within(dialog).queryByPlaceholderText("Enter your GitHub token"),
-  ).toBeNull();
-  click(getConnectorAction("button", "Reconnect", dialog));
+  await action("Reconnect");
+  expect(screen.queryByRole("dialog")).toBeNull();
   await expect(target.promise).resolves.toStrictEqual({
     intent: "reconnect",
     connectionId: expired.id,
@@ -588,7 +581,7 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
   completed.resolve();
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
+    return expect(screen.getByText("Connected")).toBeInTheDocument();
   });
   authWindow.close();
 });
@@ -628,4 +621,81 @@ test("Reopening a manual custom directed-connect dialog clears unsaved credentia
     throw new Error("Missing reopened custom connector secret input");
   }
   expect(secondInput).toHaveValue("");
+});
+
+test("An exact expired account link identifies Personal without claiming success", async () => {
+  const personal = connectorAccountFixture(
+    { kind: "builtin", connectorSlug: "github" },
+    {
+      displayName: "Personal",
+      isDefault: false,
+      connectionStatus: "reconnect-required",
+      reconnectReason: "credential_expired",
+    },
+  );
+  const work = connectorAccountFixture(personal.target, {
+    displayName: "Work",
+  });
+  accounts(() => {
+    return [work, personal];
+  });
+  githubMethods();
+  await enter("/connectors/github/reconnect/" + personal.id);
+  await screen.findByText("Personal");
+  expect(screen.getByText("Reconnect required")).toBeVisible();
+  expect(screen.queryByText("GitHub connected")).toBeNull();
+  expect(screen.queryByText("Connected")).toBeNull();
+});
+
+test("A missing exact account has a recovery link", async () => {
+  accounts(() => {
+    return [];
+  });
+  githubMethods();
+  await enter("/connectors/github/reconnect/" + crypto.randomUUID());
+  await screen.findByText("Manage accounts", { selector: "a" });
+  expect(screen.queryByText("Reconnect")).toBeNull();
+});
+
+test("An unavailable saved token method cannot switch to the remaining OAuth method", async () => {
+  const saved = connectorAccountFixture(
+    { kind: "builtin", connectorSlug: "github" },
+    {
+      authMethod: "api-token",
+      displayName: "Personal",
+      isDefault: false,
+      connectionStatus: "reconnect-required",
+      reconnectReason: "credential_expired",
+    },
+  );
+  accounts(() => {
+    return [saved];
+  });
+  const github = publicStatusItem({
+    connectorSlug: "github",
+    label: "GitHub",
+    singleAuthCodeAuthMethodId: "oauth",
+    authMethods: [
+      {
+        id: "oauth",
+        label: "OAuth",
+        description: null,
+        grantKind: "auth-code",
+        supportsRefresh: true,
+        startOptions: [],
+        manualFields: [],
+      },
+    ],
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, { connector: github });
+  });
+  await enter("/connectors/github/reconnect/" + saved.id);
+  await action("Reconnect");
+  await screen.findByText("Connection methods unavailable");
+  expect(
+    within(screen.getByRole("dialog")).queryByText("Reconnect", {
+      selector: "button",
+    }),
+  ).toBeNull();
 });

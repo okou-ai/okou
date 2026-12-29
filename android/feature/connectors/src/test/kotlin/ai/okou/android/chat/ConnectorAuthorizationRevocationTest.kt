@@ -86,12 +86,7 @@ internal class ConnectorAuthorizationRevocationTest {
         withCard(authorizer) { api, cards ->
             api.enableAndroidGoogleNative = true
             open(cards, Action.Authorize("gmail", null))
-            await("native authorization form") {
-                val state = cards.authorization.uiState.value
-                state.detail.data?.entry?.slug == "gmail" && state.canChangeAccounts
-            }
             try {
-                compose.onNode(hasText("Continue to provider") and hasClickAction()).performClick()
                 await("Google native handoff") { gate.started.isCompleted }
                 api.denyCatalogDetail = true
                 compose.runOnIdle { cards.onChatChanges(ChatChanges(resync = true)) }

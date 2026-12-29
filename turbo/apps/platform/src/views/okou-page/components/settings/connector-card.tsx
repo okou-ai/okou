@@ -50,11 +50,13 @@ type ActionConnectorCardProps = {
   readonly variant: "action";
   readonly icon: ReactNode;
   readonly label: string;
-  readonly description?: string;
+  readonly description?: ReactNode;
   readonly connected: boolean;
   readonly complete: boolean;
   readonly receipt?: string | null;
   readonly reconnectRequired: boolean;
+  readonly reviewPermissions?: boolean;
+  readonly error?: ReactNode;
   readonly busy: boolean;
   readonly onActivate: () => void;
 };
@@ -252,7 +254,7 @@ export function ConnectorMembershipText({
         })
       ) : connected ? (
         t(($) => {
-          return $.connectors.card.connected;
+          return $.connectors.accounts.manage;
         })
       ) : (
         t(($) => {
@@ -362,21 +364,27 @@ function ActionConnectorCard({
   complete,
   receipt,
   reconnectRequired,
+  reviewPermissions,
+  error,
   busy,
   onActivate,
 }: ActionConnectorCardProps) {
   const { t } = useTranslation();
-  const actionLabel = reconnectRequired
+  const actionLabel = reviewPermissions
     ? t(($) => {
-        return $.connectors.actions.reconnect;
+        return $.connectors.card.reviewPermissions;
       })
-    : connected
+    : reconnectRequired
       ? t(($) => {
-          return $.chat.actions.continue;
+          return $.connectors.actions.reconnect;
         })
-      : t(($) => {
-          return $.connectors.actions.connect;
-        });
+      : connected
+        ? t(($) => {
+            return $.chat.actions.continue;
+          })
+        : t(($) => {
+            return $.connectors.actions.connect;
+          });
 
   return (
     <ChatActionCard
@@ -387,6 +395,7 @@ function ActionConnectorCard({
         icon={icon}
         title={<span data-testid="connector-card-label">{label}</span>}
         description={description}
+        error={error}
       >
         {receipt ? (
           <span

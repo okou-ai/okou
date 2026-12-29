@@ -22,6 +22,7 @@ import {
   customConnectorDialog$,
   openCustomConnectorDeleteDialog$,
   openCustomConnectorEditDialog$,
+  canConnectCustomDirectly,
 } from "../../../../signals/okou-page/settings/custom-connectors.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
@@ -50,7 +51,7 @@ import {
 import { focusCreatedDirectoryConnector$ } from "../../../../signals/okou-page/settings/connector-directory-route.ts";
 import { connectCustomConnectorAuthorizationAndContinue$ } from "../../../../signals/okou-page/settings/connector-connect-continuation.ts";
 
-function useCustomConnectorAccountConnect() {
+export function useCustomConnectorAccountConnect() {
   const [connection, connectAuthorization] = useLoadableSet(
     connectCustomConnectorAuthorizationAndContinue$,
   );
@@ -61,12 +62,14 @@ function useCustomConnectorAccountConnect() {
     connector: CustomConnectorResponse,
     mode: ConnectorAccountConnectMode,
   ) => {
-    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
+    if (canConnectCustomDirectly(connector)) {
       detach(
         connectAuthorization(
           {
             connector,
             account: accountMutationIntent(mode),
+            displayAccount:
+              mode.kind === "reconnect" ? mode.account : undefined,
             origin: { kind: "account", mode },
           },
           signal,

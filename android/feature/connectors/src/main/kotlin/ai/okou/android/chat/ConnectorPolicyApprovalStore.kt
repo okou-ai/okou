@@ -113,6 +113,7 @@ internal constructor(
             get() {
                 val prompt = request.prompt ?: return null
                 if (action !is MemberApproval) return prompt
+                if (member?.reconnectRequired == true) return null
                 val kind = if (action.custom) "custom" else "builtin"
                 val target = "$kind:${action.connector}"
                 return "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
@@ -548,6 +549,7 @@ internal constructor(
         val entry = syncEntry(id) ?: return
         if (
             entry != reviewed ||
+                entry.member?.reconnectRequired == true ||
                 entry.followup != FollowupState.Idle ||
                 entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed
         ) {
@@ -577,7 +579,7 @@ internal constructor(
                 if (book.publishRecorded(id, applied)) return@launchExclusive
                 if (applied.phase != Phase.Applying) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
-                if (active.needsPolicyChange) {
+                if (active.needsPolicyChange || active.member?.reconnectRequired == true) {
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
                     return@launchExclusive
                 }
@@ -628,7 +630,7 @@ internal constructor(
         while (true) {
             val current =
                 if (book.cards.takePending(id)) recheck(id) else currentEntry(id) ?: return
-            if (current.phase != Phase.Applying) return
+            if (current.phase != Phase.Applying || current.member?.reconnectRequired == true) return
             val needed = current.permissionsNeedingChange
             if (!remaining.containsAll(needed)) return
             remaining.retainAll(needed)

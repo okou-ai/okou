@@ -17,7 +17,6 @@ import {
   activeChatConnectorAction$,
   closeChatConnectorActionConnectDialog$,
   completeCatalogConnectorChatAction$,
-  completeCustomConnectorChatAction$,
   completeExactReconnectChatAction$,
 } from "../../chat-page/connector-action-block.ts";
 import { completeDirectedConnectorAction$ } from "../../connectors-page/directed-connector-callback.ts";
@@ -28,7 +27,6 @@ import {
 } from "../../connectors-page/directed-connect-slug.ts";
 import {
   closeGoogleCalendarReconnect$,
-  finishGoogleCalendarReconnect$,
   googleCalendarRecoveryTarget$,
 } from "../../workflows-page/google-calendar-recovery.ts";
 import {
@@ -41,7 +39,7 @@ import {
 } from "./connector-account-dialogs.ts";
 import {
   cancelCustomConnectorConnection$,
-  connectCustomConnectorAuthorization$,
+  connectCustomConnectorDirectly$,
   submitCustomConnectorConnection$,
   resetCustomConnectorConnectInput$,
 } from "./custom-connectors.ts";
@@ -252,19 +250,24 @@ const continueConnectorConnectPlan$ = command(
             signal,
           );
         } else if (plan.action.kind === "catalog") {
-          await set(completeCatalogConnectorChatAction$, plan.action, signal);
+          await set(
+            completeCatalogConnectorChatAction$,
+            plan.action,
+            connectionId,
+            signal,
+          );
         } else {
-          await set(completeCustomConnectorChatAction$, plan.action, signal);
+          await set(
+            plan.action.completeConnection$,
+            connectionId,
+            plan.action,
+            signal,
+          );
         }
         return;
       }
       case "google-calendar-recovery": {
-        await set(
-          finishGoogleCalendarReconnect$,
-          plan.recovery,
-          connectionId,
-          signal,
-        );
+        set(closeGoogleCalendarReconnect$, plan.recovery);
         return;
       }
       case "directed-connect": {
@@ -364,6 +367,14 @@ function createConnectorContinuation<
         target: { kind: "builtin", connectorSlug: args.connectorSlug },
         label: args.options.connectorLabel ?? args.connectorSlug,
       });
+      if (
+        plan.kind === "google-calendar-recovery" &&
+        args.surface !== "connect-modal"
+      ) {
+        set(closeGoogleCalendarReconnect$, plan.recovery);
+        await set(connect$, args, parentSignal);
+        return;
+      }
       const result = await set(connect$, args, parentSignal);
       if (result) {
         const signal = result.attemptSignal;
@@ -502,12 +513,8 @@ export const cancelCustomConnectorConnectionFrom$ = command(
 export const connectCustomConnectorAuthorizationAndContinue$ = command(
   async (
     { set },
-    args: Omit<
-      CommandArgs<typeof connectCustomConnectorAuthorization$>[0],
-      "id"
-    > & {
+    args: CommandArgs<typeof connectCustomConnectorDirectly$>[0] & {
       readonly origin: CustomConnectorConnectOrigin;
-      readonly connector: ConnectedCustomConnector;
     },
     parentSignal: AbortSignal,
   ) => {
@@ -520,8 +527,8 @@ export const connectCustomConnectorAuthorizationAndContinue$ = command(
       customConnectorTarget(args.connector),
     );
     const result = await set(
-      connectCustomConnectorAuthorization$,
-      { id: args.connector.id, account: args.account },
+      connectCustomConnectorDirectly$,
+      args,
       parentSignal,
     );
     if (result) {

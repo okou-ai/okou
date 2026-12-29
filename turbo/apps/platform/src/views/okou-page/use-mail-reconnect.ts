@@ -59,6 +59,7 @@ export function useMailReconnect(draft: MailDraft | null) {
             options: {
               connectorLabel: connector.label,
               connectorIcon: connector.icon,
+              recoveryConnector: connector,
               account: { intent: "reconnect", connectionId },
             },
           },

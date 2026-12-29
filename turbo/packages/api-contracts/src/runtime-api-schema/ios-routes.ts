@@ -428,6 +428,10 @@ export const iosClientContracts: readonly {
     route: connectorAccountsContract.connections,
   },
   {
+    id: "ios.connectorAccountsContract.scopeDiff",
+    route: connectorAccountsContract.scopeDiff,
+  },
+  {
     id: "ios.connectorAccountsContract.inspect",
     route: connectorAccountsContract.inspect,
   },

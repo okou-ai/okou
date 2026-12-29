@@ -4,10 +4,14 @@ import {
   connectorAccountExternalIdentity,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
-import { Button } from "@okouai/ui";
+import { Button, buttonVariants } from "@okouai/ui";
+import { Link } from "../router/link.tsx";
+import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
+import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
+import { useCustomConnectorAccountConnect } from "./components/settings/custom-connectors-panel.tsx";
 import { USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -159,12 +163,66 @@ function ConnectorAccountIcon({
   return connector?.kind === "custom" ? (
     <CustomConnectorIcon
       id={connector.id}
-      iconDataUrl={connector.iconDataUrl}
-      displayName={connector.displayName ?? customLabel}
+      iconDataUrl={connector.definition?.iconDataUrl ?? null}
+      displayName={connector.definition?.displayName ?? customLabel}
       size={22}
     />
   ) : (
-    <ConnectorIcon icon={connector?.icon} size={22} />
+    <ConnectorIcon icon={connector?.definition?.icon} size={22} />
+  );
+}
+
+function AccountRepairButton({
+  account,
+  connector,
+  loading,
+}: {
+  readonly account: ConnectorAccountConnection;
+  readonly connector: ConnectorAccountActionConnector | null;
+  readonly loading: boolean;
+}) {
+  const { t } = useTranslation();
+  const builtin = useBuiltinConnectorConnectHandlers();
+  const custom = useCustomConnectorAccountConnect();
+  if (
+    !loading &&
+    (!connector?.definition ||
+      (connector.kind === "custom" &&
+        isIntegrationManagedCustomConnector(connector.definition)))
+  ) {
+    return (
+      <Link
+        pathname="/connectors"
+        className={buttonVariants({ variant: "neutral" })}
+      >
+        {t(($) => {
+          return $.connectors.accounts.manage;
+        })}
+      </Link>
+    );
+  }
+  // A repair never carries the member approval or its callback.
+  return (
+    <Button
+      disabled={loading || builtin.connecting || custom.connecting}
+      onClick={() => {
+        if (connector?.kind === "builtin" && connector.definition) {
+          builtin.reconnect(connector.definition, account);
+        } else if (connector?.kind === "custom" && connector.definition) {
+          custom.launch(connector.definition, {
+            kind: "reconnect",
+            connectionId: account.id,
+            account,
+          });
+        }
+      }}
+    >
+      {t(($) => {
+        return account.scopeMismatch
+          ? $.connectors.card.reviewPermissions
+          : $.connectors.actions.reconnect;
+      })}
+    </Button>
   );
 }
 
@@ -177,6 +235,7 @@ function ReadyConnectorAccountActionCard({
 }) {
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
+  const setDuration = useSet(signals.setDuration$);
   const viewSignal = useViewSignal();
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
@@ -197,13 +256,16 @@ function ReadyConnectorAccountActionCard({
   const connector =
     connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
   const target =
-    (connector?.kind === "builtin" && connector.label) ||
+    (connector?.kind === "builtin" && connector.definition?.label) ||
     accountTargetLabel(status.account, customConnectorLabel);
-  const reconnectRequired =
-    status.account.connectionStatus === "reconnect-required" &&
-    t(($) => {
-      return $.chat.connectorAccountApproval.reconnectRequired;
-    });
+  const reconnectRequired = status.account.scopeMismatch
+    ? t(($) => {
+        return $.connectors.card.updatePermissions;
+      })
+    : status.account.connectionStatus === "reconnect-required" &&
+      t(($) => {
+        return $.chat.connectorAccountApproval.reconnectRequired;
+      });
   const scope =
     (allowed || !followup) &&
     t(($) => {
@@ -254,6 +316,12 @@ function ReadyConnectorAccountActionCard({
     >
       {followup ? (
         <ConnectorAccountActionResult followup={followup} />
+      ) : reconnectRequired ? (
+        <AccountRepairButton
+          account={status.account}
+          connector={connector}
+          loading={connectorLoadable.state === "loading"}
+        />
       ) : allowed ? (
         <Button
           className="px-3"
@@ -271,6 +339,7 @@ function ReadyConnectorAccountActionCard({
         <AllowDurationButton
           options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
           value={duration}
+          select={setDuration}
           disabled={submitting}
           pending={submitting}
           allow={(choice) => {

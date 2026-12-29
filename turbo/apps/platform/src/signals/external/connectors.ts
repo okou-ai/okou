@@ -52,6 +52,19 @@ function memberAccountConnectionStatus(
   return scopeMismatch ? "scope-mismatch" : "connected";
 }
 
+function accountScopeDiff(connectorSlug: ConnectorSlug, connectionId: string) {
+  return computed(async (get) => {
+    const result = await accept(
+      get(apiClient$)(connectorAccountsContract).scopeDiff({
+        params: { connectionId },
+        query: { connectorSlug },
+      }),
+      [200],
+    );
+    return result.body;
+  });
+}
+
 /** Project a known canonical default for UI; unknown setup never claims readiness. */
 export function withMemberAccount<T extends PublicConnectorCatalogConnectItem>(
   item: T,
@@ -68,21 +81,16 @@ export function withMemberAccount<T extends PublicConnectorCatalogConnectItem>(
     ...item,
     connected:
       account?.connectionStatus === "connected" &&
-      connectionStatus !== undefined &&
+      connectionStatus === "connected" &&
       (account.tokenExpiresAt === null || facts?.supportsRefresh !== undefined),
     connectionStatus,
     scopeMismatch: account ? facts?.scopeMismatch : false,
     authMethodSupportsRefresh: account ? facts?.supportsRefresh : false,
     tokenExpiresAt: account?.tokenExpiresAt ?? null,
-    connection: account
-      ? {
-          id: account.id,
-          authMethod: account.authMethod,
-          externalUsername: account.externalUsername,
-          externalEmail: account.externalEmail,
-          reconnectReason: account.reconnectReason,
-        }
-      : null,
+    connection: account ?? null,
+    scopeDiff$: account?.scopeMismatch
+      ? accountScopeDiff(item.slug, account.id)
+      : undefined,
   };
 }
 
@@ -118,7 +126,11 @@ export function withBuiltinConnectorDefaults<
           }),
           [200, 404],
         );
-        if (response.status === 404) {
+        if (
+          response.status === 404 ||
+          (!response.body.defaultConnection &&
+            response.body.connections.length > 0)
+        ) {
           return null;
         }
         return withMemberAccount(connector, response.body.defaultConnection);

@@ -330,6 +330,10 @@ function builtinConnection(
 }
 
 interface ConnectorAccountProjectionOptions {
+  readonly scopeCheckFor?: Computed<{
+    readonly orgId: string;
+    readonly userId: string;
+  }>;
   readonly includeIntegrationManaged?: boolean;
 }
 
@@ -725,19 +729,29 @@ export function connectorAccount(
   >,
   options?: ConnectorAccountProjectionOptions,
 ): Computed<Promise<ConnectorAccountConnection | null>> {
+  const filters$ =
+    options?.scopeCheckFor && gmailFilterScopeEnabled(options.scopeCheckFor);
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
   return computed(async (get) => {
     const [row] = await get(rows$);
-    return row
-      ? projectConnection(
-          row,
-          await get(authLookup$),
-          nowDate(),
-          undefined,
-          options,
-        )
-      : null;
+    if (!row) {
+      return null;
+    }
+    const scopeCheck =
+      filters$ && row.connectorSlug
+        ? {
+            gmailFilters:
+              isGmailConnector(row.connectorSlug) && (await get(filters$)),
+          }
+        : undefined;
+    return projectConnection(
+      row,
+      await get(authLookup$),
+      nowDate(),
+      scopeCheck,
+      options,
+    );
   });
 }
 

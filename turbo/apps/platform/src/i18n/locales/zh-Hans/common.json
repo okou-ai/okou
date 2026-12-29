@@ -2383,7 +2383,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
       "otherEndpoints": "其他接口",
+      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？",
       "unknown": "未知权限",
       "updateFailed": "无法更新权限"
     },
@@ -3195,6 +3197,7 @@
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
+      "defaultChanged": "默认账号已更改。请刷新并核对账号后再继续。",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
@@ -3206,8 +3209,10 @@
       },
       "fallbackUnnamed": "未命名账号",
       "find": "查找账号",
+      "googleWarning": "Google 可能会显示安全警告。请核对请求的权限后再继续。",
       "loading": "正在加载账号…",
       "loadMore": "加载更多",
+      "manage": "管理账号",
       "managerTitle": "管理{{connector}}账号",
       "namePresets": {
         "company": "公司",

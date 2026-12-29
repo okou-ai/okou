@@ -155,11 +155,13 @@ test("picking a longer tool grant answers every copy of that request and no othe
   await findEnabledButton("Allow for 1 hour", cards[0]!);
   await findEnabledButton("Allow for 1 hour", cards[1]!);
   click(await findEnabledButton("More options", cards[0]!));
-  const week = await screen.findByText("Allow for 7 days");
+  const week = await screen.findByText("7 days");
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 
   click(week);
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow for 7 days", cards[0]!));
   await copy.findByText("Allowed");
   expect(answers).toMatchObject([
     {
@@ -216,7 +218,7 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   );
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await view.findByText("Allow Okou to use Gmail?");
+  await view.findByText("Allow this MCP tool in Gmail?");
   expect(view.getByText("Create email drafts")).toBeInTheDocument();
   expect(view.getByText("All your accounts and chats")).toBeInTheDocument();
   const details = await within(card).findByLabelText("View permission details");
@@ -230,7 +232,9 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   expect(popover).not.toHaveTextContent("create_draft");
   await userEvent.keyboard("{Escape}");
   click(await findEnabledButton("More options", card));
-  click(await screen.findByText("Allow for 24 hours"));
+  click(await screen.findByText("24 hours"));
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow for 24 hours", card));
   await view.findByText("Allowed");
   await view.findByText("Expires in 24 hours");
   expect(answers).toStrictEqual([
