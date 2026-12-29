@@ -35,20 +35,10 @@
 //! The gate is not itself a cancellation signal.
 //!
 //! A caller must not await the transfer gate while holding another shared lock
-//! whose release is needed by cancellation or finalization. It should use
-//! [`RunCancellationHandle::try_transfer_guard`] while holding that lock and,
-//! when the attempt fails, release the other lock before awaiting the gate.
-//! The idle-pool publication path in
-//! [`sandbox_finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L809-L829)
-//! follows this ordering. The broader lifecycle is exercised by
-//! [`signals`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/signals.rs),
-//! [`provider cancellation`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/provider/api_cancellation_reconciliation.rs),
-//! [`job activation`](https://github.com/okou-ai/okou/blob/main/crates/runner-supervisor/src/reactor/job_activation.rs),
-//! [`sandbox finalization`](https://github.com/okou-ai/okou/blob/main/crates/runner/src/cmd/start/sandbox_finalization.rs#L697-L732),
-//! and the focused
-//! [`registration tests`](https://github.com/okou-ai/okou/blob/main/crates/runner-provider/src/run_control/tests/mod.rs).
-//! The job-discovery-specific ownership lifecycle is described in
-//! [issue #30953](https://github.com/vm0-ai/vm0/issues/30953).
+//! whose release is needed by cancellation or finalization. For example, the
+//! Supervisor calls [`RunCancellationHandle::try_transfer_guard`] while holding
+//! the idle pool lock. If the gate is busy, it releases the pool lock before
+//! waiting for the gate and retries the transfer.
 
 use std::collections::HashMap;
 use std::future::Future;
