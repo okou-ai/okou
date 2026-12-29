@@ -16,6 +16,7 @@
     <string name="for_you_action_failed">操作を完了できませんでした</string>
     <string name="for_you_pending_action">結果を確認するには前の操作を再試行してください</string>
     <string name="for_you_automation_enabled">自動化を有効にしました</string>
+    <string name="for_you_automation_dismiss_failed">このリマインダーを閉じられませんでした。もう一度お試しください。</string>
     <string name="for_you_empty_detail">時間をかける価値のあることが見つかったら、Okou が次をここに届けます。</string>
     <string name="for_you_source">参照元を見る</string>
     <string name="for_you_source_named">参照元を見る · %1$s</string>

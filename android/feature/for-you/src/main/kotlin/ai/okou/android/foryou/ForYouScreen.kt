@@ -95,6 +95,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -526,21 +527,26 @@ private fun ForYouShown(model: ForYouModel, cardId: String?, resumed: Boolean) {
     }
 }
 
-private class ActedCard(var id: String? = null)
+private class ActedCard(var card: ForYouCard? = null)
 
-/** A haptic marks what was committed, as on iOS: a card handled, or a failure. */
+/** Confirm a handled card or a successful enable, even when the reminder still needs dismissal. */
 @Composable
 private fun ForYouHaptics(state: ForYouState) {
     val haptics = LocalHapticFeedback.current
     val acted = remember { ActedCard() }
-    val currentId = state.current?.id
     LaunchedEffect(state.busy) {
         if (state.busy) {
-            acted.id = currentId
+            acted.card = state.current
         } else {
-            val id = acted.id
-            acted.id = null
-            if (id != null && state.cards.orEmpty().none { it.id == id })
+            val previous = acted.card ?: return@LaunchedEffect
+            acted.card = null
+            val remaining = state.cards?.firstOrNull { it.id == previous.id }
+            val enabled =
+                previous is ForYouCard.Automation &&
+                    !previous.enableConfirmed &&
+                    remaining is ForYouCard.Automation &&
+                    remaining.enableConfirmed
+            if (remaining == null || enabled)
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
@@ -955,7 +961,8 @@ private fun ForYouCardBody(
     collapse: (() -> Unit)?,
     onAction: (ForYouAction) -> Unit,
 ) {
-    val slide = rememberScrollState()
+    // A scrolled pause explanation must not hide the new confirmation heading.
+    val slide = key(card is ForYouCard.Automation && card.enableConfirmed) { rememberScrollState() }
     val titleFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
@@ -1013,7 +1020,11 @@ private fun ForYouCardBody(
                     if (card.content.daysBeforeExpiry == 1) R.string.for_you_credit_expiry_last_day
                     else R.string.for_you_credit_expiry_week,
                 )
-            is ForYouCard.Automation -> stringResource(R.string.for_you_automation_paused)
+            is ForYouCard.Automation ->
+                stringResource(
+                    if (card.enableConfirmed) R.string.for_you_automation_enabled
+                    else R.string.for_you_automation_paused,
+                )
         }
     // A card is a reading surface: a Title 3 title over Body text, Subheadline for the rest.
     val title3 = okouTitle3(GeistFontFamily)
@@ -1194,23 +1205,19 @@ private fun SuggestionDirections(
     }
 }
 
-/**
- * Why the automation stopped, which one it is and what happens next, as iOS `ForYouAutomationView`:
- * the reason in Body, the automation itself on a tonal card surface (its name in Body medium over
- * its description in Subheadline, `16 × 12` padding, `14 dp` corners), and when it stopped and
- * whether it recovers by itself as one quiet Subheadline note.
- */
 @Composable
 private fun AutomationDetails(card: ForYouCard.Automation) {
     val event = card.content
     val okou = LocalOkouColors.current
     val colors = MaterialTheme.colorScheme
     ForYouParagraph(
-        pluralStringResource(
-            R.plurals.for_you_automation_failures,
-            event.consecutiveFailures,
-            event.consecutiveFailures,
-        ),
+        if (card.enableConfirmed) stringResource(R.string.for_you_automation_dismiss_failed)
+        else
+            pluralStringResource(
+                R.plurals.for_you_automation_failures,
+                event.consecutiveFailures,
+                event.consecutiveFailures,
+            ),
     )
     val shape = RoundedCornerShape(OkouRadius.control)
     Column(
@@ -1228,6 +1235,7 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
             ?.takeIf { it.isNotBlank() }
             ?.let { ForYouParagraph(it, MaterialTheme.typography.bodyMedium) }
     }
+    if (card.enableConfirmed) return
     // An unreadable date leaves its line out rather than failing the card.
     val pausedAt = event.disabledAt?.let { runCatching { chatTime(it) }.getOrNull() }
     if (event.recoveryScheduled || pausedAt != null) {
@@ -1249,7 +1257,6 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
     }
 }
 
-/** A card's actions are compact, side by side at their own width; Enable is its one commitment. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutomationActions(
@@ -1261,12 +1268,14 @@ private fun AutomationActions(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        OkouActionButton(
-            label = stringResource(R.string.for_you_enable),
-            onClick = { onAction(ForYouAction.EnableAutomation) },
-            enabled = !state.busy,
-            pending = state.isPending(card.id, ForYouAction.EnableAutomation),
-        )
+        if (!card.enableConfirmed) {
+            OkouActionButton(
+                label = stringResource(R.string.for_you_enable),
+                onClick = { onAction(ForYouAction.EnableAutomation) },
+                enabled = !state.busy,
+                pending = state.isPending(card.id, ForYouAction.EnableAutomation),
+            )
+        }
         OkouActionButton(
             label = stringResource(R.string.for_you_dismiss),
             onClick = { onAction(ForYouAction.DismissEvent) },

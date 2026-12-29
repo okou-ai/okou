@@ -291,10 +291,15 @@ class ForYouModel(
                     service.cards()
                 }
             requireCurrent()
+            // The feed can return the same pause event after activation until it is dismissed.
+            val enabledEvent =
+                (mutable.value.current as? ForYouCard.Automation)?.takeIf { it.enableConfirmed }
             // A lagging feed read can still offer an input we already confirmed.
             val cards =
                 page.items.mapNotNull { snapshot ->
                     val card = snapshot.toForYouCard() ?: return@mapNotNull null
+                    if (card is ForYouCard.Automation && card.id == enabledEvent?.id)
+                        return@mapNotNull card.copy(enableConfirmed = true)
                     val attempt = responses.attempt(card.id)
                     card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
                 }
@@ -515,6 +520,8 @@ class ForYouModel(
                 is ForYouAction.Respond -> state.feedbackOpen
                 is ForYouAction.Source ->
                     cardActionsVisible && state.displayedSource(card) == action.id
+                ForYouAction.EnableAutomation ->
+                    cardActionsVisible && card is ForYouCard.Automation && !card.enableConfirmed
                 else -> cardActionsVisible
             }
         if (!actionVisible) return
@@ -530,6 +537,7 @@ class ForYouModel(
                 val responses = responsesReady.await()
                 var sendingDirection = action is ForYouAction.SendDirection
                 var deniedDirectionId: String? = null
+                var enabledAutomation: ForYouCard.Automation? = null
                 try {
                     val attempt =
                         if (action is ForYouAction.Source) ForYouAttempt()
@@ -605,15 +613,16 @@ class ForYouModel(
                         ForYouAction.EnableAutomation,
                         ForYouAction.DismissEvent -> {
                             if (action == ForYouAction.EnableAutomation) {
-                                service.enableAutomation(
-                                    (card as ForYouCard.Automation).content.automationId,
-                                )
+                                card as ForYouCard.Automation
+                                service.enableAutomation(card.content.automationId)
+                                requireCurrent()
+                                enabledAutomation = card.copy(enableConfirmed = true)
                             }
                             settleIfGone { service.dismissEvent(card.id) }
                             remove(
                                 card,
                                 R.string.for_you_automation_enabled.takeIf {
-                                    action == ForYouAction.EnableAutomation
+                                    enabledAutomation != null
                                 },
                             )
                         }
@@ -627,6 +636,17 @@ class ForYouModel(
                         return@launch
                     }
                     if (authorized()) {
+                        if (enabledAutomation != null) {
+                            mutable.update { state ->
+                                state.copy(
+                                    cards =
+                                        state.cards?.map {
+                                            if (it.id == card.id) enabledAutomation else it
+                                        },
+                                )
+                            }
+                            return@launch
+                        }
                         if (sendingDirection) {
                             if (!responses.attempt(card.id).submitted) {
                                 val targetId =

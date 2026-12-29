@@ -18,7 +18,7 @@ internal class ForYouApiFixture : Closeable {
     val service = checkNotNull(composer.workspace.forYou)
     private val acknowledged = ConcurrentHashMap.newKeySet<String>()
     private val handled = ConcurrentHashMap.newKeySet<String>()
-    private val ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)
+    @Volatile var ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)
     val reads = CopyOnWriteArrayList<String>()
     val dismissals = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
@@ -87,7 +87,7 @@ internal class ForYouApiFixture : Closeable {
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
                                     EXPIRING_CREDITS -> creditReminder(checkNotNull(days))
-                                    else -> automation()
+                                    else -> automation(id)
                                 }
                             }
                         """{"items":[${cards.joinToString(",")}]}""".toJsonResponse()
@@ -215,10 +215,10 @@ private fun creditReminder(days: Int): String =
     """
         .trimIndent()
 
-private fun automation(): String =
+private fun automation(id: String): String =
     """
     {
-      "id":"$PAUSED_AUTOMATION","type":"event","sourceType":"platform-event","priority":0,
+      "id":"$id","type":"event","sourceType":"platform-event","priority":0,
       "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":null,"state":{"status":"active"},
       "content":{"eventType":"automation-disabled","automationId":"$PAUSED_AUTOMATION",
       "workflowId":"$CHAT_PROJECT","workspaceId":"org-a","automationName":"Interview summary",
