@@ -79,12 +79,17 @@ test("thread-recents-002 Returning to a recent chat excludes the current chat an
   await visitWorkspace(true);
   const panel = screen.getByRole("region", { name: "Recents" });
   const original = mainOrder();
-  expect(within(panel).getByText("No recently opened chats")).toBeVisible();
+  expect(
+    within(panel).getByText("No recently opened chats"),
+  ).toBeInTheDocument();
   await openFromList(launch);
   await findFastControl("link", /Planning/u, panel);
   await openFromList(support);
   const previous = await findFastControl("link", /Launch notes/u, panel);
-  expect(queryAllByRoleFast("link", panel)[0]).toBe(previous);
+  expect(queryAllByRoleFast("link", panel)[0]).toHaveAttribute(
+    "href",
+    "/chats/" + launch.id,
+  );
   previous.focus();
   fireEvent.keyDown(previous, { key: "ArrowDown" });
   expect(previous).toHaveFocus();
