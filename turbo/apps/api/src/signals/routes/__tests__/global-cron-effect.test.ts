@@ -6696,19 +6696,22 @@ describe("Run credit budget and pending inputs", () => {
 
       // The sweep must wake the Run without new input or a time warning.
       await expect(sweep()).resolves.toStrictEqual({ scanned: 0, steered: 0 });
-      expect(runnerControl.mock.calls).toStrictEqual([notice]);
       for (const eventId of eventIds) {
+        // The sweep wakes the Run once. Acknowledging the first input must wake it again.
+        expect(runnerControl.mock.calls).toStrictEqual([notice]);
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           runId,
         );
         expect(input?.eventId).toBe(eventId);
+        runnerControl.mockClear();
         await fixture.api.declareSteeredInput(
           execution.sandboxToken,
           runId,
           eventId,
         );
       }
+      expect(runnerControl).not.toHaveBeenCalled();
       await sweep();
       expect(runnerControl).not.toHaveBeenCalled();
 
