@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1055.0](https://github.com/okou-ai/okou/compare/core-v8.1054.0...core-v8.1055.0) (2026-12-29)
+
+
+### Features
+
+* **app:** follow the composer model in the new chat greeting ([#60964](https://github.com/okou-ai/okou/issues/60964)) ([e62cf60](https://github.com/okou-ai/okou/commit/e62cf6025b927e8eb9d18123cde8727a899d52ef))
+* **app:** gate the unified build home behind a lab switch ([#60860](https://github.com/okou-ai/okou/issues/60860)) ([98f3a59](https://github.com/okou-ai/okou/commit/98f3a5957b1aaa74fe2a00a141ee8f5f21de3b53))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.120.0
+
 ## [8.1054.0](https://github.com/okou-ai/okou/compare/core-v8.1053.1...core-v8.1054.0) (2026-12-29)
 
 

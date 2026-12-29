@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1386.0](https://github.com/okou-ai/okou/compare/app-v0.1385.0...app-v0.1386.0) (2026-12-29)
+
+
+### Features
+
+* **app:** follow the composer model in the new chat greeting ([#60964](https://github.com/okou-ai/okou/issues/60964)) ([e62cf60](https://github.com/okou-ai/okou/commit/e62cf6025b927e8eb9d18123cde8727a899d52ef))
+* **app:** gate the unified build home behind a lab switch ([#60860](https://github.com/okou-ai/okou/issues/60860)) ([98f3a59](https://github.com/okou-ai/okou/commit/98f3a5957b1aaa74fe2a00a141ee8f5f21de3b53))
+* **desktop:** unify mac settings in the chat window ([#60894](https://github.com/okou-ai/okou/issues/60894)) ([d112837](https://github.com/okou-ai/okou/commit/d1128372af35a70c4fa1d8d1e2568ea37ae0e50d))
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.120.0
+    * @okouai/core bumped to 8.1055.0
+    * @okouai/ui bumped to 1.38.27
+
 ## [0.1385.0](https://github.com/okou-ai/okou/compare/app-v0.1384.2...app-v0.1385.0) (2026-12-29)
 
 
