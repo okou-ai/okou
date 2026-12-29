@@ -137,7 +137,10 @@ export function createWorkspaceToolsFixture(
       runnerGroupPromise,
       owner.run(async () => {
         if (scenario === "notion") {
-          mockNotionConnectorOAuth();
+          mockNotionConnectorOAuth({
+            ownerId: actor.userId,
+            botId: randomUUID(),
+          });
         }
         // These requests use the same member and independent providers.
         await joinAll([
