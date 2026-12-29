@@ -115,13 +115,11 @@ fun VoiceDraftPlayer(
 /** A sent voice message. */
 @Composable
 fun VoiceMessagePlayer(ids: List<String>) {
-    val playback = LocalVoicePlayback.current
-    val seconds =
-        remember(playback, ids) {
-            if (playback == null) null else ids.singleOrNull()?.let(playback.sentVoiceSeconds)
-        }
-    VoicePlayer(ids, null, seconds, VoiceClipStyle.Full)
+    VoicePlayer(ids, local = null, duration = null, style = VoiceClipStyle.Full)
 }
+
+// Keep the precise recording length for progress when Media3 can only estimate it.
+private data class ClipDuration(val seconds: Int, val recordedSeconds: Double? = null)
 
 /**
  * A [VoiceClip] that plays. Only the selected row resolves a signed URL or mounts a player.
@@ -143,9 +141,16 @@ private fun VoicePlayer(
     val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
-    var seconds by remember(owner, index) { mutableStateOf(duration) }
-    val recorded = remember(owner) { mutableStateMapOf<Int, Double>() }
-    val recordedSeconds = recorded[index]
+    val fileId = ids.getOrNull(index)
+    val durations = remember(owner) { mutableStateMapOf<Int, ClipDuration>() }
+    val timing = durations[index]
+    val recordedSeconds = timing?.recordedSeconds
+    val length =
+        timing?.seconds
+            ?: duration
+            ?: remember(playback, fileId) {
+                if (playback == null) null else fileId?.let(playback.sentVoiceSeconds)
+            }
     val canPlay = interactive && enabled && onRetry == null
     val active = canPlay && playback != null && playback.isActive(owner)
     fun stop() {
@@ -161,7 +166,6 @@ private fun VoicePlayer(
     if (active) {
         val clipIndex = index
         key(owner, clipIndex) {
-            val fileId = ids.getOrNull(clipIndex)
             var content by remember { mutableStateOf<MediaStream?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
 
@@ -174,7 +178,7 @@ private fun VoicePlayer(
                         if (currentCoroutineContext().isActive) stop()
                         throw cancelled
                     }
-                source.durationSeconds?.let { recorded[clipIndex] = it }
+                source.durationSeconds?.let { durations[clipIndex] = ClipDuration(it.toInt(), it) }
                 // The controller treats a different content URL as a newer grant on the next 403.
                 content =
                     MediaStream(
@@ -227,8 +231,9 @@ private fun VoicePlayer(
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (!playback.isActive(owner) || index != clipIndex) return
-                        if (recorded[clipIndex] == null && player.duration > 0) {
-                            seconds = ((player.duration + 999) / 1000).toInt()
+                        if (durations[clipIndex]?.recordedSeconds == null && player.duration > 0) {
+                            durations[clipIndex] =
+                                ClipDuration(((player.duration + 999) / 1000).toInt())
                         }
                         if (player.playbackState == Player.STATE_ENDED) {
                             if (clipIndex + 1 < ids.size) {
@@ -284,7 +289,6 @@ private fun VoicePlayer(
             active -> VoiceClipState.Playing
             else -> VoiceClipState.Ready
         }
-    val length = recordedSeconds?.toInt() ?: seconds
     // Keep the duration until playback starts and the elapsed time across buffering dips.
     val displaySeconds =
         if (state != VoiceClipState.Failed && (playbackReady || elapsedMs > 0L)) {

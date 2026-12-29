@@ -69,11 +69,10 @@ class VoicePlaybackTest {
 
     private fun playback(
         workspace: String = "test",
-        localSeconds: Int? = null,
+        localSeconds: Map<String, Int> = emptyMap(),
         recordedSeconds: Double? = null,
     ) =
-        VoicePlayback(workspace, sentVoiceSeconds = { if (it == first) localSeconds else null }) {
-            id ->
+        VoicePlayback(workspace, sentVoiceSeconds = localSeconds::get) { id ->
             resolved += id
             VoicePlaybackSource(
                 "https://example.test/${resolved.size}/$id".toHttpUrl(),
@@ -83,7 +82,7 @@ class VoicePlaybackTest {
 
     private fun withMessage(
         ids: List<String>,
-        localSeconds: Int? = null,
+        localSeconds: Map<String, Int> = emptyMap(),
         recordedSeconds: Double? = null,
         test: (VoicePlayback) -> Unit,
     ) {
@@ -182,9 +181,33 @@ class VoicePlaybackTest {
         }
 
     @Test
+    fun sequentialPlaybackShowsTheRecentDurationOfEachClipBeforeItIsReady() {
+        players.autoReady = false
+        val recent = mapOf(first to 5, second to 8)
+        withMessage(listOf(first, second), localSeconds = recent) {
+            clip("0:05, Clip 1 of 2").assertIsDisplayed()
+            playFirstAndAwaitPlayback()
+            assertEquals(listOf(first), resolved)
+            compose.runOnIdle {
+                val player = checkNotNull(players.current)
+                player.emitReady(5_000L)
+                player.emitEnded()
+            }
+            awaitPlaying(second)
+            clip("0:08, Clip 2 of 2").assertIsDisplayed()
+            assertEquals(listOf(first, second), resolved)
+        }
+    }
+
+    @Test
     fun immediateCompletionAdvancesOnceAndPauseRetainsTheSecondPosition() {
         players.defaultDurationMs = 150_000L
-        players.onPrepare = { if (it.currentUriString?.endsWith("/$first") == true) it.emitEnded() }
+        players.onPrepare = {
+            if (it.currentUriString?.endsWith("/$first") == true) {
+                it.emitReady(5_000L)
+                it.emitEnded()
+            }
+        }
         withMessage(listOf(first, second)) {
             play().performClick()
             awaitPlaying(second)
@@ -201,7 +224,8 @@ class VoicePlaybackTest {
                 assertEquals(83_500L, resumed.currentPosition)
                 resumed.emitEnded()
             }
-            clip("Clip 1 of 2").assertIsDisplayed()
+            // Without server timing the first player's duration must survive the full sequence.
+            clip("0:05, Clip 1 of 2").assertIsDisplayed()
             play().assertIsEnabled()
             assertEquals(0, players.activeCount)
             assertEquals(1, players.maxActiveCount)
@@ -251,7 +275,7 @@ class VoicePlaybackTest {
     @Test
     fun media3ProgressAdvancesOnTicksWithoutPerFramePollingAndRecoversAfterBuffering() {
         players.defaultDurationMs = 10_000L
-        withMessage(listOf(first), localSeconds = 10) {
+        withMessage(listOf(first), localSeconds = mapOf(first to 10)) {
             playFirstAndAwaitPlayback()
             clip("0:00").assertIsDisplayed()
 
