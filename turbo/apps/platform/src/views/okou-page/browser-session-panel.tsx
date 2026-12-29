@@ -1,12 +1,7 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { AppWindow, AppWindowMac, Loader2, Play } from "lucide-react";
-import {
-  panelHeaderClassName,
-  panelSurfaceClassName,
-  Button,
-  cn,
-} from "@okouai/ui";
+import { PanelFooter, Panel, PanelHeader, Button, cn } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useLastResolved,
@@ -40,12 +35,13 @@ interface BrowserSessionPanelProps {
 
 function PanelFrame({ children }: { readonly children: ReactNode }) {
   return (
-    <div
+    <Panel
+      render={<div />}
       data-browser-session-panel
-      className={cn(panelSurfaceClassName, "overflow-hidden")}
+      className="overflow-hidden"
     >
       {children}
-    </div>
+    </Panel>
   );
 }
 
@@ -117,7 +113,7 @@ function UnauthorizedBrowserSession({
   const { t } = useTranslation();
   return (
     <PanelFrame>
-      <PanelActions actions={actions} />
+      <BrowserActionsHeader actions={actions} />
       <PanelMessage
         icon={<AppWindowMac size={26} className="text-muted-foreground" />}
         title={t(($) => {
@@ -128,15 +124,11 @@ function UnauthorizedBrowserSession({
   );
 }
 
-function PanelActions({ actions }: { readonly actions: ReactNode }) {
+function BrowserActionsHeader({ actions }: { readonly actions: ReactNode }) {
   if (!actions) {
     return null;
   }
-  return (
-    <header className={panelHeaderClassName}>
-      <div className="ml-auto flex items-center gap-1">{actions}</div>
-    </header>
-  );
+  return <PanelHeader className="justify-end">{actions}</PanelHeader>;
 }
 
 function BrowserCdpViewer({
@@ -177,7 +169,7 @@ function BrowserCdpViewer({
     <div className="relative flex min-h-0 flex-1">
       {connecting && (
         <div className="absolute inset-0 flex flex-col">
-          <PanelActions actions={actions} />
+          <BrowserActionsHeader actions={actions} />
           <LoadingBody />
         </div>
       )}
@@ -298,14 +290,14 @@ function BrowserSessionFooter({
     return null;
   }
   return (
-    <div className="flex shrink-0 items-center gap-3 whitespace-nowrap border-t border-border/60 px-3.5 py-2 text-[11px] leading-4 text-muted-foreground">
+    <PanelFooter className="flex items-center gap-3 whitespace-nowrap border-t border-border/60 px-3.5 py-2 text-[11px] leading-4 text-muted-foreground">
       <p className="min-w-0 flex-1 truncate">
         {status.state === "hasData" && status.data === "active"
           ? browserSessionReclaimHint({ status: status.data }, numberFormat)
           : null}
       </p>
       <BrowserLoadingStatus signals={signals.browser} />
-    </div>
+    </PanelFooter>
   );
 }
 

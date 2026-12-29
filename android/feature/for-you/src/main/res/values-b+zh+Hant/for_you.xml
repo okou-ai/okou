@@ -13,6 +13,7 @@
     <string name="for_you_automation_recovery">系統已安排一次自動恢復嘗試。</string>
     <string name="for_you_enable">啟用</string>
     <string name="for_you_loading">正在載入推薦</string>
+    <string name="for_you_reflection">Okou 眼中的你</string>
     <string name="for_you_empty">全部處理完了</string>
     <string name="for_you_read_failed">暫時無法載入推薦</string>
     <string name="for_you_refresh_failed">無法重新整理「為你推薦」。目前顯示上次載入的卡片。</string>

@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automação pausada</string>
     <string name="for_you_automation_recovery">Uma tentativa de recuperação automática foi agendada.</string>
     <string name="for_you_enable">Ativar</string>
+    <string name="for_you_reflection">Como o Okou vê você</string>
     <string name="for_you_empty">Tudo em dia</string>
     <string name="for_you_read_failed">Não foi possível carregar Para você</string>
     <string name="for_you_refresh_failed">Não foi possível atualizar Para você. Os últimos cartões carregados estão sendo exibidos.</string>

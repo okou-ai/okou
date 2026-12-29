@@ -813,7 +813,9 @@ test.each(dialFailures)(
 
 async function openStatistics(
   epochs: readonly string[],
-  rejections: readonly ("publication_stale" | "publication_unavailable")[],
+  rejections: readonly (
+    "publication_stale" | "publication_unavailable" | "shutdown"
+  )[],
   changeRun = false,
 ) {
   const run = crypto.randomUUID();
@@ -865,22 +867,25 @@ test("a stale publication refreshes statistics without another event", async () 
   expect(traffic()).toStrictEqual({ discoveries: 2, hellos: 2, active: 1 });
 });
 
-test("later events skip a withdrawn publication until the epoch changes", async () => {
-  const network = context.mocks.browser.networkState(true);
-  const { panel, traffic } = await openStatistics(
-    ["a", "a", "b"],
-    ["publication_unavailable"],
-  );
-  for (const discoveries of [1, 2]) {
-    await waitFor(() => {
-      expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
-    });
-    network.changeTo(false);
-    network.changeTo(true);
-  }
-  await panel.findByText("12.0 t/s");
-  expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
-});
+test.each(["publication_unavailable", "shutdown"] as const)(
+  "later events skip a withdrawn publication after %s until the epoch changes",
+  async (reason) => {
+    const sentry = context.mocks.sentry();
+    setupSentryLogger();
+    const network = context.mocks.browser.networkState(true);
+    const { panel, traffic } = await openStatistics(["a", "a", "b"], [reason]);
+    for (const discoveries of [1, 2]) {
+      await waitFor(() => {
+        expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
+      });
+      network.changeTo(false);
+      network.changeTo(true);
+    }
+    await panel.findByText("12.0 t/s");
+    expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
+    expect(sentry.reports).toStrictEqual([]);
+  },
+);
 
 test.each([
   {

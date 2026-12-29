@@ -70,6 +70,8 @@ class ForYouSingleShotReadRetryTest {
             return unreadRead()
         }
 
+        override suspend fun reflection(): String? = null
+
         override suspend fun cards(): ForYouCards {
             cardAttempts++
             return cardsRead()

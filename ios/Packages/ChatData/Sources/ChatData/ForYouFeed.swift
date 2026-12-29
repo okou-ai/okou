@@ -166,6 +166,14 @@ public struct ForYouFeed: Sendable {
     return cards.filter { $0.content != .unsupported }
   }
 
+  public func reflection() async throws -> String? {
+    struct Reflection: Decodable { let content: String }
+    let note: Reflection? = try await client.request("/api/feed/reflection")
+    guard let text = note?.content, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return text
+  }
+
   public func hasUnread() async throws -> Bool {
     struct Summary: Decodable { let hasUnread: Bool }
     let summary: Summary = try await client.request("/api/feed/summary", query: eventQuery)

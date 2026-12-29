@@ -1,3 +1,4 @@
+import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -116,7 +117,6 @@ import {
   Package,
   Route,
   Search,
-  X,
   Clock,
   Hourglass,
   Share2,
@@ -126,7 +126,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  panelSurfaceClassName,
+  Panel,
+  PanelBody,
+  PanelTitle,
+  PanelControls,
+  PanelClose,
+  PanelActions,
+  PanelSeparator,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -565,15 +571,16 @@ export function ChatThreadHeaderTitle({
         />
       )}
       {threadTitleText && (
-        <span
-          className="min-w-0 truncate text-sm font-medium text-foreground mac-window:[app-region:no-drag]"
+        <PanelTitle
+          render={<span />}
+          className="text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
           onDoubleClick={
             optimisticCreateUnsettled ? undefined : openRenameDialog
           }
         >
           {threadTitleText}
-        </span>
+        </PanelTitle>
       )}
     </div>
   );
@@ -598,6 +605,7 @@ export function SettledChatThreadActions({
 function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
   const close = useSet(unloadRightThread$);
+  const transitioning = useChatHeaderTransitioning(thread);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -619,7 +627,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
         </SettledChatThreadActions>
       </div>
       <SettledChatThreadActions thread={thread}>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <PanelActions className="gap-0.5">
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 size={18} />}
@@ -641,22 +649,25 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
+          {side && <PanelSeparator />}
           {side && (
-            <ChatHeaderIconButton
-              thread={thread}
-              icon={<X size={18} />}
-              label={t(($) => {
-                return $.actions.close;
-              })}
-              usage={{
-                kind: "action",
-                onClick: () => {
-                  close();
-                },
-              }}
+            <PanelControls
+              close={
+                <PanelClose
+                  disabled={transitioning}
+                  focusableWhenDisabled
+                  aria-busy={transitioning}
+                  aria-label={t(($) => {
+                    return $.actions.close;
+                  })}
+                  onClick={() => {
+                    close();
+                  }}
+                />
+              }
             />
           )}
-        </div>
+        </PanelActions>
       </SettledChatThreadActions>
     </ChatPageHeader>
   );
@@ -2106,11 +2117,10 @@ function HeaderAutomationSidebar({
     lastResolvedAutomations === undefined;
 
   return (
-    <aside
+    <Panel
       aria-label={t(($) => {
         return $.chat.automations.title;
       })}
-      className={panelSurfaceClassName}
       data-testid="automation-sidebar"
     >
       <ThreadPanelHeader
@@ -2122,7 +2132,10 @@ function HeaderAutomationSidebar({
         })}
         onClose={onClose}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <PanelBody
+        className="px-4 py-4"
+        contentClassName={isEmpty && !loading ? "grid" : undefined}
+      >
         {loading ? (
           <div className="grid gap-3">
             <Skeleton className="h-36 rounded-lg" />
@@ -2162,8 +2175,8 @@ function HeaderAutomationSidebar({
             })}
           </div>
         )}
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -2186,10 +2199,7 @@ function ChatThreadAppSkeletonHandoff({
   return <span ref={hideAppSkeletonOnContentReadyRef} hidden />;
 }
 
-const chatPaneClassName = cn(
-  panelSurfaceClassName,
-  "flex-1 bg-transparent focus:outline-none",
-);
+const chatPaneClassName = "flex-1 bg-transparent focus:outline-none";
 
 function ChatThread({
   isMain,
@@ -2204,7 +2214,8 @@ function ChatThread({
   );
 
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
@@ -2217,14 +2228,15 @@ function ChatThread({
         <ChatThreadContent thread={thread} />
       </ChatResponseFeedbackDialog>
       {isMain ? <ChatThreadAppSkeletonHandoff thread={thread} /> : null}
-    </section>
+    </Panel>
   );
 }
 
 function MissingChatThread({ threadId }: { threadId: string }) {
   const { t } = useTranslation();
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
@@ -2233,7 +2245,7 @@ function MissingChatThread({ threadId }: { threadId: string }) {
       tabIndex={-1}
     >
       <ChatThreadNotFound />
-    </section>
+    </Panel>
   );
 }
 

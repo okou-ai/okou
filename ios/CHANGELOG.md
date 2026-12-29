@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.6](https://github.com/okou-ai/okou/compare/ios-v0.142.5...ios-v0.142.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** localize chat activity status for display and voiceover ([#60876](https://github.com/okou-ai/okou/issues/60876)) ([ab860fe](https://github.com/okou-ai/okou/commit/ab860febde88931994b04307b61470e8f2bc6a1f))
+
 ## [0.142.5](https://github.com/okou-ai/okou/compare/ios-v0.142.4...ios-v0.142.5) (2026-12-29)
 
 

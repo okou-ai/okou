@@ -1,9 +1,15 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { Command } from "ccstate";
-import { ExternalLink, X } from "lucide-react";
+
 import type { ReactNode } from "react";
-import { Button, FullscreenPanel, buttonVariants } from "@okouai/ui";
+import {
+  FullscreenPanel,
+  PanelOpenWindow,
+  PanelClose,
+  PanelControls,
+  PanelBody,
+} from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -17,7 +23,6 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { IconTooltip } from "../components/icon-tooltip.tsx";
 
 interface BrowserSessionSidebarProps {
   readonly signals: BrowserSessionSignals;
@@ -31,7 +36,9 @@ interface BrowserSessionSidebarProps {
 function BrowserSessionActions({
   signals,
   closeSidebar$,
-}: Pick<BrowserSessionSidebarProps, "signals" | "closeSidebar$">) {
+  fullscreen,
+  onToggleFullscreen,
+}: BrowserSessionSidebarProps) {
   const { t } = useTranslation();
   const closeBrowser = useSet(endSidebarSession$);
   const viewSignal = useViewSignal();
@@ -39,42 +46,39 @@ function BrowserSessionActions({
   // The explicit Close action releases the server session after unmount.
   const rootSignal = useGet(rootSignal$);
   return (
-    <>
-      <IconTooltip>
-        <a
+    <PanelControls
+      fullscreen={
+        <SidebarFullscreenAction
+          fullscreen={fullscreen}
+          onToggleFullscreen={onToggleFullscreen}
+        />
+      }
+      openWindow={
+        <PanelOpenWindow
           href={signals.href}
-          target="_blank"
-          rel="noreferrer"
           aria-label={t(($) => {
             return $.artifacts.actions.openNewWindow;
           })}
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-        >
-          <ExternalLink size={16} />
-        </a>
-      </IconTooltip>
-      <Button
-        showTooltip
-        type="button"
-        onClick={() => {
-          if (viewSignal.aborted) {
-            return;
-          }
-          detach(
-            closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
-            Reason.DomCallback,
-            "close thread browser sidebar",
-          );
-        }}
-        aria-label={t(($) => {
-          return $.browserSession.close;
-        })}
-        variant="quiet"
-        size="icon-sm"
-      >
-        <X size={16} />
-      </Button>
-    </>
+        />
+      }
+      close={
+        <PanelClose
+          onClick={() => {
+            if (viewSignal.aborted) {
+              return;
+            }
+            detach(
+              closeBrowser(closeSidebar$, signals, pageSignal, rootSignal),
+              Reason.DomCallback,
+              "close thread browser sidebar",
+            );
+          }}
+          aria-label={t(($) => {
+            return $.browserSession.close;
+          })}
+        />
+      }
+    />
   );
 }
 
@@ -90,13 +94,12 @@ export function BrowserSessionSidebar({
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.CloudBrowserPanel] ===
     true;
   const actions = (
-    <>
-      <SidebarFullscreenAction
-        fullscreen={fullscreen}
-        onToggleFullscreen={onToggleFullscreen}
-      />
-      <BrowserSessionActions signals={signals} closeSidebar$={closeSidebar$} />
-    </>
+    <BrowserSessionActions
+      signals={signals}
+      closeSidebar$={closeSidebar$}
+      fullscreen={fullscreen}
+      onToggleFullscreen={onToggleFullscreen}
+    />
   );
   return (
     <FullscreenPanel
@@ -131,17 +134,14 @@ export function BrowserSessionSidebar({
         return $.browserSession.title;
       })}
       data-browser-session-sidebar
-      className={
-        fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
-      }
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      <PanelBody scrollable={false} className="flex flex-col">
         <BrowserSessionPanel
           signals={signals}
           actions={actions}
           overlay={refined ? overlay : undefined}
         />
-      </div>
+      </PanelBody>
     </FullscreenPanel>
   );
 }

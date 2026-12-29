@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automatisierung pausiert</string>
     <string name="for_you_automation_recovery">Ein automatischer Wiederherstellungsversuch ist geplant.</string>
     <string name="for_you_enable">Aktivieren</string>
+    <string name="for_you_reflection">So sieht dich Okou</string>
     <string name="for_you_empty">Alles erledigt</string>
     <string name="for_you_read_failed">Für dich konnte nicht geladen werden</string>
     <string name="for_you_refresh_failed">„Für dich“ konnte nicht aktualisiert werden. Die zuletzt geladenen Karten werden angezeigt.</string>

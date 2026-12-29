@@ -162,10 +162,14 @@ If the first load fails, keep the header and offer `Try again`
 (`Couldn’t load For you` on Android). A failed refresh keeps the current
 card. Android reports `Couldn’t refresh For you. Showing the last loaded cards.`
 
-When empty, show the rest illustration (`104` tall), `All caught up` and
+When the deck is empty, display the member’s available reflection in an open
+envelope headed `How Okou sees you`. Keep the stamp and fold clear of the
+text. Start at the first line and scroll only the body. At accessibility
+sizes the heading can scroll with it to preserve reading space.
+Without a letter, show the rest illustration (`104` tall), `All caught up` and
 `Okou will bring the next thing here when there is something worth your time.`
-Offer `Back to chats` on Android phones and iOS except expanded iPad. Position
-standalone panels at `40%` of available height and allow pull-to-refresh on iOS.
+Keep `Back to chats` outside the scroll area above the bottom safe area on
+Android phones and iOS except expanded iPad. Allow pull-to-refresh on iOS.
 
 ## Verification
 

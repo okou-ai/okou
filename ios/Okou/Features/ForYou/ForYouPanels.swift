@@ -34,26 +34,43 @@ struct ForYouHeader: View {
   }
 }
 
-/// The rest panel once every card is settled.
+/// Only the reading area scrolls. The return action always has its own space above the safe area.
 struct ForYouCaughtUp: View {
+  let reflection: String?
   let done: (() -> Void)?
 
   var body: some View {
-    VStack(spacing: OkouSpace.md) {
-      Image("ForYouRest").resizable().scaledToFit().frame(height: 104).accessibilityHidden(true)
-      Text("All caught up").font(.okou(.title3).weight(.semibold))
-        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("for-you-empty")
-      Text("Okou will bring the next thing here when there is something worth your time.")
-        .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
-        .multilineTextAlignment(.center)
+    VStack(spacing: OkouSpace.lg) {
+      if let reflection {
+        ForYouLetter(text: reflection)
+      } else {
+        ScrollView {
+          VStack(spacing: OkouSpace.md) {
+            Image("ForYouRest").resizable().scaledToFit().frame(height: 104).accessibilityHidden(
+              true)
+            Text("All caught up").font(.okou(.title3).weight(.semibold))
+              .accessibilityAddTraits(.isHeader).accessibilityIdentifier("for-you-empty")
+            Text("Okou will bring the next thing here when there is something worth your time.")
+              .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
+              .multilineTextAlignment(.center)
+          }
+          .padding(.horizontal, ForYouCardInset.side)
+          .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(UnitPoint(x: 0.5, y: 0.4), for: .alignment)
+      }
       if let done {
         Button("Back to chats", action: done)
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
-          .padding(.top, OkouSpace.xs)
           .accessibilityIdentifier("for-you-done")
+          .fixedSize(horizontal: false, vertical: true)
+          .layoutPriority(1)
       }
     }
-    .frame(maxWidth: .infinity)
+    .frame(maxWidth: OkouControl.readableWidth)
+    .padding(.horizontal, OkouSpace.lg)
+    .padding(.top, OkouSpace.lg)
+    .padding(.bottom, OkouSpace.sm)
   }
 }
 
