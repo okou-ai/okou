@@ -251,10 +251,7 @@ internal constructor(
         }
     }
 
-    fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!book.cards.activate(id)) return
-        prepare(id, request)
-    }
+    fun activate(id: String, request: ConnectorConversationRequest) = book.activate(id, request)
 
     fun deactivate(id: String) = book.deactivate(id)
 

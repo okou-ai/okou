@@ -132,11 +132,77 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
         cards.onChatChanges(resync)
         advanceTimeBy(17_000)
         runCurrent()
-        assertEquals(listOf(0L, 9_000L, 18_000L).flatMap { time -> List(3) { time } }, attempts)
-        val auth = cards.authorization.entries.value.getValue("auth")
+        cards.assertExhausted(attempts)
+    }
+
+    @Test fun pausePreservesRetryAfterAndBudget() = pauseDuringRetry(resumeAt = 2_000)
+
+    @Test fun overdueRetryWaitsForTheCardToReturn() = pauseDuringRetry(resumeAt = 14_000)
+
+    private fun pauseDuringRetry(resumeAt: Long) = withCards { api, cards, _ ->
+        val auth = cards.authorization.entries.value.getValue("auth").request
+        val approvals = cards.policy.entries.value.mapValues { it.value.request }
+        val attempts = mutableListOf<Long>()
+        api.onToken = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(1_000)
+        cards.authorization.deactivate("auth")
+        approvals.keys.forEach(cards.policy::deactivate)
+        advanceTimeBy(resumeAt - currentTime)
+        assertEquals(listOf(0L, 0L, 0L), attempts)
+
+        cards.authorization.activate("auth", auth)
+        for ((id, request) in approvals) cards.policy.activate(id, request)
+        val second = maxOf(9_000L, resumeAt)
+        advanceTimeBy(second + 9_000 - currentTime)
+        runCurrent()
+        cards.assertExhausted(attempts, second)
+    }
+
+    @Test fun failingFinalAttemptDropsQueuedResync() = resyncDuringLastAttempt(fail = true)
+
+    @Test
+    fun successfulFinalAttemptFollowsUpOnQueuedResync() = resyncDuringLastAttempt(fail = false)
+
+    private fun resyncDuringLastAttempt(fail: Boolean) = withCards { api, cards, _ ->
+        val gate = SuspendGate()
+        val attempts = mutableListOf<Long>()
+        api.onToken = {
+            attempts += currentTime
+            if (currentTime < 18_000) throw httpError(429, retryAfter = 9)
+            gate.hold()
+            if (fail) throw httpError(429, retryAfter = 9)
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(18_000)
+        runCurrent()
+        assertEquals(9, attempts.size)
+        cards.onChatChanges(resync)
+        api.onToken = null
+        gate.release.complete(Unit)
+        if (fail) {
+            runCurrent()
+            cards.assertExhausted(attempts)
+            // A new signal after settlement can start a fresh read.
+            cards.onChatChanges(resync)
+        }
+        cards.awaitReady()
+        api.assertCompletedReads(if (fail) 1 else 2)
+    }
+
+    private fun ConnectorCardStores.assertExhausted(attempts: List<Long>, second: Long = 9_000) {
+        assertEquals(
+            listOf(0L, second, second + 9_000).flatMap { time -> List(3) { time } },
+            attempts,
+        )
+        val auth = authorization.entries.value.getValue("auth")
         assertEquals(Phase.ReadFailed, auth.phase)
         assertNotNull(auth.review)
-        for (entry in cards.policy.entries.value.values) {
+        for (id in listOf("member", "rules")) {
+            val entry = policy.entries.value.getValue(id)
             assertEquals(Phase.ReadFailed, entry.phase)
             assertEquals(PermissionDuration.Week, entry.chosenDuration)
         }
@@ -188,7 +254,9 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     private fun withAuthorization(
-        check: suspend (ConnectorApiFixture, ConnectorAuthorizationCardStore) -> Unit,
+        continuation: ConnectorTestContinuation =
+            ConnectorTestContinuation().apply { rejectSend = true },
+        check: suspend TestScope.(ConnectorApiFixture, ConnectorAuthorizationCardStore) -> Unit,
     ) =
         runTest(timeout = 10.seconds) {
             val main = StandardTestDispatcher(testScheduler)
@@ -198,7 +266,7 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 val auth =
                     ConnectorAuthorizationCardStore(
                         api.service,
-                        ConnectorTestContinuation().apply { rejectSend = true },
+                        continuation,
                         ConversationConnectorAuthorization(model, ConnectorTestOverlays),
                         {},
                         { throw it },
@@ -207,6 +275,42 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 check(api, auth)
             }
         }
+
+    @Test
+    fun onlyConfirmationCanContinueSendingAfterTheCardLeaves() {
+        val messages = ConnectorTestContinuation().apply { rejectSend = true }
+        withAuthorization(messages) { api, auth ->
+            val request =
+                ConnectorConversationRequest(
+                    "thread",
+                    "Continue",
+                    Action.Authorize(CONNECTOR_CALENDAR, null),
+                )
+            auth.activate("auth", request)
+            val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }.getValue("auth")
+            api.onToken = { throw httpError(429, retryAfter = 9) }
+            auth.continueWithAccount("auth", ready)
+            advanceTimeBy(1_000)
+            auth.deactivate("auth")
+            api.onToken = null
+            advanceTimeBy(8_000)
+            val _ = auth.entries.first { it["auth"]?.followup == FollowupState.Failed }
+
+            auth.activate("auth", request)
+            val _ = auth.entries.first { it["auth"]?.canRetryFollowup == true }
+            messages.rejectSend = false
+            api.onToken = { throw httpError(429, retryAfter = 9) }
+            auth.retryFollowup("auth")
+            advanceTimeBy(1_000)
+            auth.deactivate("auth")
+            api.onToken = null
+            auth.activate("auth", request)
+            advanceTimeBy(8_000)
+            val checked = auth.entries.first { it["auth"]?.phase != Phase.Reading }.getValue("auth")
+            assertTrue(checked.canRetryFollowup)
+            assertTrue(messages.accepted.isEmpty())
+        }
+    }
 
     @Test
     fun customCardsCanRecoverByTheOtherConnectorIdentifier() = withAuthorization { api, auth ->
