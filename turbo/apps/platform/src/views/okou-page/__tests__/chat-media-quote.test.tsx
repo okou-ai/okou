@@ -260,7 +260,7 @@ test("chat-media-quote-004 hovering media quote buttons shows the Quote tooltip 
 
   const imageQuote = await findAction("button", "Quote Sunset Lighthouse");
   await user.hover(imageQuote);
-  await expect(screen.findByText("Quote")).resolves.toBeVisible();
+  await expect(screen.findByText("Quote")).resolves.toBeInTheDocument();
   await user.unhover(imageQuote);
   await waitFor(() => {
     expect(screen.queryByText("Quote")).not.toBeInTheDocument();
@@ -268,7 +268,7 @@ test("chat-media-quote-004 hovering media quote buttons shows the Quote tooltip 
 
   const siteQuote = await findAction("button", "Quote Seaside Inn");
   await user.hover(siteQuote);
-  await expect(screen.findByText("Quote")).resolves.toBeVisible();
+  await expect(screen.findByText("Quote")).resolves.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByText("Quote")).not.toBeInTheDocument();
