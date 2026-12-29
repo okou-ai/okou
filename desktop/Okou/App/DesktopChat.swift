@@ -179,7 +179,7 @@ final class DesktopChat {
     let process = Self.process(commands: commands, events: events)
     process.terminationHandler = { [weak self] finished in
       Task { @MainActor in
-        guard let self, child == nil || child === finished else { return }
+        guard let self, self.child == nil || self.child === finished else { return }
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
       }
     }
