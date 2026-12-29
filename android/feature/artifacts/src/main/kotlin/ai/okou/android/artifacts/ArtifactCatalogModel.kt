@@ -161,7 +161,7 @@ private constructor(
         sessionFailure: (Exception) -> Unit,
     ) : this(
         service,
-        cache,
+        cache?.let(::SessionArtifactCache),
         catalogChanges,
         unavailableThreads,
         wallMillis,
@@ -277,7 +277,6 @@ private constructor(
     private var catalogJob: Job? = null
     private var catalogRefreshPending = false
     private var catalogWrite: Job? = null
-    private val pendingCacheDeletes = mutableSetOf<String?>()
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     var historyUnavailableThreads: Set<String> = emptySet()
@@ -923,7 +922,7 @@ private constructor(
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease ->
                     storeCatalog(allowUnauthorized = true) {
-                        lease.saveRelatedResources(threadId, null)
+                        lease.deleteRelatedResources(threadId)
                     }
                 }
                 if (!cleared) {
@@ -979,7 +978,8 @@ private constructor(
 
     private suspend fun restoreRelatedChats(threadId: String): ConfirmedRelatedChats? =
         try {
-            restorableCache(threadId)?.loadRelatedResources(threadId)
+            catalogWrite?.join()
+            cache?.loadRelatedResources(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1389,28 +1389,18 @@ private constructor(
     private fun deleteCachedResources(threadId: String?) {
         val store = cache ?: return
         storeCatalog(allowUnauthorized = true) {
-            // A failed delete leaves the old rows on disk. A fresh read of another chat
-            // can lift workspace denial, but cannot make those rows safe to restore.
-            pendingCacheDeletes.add(threadId)
             try {
                 store.deleteArtifactCatalog(threadId)
             } finally {
                 store.deleteRelatedResources(threadId)
             }
-            if (threadId == null) pendingCacheDeletes.clear()
-            else pendingCacheDeletes.remove(threadId)
         }
-    }
-
-    private suspend fun restorableCache(threadId: String): ArtifactCatalogCache? {
-        catalogWrite?.join()
-        if (null in pendingCacheDeletes || threadId in pendingCacheDeletes) return null
-        return cache
     }
 
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
         return try {
-            restorableCache(threadId)?.loadArtifactCatalog(threadId)
+            catalogWrite?.join()
+            cache?.loadArtifactCatalog(threadId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

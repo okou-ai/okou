@@ -89,10 +89,12 @@ internal class RecordingResourceCache(private val trackRelated: Boolean) :
 
     override suspend fun loadRelatedResources(threadId: String) = storedRelated
 
-    override suspend fun saveRelatedResources(
-        threadId: String,
-        data: ConfirmedRelatedChats?,
-    ) {
+    override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats) =
+        recordRelated(data)
+
+    override suspend fun deleteRelatedResources(threadId: String?) = recordRelated(null)
+
+    private fun recordRelated(data: ConfirmedRelatedChats?) {
         if (!trackRelated) return
         storedRelated = data
         check(relatedSaved.trySend(data).isSuccess)
@@ -104,8 +106,6 @@ internal class RecordingResourceCache(private val trackRelated: Boolean) :
         storedWorkflows = data
         check(workflowSaved.trySend(data).isSuccess)
     }
-
-    override suspend fun deleteRelatedResources(threadId: String?) = Unit
 
     override fun close() {
         relatedSaved.close()
