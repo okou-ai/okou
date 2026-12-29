@@ -869,6 +869,54 @@ fn partial_creation_failure_removes_operation_cgroup() {
 }
 
 #[test]
+fn failed_agent_spawn_joins_task_listener_before_containment_cleanup() {
+    let base = tempfile::tempdir().unwrap();
+    let group_path = base.path().join("exec-agent-spawn-failure");
+    fs::create_dir(&group_path).unwrap();
+    let containment = ExecProcessContainment {
+        backend: ContainmentBackend::TestDirectory(group_path.clone()),
+    };
+    // The test backend can only remove an empty directory. Keep it occupied
+    // until the real task listener has returned from its idle wait.
+    let socket = group_path.join("task.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (reader, writer) = placement_cancel_pipe().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let task_cancel = Arc::clone(&cancel);
+    let active = Arc::new(ActiveToolPlacement::default());
+    let task_active = Arc::clone(&active);
+    let worker = thread::spawn(move || {
+        let tasks = ManagedTasks::new(1000, PathBuf::from("/runtime"), PathBuf::from("/tools"));
+        tasks.serve(listener, &task_active, &task_cancel, reader.as_raw_fd());
+        fs::remove_file(socket).unwrap();
+    });
+    let bootstrap = WorkloadPlacementBootstrap {
+        endpoint: String::new(),
+        tool_endpoint: String::new(),
+        setup_elapsed: Duration::ZERO,
+        ready_rx: mpsc::channel().1,
+        cancel,
+        cancel_wake_writer: Some(writer),
+        active_tool_placement: Arc::new(ActiveToolPlacement::default()),
+        active_task_placement: active,
+        workers: vec![worker],
+    };
+    let program = crate::agent_command::GuestAgentProgram::for_test(base.path().join("missing"));
+    let result = crate::shell_command::SpawnedCommand::from_spawn_result(
+        crate::agent_command::spawn_agent_command_with_pipes(&[], &containment, &program)
+            .map(|child| (child, None)),
+        containment,
+        Some(bootstrap),
+    );
+
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::NotFound);
+    assert!(
+        !group_path.exists(),
+        "task listener still owned its socket at cleanup"
+    );
+}
+
+#[test]
 fn spawn_failure_removes_owned_operation_cgroup() {
     let base = tempfile::tempdir().unwrap();
     let group_path = base.path().join("exec-spawn-failure");

@@ -1214,10 +1214,15 @@ fn run_exec_operation_worker<S>(
             pipe_stdin,
             process_containment,
         ),
-        ExecOperationProcess::Agent => spawn_agent_command_with_pipes(
-            effective_env,
+        ExecOperationProcess::Agent => SpawnedCommand::from_spawn_result(
+            spawn_agent_command_with_pipes(
+                effective_env,
+                &process_containment,
+                &request.guest_agent_program,
+            )
+            .map(|child| (child, None)),
             process_containment,
-            &request.guest_agent_program,
+            workload_bootstrap,
         ),
     };
     let spawned = match spawn_result {
@@ -1240,9 +1245,15 @@ fn run_exec_operation_worker<S>(
         child,
         env_script,
         process_containment,
+        placement_bootstrap,
     } = spawned;
     let _env_script = env_script;
-    let mut setup = ExecSetup::new(child, process_containment, workload_bootstrap, drain_cancel);
+    let mut setup = ExecSetup::new(
+        child,
+        process_containment,
+        placement_bootstrap,
+        drain_cancel,
+    );
 
     if request.lifecycle == ExecOperationLifecycle::Supervised
         && let Err(e) = send_exec_started(request.seq, setup.child.id(), &writer)
