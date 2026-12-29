@@ -374,6 +374,7 @@ function axiomRequestLogEvent(
   startedAt: number,
 ): AxiomRequestLogFields & RequestRoute {
   const response = context.res;
+  const route = requestRoute(context);
   const bodyBytes = responseBodyBytes(response);
   const remoteAddress = requestRemoteAddress(context);
   const userAgent = requestHeader(context, "user-agent");
@@ -387,7 +388,16 @@ function axiomRequestLogEvent(
         session_rejection: "token-expired",
       }),
     host: requestHost(context),
-    ...requestRoute(context),
+    ...route,
+    // Remove with the two legacy Project filters in #60508. Never log the ID.
+    ...(context.req.method === "GET" &&
+      response.status === 200 &&
+      "path_template" in route &&
+      (route.path_template === "/api/artifacts/catalog" ||
+        route.path_template === "/api/artifact-favorites") && {
+        legacy_artifact_project_filter:
+          context.req.query("projectId") !== undefined,
+      }),
     request_time_ms: Math.max(0, now() - startedAt),
     ...(bodyBytes !== undefined ? { body_bytes_sent: bodyBytes } : {}),
     ...(remoteAddress ? { remote_addr: remoteAddress } : {}),
