@@ -575,18 +575,20 @@ class StatusChatsWidgetProviderTest {
             var now = firstUpdate
             val store = InMemoryWidgetSnapshotStore()
             val labels = mutableListOf<String>()
+            fun renderTime(snapshot: StatusChatsWidgetSnapshot?): String {
+                val saved = checkNotNull(snapshot)
+                assertEquals(firstUpdate, saved.updatedAtMillis)
+                val row =
+                    buildStatusChatsRowRemoteViews(app, saved, saved.chats.single(), now)
+                        .apply(app, FrameLayout(app))
+                return row.textOf(R.id.widget_sc_item_time)
+            }
+
             val publisher =
                 StatusChatsWidgetPublisher(
                     store = store,
                     untitledLabel = { "New chat" },
-                    onChanged = { snapshot ->
-                        val saved = checkNotNull(snapshot)
-                        assertEquals(firstUpdate, saved.updatedAtMillis)
-                        val row =
-                            buildStatusChatsRowRemoteViews(app, saved, saved.chats.single(), now)
-                                .apply(app, FrameLayout(app))
-                        labels += row.textOf(R.id.widget_sc_item_time)
-                    },
+                    onChanged = { labels += renderTime(it) },
                     clock = { now },
                     ioDispatcher = StandardTestDispatcher(testScheduler),
                     is24HourFormat = { DateFormat.is24HourFormat(app) },
@@ -605,10 +607,20 @@ class StatusChatsWidgetProviderTest {
 
             Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "12")
             publisher.publish(homeSurfaceIdentity, confirmed)
-            assertTrue(labels.last().startsWith("12:15") && labels.last().contains("AM"))
+            val twelveHourLabel = labels.last()
+            assertTrue(twelveHourLabel.startsWith("12:15") && twelveHourLabel.contains("AM"))
             now += 60_000L
+            publisher.renderCurrent { assertEquals(twelveHourLabel, renderTime(it)) }
             publisher.publish(homeSurfaceIdentity, confirmed)
             assertEquals(4, labels.size)
+
+            // The launcher resizes one widget while the user briefly switches to 24-hour time.
+            Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "24")
+            publisher.renderCurrent { assertEquals("00:15", renderTime(it)) }
+            Settings.System.putString(app.contentResolver, Settings.System.TIME_12_24, "12")
+            publisher.publish(homeSurfaceIdentity, confirmed)
+            assertEquals(5, labels.size)
+            assertEquals(twelveHourLabel, labels.last())
             assertEquals(1, store.writeCount)
             assertEquals(firstUpdate, store.read()?.updatedAtMillis)
         }
