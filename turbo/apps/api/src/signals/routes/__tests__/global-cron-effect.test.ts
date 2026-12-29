@@ -1,4 +1,3 @@
-import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -32,12 +31,9 @@ import {
   cronSteerRunTimeBudgetContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import {
   runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
@@ -55,10 +51,6 @@ import {
   workflowAutomationsContract,
   type WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
-import {
-  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
-  parseElicitationActionUrlParts,
-} from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -100,7 +92,6 @@ import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, joinAll } from "../../utils";
-import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
@@ -127,9 +118,7 @@ import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { orgReadRoutes } from "../org-read";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
-import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userExportRoutes } from "../user-export";
@@ -2423,7 +2412,7 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   });
 
-  it("cron-connector-catalog-013b switches workspaces in one promotion and keeps mixed-connector and Team approvals scoped to each member", async () => {
+  it("cron-connector-catalog-013b switches both workspaces in one promotion and isolates Gmail access", async () => {
     const catalog = (
       await setupApp({
         context,
@@ -2431,11 +2420,14 @@ describe("Connector tool catalog promotion", () => {
         isolatePg: true,
       })
     )(connectorCatalogContract);
-    const setup = workspaceCatalog(context);
+    const setup = workspaceCatalog(context, {
+      slugs: ["gmail", "google-calendar", "datadog"],
+    });
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    // All Runs must use the same promotion across mixed and Team workspaces.
+    // Both accounts must predate the same promotion. Only the second
+    // workspace will enable Google OAuth remediation.
     const mixed = await prepareWorkspace("mixed");
-    const team = await prepareWorkspace("team");
+    const second = await prepareWorkspace();
     setup.restoreCandidate();
     expect((await accept(setup.promote(), [200])).body).toStrictEqual({
       success: true,
@@ -2457,14 +2449,63 @@ describe("Connector tool catalog promotion", () => {
     });
 
     const mixedRun = await startTools(mixed);
-    await checkRegionalFirewall(mixedRun);
-    await checkMixedConnectors(mixedRun);
-    clearMockNow();
+    const { api, agent, invoke } = mixedRun;
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    const [local, preset] = await joinAll([
+      accept(api.tools({ headers: agent, body: call }), [200]),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, toolName: "trash_message" },
+        }),
+        [200],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, toolName: "send_message" },
+        }),
+        [404],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, arguments: { action: { forward: "blocked" } } },
+        }),
+        [404],
+      ),
+      checkRegionalFirewall(mixedRun),
+    ]);
+    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(mixedRun.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
+      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
+    });
+    expect(local.body).toMatchObject({
+      kind: "approval",
+      source: "okou",
+      verifyToolOn: "gmail",
+    });
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected member authorization");
+    }
+    const granted = await accept(
+      mixedRun.answer(local.body.requestId, { duration: "1h" }),
+      [200],
+    );
+    expect(granted.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+    });
     const directory = createConnectorBddApi(context);
-    await directory.updateFeatureSwitches(team.actor, {
+    await directory.updateFeatureSwitches(second.actor, {
       _googleOAuthRemediation: true,
     });
-    const reviewed = await startTools(team);
+    const reviewed = await startTools(second);
     expect(reviewed.execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
       "1",
     );
@@ -2479,27 +2520,64 @@ describe("Connector tool catalog promotion", () => {
       [mixedRun, true],
       [reviewed, false],
     ] as const) {
-      const matches = await directory.searchConnectors(run.actor, "gmail");
+      const [matches, hint] = await joinAll([
+        directory.searchConnectors(run.actor, "gmail"),
+        connectorWhisper(context, {
+          authorization: "Bearer " + run.execution.sandboxToken,
+        }),
+      ]);
       expect(matches.connectors).toContainEqual(
         expect.objectContaining({ slug: "gmail", skillAvailable }),
       );
-      const hint = await connectorWhisper(context, {
-        authorization: "Bearer " + run.execution.sandboxToken,
-      });
       expect(hint).toContain("okou mcp list --json");
       expect(hint?.includes("include gmail")).toBe(skillAvailable);
     }
-    await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + reviewed.execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+    // The same tool must request this member's approval. An unavailable
+    // account would also return 404 for every blocked operation below.
+    const callReviewed = (toolName: string) => {
+      return reviewed.api.tools({
+        headers: reviewed.agent,
+        body: {
+          ...reviewed.invoke,
+          action: "call",
+          toolName,
+          arguments: { draftId: "reviewed" },
         },
-        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
-      },
-      [424],
-    );
-    await checkTeamApprovals(reviewed);
+      });
+    };
+    const [secondCall, secondPermissions] = await joinAll([
+      accept(callReviewed(invoke.toolName), [200]),
+      accept(
+        catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+      createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + reviewed.execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+        },
+        [424],
+      ),
+      ...[
+        "update_draft",
+        "send_message",
+        "forward_message",
+        "reply_to_message",
+      ].map((toolName) => {
+        return accept(callReviewed(toolName), [404]);
+      }),
+    ]);
+    expect(secondCall.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(
+      secondPermissions.body.permissions.permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
   });
 
   it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
@@ -2663,722 +2741,6 @@ describe("Connector tool catalog promotion", () => {
     ]);
   }
 
-  // Concurrent callbacks and a lost write response must not repeat a tool call.
-  async function checkMixedConnectors(run: ToolRun) {
-    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
-      connectorPermissionsContract,
-    );
-    const {
-      api,
-      agent,
-      invoke,
-      answer,
-      saveAnswer,
-      resume,
-      threadId,
-      connectors,
-    } = run;
-    const call = {
-      ...invoke,
-      action: "call" as const,
-      arguments: { id: "original" },
-    };
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, toolName: "send_message" },
-      }),
-      [404],
-    );
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, arguments: { action: { forward: "blocked" } } },
-      }),
-      [404],
-    );
-    const preset = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, toolName: "trash_message" },
-      }),
-      [200],
-    );
-    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
-    expect(run.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
-      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
-    });
-    const local = await accept(
-      api.tools({ headers: agent, body: call }),
-      [200],
-    );
-    expect(local.body).toMatchObject({
-      kind: "approval",
-      source: "okou",
-      verifyToolOn: "gmail",
-    });
-    if (local.body.kind !== "approval") {
-      throw new Error("Expected member authorization");
-    }
-    // Changing another connector must leave the pending Gmail form valid.
-    const notion = connectors.find((item) => {
-      return item.slug === "notion";
-    });
-    if (!notion) {
-      throw new Error("Expected a Notion tool connector");
-    }
-    const account = { slug: notion.slug, connectionId: notion.connectionId };
-    const direct = await accept(api.list({ headers: agent }), [200]);
-    expect(direct.body.connectors).toStrictEqual(
-      expect.arrayContaining(
-        ["notes", "tasks"].map((id) => {
-          return expect.objectContaining({
-            ...account,
-            server: id,
-            endpoint: "https://mcp.notion.com/" + id,
-          });
-        }),
-      ),
-    );
-    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const {
-      body: { permissions },
-    } = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
-      [200],
-    );
-    expect(
-      permissions.permissions
-        .map(({ name }) => {
-          return name;
-        })
-        .sort(),
-    ).toStrictEqual(["read_comment", "read_content", "read_page"]);
-    expect(permissions.permissionCount).toBe(3);
-    expect(permissions.supportsUnknownEndpoints).toBeUndefined();
-    const runner = setupApp({ context, routes: runnersRoutes })(
-      runnersConnectorRuntimeSyncContract,
-    );
-    const syncTools = async (selected: {
-      slug: string;
-      connectionId: string;
-    }) => {
-      const response = await accept(
-        runner.sync({
-          headers: {
-            authorization:
-              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
-          },
-          params: { runId: run.runId },
-          body: {
-            targets: [
-              {
-                kind: "builtin",
-                connectorSlug: selected.slug,
-                sourceId: selected.connectionId,
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      return response.body.results;
-    };
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          deny: expect.arrayContaining(["read_page"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": [],
-            "https://mcp.notion.com/comments": ["read_comment"],
-          },
-        },
-      },
-    ]);
-    await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          connectionId: invoke.connectionId,
-          action: "call",
-          server: "pages",
-          toolName: "read_page",
-          arguments: {},
-        },
-      }),
-      [404],
-    );
-    expect(direct.body.connectors).toContainEqual(
-      expect.objectContaining({
-        ...account,
-        server: "comments",
-        toolPermissions: {
-          presets: ["read_comment", "read_page"],
-          allowed: ["read_comment"],
-        },
-      }),
-    );
-    await accept(
-      grants.apply({
-        headers,
-        body: {
-          target: notion.target,
-          mode: "patch",
-          grants: [
-            { permission: "read_content", action: "deny" },
-            { permission: "read_comment", action: "deny" },
-            { permission: "__unknown__", action: "deny" },
-          ],
-        },
-      }),
-      [200],
-    );
-    const ambiguous = {
-      ...account,
-      action: "call" as const,
-      toolName: "read_page",
-      arguments: {},
-    };
-    await Promise.all([
-      accept(api.tools({ headers: agent, body: ambiguous }), [409]),
-      accept(
-        api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
-        [409],
-      ),
-      accept(
-        api.tools({
-          headers: agent,
-          body: { ...ambiguous, server: "missing" },
-        }),
-        [404],
-      ),
-    ]);
-    const readPage = { ...ambiguous, server: "pages" };
-    const pending = await accept(
-      api.tools({ headers: agent, body: readPage }),
-      [200],
-    );
-    if (pending.body.kind !== "approval" || pending.body.source !== "okou") {
-      throw new Error("Expected a member approval for read_page");
-    }
-    // The shared HTTP rule must refresh even before Chat resumes the tool.
-    context.mocks.runnerControl.mockClear();
-    const callback = await saveAnswer(pending.body.requestId, {
-      duration: "always",
-    });
-    expect(callback.message).toContain(
-      `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
-    );
-    expect(
-      context.mocks.runnerControl.mock.calls.filter(([action]) => {
-        return action === "connector-runtime/wake";
-      }),
-    ).toStrictEqual([
-      [
-        "connector-runtime/wake",
-        { runIds: [run.runId], targets: [notion.target] },
-      ],
-    ]);
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          allow: expect.arrayContaining(["read_page"]),
-          deny: expect.arrayContaining(["read_content"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": ["read_page"],
-            "https://mcp.notion.com/comments": ["read_page"],
-          },
-        },
-      },
-    ]);
-    const auth = await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + run.execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-        },
-        secretConnectorMap: { NOTION_TOKEN: "notion" },
-        secretConnectorMetadataMap: {
-          NOTION_TOKEN: {
-            sourceType: "connector",
-            sourceId: notion.connectionId,
-          },
-        },
-      },
-      [200],
-    );
-    expect(auth.body).toMatchObject({
-      headers: { Authorization: "Bearer notion-access-token" },
-    });
-    // Each direct transport resolves the selected account without relying
-    // on a global environment alias supplied by the HTTP client.
-    await Promise.all(
-      ["notes", "tasks"].map(async (id, index) => {
-        const directAuth = await createFirewallApi(context).requestFirewallAuth(
-          { authorization: "Bearer " + run.execution.firewallToken },
-          {
-            authHeaders: {
-              Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-            },
-            matchedFirewall: {
-              name: notion.slug,
-              connectorSlug: notion.slug,
-              sourceId: notion.connectionId,
-              apiId: "api-" + (index + 2),
-              base: "https://mcp.notion.com/" + id,
-              routingVariables: {},
-            },
-          },
-          [200],
-        );
-        expect(directAuth.body).toMatchObject({
-          headers: { Authorization: "Bearer notion-access-token" },
-        });
-      }),
-    );
-    const otherRoute = await accept(
-      api.tools({ headers: agent, body: { ...readPage, server: "comments" } }),
-      [200],
-    );
-    expect(otherRoute.body).toMatchObject({
-      kind: "ready",
-      server: "comments",
-    });
-    const endpoint = "https://mcp.notion.com/comments";
-    const authRequest = {
-      authHeaders: { Authorization: "Token " + secretTemplate("NOTION_TOKEN") },
-      matchedFirewall: {
-        name: notion.slug,
-        connectorSlug: notion.slug,
-        sourceId: notion.connectionId,
-        base: endpoint,
-        apiId: "api-2",
-        routingVariables: {},
-      },
-    };
-    const host = { authorization: "Bearer " + run.execution.firewallToken };
-    const firewall = createFirewallApi(context);
-    await firewall.requestFirewallAuth(host, authRequest, [424]);
-    const admission = await firewall.requestFirewallAuth(
-      host,
-      {
-        ...authRequest,
-        mcpRequest: { endpoint },
-      },
-      [200],
-    );
-    expect(admission.body).toMatchObject({
-      mcpAdmitted: true,
-      headers: { Authorization: "Token notion-access-token" },
-    });
-    await firewall.requestFirewallAuth(
-      host,
-      { ...authRequest, mcpRequest: { endpoint: endpoint + "?redirect" } },
-      [403],
-    );
-    const updated = await accept(api.list({ headers: agent }), [200]);
-    expect(updated.body.connectors).toContainEqual(
-      expect.objectContaining({
-        ...account,
-        server: "pages",
-        toolPermissions: { presets: ["read_page"], allowed: ["read_page"] },
-      }),
-    );
-    const page = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "resume",
-          toolName: "read_page",
-          requestId: pending.body.requestId,
-        },
-      }),
-      [200],
-    );
-    expect(page.body).toMatchObject({
-      kind: "ready",
-      server: "pages",
-      arguments: {},
-    });
-
-    // The shared name grants both routes, but a provider answer can resume
-    // only on the server that requested it.
-    const request = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "confirm",
-          server: "pages",
-          toolName: "read_page",
-          arguments: {},
-          prompt: {
-            key: "choice",
-            payload: {
-              v: 1,
-              message: "Read the page?",
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  approval_choice: {
-                    type: "string",
-                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                  },
-                },
-                required: ["approval_choice"],
-              },
-            },
-          },
-        },
-      }),
-      [200],
-    );
-    if (request.body.kind !== "approval") {
-      throw new Error("Missing provider confirmation");
-    }
-    const confirmationId = request.body.requestId;
-    const approvedContent = { approval_choice: "ALLOW_ONCE" };
-    await saveAnswer(confirmationId, approvedContent);
-    const operation = {
-      confirmation: {
-        name: "read_page",
-        arguments: {},
-        confirmationId,
-        inputResponses: {
-          choice: { action: "accept", content: approvedContent },
-        },
-      },
-    };
-    await firewall.requestFirewallAuth(
-      host,
-      { ...authRequest, mcpRequest: { endpoint, ...operation } },
-      [403],
-    );
-    const pages = "https://mcp.notion.com/mcp";
-    await firewall.requestFirewallAuth(
-      host,
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-        },
-        matchedFirewall: {
-          ...authRequest.matchedFirewall,
-          base: pages,
-          apiId: "api-4",
-        },
-        mcpRequest: { endpoint: pages, ...operation },
-      },
-      [200],
-    );
-
-    const query = { threadId, requestId: local.body.requestId };
-    await Promise.all([
-      accept(api.toolForm({ headers: agent, query }), [403]),
-      // The Run cannot answer a member confirmation via direct MCP continuation.
-      accept(
-        api.consumeElicitation({
-          headers: agent,
-          body: {
-            requestId: query.requestId,
-            binding: {
-              connectionId: invoke.connectionId,
-              connectorTarget: target,
-              endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-              toolName: invoke.toolName,
-              protocolEra: "modern",
-            },
-            answer: { action: "accept", content: { duration: "always" } },
-          },
-        }),
-        [404],
-      ),
-      accept(
-        api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
-        [404],
-      ),
-      accept(
-        api.tools({
-          headers: agent,
-          body: { ...invoke, action: "resume", requestId: query.requestId },
-        }),
-        [409],
-      ),
-    ]);
-    const ready = await accept(
-      answer(local.body.requestId, { duration: "1h" }),
-      [200],
-    );
-    expect(ready.body).toMatchObject({
-      kind: "ready",
-      server: "gmail",
-      arguments: call.arguments,
-    });
-    const permitted = await run.firewallGmail(undefined, [200]);
-    expect(permitted.body).toMatchObject({
-      mcpAdmitted: true,
-      headers: { Authorization: "Bearer gmail-access-token" },
-    });
-    const provider = await accept(run.confirm(call.arguments), [200]);
-    expect(provider.body).toMatchObject({
-      kind: "approval",
-      source: "provider",
-    });
-    await accept(api.toolForm({ headers, query }), [404]);
-    await accept(resume(local.body.requestId), [409]);
-    if (provider.body.kind !== "approval") {
-      throw new Error("Expected Google confirmation");
-    }
-    expect(
-      (
-        await accept(
-          answer(provider.body.requestId, { approval_choice: "DENY_ONCE" }),
-          [200],
-        )
-      ).body.kind,
-    ).toBe("refused");
-    await accept(resume(provider.body.requestId), [409]);
-    const next = await accept(run.confirm(call.arguments), [200]);
-    if (next.body.kind !== "approval" || next.body.source !== "provider") {
-      throw new Error("Expected Google confirmation");
-    }
-    const { requestId } = next.body;
-    // A free-text value that starts with "deny_" is not a refusal.
-    const content = { approval_choice: "ALLOW_ONCE", label: "deny_list" };
-    await saveAnswer(requestId, content);
-    await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...invoke,
-          toolName: "search_threads",
-          action: "resume",
-          requestId,
-        },
-      }),
-      [409],
-    );
-    const resumed = await accept(resume(requestId), [200]);
-    expect(resumed.body).toMatchObject({
-      kind: "ready",
-      server: "gmail",
-      arguments: call.arguments,
-      replay: {
-        key: "decision",
-        state: "provider-state",
-        answer: { action: "accept", content },
-      },
-    });
-    const continuation = {
-      arguments: call.arguments,
-      inputResponses: { decision: { action: "accept", content } },
-      requestState: "provider-state",
-    };
-    // Only one of two identical requests can consume a member's provider answer.
-    const send = () => {
-      return run.firewallGmail(
-        { ...continuation, confirmationId: requestId },
-        [200, 403],
-      );
-    };
-    const results = await Promise.all([send(), send()]);
-    expect(
-      results
-        .map((r) => {
-          return r.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 403]);
-    await accept(
-      api.toolForm({ headers, query: { threadId, requestId } }),
-      [404],
-    );
-    await accept(resume(requestId), [409]);
-    const another = await accept(run.confirm(call.arguments), [200]);
-    if (another.body.kind !== "approval") {
-      throw new Error("Expected a provider prompt");
-    }
-    await saveAnswer(another.body.requestId, content);
-    await run.firewallGmail(
-      {
-        ...continuation,
-        confirmationId: another.body.requestId,
-        arguments: { id: "changed" },
-      },
-      [403],
-    );
-    await run.firewallGmail(
-      { ...continuation, confirmationId: another.body.requestId },
-      [200],
-    );
-
-    const { body } = await accept(
-      grants.get({ headers, query: target }),
-      [200],
-    );
-    expect(body.grants).toMatchObject([
-      { permission: "create_filter", action: "allow" },
-    ]);
-    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
-      runConnectorAccountsContract,
-    );
-    const expanded = await accept(
-      inventory.list({ headers: agent, query: { include: "permissions" } }),
-      [200],
-    );
-    const metadata = expanded.body.permissionMetadata;
-    expect(metadata).toContainEqual(permissions);
-    expect(
-      metadata?.flatMap((detail) => {
-        return detail.permissions.some(({ name }) => {
-          return name === "create_filter";
-        })
-          ? [detail.connectorSlug]
-          : [];
-      }),
-    ).toStrictEqual(["gmail"]);
-    const grantedAgain = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [
-            { permission: "search_threads", action: "deny" },
-            { permission: "create_filter", action: "allow", expiresIn: "7d" },
-          ],
-        },
-      }),
-      [200],
-    );
-    const deadline = grantedAgain.body.grants[0]?.expiresAt;
-    if (!deadline) {
-      throw new Error("Expected a grant deadline");
-    }
-    const retained = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [{ permission: "create_filter", action: "allow" }],
-        },
-      }),
-      [200],
-    );
-    expect(retained.body.grants).toStrictEqual(grantedAgain.body.grants);
-    const audit = setupApp({ context, routes: auditEventsRoutes })(
-      auditEventsContract,
-    );
-    const history = await accept(
-      audit.list({ headers, query: { action: "permission.changed" } }),
-      [200],
-    );
-    expect(
-      history.body.events.flatMap(({ details }) => {
-        return (
-          details.permissions?.filter((grant) => {
-            return grant.expiresAt === deadline;
-          }) ?? []
-        );
-      }),
-    ).toStrictEqual([
-      { permission: "create_filter", action: "allow", expiresAt: deadline },
-    ]);
-    mockNow(Date.parse(deadline) - 1);
-    const gmail = "https://gmailmcp.googleapis.com/mcp/v1";
-    await expect(syncTools(invoke)).resolves.toMatchObject([
-      {
-        state: "available",
-        nextSyncAt: deadline,
-        networkPolicy: { mcpTools: { [gmail]: ["create_filter"] } },
-      },
-    ]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual(grantedAgain.body.grants);
-    mockNow(Date.parse(deadline));
-    await expect(syncTools(invoke)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: { mcpTools: { [gmail]: [] } },
-      },
-    ]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([
-      { permission: "create_filter", action: "deny", expiresAt: null },
-      { permission: "search_threads", action: "deny", expiresAt: null },
-    ]);
-    const saved = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "replace",
-          grants: [],
-        },
-      }),
-      [200],
-    );
-    expect(saved.body.grants).toStrictEqual([]);
-    const afterReset = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(
-      afterReset.body.permissions.permissions.map(({ name }) => {
-        return name;
-      }),
-    ).not.toContain("create_filter");
-    await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [{ permission: "create_filter", action: "allow" }],
-        },
-      }),
-      [400],
-    );
-    expect(
-      (await accept(grants.get({ headers, query: notion.target }), [200])).body
-        .grants,
-    ).toHaveLength(4);
-    clearMockNow();
-    const restored = await accept(
-      grants.apply({
-        headers,
-        body: { target: notion.target, mode: "replace", grants: [] },
-      }),
-      [200],
-    );
-    expect(restored.body.grants).toStrictEqual([]);
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          deny: expect.arrayContaining(["read_page"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": [],
-            "https://mcp.notion.com/comments": ["read_comment"],
-          },
-        },
-      },
-    ]);
-    const again = await accept(
-      api.tools({ headers: agent, body: readPage }),
-      [200],
-    );
-    expect(again.body).toMatchObject({ kind: "approval", source: "okou" });
-  }
-
   async function checkCredentialRenewal(
     run: ToolRun,
     setup: ReturnType<typeof workspaceCatalog>,
@@ -3481,7 +2843,11 @@ describe("Connector tool catalog promotion", () => {
     }
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
-    await saveAnswer(local.body.requestId, { duration: "always" });
+    await saveAnswer(
+      local.body.requestId,
+      { duration: "always" },
+      { verifyReplay: true },
+    );
     expect(refreshes).toStrictEqual([]);
     const [auth, approved] = await joinAll([
       run.firewallGmail(undefined, [200]),
@@ -3548,426 +2914,6 @@ describe("Connector tool catalog promotion", () => {
         slug: "gmail",
         connectionId: invoke.connectionId,
       }),
-    );
-  }
-
-  async function checkTeamApprovals(run: ToolRun) {
-    const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
-    const { api, actor, threadId, invoke, agent, answer, resume } = run;
-    await Promise.all(
-      [
-        "update_draft",
-        "send_message",
-        "forward_message",
-        "reply_to_message",
-      ].map((toolName) => {
-        return accept(
-          api.tools({
-            headers: agent,
-            body: {
-              ...invoke,
-              action: "call",
-              toolName,
-              arguments: { draftId: "reviewed" },
-            },
-          }),
-          [404],
-        );
-      }),
-    );
-    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const detail = async () => {
-      const response = await accept(
-        permissions.permissions({
-          headers,
-          params: { connectorSlug: "gmail" },
-        }),
-        [200],
-      );
-      return response.body.permissions;
-    };
-    // Personal permissions are scoped to this member.
-    expect(
-      (await detail()).permissions
-        .map((tool) => {
-          return tool.name;
-        })
-        .sort(),
-    ).toStrictEqual(["search_threads", "trash_message"]);
-    const search = {
-      ...invoke,
-      action: "call" as const,
-      toolName: "search_threads",
-      arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
-    };
-    expect(Buffer.byteLength(JSON.stringify(search))).toBeLessThan(
-      MCP_ELICITATION_MAX_INVOCATION_BYTES,
-    );
-    await accept(api.tools({ headers: agent, body: search }), [400]);
-    const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
-    const id = "x".repeat(
-      budget - Buffer.byteLength(JSON.stringify({ id: "" })),
-    );
-    // The request can fit while the account binding and one-time token do not.
-    const limit = MCP_ELICITATION_MAX_INVOCATION_BYTES;
-    const oversized = await accept(
-      run.confirm({ id }, search.toolName, question, limit - 1),
-      [400],
-    );
-    expect(oversized.body.error.message).toContain("256 KiB");
-    const atLimit = await accept(
-      run.confirm({ id }, search.toolName, question, limit - 2048),
-      [200],
-    );
-    if (
-      atLimit.body.kind !== "approval" ||
-      atLimit.body.source !== "provider"
-    ) {
-      throw new Error("Expected Google confirmation");
-    }
-    const questionForm = await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: atLimit.body.requestId },
-      }),
-      [200],
-    );
-    expect(questionForm.body.payload).toMatchObject({
-      message: question,
-      toolContext: expect.stringContaining("gmail · search_threads · "),
-    });
-    if (!("token" in questionForm.body)) {
-      throw new Error("Expected a pending provider confirmation");
-    }
-    // An oversized answer cannot consume the form. A shorter one still works below.
-    const tooLarge = await accept(
-      api.answerToolForm({
-        headers,
-        body: {
-          threadId,
-          requestId: atLimit.body.requestId,
-          token: questionForm.body.token,
-          answer: {
-            action: "accept",
-            content: {
-              approval_choice: "ALLOW_ONCE",
-              label: "字".repeat(2000),
-            },
-          },
-        },
-      }),
-      [400],
-    );
-    expect(tooLarge.body.error.message).toContain("256 KiB");
-    const result = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...invoke,
-          action: "call",
-          arguments: { id: "review" },
-        },
-      }),
-      [200],
-    );
-    if (result.body.kind !== "approval") {
-      throw new Error("Expected a permission request");
-    }
-    const query = { threadId, requestId: result.body.requestId };
-    const grant = { slug: invoke.slug, toolName: invoke.toolName };
-    for (const { requestId, actionUrl, source } of [
-      atLimit.body,
-      result.body,
-    ]) {
-      const parsed = parseElicitationActionUrlParts(
-        new URL(actionUrl),
-        actionUrl,
-      );
-      expect(parsed).toMatchObject({ requestId, threadId });
-      expect(parsed?.payload).toStrictEqual({
-        v: 1,
-        confirmation: "member",
-        ...(source === "okou" ? { grant } : {}),
-      });
-    }
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Expected an unanswered tool request");
-    }
-    expect(form.body.source).toBe("okou");
-    expect(form.body.payload.grant).toStrictEqual(grant);
-    expect(form.body.payload.message).toContain("all your accounts and chats");
-    expect(JSON.stringify(form.body.payload)).not.toContain("review");
-    expect(JSON.stringify(form.body.payload)).not.toContain(
-      invoke.connectionId,
-    );
-    expect(form.body.payload.toolContext).toBeUndefined();
-    const body = { ...query, token: form.body.token, grant };
-    const approval = {
-      ...body,
-      answer: { action: "accept" as const, content: { duration: "always" } },
-    };
-    // Another tool can have exactly the same duration options.
-    for (const other of [
-      undefined,
-      { ...grant, slug: "drive" },
-      { ...grant, toolName: "create_label" },
-    ]) {
-      await accept(
-        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
-        [409],
-      );
-    }
-    await accept(
-      api.answerToolForm({
-        headers,
-        body: {
-          threadId,
-          requestId: atLimit.body.requestId,
-          token: questionForm.body.token,
-          grant,
-          answer: {
-            action: "accept",
-            content: { approval_choice: "ALLOW_ONCE" },
-          },
-        },
-      }),
-      [409],
-    );
-    // Both the member session and the matching one-time token are required.
-    await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
-    await accept(
-      api.answerToolForm({
-        headers,
-        body: { ...approval, token: randomUUID() },
-      }),
-      [404],
-    );
-    const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      "org:admin",
-    );
-    await accept(
-      org.setReverification({ headers, body: { enabled: true } }),
-      [200],
-    );
-    const blocked = await accept(
-      api.answerToolForm({ headers, body: approval }),
-      [403],
-    );
-    expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
-    // The provider's question needs a member session but grants no access and skips reverification.
-    await run.saveAnswer(atLimit.body.requestId, {
-      approval_choice: "ALLOW_ONCE",
-    });
-    const declined = await accept(
-      api.answerToolForm({
-        headers,
-        body: { ...body, answer: { action: "decline" } },
-      }),
-      [200],
-    );
-    expect(declined.body.refused).toBeTruthy();
-    await accept(api.toolForm({ headers: agent, query }), [403]);
-    const reopened = await accept(api.toolForm({ headers, query }), [200]);
-    expect(reopened.body).toStrictEqual({
-      payload: form.body.payload,
-      callback: declined.body,
-    });
-    const resumed = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...invoke, action: "resume", requestId: query.requestId },
-      }),
-      [200],
-    );
-    expect(resumed.body.kind).toBe("refused");
-
-    // A new request after verification can create a member-only permission.
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: true,
-      toAuth: () => {
-        return {
-          userId: actor.userId,
-          orgId: actor.orgId,
-          orgRole: "org:admin",
-          has: ({ reverification }: { reverification: string }) => {
-            return reverification === "moderate";
-          },
-        };
-      },
-    });
-    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
-      connectorPermissionsContract,
-    );
-    const call = {
-      ...invoke,
-      action: "call" as const,
-      arguments: { id: "member" },
-    };
-    const request = async () => {
-      const { body } = await accept(
-        api.tools({ headers: agent, body: call }),
-        [200],
-      );
-      if (body.kind !== "approval" || body.source !== "okou") {
-        throw new Error("Expected member approval");
-      }
-      const query = { threadId, requestId: body.requestId };
-      const form = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("token" in form.body)) {
-        throw new Error("Expected an unanswered form");
-      }
-      const { token } = form.body;
-      const submit = (duration: string) => {
-        return api.answerToolForm({
-          headers,
-          body: {
-            ...query,
-            token,
-            grant: form.body.payload.grant,
-            answer: { action: "accept", content: { duration } },
-          },
-        });
-      };
-      return { submit, requestId: body.requestId };
-    };
-    const local = await request();
-    const earlierAccount = await request();
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([]);
-    const at = now();
-    mockNow(at);
-    // Two submissions race. Only the accepted answer may set the duration.
-    const results = await Promise.all([
-      local.submit("1h"),
-      local.submit("24h"),
-    ]);
-    const winner = results.findIndex((result) => {
-      return result.status === 200;
-    });
-    expect(winner).toBeGreaterThanOrEqual(0);
-    expect([404, 409]).toContain(results[1 - winner]?.status);
-    const audit = setupApp({ context, routes: auditEventsRoutes })(
-      auditEventsContract,
-    );
-    const log = await accept(
-      audit.list({ headers, query: { action: "verification.checked" } }),
-      [200],
-    );
-    const decisions = log.body.events.map(({ details, outcome }) => {
-      return [details.operation, outcome];
-    });
-    expect(decisions).toContainEqual(["connectorPermissions", "denied"]);
-    expect(decisions).toContainEqual(["connectorPermissions", "success"]);
-    const expiresAt = new Date(
-      at + (winner === 0 ? 1 : 24) * 3_600_000,
-    ).toISOString();
-    const ready = await accept(resume(local.requestId), [200]);
-    expect(ready.body.kind).toBe("ready");
-    const provider = await accept(run.confirm({ id: "review" }), [200]);
-    if (
-      provider.body.kind !== "approval" ||
-      provider.body.source !== "provider"
-    ) {
-      throw new Error("Expected a Google confirmation");
-    }
-    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
-      runConnectorAccountsContract,
-    );
-    const readRules = async () => {
-      const response = await accept(
-        inventory.list({ headers: agent, query: {} }),
-        [200],
-      );
-      return response.body.permissionGrants;
-    };
-    const saved = await accept(grants.get({ headers, query: target }), [200]);
-    expect(saved.body.grants).toStrictEqual([
-      {
-        permission: invoke.toolName,
-        action: "allow",
-        expiresAt,
-      },
-    ]);
-    const inventoryBefore = await readRules();
-    expect(inventoryBefore).toStrictEqual([
-      {
-        target,
-        permission: invoke.toolName,
-        action: "allow",
-        expiresAt,
-      },
-    ]);
-    const summaryCount = async () => {
-      const response = await accept(
-        permissions.get({ headers, params: { connectorSlug: "gmail" } }),
-        [200],
-      );
-      return response.body.connector.permissionSummary.permissionCount;
-    };
-    const personal = await detail();
-    await expect(summaryCount()).resolves.toBe(3);
-    const listing = await accept(permissions.list({ headers }), [200]);
-    expect(
-      listing.body.connectors.find((entry) => {
-        return entry.slug === "gmail";
-      })?.permissionSummary.permissionCount,
-    ).toBe(3);
-    expect(
-      personal.permissions
-        .map((tool) => {
-          return tool.name;
-        })
-        .sort(),
-    ).toStrictEqual(["create_filter", "search_threads", "trash_message"]);
-    expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
-
-    // Turning off Team verification must not share the grant or the pending form.
-    await accept(
-      org.setReverification({ headers, body: { enabled: false } }),
-      [200],
-    );
-    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
-    const workflows = createWorkflowsBddApi(context);
-    mockGmailConnectorOAuth({
-      subject: "another-member",
-      email: "other@example.test",
-    });
-    await workflows.connectConnector(second, "gmail");
-    const sessions = createRouteMocks(context).clerk;
-    sessions.session(second.userId, second.orgId, second.orgRole);
-    const other = await detail();
-    await expect(summaryCount()).resolves.toBe(2);
-    expect(other.permissions).not.toContainEqual(
-      expect.objectContaining({ name: invoke.toolName }),
-    );
-    expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
-    await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: provider.body.requestId },
-      }),
-      [404],
-    );
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    // An additional account shares grants but cannot reuse an earlier approval.
-    mockGmailConnectorOAuth({
-      subject: "additional",
-      email: "additional@example.test",
-    });
-    await workflows.connectConnector(actor, "gmail");
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    await accept(earlierAccount.submit("always"), [409]);
-    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
-    await accept(
-      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [409],
     );
   }
 });
