@@ -46,6 +46,22 @@ internal class DesktopPrivacyTest {
     }
 
     @Test
+    fun takingOverUsesTheActualCoverInsteadOfRestoringASavedChoice() = runTest {
+        preferences.privacy.style = PrivacyStyle.Cloud
+        targets.configure(first, sender)
+        targets.enablePrivacy(PrivacyStyle.Off)
+        assertEquals(PrivacyStyle.Off, targets.state.value.privacy?.current)
+        assertNull(targets.state.value.privacy?.pending)
+        targets.enablePrivacy(PrivacyStyle.Black)
+        assertEquals(PrivacyStyle.Black, targets.state.value.privacy?.current)
+        targets.setPrivacy(PrivacyStyle.Off)
+        sender.writeNext(wire)
+        assertArrayEquals(byteArrayOf(8, 0), wire.sent)
+        targets.receivePrivacy(PrivacyStyle.Off, PrivacyEvent.Applied)
+        assertFalse(checkNotNull(targets.state.value.privacy).covered)
+    }
+
+    @Test
     fun coverCanRestartCaptureBeforeConfirmationAndOnlyPicturesEarnAcks() = runTest {
         targets.configure(first, sender)
         targets.enablePrivacy()

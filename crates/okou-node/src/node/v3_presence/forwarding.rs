@@ -195,6 +195,24 @@ async fn grants_authorize_one_interactive_stream_on_the_issuing_session() {
             .is_err()
     );
     assert!(a.open_target(&open("desktop", Value::Null)).await.is_err());
+    // A new window on the same session may cancel before codec negotiation.
+    // Neither its pending stream nor cancellation may displace the first clipboard.
+    let another = uuid::Uuid::new_v4();
+    let second = open(
+        "desktop",
+        json!({"ticket":grant("desktop",now_unix()+45,another)}),
+    );
+    let mut pending = a.open_target(&second).await.unwrap();
+    pending.read_exact(&mut magic).await.unwrap();
+    assert_eq!(&magic, b"OKS2");
+    let other_clip = open("desktop", json!({"desktop":another}));
+    let mut queued = a.open_target(&other_clip).await.unwrap();
+    pending.shutdown().await.unwrap();
+    let closed = timeout(Duration::from_secs(5), queued.read_u8())
+        .await
+        .unwrap();
+    assert!(closed.is_err());
+    assert!(a.open_target(&other_clip).await.is_err());
     let _clipboard = a.open_target(&clip).await.unwrap();
     tokio::join!(client.check_access(), respond(&mut requests, 0, 0, false));
     timeout(Duration::from_secs(5), a.connection().closed())

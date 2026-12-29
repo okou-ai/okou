@@ -59,10 +59,13 @@ import { RemoteSessionBar } from "./remote-session-bar.tsx";
 function DesktopPrompt({
   signals,
   connectionId,
-}: Pick<DesktopProps, "signals" | "connectionId">) {
+  name,
+  onClose,
+}: Pick<DesktopProps, "signals" | "connectionId" | "name" | "onClose">) {
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
+  const answer = useSet(signals.answerHandoff$);
   const retry1080p = useSet(signals.retry1080p$);
   const higherResolution = useGet(signals.higherResolution$) === connectionId;
   const offer1080p =
@@ -73,15 +76,70 @@ function DesktopPrompt({
   if (phase === "watching" || phase === "controlling") {
     return null;
   }
+  const peer = typeof phase === "object" ? phase.device : undefined;
+  const device =
+    peer === "browser" || peer === "other"
+      ? t(($) => {
+          return $.remoteDesktop[peer];
+        })
+      : peer;
+  if (typeof phase === "object" && phase.kind === "confirm") {
+    return (
+      <div
+        role="alertdialog"
+        aria-label={name}
+        className="grid max-w-xs justify-items-center gap-4 text-center"
+      >
+        <p className="text-sm">
+          {t(
+            ($) => {
+              return $.remoteDesktop.confirmHandoff;
+            },
+            { device, name },
+          )}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onClose();
+            }}
+          >
+            {t(($) => {
+              return $.remoteDevices.cancel;
+            })}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              answer(true);
+            }}
+          >
+            {t(($) => {
+              return $.remoteDesktop.takeOver;
+            })}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="grid w-full max-w-xs justify-items-center gap-4 text-center">
       <Monitor className="text-muted-foreground" size={26} aria-hidden />
       <p role="status" className="text-sm text-muted-foreground">
-        {t(($) => {
-          return higherResolution && phase === "nativeUnavailable"
-            ? $.remoteDesktop.resolutionFailed
-            : $.remoteDesktop[phase];
-        })}
+        {typeof phase === "object"
+          ? t(
+              ($) => {
+                return $.remoteDesktop.replaced;
+              },
+              { device },
+            )
+          : t(($) => {
+              return higherResolution && phase === "nativeUnavailable"
+                ? $.remoteDesktop.resolutionFailed
+                : $.remoteDesktop[phase];
+            })}
       </p>
       {offer1080p && (
         <Button
@@ -590,7 +648,12 @@ export function RemoteDesktop({
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
-            <DesktopPrompt signals={signals} connectionId={connectionId} />
+            <DesktopPrompt
+              signals={signals}
+              connectionId={connectionId}
+              name={name}
+              onClose={onClose}
+            />
           </div>
         )}
       </div>

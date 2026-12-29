@@ -1,5 +1,22 @@
 import Foundation
 
+/// Only device classes cross the wire, never a user-provided host name.
+enum DesktopController: UInt8, Sendable {
+  case mac = 1
+  case phone, tablet, browser, android, other
+
+  var name: String {
+    switch self {
+    case .mac: "Mac"
+    case .phone: "iPhone"
+    case .tablet: "iPad"
+    case .browser: computerText("Web browser")
+    case .android: "Android"
+    case .other: computerText("Another device")
+    }
+  }
+}
+
 enum DesktopQuality: UInt8, CaseIterable, Sendable {
   case fullHD = 1
   case quadHD
@@ -18,8 +35,9 @@ enum DesktopQuality: UInt8, CaseIterable, Sendable {
   }
 }
 
-enum ComputerConnectionFailure: Error {
+enum ComputerConnectionFailure: Error, Equatable {
   case denied, unsupported, disconnected, invalidVideo
+  case replaced(DesktopController)
 }
 
 /// The connection and the stream grant are issued separately for this viewer.
@@ -150,7 +168,7 @@ struct ComputerChannel: Sendable {
   @discardableResult
   func open(
     _ grant: Data, operation: Operation, displaySwitch: Bool = false,
-    quality: DesktopQuality = .fullHD
+    quality: DesktopQuality = .fullHD, controller: DesktopController? = nil
   ) async throws -> UUID {
     struct Grant: Decodable {
       let id: UUID
@@ -170,7 +188,11 @@ struct ComputerChannel: Sendable {
       throw ComputerConnectionFailure.unsupported
     }
     let capabilities: UInt8 = (displaySwitch ? 0x23 : 0x03) | (quality.rawValue << 3)
-    try await write(Data([capabilities]))
+    if displaySwitch, let controller {
+      try await write(Data([capabilities | 0x80, controller.rawValue]))
+    } else {
+      try await write(Data([capabilities]))
+    }
     return grant.id
   }
 
@@ -232,6 +254,23 @@ struct ComputerChannel: Sendable {
     return data
   }
 
+  /// Nil means an idle desktop. Even an inherited off state overrides local preferences.
+  func claimDesktop(
+    confirm: @MainActor @Sendable (DesktopController) async -> Bool
+  ) async throws -> ComputerPrivacy.Style? {
+    guard let value = try await read(1).first else { throw ComputerConnectionFailure.disconnected }
+    if value == 0 { return nil }
+    guard let owner = DesktopController(rawValue: value) else {
+      throw ComputerConnectionFailure.invalidVideo
+    }
+    guard await confirm(owner) else { throw CancellationError() }
+    try Task.checkCancellation()
+    try await write(Data([1]))
+    guard let byte = try await read(1).first, let style = ComputerPrivacy.Style(rawValue: byte)
+    else { throw ComputerConnectionFailure.invalidVideo }
+    return style
+  }
+
   func negotiate(pixelScroll: Bool) async throws -> DesktopFormat {
     let header = try await read(6)
     guard header.count == 6 else { throw ComputerConnectionFailure.invalidVideo }
@@ -267,6 +306,10 @@ struct ComputerChannel: Sendable {
         _ = try await read(length)
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
         return try await ComputerDisplays(read(length), quality: quality)
+      case 7 where displaySwitch && length == 1:
+        guard let byte = try await read(1).first, let device = DesktopController(rawValue: byte)
+        else { throw ComputerConnectionFailure.invalidVideo }
+        throw ComputerConnectionFailure.replaced(device)
       case 6 where displaySwitch && length == 2:
         guard let privacy else { throw ComputerConnectionFailure.invalidVideo }
         try await privacy(read(length))

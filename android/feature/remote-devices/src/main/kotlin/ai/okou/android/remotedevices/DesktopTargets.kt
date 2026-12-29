@@ -57,11 +57,13 @@ internal class DesktopTargets(private val preferences: DesktopPreferences) {
     }
 
     @Synchronized
-    fun enablePrivacy() {
+    fun enablePrivacy(inherited: PrivacyStyle? = null) {
         val saved = preferences.privacy.style.takeUnless { it == PrivacyStyle.Off }
-        val privacy = DesktopPrivacy(last = saved ?: PrivacyStyle.Work)
+        // A confirmed handoff inherits even Off. Only a fresh session restores a saved choice.
+        val last = inherited?.takeUnless { it == PrivacyStyle.Off } ?: saved ?: PrivacyStyle.Work
+        val privacy = DesktopPrivacy(last = last, current = inherited ?: PrivacyStyle.Off)
         current.value = current.value.copy(privacy = privacy)
-        if (saved != null) setPrivacy(saved)
+        if (inherited == null && saved != null) setPrivacy(saved)
     }
 
     @Synchronized

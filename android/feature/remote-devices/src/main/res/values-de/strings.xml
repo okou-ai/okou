@@ -119,6 +119,11 @@
     <string name="computer_viewer_terminal">Terminal</string>
     <string name="computer_viewer_connecting">Verbindung wird hergestellt…</string>
     <string name="computer_viewer_disconnected">Verbindung getrennt</string>
+    <string name="computer_viewer_browser">Webbrowser</string>
+    <string name="computer_viewer_other_device">Ein anderes Gerät</string>
+    <string name="computer_viewer_handoff">%1$s ist mit %2$s verbunden. Wenn du übernimmst, wird diese Verbindung getrennt.</string>
+    <string name="computer_viewer_take_over">Übernehmen</string>
+    <string name="computer_viewer_replaced">%1$s hat die Steuerung dieses Desktops übernommen.</string>
     <string name="computer_viewer_reconnect">Erneut verbinden</string>
     <string name="computer_viewer_denied">Du hast keinen Zugriff auf diese Sitzung.</string>
     <string name="computer_viewer_unsupported">Dieser Computer unterstützt diese Sitzung nicht.</string>

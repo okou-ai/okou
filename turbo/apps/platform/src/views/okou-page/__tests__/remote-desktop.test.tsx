@@ -432,6 +432,7 @@ async function switchingDesktop(
   renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
   privacy = false,
   reopened?: (peer: Awaited<ReturnType<typeof quicPeer>>) => void,
+  handoff?: (peer: Awaited<ReturnType<typeof quicPeer>>) => Promise<void>,
 ) {
   context.mocks.browser.secureContext();
   const connectionId = crypto.randomUUID();
@@ -456,6 +457,7 @@ async function switchingDesktop(
       "displaySwitch",
       ...(renderer ? ["videoFeedback"] : []),
       ...(privacy ? ["privacyScreen"] : []),
+      ...(handoff ? ["desktopHandoff"] : []),
     ],
   );
   if (renderer) {
@@ -467,9 +469,9 @@ async function switchingDesktop(
   });
   const { send, receive } = await connection.promise;
   await send(Buffer.from("OKS2"));
-  await expect(receive()).resolves.toStrictEqual(
-    Buffer.of(renderer ? 105 : 41),
-  );
+  const flags = handoff ? Buffer.of(169, 4) : Buffer.of(renderer ? 105 : 41);
+  await expect(receive()).resolves.toStrictEqual(flags);
+  await handoff?.({ send, receive });
   await send(Buffer.of(0, 8, 0, 8, 1, 0));
   await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
   async function catalog(
@@ -737,6 +739,33 @@ test.each([false, true])(
     );
   },
 );
+
+test("a handoff inherits the live cover and retires the surface when another viewer takes over", async () => {
+  const { send, catalog, draw } = await switchingDesktop(
+    false,
+    undefined,
+    true,
+    undefined,
+    async ({ send: offer, receive }) => {
+      await offer(Buffer.of(2));
+      const prompt = within(await screen.findByRole("alertdialog"));
+      expect(prompt.getByText(/iPhone/)).toBeInTheDocument();
+      expect(screen.queryByRole("application")).toBeNull();
+      click(prompt.getByText("Take over"));
+      await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+      await offer(Buffer.of(4));
+    },
+  );
+  await catalog(3, 0, 1, false);
+  await draw(3);
+  await controlledCanvas();
+  expect(screen.getByLabelText("Privacy screen on")).toBeInTheDocument();
+  await send(Buffer.of(7, 0, 0, 0, 1, 3));
+  await expect(
+    screen.findByText("iPad took control of this desktop."),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("application")).toBeNull();
+});
 
 test("a Mac confirms the cover after restarting video and keeps it through a live quality change", async () => {
   const { receive, send, catalog, ready, draw, paint } = await switchingDesktop(

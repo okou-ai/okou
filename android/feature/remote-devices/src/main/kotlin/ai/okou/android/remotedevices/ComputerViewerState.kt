@@ -40,7 +40,11 @@ internal class ComputerViewerState {
     class Active(attempt: Attempt, val host: String, val fullscreen: Boolean = false) :
         Page(attempt)
 
-    class Recovery(attempt: Attempt, val reason: ViewerFailure) : Page(attempt)
+    class Recovery(
+        attempt: Attempt,
+        val reason: ViewerFailure,
+        val replacedBy: DesktopController? = null,
+    ) : Page(attempt)
 
     private val mutable = MutableStateFlow<Page?>(null)
     private val privacyScreens = mutableMapOf<String, PrivacyPreference>()
@@ -113,6 +117,7 @@ internal class ComputerViewerState {
         if (start.attempt !== attempt) return
         val job = currentCoroutineContext().job
         connection = job
+        var replacedBy: DesktopController? = null
         val failure =
             try {
                 run { host ->
@@ -128,6 +133,7 @@ internal class ComputerViewerState {
                 job.ensureActive()
                 ViewerFailure.Access
             } catch (error: SessionException) {
+                replacedBy = error.replacedBy
                 error.failure
             } catch (_: LinkageError) {
                 ViewerFailure.Unsupported
@@ -137,7 +143,7 @@ internal class ComputerViewerState {
         job.ensureActive()
         val current = mutable.value
         if (current?.attempt === attempt && current !is Recovery) {
-            mutable.value = Recovery(attempt, failure)
+            mutable.value = Recovery(attempt, failure, replacedBy)
         }
     }
 }

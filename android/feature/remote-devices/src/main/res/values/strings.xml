@@ -124,6 +124,14 @@
     <string name="computer_viewer_terminal">Terminal</string>
     <string name="computer_viewer_connecting">Connecting…</string>
     <string name="computer_viewer_disconnected">Disconnected</string>
+    <string name="computer_viewer_iphone" translatable="false">iPhone</string>
+    <string name="computer_viewer_ipad" translatable="false">iPad</string>
+    <string name="computer_viewer_android" translatable="false">Android</string>
+    <string name="computer_viewer_browser">Web browser</string>
+    <string name="computer_viewer_other_device">Another device</string>
+    <string name="computer_viewer_handoff">%1$s is connected to %2$s. Taking over will disconnect it.</string>
+    <string name="computer_viewer_take_over">Take over</string>
+    <string name="computer_viewer_replaced">%1$s took control of this desktop.</string>
     <string name="computer_viewer_reconnect">Reconnect</string>
     <string name="computer_viewer_denied">You don’t have access to this session.</string>
     <string name="computer_viewer_unsupported">This computer can’t open this type of session.</string>

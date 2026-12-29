@@ -346,6 +346,7 @@ public actor NodeProcessManager {
     helpersDirectory: URL? = nil,
     apiURL: URL? = nil,
     appVersion: String = "",
+    hostTicketKeys: Bool = false,
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
     launcher: NodeLauncher? = nil,
     restartPolicy: NodeRestartPolicy = NodeRestartPolicy()
@@ -365,9 +366,8 @@ public actor NodeProcessManager {
       let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
-        let arguments = [
-          "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
-        ]
+        let source = hostTicketKeys ? ["--host-ticket-keys"] : ["--api-url", apiURL.absoluteString]
+        let arguments = ["desktop"] + source + ["--app-version", appVersion]
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
           arguments: arguments,
@@ -761,6 +761,7 @@ public actor NodeProcessManager {
 
   static func buildEnvironment(helpersDirectory: URL, home: URL) -> [String: String] {
     var env = ProcessInfo.processInfo.environment
+    env.removeValue(forKey: "OKOU_PREVIEW_API_BYPASS")
     env["HOME"] = home.path
     env["USER"] = NSUserName()
     env["LOGNAME"] = NSUserName()

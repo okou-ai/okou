@@ -35,6 +35,7 @@ export interface SwiftRouteBinding {
  */
 export const swiftRouteBindings = [
   { swiftName: "computerUseHost", route: computerUseHostsContract.get },
+  { swiftName: "nodeTunnelKeys", route: nodeTunnelContract.keys },
   { swiftName: "nodeV3Connect", route: nodeTunnelContract.connectV3 },
   {
     swiftName: "nodeV3AuthorizeStream",

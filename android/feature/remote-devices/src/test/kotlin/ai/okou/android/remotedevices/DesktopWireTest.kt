@@ -18,6 +18,35 @@ internal class DesktopWireTest {
     private val header = "OKS2".encodeToByteArray() + activeSize + byteArrayOf(1, 0)
 
     @Test
+    fun handoffKeepsTheCoverAndEndsWithoutAcknowledgingAReplacement() = runTest {
+        val stream =
+            WireFixture(
+                "OKS2".encodeToByteArray() +
+                    byteArrayOf(1, 4) +
+                    activeSize +
+                    byteArrayOf(1, 0) +
+                    byteArrayOf(6, 0, 0, 0, 2, 0, 2, 7, 0, 0, 0, 1, 2),
+            )
+        val (display, inherited) =
+            stream.negotiateDesktop(Avc, displaySwitch = true) { owner ->
+                assertEquals(DesktopController.Mac, owner)
+                assertArrayEquals(byteArrayOf(169.toByte(), 5), stream.sent)
+            }
+        assertEquals(DisplaySpec(320, 180, Avc), display)
+        assertEquals(PrivacyStyle.Black, inherited)
+        val targets = DesktopTargets(DesktopPreferences())
+        targets.enablePrivacy(inherited)
+        assertTrue(checkNotNull(targets.state.value.privacy).covered)
+        val error = runCatching {
+            stream.readDesktopPacket(true, targets::receivePrivacy) { error("Unexpected ACK") }
+        }
+            .exceptionOrNull()
+        assertEquals(PrivacyEvent.Locked, targets.state.value.privacy?.event)
+        assertEquals(DesktopController.Phone, (error as? SessionException)?.replacedBy)
+        assertArrayEquals(byteArrayOf(169.toByte(), 5, 1, 0, 0, 0, 0), stream.sent)
+    }
+
+    @Test
     fun screenSharingConsentHasItsOwnDeadlineAfterCodecSelection() = runTest {
         suspend fun negotiate(helloMillis: Long = 0, consentMillis: Long = 0): DisplaySpec {
             val wire = WireFixture(header)
@@ -28,7 +57,7 @@ internal class DesktopWireTest {
                         return wire.read(size)
                     }
                 }
-            return host.negotiateDesktop(Avc)
+            return host.negotiateDesktop(Avc).display
         }
 
         assertEquals(DisplaySpec(320, 180, Avc), negotiate(consentMillis = 89_000))
@@ -45,7 +74,10 @@ internal class DesktopWireTest {
         val probe = byteArrayOf(0, 0, 0, 0, 0)
         val key = byteArrayOf(1, 0, 0, 0, 4, 0, 0, 0, 1)
         val channel = WireFixture(prefix + display + probe + key)
-        assertEquals(DisplaySpec(1920, 1080, Hevc), channel.negotiateDesktop(Avc or Hevc))
+        assertEquals(
+            DesktopAdmission(DisplaySpec(1920, 1080, Hevc), null),
+            channel.negotiateDesktop(Avc or Hevc),
+        )
         assertArrayEquals(byteArrayOf(11, 0, 0, 0, 0), channel.sent)
         var acks = 0
         val frame = channel.readDesktopPacket(false) { acks++ } as VideoFrame

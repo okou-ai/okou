@@ -22,7 +22,10 @@ internal class ComputerToolsTest {
                 )
             val wire = hello(limit.width)
             val expectedDisplaySpec = DisplaySpec(limit.width, limit.height, Avc)
-            assertEquals(expectedDisplaySpec, wire.negotiateDesktop(Avc, limit))
+            assertEquals(
+                DesktopAdmission(expectedDisplaySpec, null),
+                wire.negotiateDesktop(Avc, limit),
+            )
             assertArrayEquals(byteArrayOf(expected[index].toByte(), 0, 0, 0, 0), wire.sent)
             assertTrue(
                 runCatching { hello(limit.width + 1).negotiateDesktop(Avc, limit) }.isFailure,

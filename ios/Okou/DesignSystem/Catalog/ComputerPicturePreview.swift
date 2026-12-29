@@ -8,6 +8,26 @@
   /// device without signing in, enrolling a computer or sending real input.
   struct ComputerPicturePreview: View {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--computer-pip")
+    static let replaced = ProcessInfo.processInfo.arguments.contains("--computer-replaced")
+
+    // Exercise the production confirmation and terminal packet on an isolated device.
+    static var handoffPeer: ComputerChannel? {
+      guard enabled, ProcessInfo.processInfo.arguments.contains("--computer-handoff") else {
+        return nil
+      }
+      let bytes = Mutex(Data([1, 1, 7, 0, 0, 0, 1, 1]))
+      return ComputerChannel(
+        read: { count in
+          try bytes.withLock { packets in
+            guard packets.count >= count else { throw ComputerConnectionFailure.disconnected }
+            defer { packets.removeFirst(count) }
+            return Data(packets.prefix(count))
+          }
+        },
+        write: { packet in
+          guard packet == Data([1]) else { throw ComputerConnectionFailure.invalidVideo }
+        })
+    }
     // Keep authentication, chat and workspace ownership live. Only
     // the device service uses the local transport in this opt-in regression run.
     static let workspaceClient: APIClient? =

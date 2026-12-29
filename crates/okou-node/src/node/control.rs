@@ -21,6 +21,7 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
+    pub host_ticket_keys: bool,
     pub app_version: String,
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
@@ -72,11 +73,18 @@ enum ControlMessage {
 pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String> {
     // Interop fixtures inject local events only when using an explicit dev identity.
     let interop = options.dev_node_id.is_some() || options.dev_ticket_keys.is_some();
-    let keys = match (&options.dev_ticket_keys, &options.api_url) {
-        (Some(path), _) => TicketKeys::from_file(path)?,
-        (None, Some(api_url)) => TicketKeys::from_api(api_url),
-        (None, None) => return Err("--api-url is required".to_string()),
+    let (key_tx, mut key_requests) = tokio::sync::mpsc::channel(1);
+    let keys = if options.host_ticket_keys {
+        TicketKeys::from_fetcher(Default::default(), key_tx)
+    } else if let Some(path) = &options.dev_ticket_keys {
+        TicketKeys::from_file(path)?
+    } else if let Some(url) = &options.api_url {
+        TicketKeys::from_api(url)
+    } else {
+        return Err("--api-url is required".to_string());
     };
+    // TicketKeys serializes refreshes. A late response must not satisfy a newer request.
+    let mut pending_keys = None;
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some(options.app_version.clone()),
@@ -149,6 +157,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                         stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                     }
                 }
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
+            Some(reply) = key_requests.recv(), if options.host_ticket_keys => {
+                let id = uuid::Uuid::new_v4();
+                pending_keys = Some((id, reply));
+                let message = serde_json::json!({
+                    "type": "v3Request", "id": id, "route": "ticket-keys",
+                });
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                 stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
@@ -258,10 +276,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 ctx.set_v3(client);
                 requests = Some(rx);
                 pending.clear();
+                pending_keys = None;
                 drop(presence.replace(task));
             }
             ControlMessage::V3Response { id, body } => {
-                if let Some(reply) = pending.remove(&id) {
+                if let Some((_, reply)) = pending_keys.take_if(|(expected, _)| *expected == id) {
+                    if let Ok(set) = serde_json::from_value(body) {
+                        let _ = reply.send(set);
+                    }
+                } else if let Some(reply) = pending.remove(&id) {
                     let _ = reply.send(body);
                 }
             }

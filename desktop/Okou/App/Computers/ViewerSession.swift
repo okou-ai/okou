@@ -68,6 +68,25 @@ final class ViewerSession {
     self.client = client
   }
 
+  struct Handoff {
+    let device: String
+    let answer: AsyncStream<Bool>.Continuation
+  }
+
+  private(set) var handoff: Handoff?
+
+  private func confirm(_ device: String) async -> Bool {
+    guard !Task.isCancelled else { return false }
+    let (stream, answer) = AsyncStream.makeStream(of: Bool.self)
+    handoff = Handoff(device: device, answer: answer)
+    defer {
+      answer.finish()
+      if !Task.isCancelled { handoff = nil }
+    }
+    for await decision in stream { return decision }
+    return false
+  }
+
   func start() {
     stop()
     error = nil
@@ -92,6 +111,7 @@ final class ViewerSession {
         }
         try await client.view(
           computer, quality: quality, network: network,
+          confirm: { [weak self] in await self?.confirm($0) ?? false },
           connected: { [weak self] input in
             try Task.checkCancellation()
             self?.input = input
@@ -141,6 +161,8 @@ final class ViewerSession {
   }
 
   func stop() {
+    handoff?.answer.finish()
+    handoff = nil
     task?.cancel()
     task = nil
     surface?.suspend()

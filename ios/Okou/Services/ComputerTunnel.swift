@@ -9,6 +9,8 @@ struct ComputerTunnel: Sendable {
   let authorize: @Sendable (UUID) async throws -> Data
   let viewer: Viewer
   let quality: DesktopQuality
+  let controller: DesktopController
+  let confirm: @MainActor @Sendable (DesktopController) async -> Bool
 
   enum Viewer: Sendable {
     case desktop(
@@ -87,20 +89,27 @@ struct ComputerTunnel: Sendable {
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
     let switching = welcome.screenFeatures?.contains("displaySwitch") == true
+    let handoff = switching && welcome.screenFeatures?.contains("desktopHandoff") == true
     let (channel, grantID) = try await Self.handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
       let id = try await channel.open(
-        grant, operation: viewer.operation, displaySwitch: switching, quality: quality)
+        grant, operation: viewer.operation, displaySwitch: switching, quality: quality,
+        controller: handoff ? controller : nil)
       return (channel, id)
     }
     switch viewer {
     case .terminal(let connected):
       try await connected(channel)
     case .desktop(let display, let connected, let configure):
+      let inherited =
+        handoff
+        ? try await Self.handshake(seconds: 65, abort: close) {
+          try await channel.claimDesktop(confirm: confirm)
+        } : nil
       let format = try await startVideo(channel, welcome: welcome, close: close)
       let privacy = switching && welcome.screenFeatures?.contains("privacyScreen") == true
       let link = DesktopLink(
-        connection: connection, grant: grantID, privacy: privacy,
+        connection: connection, grant: grantID, privacy: privacy, inherited: inherited,
         clipboard: welcome.screenFeatures?.contains("clipboard") == true)
       let desktop = try await connected(format, channel, link)
       var needsCatalog = switching
@@ -214,10 +223,15 @@ struct ComputerPath: Sendable {
 
 struct DesktopLink: Sendable {
   let privacy: Bool
+  let inherited: ComputerPrivacy.Style?
   let path: @Sendable () -> ComputerPath?
   let clipboard: (@Sendable () async throws -> ComputerClipboard.Pipe)?
 
-  init(connection: IrohLib.Connection, grant: UUID, privacy: Bool, clipboard: Bool) {
+  init(
+    connection: IrohLib.Connection, grant: UUID, privacy: Bool, inherited: ComputerPrivacy.Style?,
+    clipboard: Bool
+  ) {
+    self.inherited = inherited
     self.privacy = privacy
     path = { ComputerPath.current(connection) }
     guard clipboard else {
