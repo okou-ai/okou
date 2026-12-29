@@ -262,19 +262,17 @@ function LikeButton({
       type="button"
       variant="quiet"
       size="icon-xs"
+      iconSize="sm"
       disabled={disabled}
       aria-label={liked ? likedLabel : like}
       aria-pressed={liked}
-      className="group/feedback"
       onClick={onClick}
     >
       <span aria-hidden className="relative inline-flex size-4">
         <ThumbsUp
           fill={liked ? "currentColor" : "none"}
           className={cn(
-            liked
-              ? RATED_CUFF_GAP.up
-              : "opacity-60 group-hover/feedback:opacity-100",
+            liked && RATED_CUFF_GAP.up,
             celebrating && "motion-safe:animate-response-like",
           )}
         />
@@ -326,12 +324,12 @@ export function ChatResponseFeedbackActions({
       type="button"
       variant="quiet"
       size="icon-xs"
+      iconSize="sm"
       disabled={feedback === undefined || pending}
       focusableWhenDisabled={pending}
       pending={removing.state === "loading"}
       aria-label={badResponse}
       aria-pressed={disliked}
-      className="group/feedback"
       onClick={() => {
         if (disliked) {
           detach(remove(runId, viewSignal), Reason.DomCallback);
@@ -343,10 +341,7 @@ export function ChatResponseFeedbackActions({
       <ThumbsDown
         aria-hidden
         fill={disliked ? "currentColor" : "none"}
-        className={cn(
-          "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
-          disliked && RATED_CUFF_GAP.down,
-        )}
+        className={disliked ? RATED_CUFF_GAP.down : undefined}
       />
     </Button>
   );
