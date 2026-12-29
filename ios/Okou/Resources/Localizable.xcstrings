@@ -23468,6 +23468,43 @@
         }
       }
     },
+    "Thinking…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Denkt nach…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Pensando…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Réflexion en cours…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सोच रहा है…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Sedang berpikir…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Sto pensando…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "考え中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "생각 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Pensando…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在思考…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在思考…" }
+        }
+      }
+    },
     "This account choice applies to this chat. The default account stays unchanged.": {
       "localizations": {
         "de": {
@@ -26307,6 +26344,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "等你決定" }
+        }
+      }
+    },
+    "Waiting in queue…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In der Warteschlange…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "En cola…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "En file d’attente…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "कतार में है…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Menunggu dalam antrean…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "In coda…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "順番待ち…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "대기열에서 대기 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Aguardando na fila…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "排队中…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "排隊中…" }
         }
       }
     },

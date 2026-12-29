@@ -22,6 +22,13 @@ struct ConversationFooterView: View {
     state == .queued || state == .running
   }
 
+  static func statusText(_ state: ChatExecutionState, summary: String?, locale: Locale) -> String {
+    if state == .queued {
+      return String(localized: LocalizedStringResource("Waiting in queue…", locale: locale))
+    }
+    return summary ?? String(localized: LocalizedStringResource("Thinking…", locale: locale))
+  }
+
   @MainActor
   static func hidesActivity(during sendTransition: ConversationSendTransition?) -> Bool {
     sendTransition?.hidesBubbleID != nil
@@ -56,7 +63,7 @@ struct ConversationFooterView: View {
           if let summary {
             ConversationActivityLabel(summary: summary, state: state)
           } else {
-            ConversationActivityStatusRow(text: state.label)
+            ConversationActivityStatusRow(state: state, summary: nil)
           }
         }
         .padding(.leading, showsAvatar ? 0 : OkouSpace.six)
@@ -104,15 +111,13 @@ private struct ConversationActivityContent: View {
     _selection = LoadableValue(summary.selection)
   }
 
-  private var executionText: String {
-    guard state == .running, case .hasData(let batch) = summaryValue,
-      let current = selection.data
-    else { return state.label }
-    return ConversationActivitySummary.text(in: batch, selection: current) ?? state.label
+  private var summaryText: String? {
+    guard case .hasData(let batch) = summaryValue, let current = selection.data else { return nil }
+    return ConversationActivitySummary.text(in: batch, selection: current)
   }
 
   var body: some View {
-    ConversationActivityStatusRow(text: executionText)
+    ConversationActivityStatusRow(state: state, summary: summaryText)
       // No live-region announcements or motion; VoiceOver can finish reading a phrase.
       .onAppear { summary.setRotates(!voiceOver) }
       .onChange(of: voiceOver) { _, enabled in summary.setRotates(!enabled) }
@@ -120,14 +125,18 @@ private struct ConversationActivityContent: View {
 }
 
 private struct ConversationActivityStatusRow: View {
-  let text: String
+  let state: ChatExecutionState
+  let summary: String?
+  @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .subheadline) private var lineHeight =
     ConversationFooterView.activityLineHeight
 
   var body: some View {
+    let text = ConversationFooterView.statusText(state, summary: summary, locale: locale)
+    let label = Text(verbatim: text)
     HStack(spacing: OkouSpace.sm) {
       OkouThinkingMark()
-      Text(verbatim: text)
+      label
         .font(.okou(.subheadline))
         .foregroundStyle(OkouColor.mutedForeground)
         .lineLimit(1)
@@ -135,7 +144,7 @@ private struct ConversationActivityStatusRow: View {
     }
     .frame(height: lineHeight)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(verbatim: text))
+    .accessibilityLabel(label)
     .accessibilityIdentifier("execution-status")
   }
 }
