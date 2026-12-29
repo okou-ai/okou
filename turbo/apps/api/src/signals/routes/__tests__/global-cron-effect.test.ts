@@ -38,6 +38,7 @@ import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/pr
 import {
   runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
+  type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
@@ -2116,7 +2117,7 @@ describe("Connector tool catalog promotion", () => {
     return applied.body.grants;
   }
 
-  it("cron-connector-catalog-013a-permissions preserves member grants across failed, racing and successful promotions", async () => {
+  it("cron-connector-catalog-013a-permissions and cron-connector-catalog-013a-renewal preserve member grants across failed, racing and successful promotions, then renew Run credentials", async () => {
     const grants = (
       await setupApp({
         context,
@@ -2139,7 +2140,19 @@ describe("Connector tool catalog promotion", () => {
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    expect((await setup.sync()).body.outcome).toBe("accepted");
+    // Both HTTP releases keep Gmail's OAuth configuration. Only the
+    // retention operator should see the historical clock.
+    const [otherWorkspace] = await joinAll([
+      prepareWorkspace(),
+      withMockNowForTest(now(), () => {
+        return restorePrunedBaseline(setup);
+      }),
+    ]);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
     const bdd = createBddApi(context);
     const workflows = createWorkflowsBddApi(context);
     const actor = bdd.user();
@@ -2168,9 +2181,8 @@ describe("Connector tool catalog promotion", () => {
     expect(httpGrants.body.grants).toHaveLength(3);
 
     // Distinct HTTP grants in both workspaces must survive the same switch.
-    const other = bdd.user();
-    mockGmailConnectorOAuth({ subject: other.userId, email: other.email });
-    await workflows.connectConnector(other, "gmail");
+    const { actor: other } = otherWorkspace;
+    sessions.session(other.userId, other.orgId, other.orgRole);
     const otherGrants = await grantHttpTools();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
@@ -2476,6 +2488,9 @@ describe("Connector tool catalog promotion", () => {
 
     sessions.session(other.userId, other.orgId, other.orgRole);
     expect((await read()).grants).toStrictEqual(otherGrants);
+    // Renew the same member's credentials against the grants that just migrated.
+    await checkCredentialRenewal(await startTools(otherWorkspace), setup);
+    clearMockNow();
     const reset = await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [200],
@@ -2483,35 +2498,6 @@ describe("Connector tool catalog promotion", () => {
     expect(reset.body.grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
-  });
-
-  it("cron-connector-catalog-013a-renewal restores a pruned baseline, migrates HTTP grants and renews Run credentials", async () => {
-    const catalog = (
-      await setupApp({
-        context,
-        routes: connectorCatalogRoutes,
-        isolatePg: true,
-      })
-    )(connectorCatalogContract);
-    const setup = workspaceCatalog(context, { slugs: ["gmail"] });
-    // Both HTTP releases keep Gmail's OAuth configuration. Only the
-    // retention operator should see the historical clock.
-    const [httpGrantOwner] = await joinAll([
-      prepareWorkspace(),
-      withMockNowForTest(now(), () => {
-        return restorePrunedBaseline(setup);
-      }),
-    ]);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("gmail");
-    await grantHttpTools();
-    setup.restoreCandidate();
-    await accept(setup.promote(), [200]);
-    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
-    clearMockNow();
   });
 
   it("cron-connector-catalog-013b switches both workspaces in one promotion and isolates Gmail access", async () => {
@@ -3806,7 +3792,7 @@ describe("memory version retention", () => {
   /** Serve the case's uploaded objects at the R2 HTTP boundary. */
   function mockR2Storage(
     memory: RunnerMemory,
-    beforeDelete?: (keys: readonly string[]) => Promise<void>,
+    beforeDelete: (keys: readonly string[]) => Promise<void>,
   ) {
     mockEnv("S3_ENDPOINT", R2_ENDPOINT);
     mockEnv("S3_FORCE_PATH_STYLE", "true");
@@ -3833,7 +3819,7 @@ describe("memory version retention", () => {
           },
         );
         expect(keys.length).toBeGreaterThan(0);
-        await beforeDelete?.(keys);
+        await beforeDelete(keys);
         for (const key of keys) {
           memory.objects.delete(key);
         }
@@ -3848,7 +3834,7 @@ describe("memory version retention", () => {
   }
 
   it(
-    "memory-version-retention-002 makes a Run prepare again when it reuses a version retention is deleting",
+    "memory-version-retention-002 and memory-version-retention-003 reject reuse during and after deletion until the Run uploads the version again",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CRON_SECRET", CRON_SECRET);
@@ -3872,90 +3858,13 @@ describe("memory version retention", () => {
         context.signal,
       );
       const deletionGate = createDeferredPromise<void>(context.signal);
+      let holdDeletion = false;
       mockR2Storage(memory, async (keys) => {
-        if (!deletionStarted.settled()) {
+        if (holdDeletion && !deletionStarted.settled()) {
           deletionStarted.resolve(keys);
+          await deletionGate.promise;
         }
-        await deletionGate.promise;
       });
-      await memory.run(async () => {
-        await memory.initializeNative();
-        memory.installObjects();
-        const first = await memory.startExecution("Write the launch checklist");
-        const checklist = await memory.publish(first, notes(CHECKLIST));
-        const checklistObjects = storedObjects(memory, checklist);
-        expect(checklistObjects).toHaveLength(2);
-        const second = await memory.startExecution("Add the rollout owner");
-        const rollout = await memory.publish(second, notes(ROLLOUT));
-        const reviver = await memory.startExecution("Bring back the checklist");
-        const files = [storageTextFile("notes.md", CHECKLIST)];
-        const writeback = {
-          runId: reviver.run.runId,
-          storageId: reviver.memory.storageId,
-        };
-        const reused = await memory.webhooks.requestAgentStoragePrepare(
-          { ...writeback, files },
-          reviver.headers,
-          [200],
-        );
-        expect(reused.body).toMatchObject({
-          versionId: checklist,
-          existing: true,
-        });
-
-        const sweeping = hoursLater(48, prune);
-        const committing = (async () => {
-          const keys = await Promise.race([
-            deletionStarted.promise,
-            sweeping.then(() => {
-              throw new Error("Expected the sweep to reach the R2 deletion");
-            }),
-          ]);
-          expect(keys).toStrictEqual(expect.arrayContaining(checklistObjects));
-          // The fenced version cannot be reused while its objects are deleted.
-          await memory.webhooks.requestAgentStorageCommit(
-            {
-              ...writeback,
-              parentVersionId: rollout,
-              versionId: checklist,
-              files,
-            },
-            reviver.headers,
-            [409],
-          );
-        })().finally(() => {
-          if (!deletionGate.settled()) {
-            deletionGate.resolve();
-          }
-        });
-        await joinAll([committing, sweeping]);
-        expect(storedObjects(memory, checklist)).toStrictEqual([]);
-      });
-    },
-  );
-
-  it(
-    "memory-version-retention-003 deletes a version a day after it leaves HEAD and makes a Run that reused it upload it again",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockEnv("CRON_SECRET", CRON_SECRET);
-      const retention = (
-        await setupApp({
-          context,
-          routes: cronPruneMemoryVersionsRoutes,
-          isolatePg: true,
-        })
-      )(cronPruneMemoryVersionsContract);
-      const prune = () => {
-        return accept(
-          retention.prune({
-            headers: { authorization: `Bearer ${CRON_SECRET}` },
-          }),
-          [200],
-        );
-      };
-      const memory = createPublicRunnerMemory(context);
-      mockR2Storage(memory);
       await memory.run(async () => {
         await memory.initializeNative();
         memory.installObjects();
@@ -3989,19 +3898,39 @@ describe("memory version retention", () => {
           existing: true,
         });
 
-        // A day after it left HEAD, retention removes it before the Run commits it.
-        await hoursLater(48, prune);
+        const commitReusedVersion = () => {
+          return memory.webhooks.requestAgentStorageCommit(
+            {
+              ...writeback,
+              parentVersionId: rollout,
+              versionId: checklist,
+              files,
+            },
+            reviver.headers,
+            [409],
+          );
+        };
+
+        holdDeletion = true;
+        const sweeping = hoursLater(48, prune);
+        const committing = (async () => {
+          const keys = await Promise.race([
+            deletionStarted.promise,
+            sweeping.then(() => {
+              throw new Error("Expected the sweep to reach the R2 deletion");
+            }),
+          ]);
+          expect(keys).toStrictEqual(expect.arrayContaining(checklistObjects));
+          // The fenced version cannot be reused while its objects are deleted.
+          await commitReusedVersion();
+        })().finally(() => {
+          if (!deletionGate.settled()) {
+            deletionGate.resolve();
+          }
+        });
+        await joinAll([committing, sweeping]);
         expect(storedObjects(memory, checklist)).toStrictEqual([]);
-        const retired = await memory.webhooks.requestAgentStorageCommit(
-          {
-            ...writeback,
-            parentVersionId: rollout,
-            versionId: checklist,
-            files,
-          },
-          reviver.headers,
-          [409],
-        );
+        const retired = await commitReusedVersion();
         expect(retired.body).toMatchObject({ error: { code: "CONFLICT" } });
 
         // Preparing again issues uploads, so the Run publishes a fresh copy.
@@ -4076,67 +4005,115 @@ describe("memory version retention", () => {
   );
 });
 
-describe("Workflow schedule cancellation", () => {
+describe("RUN-03: run lifecycle completion, cancellation, and runner authentication", () => {
   const context = testContext();
   const {
+    CLAUDE_MODEL,
     SESSION_HEADERS: headers,
+    webhooksAgentCompleteApi,
+    enableDebugRun,
     sandboxHeaders,
+    initRuntimeMocks,
+    provisionOrg,
+    signIn,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
+  const runs = createRunsApi(context);
+  const workflows = createWorkflowsBddApi(context);
+  const automations = setupApp({ context, routes: workflowAutomationsRoutes })(
+    workflowAutomationsContract,
+  );
+  const loop = { type: "loop", intervalSeconds: 300 } as const;
+
+  function atMinute(minute: number) {
+    mockNow(Date.UTC(2019, 0, 1, 12, minute));
+  }
+
+  async function setupScheduledWorkflow() {
+    const actor = workflows.user();
+    initRuntimeMocks();
+    signIn(actor);
+    const [group] = await joinAll([
+      runs.configureRunnerGroup(),
+      provisionOrg(actor),
+    ]);
+    const workflowId = await createWorkflow(actor);
+    return { actor, group, workflowId };
+  }
+
+  function cronHeaders() {
+    return { authorization: `Bearer ${env("CRON_SECRET")}` };
+  }
+
+  function createWorkflow(actor: ApiTestUser, chatThreadId?: string) {
+    return workflows.createWorkflow(actor, {
+      name: `schedule-${randomUUID()}`,
+      visibility: "private",
+      instruction: "Summarize the latest changes.",
+      chatThreadId,
+    });
+  }
+
+  async function addSchedule(workflowId: string, schedule: WorkflowSchedule) {
+    const { body } = await accept(
+      automations.create({
+        headers,
+        params: { workflowId },
+        body: { schedule },
+      }),
+      [201],
+    );
+    return { id: body.id };
+  }
+
+  function completeSuccessfully(run: ExecutionContext) {
+    return accept(
+      webhooksAgentCompleteApi.complete({
+        headers: sandboxHeaders(run.sandboxToken),
+        body: { runId: run.runId, exitCode: 0, completion: {} },
+      }),
+      [200],
+    );
+  }
+
+  async function pendingInput(threadId: string, createdAt: string) {
+    const events = await workflows.readThreadEvents(threadId);
+    const revoked = revokedChatEventIds(events);
+    const pending = events.filter((event) => {
+      return event.eventType === "input.automation" && !revoked.has(event.id);
+    });
+    expect(pending).toMatchObject([{ createdAt }]);
+    const [queued] = pending;
+    if (!queued) {
+      throw new Error("Expected a scheduled input behind the active Run");
+    }
+    return queued;
+  }
 
   it(
-    "recalls a paused one-time schedule on edit and keeps started and queued loop cancellations distinct",
+    "preserves a cancelled loop occurrence after a successful manual Run and a late report",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // The workflow poller can dispatch due schedules across workspaces.
-      const app = await setupApp({
-        context,
-        routes: [
-          ...cronExecuteWorkflowAutomationsRoutes,
-          ...workflowAutomationsRoutes,
-        ],
-        isolatePg: true,
-      });
-      const webhooks = createWebhookCallbackApi(context);
-      const scheduler = app(cronExecuteWorkflowAutomationsContract);
-      const automations = app(workflowAutomationsContract);
-      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-      function tick() {
-        return accept(scheduler.execute({ headers: cronHeaders }), [200]);
-      }
-      function atMinute(minute: number) {
-        mockNow(Date.UTC(2019, 0, 1, 12, minute));
-      }
-
+      // The poller can advance schedules belonging to other workspaces.
+      const scheduler = (
+        await setupApp({
+          context,
+          routes: cronExecuteWorkflowAutomationsRoutes,
+          isolatePg: true,
+        })
+      )(cronExecuteWorkflowAutomationsContract);
       atMinute(0);
-      const { actor, runner, cancelRun } = await setupNativeRunMember();
-      const workflows = createWorkflowsBddApi(context);
-      const workflowId = await workflows.createWorkflow(actor, {
-        name: `schedule-${randomUUID()}`,
-        visibility: "private",
-        instruction: "Summarize the latest changes.",
-      });
-      async function addSchedule(schedule: WorkflowSchedule) {
-        const { body } = await accept(
-          automations.create({
-            headers,
-            params: { workflowId },
-            body: { schedule },
-          }),
-          [201],
-        );
-        return { id: body.id };
-      }
-
-      const loop = { type: "loop", intervalSeconds: 300 } as const;
-      const startedLoop = await addSchedule(loop);
-      await tick();
-      const scheduled = runner.nextAccepted(0);
+      const { actor, group, workflowId } = await setupScheduledWorkflow();
+      const startedLoop = await addSchedule(workflowId, loop);
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
+      const scheduled = await runs.nextReceivedExecution(group);
       atMinute(1);
-      await cancelRun(scheduled.runId);
-      await webhooks.requestAgentComplete(
-        { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
-        sandboxHeaders(scheduled.sandboxToken),
+      await runs.requestCancelRun(actor, scheduled.runId, [200]);
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(scheduled.sandboxToken),
+          body: { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
+        }),
         [200],
       );
       const triggeredAt = "2019-01-01T12:00:00.000Z";
@@ -4149,26 +4126,51 @@ describe("Workflow schedule cancellation", () => {
         nextRunAt: "2019-01-01T12:06:00.000Z",
       });
       atMinute(2);
-      await runner.register();
-      const {
-        body: { chatThreadId },
-      } = await accept(
-        automations.run({ headers, params: startedLoop }),
+      await runs.registerDirectRunner(group);
+      await accept(automations.run({ headers, params: startedLoop }), [201]);
+      const manualRun = await runs.nextReceivedExecution(group);
+      atMinute(4);
+      await completeSuccessfully(manualRun);
+      const afterManual = {
+        lastOccurrence: cancelled,
+        lastRunAt: "2019-01-01T12:02:00.000Z",
+        nextRunAt: "2019-01-01T12:09:00.000Z",
+      };
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+
+      // A late report from the cancelled attempt cannot overwrite the new time.
+      await completeSuccessfully(scheduled);
+      await expect(
+        workflows.readAutomation(startedLoop.id),
+      ).resolves.toMatchObject(afterManual);
+    },
+  );
+
+  it(
+    "recalls a paused one-time schedule on edit and re-enables it at the new time",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scheduler = (
+        await setupApp({
+          context,
+          routes: cronExecuteWorkflowAutomationsRoutes,
+          isolatePg: true,
+        })
+      )(cronExecuteWorkflowAutomationsContract);
+      atMinute(2);
+      const { group, workflowId } = await setupScheduledWorkflow();
+      const sibling = await addSchedule(workflowId, {
+        type: "cron",
+        cronExpression: "0 0 * * *",
+        timezone: "UTC",
+      });
+      const manual = await accept(
+        automations.run({ headers, params: sibling }),
         [201],
       );
-      const manualRun = runner.nextAccepted(1);
-
-      async function pendingInputId(createdAt: string) {
-        const events = await workflows.readThreadEvents(chatThreadId);
-        const revoked = revokedChatEventIds(events);
-        const pending = events.filter((event) => {
-          return (
-            event.eventType === "input.automation" && !revoked.has(event.id)
-          );
-        });
-        expect(pending).toMatchObject([{ createdAt }]);
-        return pending[0]!.id;
-      }
+      const manualRun = await runs.nextReceivedExecution(group);
 
       // Pausing leaves the input queued behind the manual Run. Editing recalls it.
       const once = {
@@ -4176,11 +4178,14 @@ describe("Workflow schedule cancellation", () => {
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const oneTime = await addSchedule(once);
+      const oneTime = await addSchedule(workflowId, once);
       atMinute(3);
-      await tick();
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
-      const queuedOnce = await pendingInputId(once.atTime);
+      const queuedOnce = await pendingInput(
+        manual.body.chatThreadId,
+        once.atTime,
+      );
       atMinute(4);
       const newTime = "2019-01-01T12:30:00.000Z";
       const rescheduled = await accept(
@@ -4196,13 +4201,14 @@ describe("Workflow schedule cancellation", () => {
         nextRunAt: null,
       });
       await expect(
-        workflows.readThreadEvents(chatThreadId),
+        workflows.readThreadEvents(manual.body.chatThreadId),
       ).resolves.toContainEqual(
         expect.objectContaining({
           eventType: "control.revoke",
-          revokesEventId: queuedOnce,
+          revokesEventId: queuedOnce.id,
         }),
       );
+      await completeSuccessfully(manualRun);
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],
@@ -4211,17 +4217,58 @@ describe("Workflow schedule cancellation", () => {
         enabled: true,
         nextRunAt: newTime,
       });
+    },
+  );
 
-      // The same manual Run holds the second loop's first occurrence in the queue.
-      const queuedLoop = await addSchedule(loop);
-      atMinute(5);
-      await runner.register();
-      await tick();
-      const queued = await pendingInputId("2019-01-01T12:05:00.000Z");
-      atMinute(6);
-      await createChatFilesBddApi(context).requestSendEvent(
+  it(
+    "recalls a queued loop and preserves a stale Run timeout after late completion",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const app = await setupApp({
+        context,
+        routes: [
+          ...cronCleanupSandboxesRoutes,
+          ...cronExecuteWorkflowAutomationsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
+      const scheduler = app(cronExecuteWorkflowAutomationsContract);
+
+      atMinute(4);
+      const setup = await setupNativeRunMember();
+      const { actor, runner } = setup;
+      await enableDebugRun(actor);
+      // The isolated database owns unfinished Runs. A teardown completion could
+      // dispatch the queued schedule after the test environment has been reset.
+      const chat = createChatFilesBddApi(context);
+      const sent = await chat.requestSendEvent(
         actor,
-        { threadId: chatThreadId, revokesEventId: queued },
+        { prompt: "Check for updates", model: CLAUDE_MODEL },
+        [201],
+      );
+      if (sent.status !== 201) {
+        throw new Error("Expected a new chat for the debug Run");
+      }
+      const execution = runner.nextAccepted(0);
+      const launched = { threadId: sent.body.threadId, runId: execution.runId };
+      expect(execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
+      });
+      const workflowId = await createWorkflow(actor, launched.threadId);
+      const queuedLoop = await addSchedule(workflowId, loop);
+      atMinute(5);
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
+      const queued = await pendingInput(
+        launched.threadId,
+        "2019-01-01T12:05:00.000Z",
+      );
+      atMinute(6);
+      await chat.requestSendEvent(
+        actor,
+        { threadId: launched.threadId, revokesEventId: queued.id },
         [201],
       );
       const recalled = {
@@ -4262,26 +4309,42 @@ describe("Workflow schedule cancellation", () => {
       };
       expect(edited.body).toMatchObject(afterEdit);
 
-      await webhooks.requestAgentComplete(
-        { runId: manualRun.runId, exitCode: 0, completion: {} },
-        sandboxHeaders(manualRun.sandboxToken),
+      atMinute(10);
+      context.mocks.runnerControl.mockClear();
+      context.mocks.runnerControl.mockReturnValueOnce(
+        new HttpResponse(null, { status: 409 }),
+      );
+      const cleanup = await accept(
+        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders() }),
         [200],
       );
-      const schedules = await accept(
-        automations.list({ headers, params: { workflowId } }),
+      expect(cleanup.body.results).toContainEqual(
+        expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
+      );
+      expect(context.mocks.runnerControl).toHaveBeenCalledWith("cancel", {
+        runIds: [launched.runId],
+        mode: "hard",
+      });
+
+      const terminal = await setup.terminalEvents(launched);
+      expect(terminal).toMatchObject([
+        { eventType: "run.failed", failureReason: "unknown" },
+      ]);
+      const late = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(execution.sandboxToken),
+          body: { runId: launched.runId, exitCode: 1 },
+        }),
         [200],
       );
-      expect(schedules.body).toStrictEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            ...startedLoop,
-            lastOccurrence: cancelled,
-            lastRunAt: "2019-01-01T12:02:00.000Z",
-            nextRunAt: "2019-01-01T12:12:00.000Z",
-          }),
-          expect.objectContaining({ ...queuedLoop, ...afterEdit }),
-        ]),
-      );
+      expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      // The persisted thread events are the source of the public Run outcome.
+      const [afterLate, schedule] = await joinAll([
+        setup.terminalEvents(launched),
+        workflows.readAutomation(queuedLoop.id),
+      ]);
+      expect(afterLate).toStrictEqual(terminal);
+      expect(schedule).toMatchObject(afterEdit);
     },
   );
 });
