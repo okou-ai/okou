@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.2](https://github.com/okou-ai/okou/compare/api-v3.125.1...api-v3.125.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **billing:** correct unpaid, late and unreadable invoices ([#60799](https://github.com/okou-ai/okou/issues/60799)) ([e48c6d3](https://github.com/okou-ai/okou/commit/e48c6d31b9de430a9980a837c4db739cea89bead))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.1
+    * @okouai/core bumped to 8.1051.1
+    * @okouai/db bumped to 3.55.2
+    * @okouai/pi-agent-runtime bumped to 1.59.85
+
 ## [3.125.1](https://github.com/okou-ai/okou/compare/api-v3.125.0...api-v3.125.1) (2026-12-29)
 
 

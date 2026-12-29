@@ -14,6 +14,25 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1383.1](https://github.com/okou-ai/okou/compare/app-v0.1383.0...app-v0.1383.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** enable the copy link shortcut in desktop chat ([#60832](https://github.com/okou-ai/okou/issues/60832)) ([923f50c](https://github.com/okou-ai/okou/commit/923f50c28cd84c825ba64baea70d0ac0ef773c2d))
+* **billing:** correct unpaid, late and unreadable invoices ([#60799](https://github.com/okou-ai/okou/issues/60799)) ([e48c6d3](https://github.com/okou-ai/okou/commit/e48c6d31b9de430a9980a837c4db739cea89bead))
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+* **ui:** unify loading skeletons and polish invoice and wallet rows ([#60713](https://github.com/okou-ai/okou/issues/60713)) ([025617f](https://github.com/okou-ai/okou/commit/025617f3051d72a010de9d887a9345e34dea8e85))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.1
+    * @okouai/core bumped to 8.1051.1
+    * @okouai/ui bumped to 1.38.22
+
 ## [0.1383.0](https://github.com/okou-ai/okou/compare/app-v0.1382.1...app-v0.1383.0) (2026-12-29)
 
 

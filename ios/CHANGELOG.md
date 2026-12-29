@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.3](https://github.com/okou-ai/okou/compare/ios-v0.142.2...ios-v0.142.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+
 ## [0.142.2](https://github.com/okou-ai/okou/compare/ios-v0.142.1...ios-v0.142.2) (2026-12-28)
 
 
