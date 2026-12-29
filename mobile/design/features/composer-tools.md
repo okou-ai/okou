@@ -183,7 +183,9 @@ per computer occurrence in reading order, numbering repeats across text and
 quotes. List compatible profiles under existing Computer Control access.
 Distinguish identical names by ID. Preselect saved profiles. At `32` selections
 per occurrence, disable unchecked rows. Allow deselection even for unavailable
-profiles. `Apply` changes only that occurrence. Back discards edits.
+profiles. `Apply` changes only that occurrence and focuses the text field or
+quote note containing it. Back discards edits and returns keyboard focus to
+the same row in `Add to chat`.
 
 For missing profiles or load failure show `Check Computer Control and connect
 a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
@@ -192,6 +194,8 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 ## Verification
 
 - Check Add to chat, nested Back and focus return with the keyboard open.
+  Mention the same computer in text and a quote note, then apply profiles to
+  the other field and check that only its selection changes.
 - Pick between same-name templates in a quote and check cancellation and a
   changed insertion position.
 - Check chart-only choices, clearing and retry with large text.

@@ -350,6 +350,11 @@ private class ComposerEditorWiring(
     val onPreviewKeyEvent: (ComposerTextController, KeyEvent) -> Boolean,
 )
 
+private class ComposerOptionsInput(
+    val active: ComposerTextEdit?,
+    val computers: List<ChromeProfileOccurrence>,
+)
+
 private class ComposerCardControls(
     val modelControls: ComposerModelControls?,
     val conversationSnackbar: SnackbarHostState?,
@@ -379,8 +384,9 @@ private class ComposerCardControls(
     val imeVisible: Boolean,
     val onPrimaryClick: () -> Unit,
     val clearDraft: () -> Unit,
-    val optionsInput: ComposerTextEdit?,
-    val editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
+    val computers: List<ChromeProfileOccurrence>,
+    val profileVisit: MutableState<ChromeProfileRequest?>,
+    val editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -559,7 +565,14 @@ fun ChatComposerField(
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     // Clearing focus collapses the native selection. Keep its original range and bindings
     // across rotation without putting the draft into the Activity's saved state.
-    var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
+    var inputBeforeOptions by
+        retain(model, target.key) { mutableStateOf<ComposerOptionsInput?>(null) }
+    // Removing the last quote replaces the toolbar. Keep the visit long enough to report a
+    // stale target, but never restore discovery after leaving the sheet or recreating the UI.
+    val profileVisit =
+        remember(model, target, interactive, options.value.page) {
+            mutableStateOf<ChromeProfileRequest?>(null)
+        }
     val hasDraft = state.hasDraft
     val editingEnabled by
         rememberUpdatedState(
@@ -623,26 +636,43 @@ fun ChatComposerField(
     val workflowAnchor = remember(target.key) { mutableStateOf(IntRect.Zero) }
     val workflowOwner = remember(target.key) { Any() }
     val composerBounds = remember(target.key) { ComposerBoundsRef() }
-    fun editFromOptions(change: (ComposerTextEdit) -> ComposerTextEdit): Boolean {
-        val before = inputBeforeOptions ?: return false
-        val inserted =
-            suggestions.editFromPicker(
-                editingEnabled,
-                latestActiveControllerState.value,
-            ) { current ->
-                if (before.content == current.content) change(before) else null
-            }
+    fun editFromOptions(
+        blockId: String?,
+        change: (ComposerTextEdit) -> ComposerTextEdit?,
+    ): Boolean {
+        if (!editingEnabled) return false
+        if (blockId == options.value.blockId) {
+            val before = inputBeforeOptions?.active ?: return false
+            val inserted =
+                suggestions.editFromPicker(editingEnabled, latestActiveControllerState.value) {
+                    current ->
+                    if (before.content == current.content) change(before) else null
+                }
+            if (!inserted) return false
+        } else {
+            val owner = blockId?.let(blockHandles::get)?.controller ?: return false
+            val current = owner.snapshot() ?: return false
+            owner.applyEdit(change(current) ?: return false)
+        }
         // A same-title replacement must keep the new caret, too.
-        if (inserted) inputBeforeOptions = null
-        return inserted
+        inputBeforeOptions = null
+        return true
     }
     val keyboard = LocalSoftwareKeyboardController.current
     // Claim the panel on tap, before a second action can send with the old options.
     fun openOptions(page: ComposerOptionsPage) {
         synchronizeAll()
-        inputBeforeOptions = latestActiveControllerState.value.snapshot()
-        suggestions.dismiss(latestActiveInputState.value)
         val direct = page != ComposerOptionsPage.Options
+        val active = latestActiveControllerState.value.snapshot()
+        val computers =
+            if (direct || model.mentionSource?.chromeProfiles == null) emptyList()
+            else
+                chromeProfileOccurrences(
+                    model.uiState.value.draft(target)?.editorBlocks().orEmpty(),
+                    active,
+                )
+        inputBeforeOptions = ComposerOptionsInput(active, computers)
+        suggestions.dismiss(latestActiveInputState.value)
         options.value =
             ComposerOptionsPresentation(
                 page,
@@ -987,7 +1017,7 @@ fun ChatComposerField(
             },
             openOptions = ::openOptions,
             onRestoreEditorAfterOptions = {
-                val previous = inputBeforeOptions
+                val previous = inputBeforeOptions?.active
                 if (
                     previous != null &&
                         previous.content == latestActiveControllerState.value.snapshot()?.content
@@ -1027,7 +1057,8 @@ fun ChatComposerField(
                 }
             },
             clearDraft = ::clearDraft,
-            optionsInput = inputBeforeOptions,
+            computers = inputBeforeOptions?.computers.orEmpty(),
+            profileVisit = profileVisit,
             editFromOptions = ::editFromOptions,
         )
     ComposerSurfaceBody(
@@ -1681,7 +1712,8 @@ private fun ComposerCardLeadingActions(
             showModelRow = showModelRow,
             templateEnabled =
                 wiring.activeEditorReady && !controls.workspacePreparing && state.canInsertTemplate,
-            optionsInput = controls.optionsInput,
+            occurrences = controls.computers,
+            profileVisit = controls.profileVisit,
             editFromOptions = controls.editFromOptions,
             pickAttachment =
                 controls.attachmentPicker?.let { picker ->
