@@ -69,10 +69,10 @@ parallel animations with the same duration still drift apart.
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
   - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.
-  - `page chrome`: `250ms` (titles and panel levels `200ms`) with standard
-    easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
-    accelerating exit `(0.3, 0, 1, 1)` for in-place header search,
-    title crossfade, and sheet levels.
+  - `chrome`: `200ms` with standard easing `(0.2, 0, 0, 1)`, decelerating entry
+    `(0, 0, 0, 1)`, and accelerating exit `(0.3, 0, 1, 1)` for title
+    crossfades, send-destination overlays, and sheet levels (in-place header
+    search uses `transition` at `250ms`).
   - `hold reveal`: `400ms` for the hold-to-talk panel opening from its button.
 - **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
   detents are system-owned. Send-transition composer motion synchronizes with

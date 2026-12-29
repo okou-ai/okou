@@ -29,8 +29,8 @@ Both platforms share one 11-step mobile text scale (at default content size, in
 | Mobile role | Default size | Weight         | Primary uses                                                                                   |
 | ----------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------- |
 | Large title | `34`         | SemiBold (600) | Standalone full-screen title when no navigation bar names the screen (reserved)                |
-| Title       | `28`         | SemiBold (600) | Full-screen entry and new-chat welcome titles, sign-in and subscription headers, Markdown H1   |
-| Title 2     | `22`         | SemiBold (600) | Page headings, For You header, compact dialog/entry/welcome titles, device codes, Markdown H2  |
+| Title       | `28`         | SemiBold (600) | Full-screen entry, sign-in, and subscription headers, Markdown H1                              |
+| Title 2     | `22`         | SemiBold (600) | Page headings, new-chat greeting, For You header, compact dialog/entry titles, device codes, Markdown H2 |
 | Title 3     | `20`         | SemiBold (600) | Headings inside a page over reading text (subject cards, connector detail)                     |
 | Headline    | `17`         | SemiBold (600) | App-bar and sheet titles, workspace header, dense row/card headings, Markdown H3–H6           |
 | Body        | `17`         | Normal (400) / Medium (500) | Conversation replies, composer and form inputs, list/settings titles, sheet explanations (Normal); empty/error titles and unread Inbox titles (Medium) |
@@ -230,8 +230,9 @@ Android also uses the workspace accent for interactive states and text buttons.
   - **Default theme actions:** `PrimaryAction` amber with `OnPrimaryAction`
     ink is used for filled commits (Send, primary buttons, sign-in `Continue`,
     voice hold), circular photo/message selection marks,
-    Android's built-in Okou composer model mark, iOS standalone sign-in field
-    focus borders/rings, the For You corner brush texture and sending-option
+    Android's built-in Okou composer model mark, iOS standalone first-party
+    field focus borders/rings (such as native sign-in), the For You corner
+    brush texture and sending-option
     progress bar, the registered active Find match highlight in
     text/Markdown/code previews, and iOS Remote Computers/Sessions active
     highlights (see [Color exceptions](#color-exceptions)). Keep ink on amber
@@ -307,6 +308,9 @@ Android also uses the workspace accent for interactive states and text buttons.
     `brand-text` with `background` labels in Clerk-owned views.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
+  - Without a profile photo, account avatar initials render borderless in
+    `Primary` on `PrimaryContainer` (iOS uses `muted` fill and
+    `muted-foreground` with a `0.5pt` hairline border).
 - **iOS:**
   - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
     interactive bars. Over strongly colored scenes, glass controls carry an
