@@ -51,7 +51,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
     /** Back from the list to the chat it was opened from, or to New chat without one, as on iOS. */
     fun returnToChat() {
         val last = chrome.conversations.lastId
-        val chat = last?.let(models.listState.value.threads::visibleChat)
+        val chat = last?.let(state.inputs.listState.value.threads::visibleChat)
         if (chat != null) openListChat(chat)
         else
             startNewChat(
@@ -81,7 +81,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
     suspend fun openUsageChat(threadId: String): String? {
         if (models.listOwner == null) return platform.strings.missingChat
         val chat =
-            models.threadsState.value.visibleChat(threadId)
+            state.inputs.threadsState.value.visibleChat(threadId)
                 ?: run {
                     val chats = models.chats ?: return platform.strings.missingChat
                     val resolved = chats.resolveThread(threadId)
@@ -282,7 +282,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
         val threadId = (origin.target as? WorkspaceTarget.Chat)?.id
         threadId?.let(chrome.conversations::open)
         threadId
-            ?.let { models.listState.value.threads.visibleChat(it) }
+            ?.let { state.inputs.listState.value.threads.visibleChat(it) }
             ?.let { models.authorizedHistory?.open(it) }
     }
 
@@ -373,7 +373,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
         documentOrigin: ArtifactDocumentChatOrigin? = null,
     ) {
         val current = state.liveActiveThread() ?: return
-        val destination = models.listState.value.threads.visibleChat(link.threadId)
+        val destination = state.inputs.listState.value.threads.visibleChat(link.threadId)
         if (destination == null) {
             showConversationNavigationError(current.id, platform.strings.linkUnavailable)
             return
@@ -487,7 +487,7 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
                 false
             }
         state.navigation = pop.nextNavigation
-        models.listState.value.threads.visibleChat(pop.source.threadId)?.let {
+        state.inputs.listState.value.threads.visibleChat(pop.source.threadId)?.let {
             models.authorizedHistory?.open(it)
         }
         return returnedToDocument
@@ -677,8 +677,8 @@ internal class WorkspaceConversationActions(private val state: WorkspaceState) {
                     restoreActionsFocus = true,
                     imageNames = models.chatArtifacts?.inlineImages?.names(selected.id),
                     threadId = selected.id,
-                    actionOrgId = models.actionOrgId,
-                    actionUserId = models.actionUserId,
+                    actionOrgId = state.inputs.actionOrgId,
+                    actionUserId = state.inputs.actionUserId,
                     awaitingSnapshot = transcript == null,
                 )
         }

@@ -48,6 +48,9 @@ export const runEstimateEnabled$ = computed((get) => {
 export const composerVoiceOnly$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
+export const composerRoundControls$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
+});
 export const chatExternalLinkCopy$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
 });
@@ -64,6 +67,9 @@ export const mailReviewRecovery$ = computed((get) => {
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
+export const threadRecentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
+});
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
@@ -73,8 +79,16 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const artifactOpenInGoogleDrive$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.ArtifactOpenInGoogleDrive
+  ];
+});
 export const presentationColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
+});
+export const unifiedBuildHome$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
 export const presentationTemplatePage$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];

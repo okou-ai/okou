@@ -116,9 +116,6 @@ data class RemoteDeviceDirectoryUiState(
     val sharedDevices: List<RemoteDeviceItem>
         get() = devices?.filter { it.sharedWithMe }.orEmpty()
 
-    val linkedComputerCount: Int
-        get() = devices?.count { !it.sharedWithMe && it.connections.isNotEmpty() } ?: 0
-
     val newComputers: List<RemoteDeviceItem>
         get() {
             val initial = setup?.initialHostIds ?: return emptyList()

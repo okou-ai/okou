@@ -119,7 +119,6 @@ import {
   closeRemoteDeviceRename$,
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
-  computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountInlineDeviceRename$,
@@ -554,8 +553,11 @@ function DeviceMenuTrigger({
       ref={mount}
       data-device-id={device.id}
       render={
-        <IconButton
-          className="size-8 shrink-0"
+        <Button
+          variant="quiet"
+          size="icon-sm"
+          highlightWhenOpen
+          className="shrink-0 pointer-coarse:size-11 pointer-coarse:before:inset-0"
           aria-label={t(
             ($) => {
               return $.remoteDevices.moreOptions;
@@ -565,7 +567,7 @@ function DeviceMenuTrigger({
         />
       }
     >
-      <MoreHorizontal size={16} aria-hidden />
+      <MoreHorizontal aria-hidden />
     </DropdownMenuTrigger>
   );
 }
@@ -1028,7 +1030,7 @@ function RemoteDeviceDetails({
       }}
     >
       <DialogHeader className="pr-8">
-        <DialogTitle className="min-w-0 break-words">
+        <DialogTitle className="min-w-0 break-words mac-window:select-text">
           {device.displayName}
         </DialogTitle>
       </DialogHeader>
@@ -1173,7 +1175,7 @@ export function OfflineNode({
       </DialogTrigger>
       <DialogContent maxWidth="sm">
         <DialogHeader>
-          <DialogTitle>{name}</DialogTitle>
+          <DialogTitle className="mac-window:select-text">{name}</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1353,7 +1355,7 @@ function DeviceChatButton({
     <Button
       variant="quiet"
       size="icon-sm"
-      className="shrink-0 text-foreground"
+      className="shrink-0"
       showTooltip
       aria-label={t(($) => {
         return $.chat.newChat;
@@ -1362,7 +1364,7 @@ function DeviceChatButton({
         detach(open(device, signal), Reason.DomCallback);
       }}
     >
-      <MessageCircle size={16} aria-hidden />
+      <MessageCircle aria-hidden />
     </Button>
   ) : null;
 }
@@ -1451,9 +1453,9 @@ function ComputerRowActions({
       {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0">
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 pointer-coarse:mt-0 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 pointer-coarse:[&_:is(button,a)]:size-11 pointer-coarse:[&_:is(button,a)]:before:inset-0">
           <DeviceChatButton device={device} />
-          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
+          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:pointer-coarse:w-23 @xl:grid-cols-2 @xl:empty:grid">
             {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
@@ -1475,7 +1477,7 @@ function ComputerRowActions({
                                     : "@xl:col-start-1",
                               })}
                             >
-                              <Icon size={16} aria-hidden />
+                              <Icon aria-hidden />
                             </Link>
                           }
                         />
@@ -1494,11 +1496,14 @@ function ComputerRowActions({
               size="icon-sm"
             />
           ) : (
-            <span aria-hidden className="hidden @xl:block @xl:w-8" />
+            <span
+              aria-hidden
+              className="hidden @xl:block @xl:w-8 @xl:pointer-coarse:w-11"
+            />
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @xl:pointer-coarse:w-11">
         <DeviceMenuTrigger device={device} />
       </div>
     </>
@@ -1603,7 +1608,6 @@ export function ComputerGroups({
   readonly surface: "directory" | "panel";
   readonly searching?: boolean;
 }) {
-  const allowance = useLastResolved(computerAllowance$);
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1640,42 +1644,29 @@ export function ComputerGroups({
           : "@container grid min-w-0 grid-cols-1 gap-3"
       }
     >
-      <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <TabsList
-          variant="plain"
-          indicator
-          activateOnFocus
-          aria-label={t(($) => {
-            return $.remoteDevices.title;
-          })}
-          className="h-auto max-w-full flex-wrap justify-start"
-        >
-          {groups.map(({ value, items, title }) => {
-            return (
-              <TabsTrigger
-                key={value}
-                value={value}
-                data-ownership={value}
-                disabled={searching && !items.length}
-                className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
-              >
-                {title}
-                <span className="text-xs tabular-nums">{items.length}</span>
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-        {allowance && !searching && mine.length > 0 && (
-          <span className="hidden text-xs text-muted-foreground tabular-nums @lg:group-has-[[data-ownership=mine][data-active]]/tabs:block">
-            {t(
-              ($) => {
-                return $.computers.registered;
-              },
-              { used: allowance.used, limit: allowance.limit },
-            )}
-          </span>
-        )}
-      </div>
+      <TabsList
+        variant="plain"
+        indicator
+        activateOnFocus
+        aria-label={t(($) => {
+          return $.remoteDevices.title;
+        })}
+        className="h-auto max-w-full flex-wrap justify-start"
+      >
+        {groups.map(({ value, items, title }) => {
+          return (
+            <TabsTrigger
+              key={value}
+              value={value}
+              disabled={searching && !items.length}
+              className="h-auto min-h-8 min-w-0 shrink px-2 py-1 text-[13px] whitespace-normal @lg:px-3 @lg:text-sm"
+            >
+              {title}
+              <span className="text-xs tabular-nums">{items.length}</span>
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
       {groups.map(({ value, items }) => {
         const received = value === "shared";
         return (

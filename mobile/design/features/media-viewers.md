@@ -2,11 +2,25 @@
 
 Use
 [preview access, actions and framing](artifacts.md#preview-framing-and-containers),
-[continuous browsing](artifacts.md#continuous-browsing) and
-[media loading states](../shared/state-and-feedback.md#full-screen-media-skeletons)
+[continuous browsing](artifacts.md#continuous-browsing) and the
+[media loading states](#full-screen-media-skeletons) below
 across chat, search, resources and favorites. Keep signed media separate from
 account credentials. See [Document viewers](document-viewers.md) for reading
 and inspecting files.
+
+## Full-screen media skeletons
+
+On Android, the image, video, PDF, and presentation viewers shimmer with the
+rest of the app: the active page's placeholder carries the shared shimmer
+([Motion](../shared/motion.md#timing-curves-and-reduced-motion)), with no
+visible text. With animations off, it also centers `Loading image…`,
+`Loading video…`, `Loading PDF…`, or `Loading preview…` (`bodyMedium`
+`OnSurface`, `8dp` padding, expanding up to `260dp` width if needed). Announce
+the active label politely once at `250ms` on entry or pager settle. Adjacent
+pager placeholders stay static and silent. On iOS, media viewers instead show a
+quiet inline spinner with `Loading result…` (images, audio, PDFs, and files) or
+`Loading page…` (hosted web previews), or a centered spinner over the video and
+adjacent image-pager stages.
 
 ## Image viewer
 
@@ -14,7 +28,7 @@ Show any available thumbnail immediately and preserve the viewpoint as the
 original arrives. Fit without cropping. Support pinch, pan, double-tap between
 `1×` and `3×`, at least `4×` maximum zoom and accessible `Zoom in` /
 `Zoom out`. Give the image pan priority while zoomed. Keep controls clear of
-the image. [Image details](artifacts.md#details) covers metadata and access.
+the image. [Image details](#image-details) below covers metadata and access.
 
 ### Android
 
@@ -29,7 +43,7 @@ first frame on adjacent pages and under reduced motion.
 
 Keep a usable thumbnail with a bottom `Couldn’t load image` pill on temporary
 failure, or show the shared failure state if none exists. Offer `Try again` for
-a failed [sent attachment](conversation.md#sent-attachments), including after
+a failed [sent attachment](conversation-content.md#sent-attachments), including after
 reopening. Confirmed expiry, deletion or revocation shows `Image unavailable`
 and removes original-dependent actions. Keep Back and paging.
 
@@ -38,6 +52,31 @@ and removes original-dependent actions. Keep Back and paging.
 Announce `Image. Pinch to zoom, or double tap.` Support large, animated and
 vector originals without allowing scripts or external content. On failure
 replace the stage with `Unable to open result` and `Retry`.
+
+### Image details
+
+On Android, put `Image details` (`info`) first on a settled image. Show known
+information from the original on demand, omitting missing fields, empty
+sections, and a lone Basic information heading.
+
+- **Basic information** includes oriented dimensions, pixel count, format,
+  rounded and exact file size (extracted size for entries), type, color space,
+  access, and `Play count` including the first play or `Infinite`. A
+  single-frame GIF is static. Reduced motion preserves the reported type. SVG
+  shows `No fixed resolution`.
+- **Capture information** includes recorded time and offset, camera, lens,
+  aperture, shutter speed, ISO, focal length, 35 mm equivalent, exposure
+  compensation, white balance, and flash.
+- **Location and other information** includes only embedded coordinates,
+  altitude, software, artist, and copyright. Never request device location or
+  show owner identifiers or serial numbers.
+
+Keep known values and access status when metadata is unreadable. If only a
+thumbnail is available or the original cannot be identified, explain that
+original details are unavailable without substituting thumbnail dimensions. Keep
+the sheet open through upload of the same image; close it on page change,
+replacement, or access loss. Dismiss back to the same zoom, position, and menu
+trigger.
 
 ## Video and audio playback
 
@@ -63,8 +102,9 @@ Use one playback bar for video and audio.
   completion. Ring the button with progress after 250 ms of buffering.
   Scrubbing stays with the slider.
 - **Speed** offers `0.5x`, `0.75x`, `1x` (`Normal`), `1.25x`, `1.5x` and `2x`
-  with a checked choice. Preserve pitch. Show the rate with tabular digits and
-  [speed emphasis](../shared/foundations.md#color-exceptions).
+  with a checked choice. Preserve pitch. Show the rate with tabular digits in
+  `OnSurfaceVariant` at `1x` (matching the time readout instead of `Primary`),
+  stepping to SemiBold `OnSurface` at other speeds.
 - **Mute** switches `volume-2` / `volume-x` for this player only. Keep
   `volume-x` disabled and announce `No audio track` for silent media. Mute and
   speed are available before Play.
@@ -115,9 +155,7 @@ selection or a PDF dialog.
 - Confirm supported web and email links with `Open link?` before
   [external handoff](../shared/layout-and-navigation.md#external-links).
 
-## Presentation viewer
-
-### Hosted websites and presentations
+## Hosted websites and presentations
 
 From any entry, open the live website or HTML presentation in the full
 viewport. Reserve covers for cards and lists. Isolate the page from signed-in

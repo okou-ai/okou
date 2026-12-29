@@ -7,11 +7,13 @@ import type {
 export function desktop(
   computer?: DesktopComputerBridge,
   contextMenu?: DesktopMenu,
+  connector?: NonNullable<Window["okouDesktop"]>["connector"],
 ) {
   const checks = new Set<() => Promise<boolean>>();
   const bridge = {
     ...(computer ? { computer } : {}),
     ...(contextMenu ? { contextMenu } : {}),
+    ...(connector ? { connector } : {}),
     verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
       return Promise.resolve(true);
     }),
@@ -52,18 +54,32 @@ export function macComputer(initial: Partial<DesktopComputer> = {}) {
   };
   const open = vi.fn<DesktopComputerBridge["open"]>();
   const listeners = new Set<(state: DesktopComputer) => void>();
+  const menus = new Set<() => void>();
+  let pendingSettings = false;
   desktop({
     open,
-    subscribe: (change) => {
+    subscribe: (change, _thread, settings) => {
+      menus.add(settings);
       listeners.add(change);
       change(mac);
+      if (pendingSettings) {
+        pendingSettings = false;
+        settings();
+      }
       return () => {
         listeners.delete(change);
+        menus.delete(settings);
       };
     },
   });
   return {
     open,
+    showSettings() {
+      pendingSettings = menus.size === 0;
+      for (const show of menus) {
+        show();
+      }
+    },
     update(fields: Partial<DesktopComputer>) {
       for (const change of listeners) {
         change({ ...mac, ...fields });

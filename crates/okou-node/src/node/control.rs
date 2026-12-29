@@ -26,7 +26,7 @@ pub struct NodeCommandOptions {
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
     pub installation_id: Option<String>,
-    /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
+    /// Development/interop only: fixed node ID instead of the Desktop-configured connection ID.
     pub dev_node_id: Option<String>,
     /// Development/interop only: `{"keys":[...]}` file instead of fetching from the API.
     pub dev_ticket_keys: Option<PathBuf>,
@@ -37,7 +37,8 @@ pub struct NodeCommandOptions {
 enum ControlMessage {
     #[serde(rename_all = "camelCase")]
     Configure {
-        host_id: Option<String>,
+        #[serde(rename = "hostId")]
+        connection_id: Option<String>,
         #[serde(default)]
         installation_id: Option<String>,
         workspaces: Vec<Workspace>,
@@ -211,16 +212,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         };
         match message {
             ControlMessage::Configure {
-                host_id,
+                connection_id,
                 installation_id: configured_install_id,
                 workspaces,
                 permissions,
                 iroh_relays,
                 iroh_relay_token,
             } => {
-                let enabled =
-                    host_id.is_some() && permissions.screen_recording && permissions.accessibility;
-                if !enabled || ctx.node_id() != host_id {
+                let enabled = connection_id.is_some()
+                    && permissions.screen_recording
+                    && permissions.accessibility;
+                if !enabled || ctx.node_id() != connection_id {
                     chrome.stop(&ctx);
                 }
                 ctx.native_screen.send_if_modified(|active| {
@@ -230,7 +232,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
-                        state.node_id = host_id;
+                        state.node_id = connection_id;
                     }
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);

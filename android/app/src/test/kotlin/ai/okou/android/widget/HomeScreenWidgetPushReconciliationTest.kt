@@ -6,16 +6,23 @@ import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.ChatReplayFixture
 import ai.okou.android.SuspendGate
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.ProjectSnapshot
+import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListSource
+import ai.okou.android.chat.ChatListTestSteps
+import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.EmptyChatEvents
@@ -24,20 +31,33 @@ import ai.okou.android.chat.FakeChatListService
 import ai.okou.android.chat.InMemoryChatListCache
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TestJson
+import ai.okou.android.chat.activeIndicators
 import ai.okou.android.chat.archiveEvent
+import ai.okou.android.chat.complete
 import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.deferred
 import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.projectEvents
+import ai.okou.android.chat.projectItem
+import ai.okou.android.chat.reject
 import ai.okou.android.chat.seqId
+import ai.okou.android.chat.singleProject
+import ai.okou.android.chat.state
 import ai.okou.android.chatEventWire
+import ai.okou.android.entry.AndroidDynamicShortcutStore
+import ai.okou.android.entry.DynamicShortcutStore
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
+import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.testModel
 import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -76,7 +96,7 @@ private class WidgetPushHarness(
     val setAllowFailure: (Boolean) -> Unit,
 )
 
-internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
+internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture(), ChatListTestSteps {
     private val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
 
@@ -119,6 +139,8 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
     private suspend fun TestScope.runHarness(
         archiveSecond: Boolean = false,
         wallMillis: () -> Long,
+        shortcutStore: DynamicShortcutStore? = null,
+        prepare: suspend FakeChatListService.(InMemoryChatListCache) -> Unit = {},
         block: suspend WidgetPushHarness.() -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -140,10 +162,13 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
                 ioDispatcher = dispatcher,
             )
         val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+        val shortcuts = shortcutStore?.let {
+            OkouDynamicShortcutPublisher(it, dispatcher) { "New chat" }
+        }
         val homeSync =
             HomeScreenSync(
                 scope = syncScope,
-                dynamicShortcuts = { null },
+                dynamicShortcuts = { shortcuts },
                 widgetSnapshot = { publisher },
                 projectionDispatcher = dispatcher,
             )
@@ -158,6 +183,7 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
         withTestMain(dispatcher) {
             try {
                 val cache = InMemoryChatListCache()
+                listService.prepare(cache)
                 val chats = store.testModel {
                     listOnlyModel(
                         service = listService,
@@ -202,6 +228,74 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
                 runCurrent()
                 journalStore.close()
             }
+        }
+    }
+
+    @Test
+    fun widgetAndShortcutsShowGroupedChatsOnlyWhenTheirProjectIsKnownAndActive() = runTest {
+        val chatRead = deferred<ChatEvents>()
+        val projectRead = deferred<ProjectSnapshot>()
+        var shortcutTitles = emptyList<String>()
+        val shortcuts =
+            AndroidDynamicShortcutStore(
+                ApplicationProvider.getApplicationContext(),
+                applyShortcuts = { entries ->
+                    shortcutTitles = entries.map { it.shortLabel.toString() }
+                    true
+                },
+                removeAllShortcuts = { shortcutTitles = emptyList() },
+                readShortcuts = { emptyList() },
+            )
+        runHarness(
+            wallMillis = { 1_000L },
+            shortcutStore = shortcuts,
+            prepare = { cache ->
+                val rows =
+                    listOf(
+                        testConfirmedChat(CHAT_PERSONAL, "Outside"),
+                        testConfirmedChat(CHAT_IN_PROJECT, "Child", projectId = CHAT_PROJECT),
+                    )
+                cache.save(ChatReplayFixture.snapshot(rows), confirmedAt = 500L)
+                eventsRead = { chatRead.await() }
+                projectSnapshotRead = { projectRead.await() }
+                statusRead = { activeIndicators(CHAT_IN_PROJECT) }
+            },
+        ) {
+            fun assertPublished(titles: List<String>, working: Int) {
+                val widget = checkNotNull(widgetStore.peekCached())
+                assertEquals(titles, widget.chats.map { it.title })
+                assertEquals(working, widget.workingCount)
+                assertEquals(titles, shortcutTitles)
+            }
+
+            val outside = listOf("Outside")
+            assertEquals(ChatListSource.Cache, chats.state.source)
+            assertEquals(ChatReadPhase.Loading, chats.state.projectsPhase)
+            assertEquals(setOf("Outside", "Child"), chats.state.threads.map { it.title }.toSet())
+            assertPublished(outside, 0)
+
+            setAllowFailure(true)
+            reject(projectRead, IOException("offline"))
+            setAllowFailure(false)
+            assertEquals(ChatReadPhase.Failed, chats.state.projectsPhase)
+            assertPublished(outside, 0)
+
+            complete(chatRead, EmptyChatEvents)
+            assertEquals(ChatListSource.Network, chats.state.source)
+            assertPublished(outside, 0)
+
+            listService.projectSnapshotRead = {
+                ProjectSnapshotVariant1(listOf(projectItem().copy(archived = true)), null, 0)
+            }
+            refreshMetadata(chats)
+            assertEquals(true, chats.singleProject.archived)
+            assertPublished(outside, 0)
+
+            listService.projectEventsRead = {
+                projectEvents(projectEvent(name = "Research", archived = false))
+            }
+            refreshMetadata(chats)
+            assertPublished(listOf("Child", "Outside"), 1)
         }
     }
 

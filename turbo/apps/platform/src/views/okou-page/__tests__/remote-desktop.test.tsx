@@ -17,6 +17,8 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { macComputer } from "./desktop-chat-test-helpers.ts";
+import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
@@ -1508,6 +1510,66 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   click(await screen.findByText("Reconnect"));
   const reconnected = await screen.findByLabelText("Remote input");
   expect(reconnected).toHaveAttribute("aria-pressed", "true");
+});
+
+async function openMacChatPanel(panel: "desktop" | "terminal") {
+  macComputer();
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  const inputs: Buffer[] = [];
+  if (panel === "desktop") {
+    context.mocks.browser.canvasRendering();
+    arrangeDesktop(undefined, (stream) => {
+      return openScreen(stream, inputs);
+    });
+  } else {
+    arrangeDesktop({ ids: [], requests: [] });
+  }
+  const user = userEvent.setup({ delay: null });
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const chat = completedMarkdownReply(context, "Build notes");
+  await setupPage({
+    context,
+    path: `${chat}?pnl_type=${panel}&pnl_connectionId=${connectionId}`,
+  });
+  const label = panel === "desktop" ? "Open Remote Desktop" : "Open Terminal";
+  click(await findFastControl("button", label));
+  return { user, clipboard, inputs };
+}
+
+test("the remote desktop receives the full Command-L sequence until focus returns to chat", async () => {
+  const { user, clipboard, inputs } = await openMacChatPanel("desktop");
+  const display = await controlledCanvas();
+  display.focus();
+  await user.keyboard("{Meta>}l{/Meta}");
+  await waitFor(() => {
+    expect(keyPackets(inputs)).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 108),
+      Buffer.of(2, 0, 0, 0, 0, 108),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+    ]);
+  });
+  expect(clipboard.writes).toHaveLength(0);
+  await user.click(await findComposerEditor());
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([location.href]);
+});
+
+test("the embedded terminal keeps Command-L until focus returns to chat", async () => {
+  const { user, clipboard } = await openMacChatPanel("terminal");
+  const input = await screen.findByLabelText("Terminal input");
+  input.focus();
+  expect(
+    fireEvent.keyDown(input, { key: "l", code: "KeyL", metaKey: true }),
+  ).toBeTruthy();
+  expect(clipboard.writes).toHaveLength(0);
+  await user.click(await findComposerEditor());
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([location.href]);
 });
 
 test("opening the active desktop from the folder again preserves watch-only mode", async () => {

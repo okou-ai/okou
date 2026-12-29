@@ -83,7 +83,7 @@ export function EmailCard() {
                             return $.works.email.options;
                           })}
                         >
-                          <Settings size={16} />
+                          <Settings />
                         </Button>
                       }
                     />
@@ -133,7 +133,7 @@ export function EmailCard() {
                     detach(addEmail(signal), Reason.DomCallback);
                   }}
                 >
-                  <Link2 size={16} aria-hidden="true" />
+                  <Link2 aria-hidden="true" />
                 </Button>
               ) : (
                 <span className="size-7 shrink-0" aria-hidden="true" />

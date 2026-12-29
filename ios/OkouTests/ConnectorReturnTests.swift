@@ -13,6 +13,59 @@ final class ConnectorReturnTests: XCTestCase {
   private let action = ChatConnectorAction.configuration(target: .builtin("slack"), threadID: nil)
   private let ticket = String(repeating: "t", count: 43)
 
+  func testRepairReviewsScopesForTheNamedAccountBeforeBrowserLaunch() async throws {
+    let http = ChatHTTPFixture.api { request in
+      let path = request.url?.path
+      if path == "/api/connector-accounts/\(API.accountID)" {
+        return .init(body: API.account(isDefault: false, label: "Personal", scopeMismatch: true))
+      }
+      if path == "/api/connector-accounts/\(API.accountID)/scope-diff" {
+        return .init(body: #"{"addedScopes":["read:org"],"removedScopes":["repo"]}"#)
+      }
+      if path == "/api/connector-catalog/slack" {
+        return .init(body: API.catalog(grantKind: "auth-code"))
+      }
+      XCTFail("Unexpected request before consent")
+      throw URLError(.unsupportedURL)
+    }
+    let store = ConnectorActionStore(
+      service: ChatConnectorService(client: http.client), graph: makeTestWorkspaceGraph(),
+      didContinue: { XCTFail("Cannot continue before consent") }, didFail: { XCTFail("\($0)") })
+    defer { store.close() }
+    store.activate(
+      .configuration(target: .builtin("slack"), threadID: nil, connectionID: API.accountID))
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    XCTAssertEqual(flow.status.account?.label, "Personal")
+    XCTAssertFalse(flow.status.connected)
+    XCTAssertTrue(flow.presentsForm)
+    XCTAssertEqual(flow.scopeChanges?.addedScopes, ["read:org"])
+    XCTAssertEqual(flow.scopeChanges?.removedScopes, ["repo"])
+  }
+
+  func testRepairUsesSavedMethodEvenWhenNewAccountsCanChooseAToken() async throws {
+    let http = ChatHTTPFixture.api { request in
+      if request.url?.path == "/api/connector-accounts/\(API.accountID)" {
+        return .init(body: API.account(connected: false, isDefault: false))
+      }
+      if request.url?.path == "/api/connector-catalog/slack" {
+        return .init(body: API.catalog(grantKind: "auth-code", withManualAlternative: true))
+      }
+      throw URLError(.unsupportedURL)
+    }
+    let service = ChatConnectorService(client: http.client)
+    let repair = ChatConnectorAction.configuration(
+      target: .builtin("slack"), threadID: nil, connectionID: API.accountID)
+    let selected = try await service.status(repair)
+    let reconnect = ConnectorAuthorizationFlow(action: repair, status: try XCTUnwrap(selected))
+    XCTAssertEqual(reconnect.availableMethods.map(\.id), ["oauth"])
+    XCTAssertTrue(reconnect.startsWithoutForm)
+    let initial = try await service.status(action)
+    let first = ConnectorAuthorizationFlow(action: action, status: try XCTUnwrap(initial))
+    XCTAssertEqual(first.availableMethods.map(\.id), ["oauth", "token"])
+    XCTAssertFalse(first.startsWithoutForm)
+  }
+
   private func start() async throws -> ConnectorActionStore {
     let expected = ticket
     let submitted = Mutex(false)
@@ -85,7 +138,8 @@ final class ConnectorReturnTests: XCTestCase {
     store.receiveProviderReturn(url)
     poll.open()
     try await waitForBusinessResult(watching: store) { store.active == nil }
-    XCTAssertEqual(store.notices[action.id], String(localized: "Account connected."))
+    XCTAssertEqual(store.notices[action.id]?.message, String(localized: "Account connected."))
+    XCTAssertEqual(store.notices[action.id]?.confirmed, true)
   }
 
   func testAttemptOnlyReturnWithoutAReceiptEndsAsCanceled() async throws {
@@ -95,7 +149,8 @@ final class ConnectorReturnTests: XCTestCase {
     store.receiveProviderReturn(recovery)
     poll.open()
     try await waitForBusinessResult(watching: store) { store.active == nil }
-    XCTAssertEqual(store.notices[action.id], String(localized: "Authorization canceled."))
+    XCTAssertEqual(store.notices[action.id]?.message, String(localized: "Authorization canceled."))
+    XCTAssertEqual(store.notices[action.id]?.confirmed, false)
   }
 
   func testLeavingTheWorkspaceDiscardsThePendingReturn() async throws {
@@ -106,7 +161,8 @@ final class ConnectorReturnTests: XCTestCase {
     poll.open()
     store.receiveProviderReturn(url)
     XCTAssertNil(store.active)
-    XCTAssertEqual(store.notices[action.id], String(localized: "Authorization canceled."))
+    XCTAssertEqual(store.notices[action.id]?.message, String(localized: "Authorization canceled."))
+    XCTAssertEqual(store.notices[action.id]?.confirmed, false)
   }
 
   func testStravaReturnDuringReceiptCancellationAllowsRetryAfterDenial() async throws {

@@ -11,7 +11,6 @@ struct ComputersView: View {
   let close: (() -> Void)?
   @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
   @LoadableStatus<ComputerDirectoryRead> private var refresh: LoadableState
-  @ResolvedValue private var limit: Int?
   @ResolvedValue private var recent: [UUID: Int]?
   @Environment(\.scenePhase) private var scenePhase
   @State private var detail: UUID?
@@ -23,7 +22,6 @@ struct ComputersView: View {
     self.close = close
     _directory = LoadableValue(task: resources.computers, keepLast: true)
     _refresh = LoadableStatus(task: resources.computers)
-    _limit = ResolvedValue(task: resources.computerLimit, keepLast: true)
     _recent = ResolvedValue(resources.recentAccess)
   }
 
@@ -38,11 +36,10 @@ struct ComputersView: View {
           let snapshot = list.directory
           let order = recent ?? [:]
           if snapshot.computers.isEmpty {
-            empty(full: snapshot.full(limit: limit))
+            empty()
           } else {
             group(
-              computerText("My computers"), entries: list.ordered(list.mine, recent: order),
-              count: limit.map { "\(snapshot.used) / \($0)" })
+              computerText("My computers"), entries: list.ordered(list.mine, recent: order))
             if snapshot.mine.isEmpty {
               Button(computerText("Connect a computer")) { guide = true }
                 .buttonStyle(OkouButtonStyle(isPrimary: false))
@@ -100,7 +97,7 @@ struct ComputersView: View {
     }
   }
 
-  private func empty(full: Bool) -> some View {
+  private func empty() -> some View {
     VStack(spacing: OkouSpace.lg) {
       ComputerSetupIllustration()
       Text(computerText("Connect your first computer"))
@@ -109,24 +106,19 @@ struct ComputersView: View {
         computerText("View your desktop, use a terminal or let your agent work on your computer.")
       )
       .foregroundStyle(OkouColor.mutedForeground)
-      if full {
-        Text(computerText("This workspace has reached its computer limit."))
-      } else {
-        Button(computerText("Connect a computer")) { guide = true }
-          .buttonStyle(OkouButtonStyle(isPrimary: true))
-      }
+      Button(computerText("Connect a computer")) { guide = true }
+        .buttonStyle(OkouButtonStyle(isPrimary: true))
     }
     .multilineTextAlignment(.center)
     .padding(.top, OkouSpace.hero)
     .padding(OkouSpace.xl)
   }
 
-  private func group(_ title: String, entries: [ComputerRead], count: String? = nil) -> some View {
+  private func group(_ title: String, entries: [ComputerRead]) -> some View {
     VStack(spacing: OkouSpace.ten) {
       HStack {
         Text(title)
         Spacer()
-        if let count { Text(count).monospacedDigit() }
       }
       .font(.okou(.subheadline))
       .foregroundStyle(OkouColor.mutedForeground)

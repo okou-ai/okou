@@ -9,6 +9,7 @@
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
     <string name="composer_accept_followup">Accept suggestion</string>
+    <string name="composer_use_followup">Use</string>
     <string name="composer_empty_prompt">What can I help with?</string>
     <string name="composer_message">Message</string>
     <string name="composer_model_attention">Model settings need attention</string>

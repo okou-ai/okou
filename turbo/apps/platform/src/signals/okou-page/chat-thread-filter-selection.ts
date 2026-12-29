@@ -8,6 +8,7 @@ import {
 } from "../chat-thread-list.ts";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "../chat-page/chat-thread-pane-state.ts";
+import { preserveRecentsForFilter$ } from "../chat-page/thread-recents.ts";
 import { loadLeftThread$ } from "../chat-page/chat-thread-pane-navigation.ts";
 import { resetSignal } from "../utils.ts";
 import {
@@ -57,6 +58,7 @@ export const selectChatThreadFilter$ = command(
       return threadId !== rightThreadId;
     });
     if (targetId) {
+      set(preserveRecentsForFilter$, targetId);
       set(loadLeftThread$, targetId);
     }
   },

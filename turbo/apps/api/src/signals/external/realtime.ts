@@ -1,3 +1,4 @@
+import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import {
   serviceStatusChannel,
   serviceStatusChangedTopic,
@@ -128,11 +129,31 @@ function readLatency(data: unknown, timestamp: number): number | undefined {
 }
 
 interface ComputerUseHostTarget {
-  readonly supportedCapabilities?: readonly string[];
+  readonly hostKind: ComputerUseHostKind;
   readonly userId: string;
   readonly orgId: string;
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly connectionGeneration: number;
+}
+
+// Standalone credentials can only join their own generation. The channel
+// and the Ably client ID are both visible to the computer.
+export function computerUseHostRealtime(target: ComputerUseHostTarget) {
+  if (target.hostKind === "standalone") {
+    return {
+      channelName: `computer-use-node:${target.connectionId}:${target.connectionGeneration}`,
+      clientId: target.connectionId,
+    };
+  }
+  return {
+    channelName: computerUseHostChannelName(
+      target.userId,
+      target.orgId,
+      target.connectionId,
+      target.connectionGeneration,
+    ),
+    clientId: target.userId,
+  };
 }
 
 async function queryChannelPresenceWithTimeout(
@@ -172,30 +193,19 @@ async function queryChannelPresenceWithTimeout(
 export const computerUseHostPresence$ = command(
   async (
     { get },
-    target: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly id: string;
-      readonly connectionGeneration: number;
-    },
+    target: ComputerUseHostTarget,
     signal: AbortSignal,
   ): Promise<HostAvailability> => {
     const started = performance.now();
+    const { channelName, clientId } = computerUseHostRealtime(target);
     const items = await queryChannelPresenceWithTimeout(
-      get(ablyClient$).channels.get(
-        computerUseHostChannelName(
-          target.userId,
-          target.orgId,
-          target.id,
-          target.connectionGeneration,
-        ),
-      ),
-      target.userId,
+      get(ablyClient$).channels.get(channelName),
+      clientId,
       "Computer-use presence is temporarily unavailable",
       signal,
       () => {
         L.warn("Computer-use presence unavailable", {
-          hostId: target.id,
+          connectionId: target.connectionId,
           connectionGeneration: target.connectionGeneration,
           outcome: "unavailable",
           durationMs: performance.now() - started,
@@ -204,7 +214,7 @@ export const computerUseHostPresence$ = command(
     );
     const present = items.length > 0;
     L.debug("Computer-use presence queried", {
-      hostId: target.id,
+      connectionId: target.connectionId,
       connectionGeneration: target.connectionGeneration,
       outcome: "ok",
       present,
@@ -215,27 +225,6 @@ export const computerUseHostPresence$ = command(
     return ablyLatencyMs === undefined
       ? { online: present }
       : { online: present, ablyLatencyMs };
-  },
-);
-
-export const createComputerUseHostRealtimeToken$ = command(
-  (
-    { set },
-    target: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly hostId: string;
-      readonly connectionGeneration: number;
-    },
-    signal: AbortSignal,
-  ): Promise<Ably.TokenRequest> => {
-    const channelName = computerUseHostChannelName(
-      target.userId,
-      target.orgId,
-      target.hostId,
-      target.connectionGeneration,
-    );
-    return set(createNodePresenceToken$, channelName, target.userId, signal);
   },
 );
 
@@ -271,13 +260,18 @@ export const requestThreadNodeRelay$ = command(
 );
 
 export const createNodePresenceToken$ = command(
-  async ({ get }, channelName: string, userId: string, signal: AbortSignal) => {
+  async (
+    { get },
+    channelName: string,
+    clientId: string,
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
     const token = await get(ablyClient$).auth.createTokenRequest({
       capability: { [channelName]: ["subscribe", "presence"] },
       timestamp: now(),
       ttl: 60 * 60 * 1000,
-      clientId: userId,
+      clientId,
     });
     signal.throwIfAborted();
     return token;
@@ -484,12 +478,7 @@ const publishComputerUseHostEventSafely$ = command(
   ): void => {
     set(
       publishChannelEventSafely$,
-      computerUseHostChannelName(
-        target.userId,
-        target.orgId,
-        target.hostId,
-        target.connectionGeneration,
-      ),
+      computerUseHostRealtime(target).channelName,
       event,
       payload,
       warningMessage,
@@ -502,12 +491,7 @@ const publishComputerUseHostEventSafely$ = command(
 export const requestComputerUpdate$ = command(
   async ({ get }, target: ComputerUseHostTarget) => {
     const event = computerUseUpdateRequestedEvent;
-    const channel = computerUseHostChannelName(
-      target.userId,
-      target.orgId,
-      target.hostId,
-      target.connectionGeneration,
-    );
+    const channel = computerUseHostRealtime(target).channelName;
     await get(ablyClient$).channels.get(channel).publish(event, null);
     return true;
   },

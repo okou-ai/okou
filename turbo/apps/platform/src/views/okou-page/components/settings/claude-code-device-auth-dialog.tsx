@@ -200,7 +200,7 @@ function ClaudeCodeDeviceAuthPendingForm({
         onSubmit();
       }}
     >
-      <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
+      <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
         <p>
           {t(($) => {
             return $.settings.models.deviceAuth.claude.usageNotice;

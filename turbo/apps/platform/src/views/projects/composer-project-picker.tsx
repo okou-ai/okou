@@ -5,6 +5,8 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import { folderBasename, projectDevice } from "./composer-project.tsx";
 import {
   Button,
+  DropdownChevron,
+  type ButtonProps,
   Input,
   Popover,
   PopoverClose,
@@ -16,7 +18,6 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   Check,
-  ChevronDown,
   CircleDashed,
   Folder,
   FolderPlus,
@@ -255,9 +256,11 @@ function ProjectPicker({
   picker,
   withDevice,
   compact,
+  shape,
 }: {
   compact?: boolean;
   withDevice?: boolean;
+  shape: ButtonProps["shape"];
   project: Project | null;
   picker: ComposerProjectSignals;
 }) {
@@ -279,8 +282,10 @@ function ProjectPicker({
           <Button
             size="sm"
             variant="quiet"
+            shape={shape}
             className={cn(
               "min-w-0 max-w-48 justify-start gap-1.5 px-2 font-normal data-[popup-open]:bg-state-hover data-[popup-open]:text-foreground",
+              shape === "round" && "px-2.5",
               project && "text-foreground",
             )}
           />
@@ -303,12 +308,10 @@ function ProjectPicker({
             })}
           </span>
         )}
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            "!size-3 shrink-0 opacity-70",
-            (project || compact) && "hidden composer-wide:block",
-          )}
+        <DropdownChevron
+          className={
+            project || compact ? "hidden composer-wide:block" : undefined
+          }
         />
       </PopoverTrigger>
       <PopoverContent
@@ -327,8 +330,10 @@ export function ComposerProjectRow({
   project,
   signals,
   compact,
+  shape,
 }: {
   compact: boolean;
+  shape: ButtonProps["shape"];
   project: Project | null;
   signals: ComposerSignals;
 }) {
@@ -343,7 +348,12 @@ export function ComposerProjectRow({
           signals={signals}
         />
         {picker ? (
-          <ProjectPicker picker={picker} project={project} withDevice />
+          <ProjectPicker
+            picker={picker}
+            project={project}
+            withDevice
+            shape={shape}
+          />
         ) : (
           <ProjectName project={project} />
         )}
@@ -352,7 +362,12 @@ export function ComposerProjectRow({
   }
   if (picker) {
     return (
-      <ProjectPicker picker={picker} project={project} compact={compact} />
+      <ProjectPicker
+        picker={picker}
+        project={project}
+        compact={compact}
+        shape={shape}
+      />
     );
   }
   return project ? (

@@ -15,18 +15,29 @@ its native Status page and opens the configured Web app in the default browser.
 In the chat window, Command-W returns to the home page (`/`). On the home
 page, Command-W closes the window. The red close button works from any page.
 
-Open **Settings → This Mac** to manage the local host, even before it
-registers. Set up **Computer use**, manage the **Chrome extension** when
-enabled, view logs, check for updates or take this Mac online or offline.
-Neither setup blocks chat. The sidebar and device directory match the Web
-app. Registered Macs appear under **My devices** alongside other devices.
-When this Mac is online, you can open its **Terminal**. **Desktop** is
-available only for other computers.
+Press **⌘,** or choose **Settings…** from the app menu, menu bar icon or
+chat account menu. The first visit opens **App → General** just below
+**Personal**. Later visits resume the last section in the same chat session.
+
+- **General** shows this Mac’s status, online and offline controls, the
+  keep-awake switch, command logs, available subscription sync, account
+  controls, version and updates.
+- **Computer use** shows agent access and macOS permissions, even before
+  registration. Choose access duration in the native menu.
+- **Chrome extension** appears when enabled. Install the extension, manage
+  connected profiles and stop active tasks here.
+
+Computer use and Chrome setup are optional for chat. The sidebar and device
+directory match the Web app. Registered Macs appear under **My devices**
+alongside other devices. When this Mac is online, you can open its
+**Terminal**. **Desktop** is available only for other computers.
 
 Only the verified main frame can request a native panel or a viewer by
 connection ID. Swift checks the current workspace, switches and inventory.
-Host power changes require native confirmation. Chat receives display state
-over the private pipe. It never receives native session credentials.
+Going online or offline, switching workspaces, signing out, syncing a
+subscription and stopping Chrome tasks require native confirmation. Only a
+trusted click can change the keep-awake preference. Chat receives display
+state over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -424,7 +435,7 @@ Opt-in HTTP task metrics retain bounded
 DNS, connection, TLS, response timing, connection reuse/proxy flags, and protocol
 information. HTTP status and allowlisted headers survive a response-body failure
 when URLSession's task metrics retain them. Missing metrics remain unavailable.
-Raw URLs, host IDs/names, request/response bodies, credentials, cookies, and error
+Raw URLs, connection IDs, host names, request/response bodies, credentials, cookies, and error
 descriptions are excluded. Events use an event-local context, not shared breadcrumbs.
 Retry, authentication, command execution, and cancellation behavior are unchanged.
 The SDK owns delivery and caching; a capture call does not prove ingestion.
@@ -567,8 +578,11 @@ Unsigned development and CI apps keep production updates disabled.
 
 Stopping, changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
-input is never replayed after a timeout. Ordinary releases require a local check or an
-explicit remote request from the owner. Remote installs wait for active
+input is never replayed after a timeout. Signed builds silently check for optional
+updates when chat becomes available and every six hours thereafter. A missed
+check runs once on wake. The sidebar offers the native update dialog. Installing
+an optional release requires local confirmation or an explicit remote request
+from the owner. Remote installs wait for active
 sessions to finish. Required upgrades start automatically and wait for
 claimed commands, completion reports, and host cleanup.
 
@@ -619,7 +633,7 @@ Native Desktop uses the Clerk SDK's current session token for registration,
 presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
-The host ID and generation are ordinary identifiers, not bearer credentials.
+The connection ID and generation identify the registered connection. Requests still require authentication.
 
 SDK reads and HTTP share a bounded deadline. A rejected bearer gets one forced
 SDK refresh; an unavailable provider pauses execution without clearing Keychain.

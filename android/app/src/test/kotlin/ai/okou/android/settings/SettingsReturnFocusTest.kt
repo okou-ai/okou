@@ -475,6 +475,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             partialText("Quarterly forecast").scrollAndClick()
             awaitLabel("Open chat", 5_000).performClick()
             waitDesc("Chat actions", 5_000)
+            node(hasText("Personal chat") and !inTag("chat_list")).assertIsDisplayed()
             clickBack()
             waitDesc("Settings", 5_000)
             onIdle { setMode(InputMode.Keyboard) }

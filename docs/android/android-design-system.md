@@ -207,6 +207,12 @@ Android (normative sizes and symbol ownership live in
   `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,
   `okou_ic_more_vert` → `ellipsis-vertical`). The specification names icons by Lucide name.
 - Transformed SVG groups fail the script; per-glyph optical scales from iOS are not ported.
+- The adaptive launcher icon (`mipmap-anydpi/ic_okou_launcher.xml` and
+  `mipmap-anydpi-v33/ic_okou_launcher.xml`) packages the `#FFA500` Okou mark
+  (`ic_okou_launcher_foreground.xml`, `53.8 × 54dp` centered inside the
+  `66 × 66dp` safe zone of a `108 × 108dp` adaptive canvas) on
+  `okou_launcher_background` (`#FAF5F3`), with a dedicated
+  `ic_okou_launcher_monochrome.xml` layer on Android 13+.
 
 | Role | Token (`OkouIconSize`) |
 | --- | --- |
@@ -387,7 +393,7 @@ normative specification:
 
 | Pattern                 | Owning Android code                                                                    | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Chat & composer         | `feature/composer/.../chat/` (`OkouComposerSurface`, `ChatComposerField`), `feature/conversation/.../chat/` (`ConversationRoute`, `ConversationGreeting`) | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../mobile/design/features/conversation.md), [Composer](../../mobile/design/features/composer.md), [Cards](../../mobile/design/features/conversation-cards.md) |
+| Chat & composer         | `feature/composer/.../chat/` (`OkouComposerSurface`, `ChatComposerField`), `feature/conversation/.../chat/` (`ConversationRoute`, `ConversationGreeting`), `core/action-cards/.../chat/` (`ConversationActionCard`, `ConversationApprovalCard`) | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../mobile/design/features/conversation.md), [Composer](../../mobile/design/features/composer.md), [Cards](../../mobile/design/features/conversation-cards.md) |
 | Inbox & bottom bar      | `feature/chat-list/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../mobile/design/features/inbox.md), [Workspace search](../../mobile/design/features/workspace-search.md)           |
 | For you                 | `feature/for-you/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)             | `CatalogMaterials.kt` (warm ground)         | [For You](../../mobile/design/features/for-you.md)                                                                              |
 | Sign-in & account       | `feature/sign-in/.../auth/` (`SignInScreen`), `app/.../auth/` (`SessionEntryScreen`), `feature/settings/` | `CatalogSignInAndAccount.kt`                | [Workspace](../../mobile/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |

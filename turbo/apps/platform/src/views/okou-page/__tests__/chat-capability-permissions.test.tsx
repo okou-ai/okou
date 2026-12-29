@@ -273,7 +273,8 @@ async function allowForDay(card: HTMLElement) {
     return found as HTMLElement;
   });
   click(more);
-  click(await screen.findByText("Allow for 24 hours"));
+  click(await screen.findByText("24 hours"));
+  click(cardButton(card, "Allow for 24 hours")!);
 }
 
 test("Identical permission links in separate messages answer with their own callback", async () => {
@@ -526,6 +527,32 @@ test("An open tool card cannot confirm while a remote permission change is refre
   expect(server.writes[permission]?.action).toBe("allow");
 });
 
+test("A granted permission exposes the full operation and expiry in its details", async () => {
+  mockNow(new Date(NOW), context.signal);
+  const permission =
+    "reports.financial-statements.including-unpublished-drafts.read";
+  mockGrantServer([
+    {
+      connectorSlug: REPORTS,
+      permission,
+      action: "allow",
+      expiresAt: "2026-11-21T08:00:00.000Z",
+    },
+  ]);
+  mockConnectorPermissions(REPORTS, "Reports Service", [permission]);
+  await openPermissionChat([
+    permissionLink({ connectorSlug: REPORTS, permission }),
+  ]);
+  const card = within(await findCard(permission));
+  await card.findByText("Allowed");
+  expect(card.getByText("Expires in 24 hours")).toBeInTheDocument();
+  click(card.getByLabelText("View permission details"));
+  const details = await screen.findByRole("dialog");
+  expect(details).toHaveTextContent("Reports Service");
+  expect(details).toHaveTextContent(`Use ${permission}.`);
+  expect(details).toHaveTextContent("Expires in 24 hours");
+});
+
 test("Reflect current connector permission decisions", async () => {
   const server = mockGrantServer([
     {
@@ -733,4 +760,28 @@ test("Review and confirm connector permissions individually", async () => {
       expiresIn: "1h",
     },
   });
+});
+
+test("The operation request names its method, path, reason and grant scope", async () => {
+  mockGrantServer();
+  mockConnectorPermissions(REPORTS, "Reports Service", ["reports.read"]);
+  const link = new URL(
+    permissionLink({ connectorSlug: REPORTS, permission: "reports.read" }),
+  );
+  link.searchParams.set("method", "GET");
+  link.searchParams.set("path", "/monthly-reports");
+  link.searchParams.set("reason", "Prepare monthly summary");
+  await openPermissionChat([link.href]);
+  const card = await findCard("reports.read");
+  await waitFor(() => {
+    return expect(cardButton(card, "Allow for 1 hour")).toBeEnabled();
+  });
+  expect(card).toHaveTextContent("GET /monthly-reports");
+  expect(card).toHaveTextContent("Prepare monthly summary");
+  expect(card).toHaveTextContent("All your accounts and chats");
+  click(within(card).getByLabelText("View permission details"));
+  const details = await screen.findByRole("dialog");
+  expect(details).toHaveTextContent("Reports Service");
+  expect(details).toHaveTextContent("GET /monthly-reports");
+  expect(details).toHaveTextContent("Prepare monthly summary");
 });

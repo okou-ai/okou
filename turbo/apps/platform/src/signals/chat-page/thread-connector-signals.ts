@@ -26,18 +26,38 @@ function createTargetSignals(
     target.kind === "builtin"
       ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
       : undefined;
-  const catalogItem$ = computed(async (get) => {
-    const definition = definition$ && (await get(definition$));
-    if (!definition || target.kind !== "builtin") {
-      return null;
-    }
+  const defaultAccount$ = computed(async (get) => {
+    get(reloadVersion$);
     const result = await accept(
       get(apiClient$)(connectorAccountsContract).connections({
-        query: { ...target, limit: 1, includeScopeMismatch: "true" },
+        query: {
+          ...target,
+          limit: 1,
+          ...(target.kind === "builtin"
+            ? { includeScopeMismatch: "true" as const }
+            : {}),
+        },
       }),
-      [200],
+      [200, 404],
     );
-    return withMemberAccount(definition, result.body.defaultConnection);
+    // A missing target or a list without a default cannot be treated as a first connection.
+    if (
+      result.status === 404 ||
+      (!result.body.defaultConnection && result.body.connections.length > 0)
+    ) {
+      return undefined;
+    }
+    return result.body.defaultConnection;
+  });
+  const catalogItem$ = computed(async (get) => {
+    const definition = definition$ && (await get(definition$));
+    if (!definition) {
+      return null;
+    }
+    const account = await get(defaultAccount$);
+    return account === undefined
+      ? null
+      : withMemberAccount(definition, account);
   });
   const policies$ = computed(async (get) => {
     get(reloadVersion$);
@@ -101,6 +121,7 @@ function createTargetSignals(
       return get(reloadVersion$);
     }),
     invalidate$,
+    defaultAccount$,
     definition$,
     catalogItem$,
     connection,

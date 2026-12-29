@@ -143,7 +143,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 }
             },
             composerService = failingComposerService(onSend = { submissions += it }),
-        ) { model, _ ->
+        ) { model, resources ->
             runCurrent()
             val cached = model.state.opening as OpeningWorkspace.Cached
             val draft = checkNotNull(model.state.workspaceModels()?.composer)
@@ -162,7 +162,10 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 model.retry()
                 model.retry()
             }
-            val composer = model.readyWorkspace().composer
+            val ready = model.readyWorkspace()
+            assertSame(opened.chats, ready.chats)
+            assertSame(opened.history, ready.history)
+            val composer = ready.composer
             assertSame(opened.composer, composer)
             assertEquals("Before verification", composer.uiState.value.entry(target).text)
             assertEquals(1, organizations)
@@ -173,6 +176,8 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 submissions.single().clientEventId,
                 composer.uiState.value.entry(target).pending?.eventId,
             )
+            step { ready.updates.foreground(true) }
+            assertEquals(1, resources.single().realtime.opened.get())
         }
     }
 

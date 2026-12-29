@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.54.1"
+version = "1.54.2"
 edition.workspace = true
 
 [[bin]]
@@ -54,6 +54,7 @@ uuid = { workspace = true, features = ["v4", "serde", "std"] }
 # Keep the system relay verifier out of Android's iroh build.
 iroh = { workspace = true, features = ["platform-verifier"] }
 walkdir = { workspace = true }
+zstd = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 netlink-packet-core = { workspace = true }

@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
-import { ChevronDown, Sparkles } from "lucide-react";
+import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@okouai/ui";
+import { cn, Skeleton } from "@okouai/ui";
 import { forYouCompleteIllustration } from "../../lib/for-you-artwork.ts";
 import {
   focusSuggestionTitleOnRef$,
@@ -221,28 +221,60 @@ function FireworkSparkle({
   );
 }
 
-function ForYouReflection() {
-  const { t } = useTranslation();
-  const note = useLoadable(forYouReflection$);
-  if (note.state !== "hasData" || !note.data) {
-    return null;
-  }
+const LETTER_FRAME =
+  "relative col-start-1 row-start-1 mx-auto -mt-12 w-full max-w-138 self-start";
+const LETTER_PAPER =
+  "mx-2 rounded-surface border border-surface-border bg-card px-4 pt-4 pb-16 text-foreground shadow-sm @min-[32rem]/for-you:mx-3.5 @min-[32rem]/for-you:px-7 @min-[32rem]/for-you:pt-6";
+
+function LetterStamp() {
   return (
-    <details className="group mt-5 w-full max-w-128 pb-safe-offset-8">
-      <summary className="mx-auto flex w-fit list-none items-center gap-2 rounded-full bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <Sparkles aria-hidden className="size-4" />
-        {t(($) => {
-          return $.chat.agentSuggestions.homeCard.reflection;
-        })}
-        <ChevronDown
-          aria-hidden
-          className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+    <span
+      aria-hidden
+      className="relative shrink-0 rotate-7 bg-[#ffdaa1] p-1 [mask:linear-gradient(black_0_0)_center/calc(100%_-_5px)_calc(100%_-_5px)_no-repeat,radial-gradient(circle_at_3px_3px,transparent_1.4px,black_1.6px)_-3px_-3px/6px_6px]"
+    >
+      <img
+        src={forYouCompleteIllustration}
+        alt=""
+        width={480}
+        height={293}
+        draggable={false}
+        className="h-9 w-12 bg-[#fff4df] object-contain select-none @min-[32rem]/for-you:h-11 @min-[32rem]/for-you:w-15"
+      />
+    </span>
+  );
+}
+
+function EnvelopeFold() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none relative -mt-13 h-22 overflow-hidden rounded-b-surface @min-[32rem]/for-you:h-29"
+    >
+      <svg
+        viewBox="0 0 500 100"
+        preserveAspectRatio="none"
+        className="size-full"
+      >
+        <path
+          d="M0 101V8Q0 1 7 3L250 56L493 3Q500 1 500 8V101Z"
+          className="fill-[#ffdcaa] dark:fill-[#91622b]"
         />
-      </summary>
-      <p className="mt-5 rounded-surface bg-card px-5 py-4 text-left text-sm leading-7 whitespace-pre-wrap wrap-anywhere text-foreground sm:px-7 sm:py-6">
-        {note.data.content}
-      </p>
-    </details>
+        <path
+          d="M500 8V100H250V56L493 3Q500 1 500 8"
+          className="fill-[#ffd498] dark:fill-[#815424]"
+        />
+        <path
+          d="M0 101L169 38L230 52Q250 56 270 52L331 38L500 101"
+          className="fill-[#ffeac9] stroke-[#c98d44]/30 dark:fill-[#af7636]"
+        />
+        <path
+          d="M2 4L222 51Q250 57 278 51L498 4"
+          fill="none"
+          className="stroke-on-filled/50 dark:stroke-overlay/50"
+        />
+      </svg>
+      <OkouLogomark className="absolute bottom-[11%] left-1/2 h-[24%] -translate-x-1/2 text-[#ae711d] dark:text-[#ffe0af]" />
+    </div>
   );
 }
 
@@ -253,8 +285,74 @@ export function SuggestionsComplete({
 }) {
   const { t } = useTranslation();
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
+  const note = useLoadable(forYouReflection$);
+  if (note.state === "loading") {
+    return (
+      <div
+        role="status"
+        aria-label={t(($) => {
+          return $.settings.shared.loading;
+        })}
+        className={LETTER_FRAME}
+      >
+        <div className={LETTER_PAPER}>
+          <div className="mb-4 flex items-center justify-between">
+            <Skeleton className="h-5 w-2/5" />
+            <Skeleton className="h-11 w-14 @min-[32rem]/for-you:h-13 @min-[32rem]/for-you:w-17" />
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-5/6" />
+            <Skeleton className="h-3.5" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (note.state === "hasData" && note.data?.content.trim()) {
+    return (
+      <article className={LETTER_FRAME}>
+        <div className={LETTER_PAPER}>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3
+              ref={focusTitle}
+              tabIndex={-1}
+              className="text-lg font-semibold wrap-anywhere focus:outline-none mac-window:select-text"
+            >
+              {t(($) => {
+                return $.chat.agentSuggestions.homeCard.reflection;
+              })}
+            </h3>
+            <div aria-hidden className="flex shrink-0 items-center">
+              <svg
+                className="relative z-1 -mr-3 h-7 w-10 text-muted-foreground @min-[32rem]/for-you:w-14"
+                viewBox="0 0 54 26"
+                fill="none"
+                stroke="currentColor"
+              >
+                {[2, 8, 14, 20].map((y) => {
+                  return (
+                    <path key={y} d={`M1 ${y} q7 -4 14 0t14 0t14 0t10 0`} />
+                  );
+                })}
+              </svg>
+              <LetterStamp />
+            </div>
+          </div>
+          <p className="text-[15px] leading-[1.66] whitespace-pre-wrap wrap-anywhere mac-window:select-text">
+            {note.data.content}
+          </p>
+        </div>
+        <EnvelopeFold />
+      </article>
+    );
+  }
   return (
-    <div className="absolute inset-x-4 top-58 mx-auto flex max-w-160 flex-col items-center pt-8 text-center sm:top-56 sm:pt-12">
+    <div className="relative col-start-1 row-start-1 mx-auto flex max-w-160 flex-col items-center pt-8 text-center sm:pt-12">
       <div
         className={cn(
           "flex flex-col items-center",
@@ -295,7 +393,6 @@ export function SuggestionsComplete({
             return $.chat.agentSuggestions.homeCard.completeDescription;
           })}
         </p>
-        <ForYouReflection />
       </div>
     </div>
   );

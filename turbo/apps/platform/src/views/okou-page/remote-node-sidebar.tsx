@@ -9,7 +9,11 @@ import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
-  panelHeaderClassName,
+  Panel,
+  PanelHeading,
+  PanelBody,
+  PanelHeader,
+  PanelTitle,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -386,32 +390,32 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
       (requested === "desktop" && (!desktopOpen || !desktop)))
   ) {
     return (
-      <MacViewerPrompt
-        action={requested}
-        connectionId={connectionId}
-        onConfirm={() => {
-          select(requested);
-        }}
-        onClose={onClose}
-      />
+      <Panel aria-label={title}>
+        <MacViewerPrompt
+          action={requested}
+          connectionId={connectionId}
+          onConfirm={() => {
+            select(requested);
+          }}
+          onClose={onClose}
+        />
+      </Panel>
     );
   }
   return (
     <RemoteViewport sidebar label={title}>
-      <header className={cn(panelHeaderClassName, "border-b-0")}>
+      <PanelHeader className="border-b-0">
         {kind === "android" ? (
           <Smartphone size={18} className="shrink-0" />
         ) : (
           <Laptop size={18} className="shrink-0" />
         )}
-        <h2 title={title} className="truncate text-sm font-medium">
-          {title}
-        </h2>
-        <NodeStats />
-        <div className="ml-auto flex shrink-0">
-          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
-        </div>
-      </header>
+        <PanelHeading className="flex items-center gap-2">
+          <PanelTitle title={title}>{title}</PanelTitle>
+          <NodeStats />
+        </PanelHeading>
+        <RemotePanelActions sidebar popout={popout} onClose={onClose} />
+      </PanelHeader>
       <Tabs
         value={tab}
         onValueChange={(next) => {
@@ -419,7 +423,8 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
             select(next);
           }
         }}
-        className="flex min-h-0 flex-1 flex-col"
+        render={<PanelBody scrollable={false} />}
+        className="flex flex-col"
       >
         <NodeControls node={node} tab={tab} />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">

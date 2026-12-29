@@ -138,7 +138,7 @@ function DeviceList({ review }: { review: BatchReview }) {
                 ) : (
                   <Laptop size={18} aria-hidden />
                 )}
-                <span className="truncate">
+                <span className="truncate mac-window:select-text">
                   {device?.displayName ??
                     t(($) => {
                       return $.remoteDevices.unavailable;
@@ -151,10 +151,10 @@ function DeviceList({ review }: { review: BatchReview }) {
                     key={item.service}
                     className="border-t border-border px-4 py-3"
                   >
-                    <div className="font-medium">
+                    <div className="font-medium mac-window:select-text">
                       {item.operations.map(serviceLabel).join(" · ")}
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground wrap-anywhere mac-window:select-text">
                       {item.reason}
                     </p>
                     {!valid ? (

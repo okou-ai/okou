@@ -83,6 +83,7 @@ import {
   InstallBanner,
   IosInstallModal,
 } from "../pwa-install/install-banner.tsx";
+import { WorkspaceLoadNotice } from "../startup-feedback.tsx";
 import { ChatShortcutHelpDialog } from "./chat-shortcut-help-dialog.tsx";
 import { ConcurrencyConfirmDialog } from "./components/org-manage/org-billing-tab.tsx";
 import { CreditPurchaseConfirmDialog } from "./components/org-manage/credit-purchase-confirm-dialog.tsx";
@@ -212,7 +213,7 @@ function MobileShareButtonInner({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Share2 size={18} />}
+      icon={<Share2 />}
       label={t(($) => {
         return $.chat.sharing.start;
       })}
@@ -633,6 +634,7 @@ function PageLayout({
 
   const workspaceHeader = (
     <>
+      <WorkspaceLoadNotice />
       <InstallBanner />
       <IosInstallModal />
       {pwaNavigation &&

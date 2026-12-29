@@ -15,6 +15,7 @@ import {
 import { agentphoneMessages } from "@okouai/db/schema/agentphone-message";
 import { agentPhoneMessageVisibleTo } from "../services/agentphone-message-access";
 import { agentphoneVerificationSendCooldowns } from "@okouai/db/schema/agentphone-verification-send-cooldown";
+import { agentphoneConnectionCodes } from "@okouai/db/schema/agentphone-connection-code";
 import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { command, computed } from "ccstate";
@@ -26,6 +27,7 @@ import {
   gt,
   gte,
   ilike,
+  isNotNull,
   lte,
   or,
   sql,
@@ -369,8 +371,23 @@ const getLinkStatus$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const config = getAgentPhoneConfig();
   const [link] = await get(db$)
-    .select({ phoneHandle: agentphoneUserLinks.phoneHandle })
+    .select({
+      phoneHandle: agentphoneUserLinks.phoneHandle,
+      linkAttemptId: agentphoneConnectionCodes.id,
+    })
     .from(agentphoneUserLinks)
+    .leftJoin(
+      agentphoneConnectionCodes,
+      and(
+        eq(agentphoneConnectionCodes.orgId, agentphoneUserLinks.orgId),
+        eq(agentphoneConnectionCodes.userId, agentphoneUserLinks.userId),
+        eq(
+          agentphoneConnectionCodes.consumedPhoneHandle,
+          agentphoneUserLinks.phoneHandle,
+        ),
+        isNotNull(agentphoneConnectionCodes.consumedAt),
+      ),
+    )
     .where(
       and(
         eq(agentphoneUserLinks.userId, auth.userId),
@@ -384,6 +401,7 @@ const getLinkStatus$ = computed(async (get) => {
     body: link
       ? {
           linked: true as const,
+          ...(link.linkAttemptId && { linkAttemptId: link.linkAttemptId }),
           phoneHandle: link.phoneHandle,
           agentPhoneNumber: config.agentPhoneNumber,
           configured: config.configured,
@@ -422,6 +440,7 @@ const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       code: code.code,
+      linkAttemptId: code.linkAttemptId,
       expiresAt: code.expiresAt.toISOString(),
     },
   };

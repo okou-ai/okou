@@ -44,14 +44,6 @@ export function installActivity(key) {
     .status * { position: static }
     .status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
     .status svg { width: 19px; height: 19px }
-    .meter { display: flex; align-items: center; border-left: 1px solid #ffffff40; padding-left: 11px; gap: 2px }
-    .meter i { width: 2px; height: 12px; border-radius: 2px; background: #8ed8ff;
-      animation: beat 1.1s ease-in-out infinite alternate }
-    .meter i:nth-child(2) { height: 17px; background: #91b7ff; animation-delay: -.55s }
-    .meter i:nth-child(3) { height: 14px; background: #b4a2ff; animation-delay: -1.2s }
-    .meter i:nth-child(4) { background: #cca3ff; animation-delay: -.75s }
-    .meter i:nth-child(5) { height: 9px; background: #d3b6ff; animation-delay: -.35s }
-    @keyframes beat { from { transform: scaleY(.35) } to { transform: scaleY(1) } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
     @media print { :host { display: none !important } }
   `);
@@ -99,8 +91,6 @@ export function installActivity(key) {
     "#ffa000",
   );
   const message = add(status, "span");
-  const meter = add(status, "div", "meter");
-  for (let i = 0; i < 5; i++) add(meter, "i");
   document.documentElement.append(host);
 
   const labels = chrome.i18n.getUILanguage().startsWith("zh")

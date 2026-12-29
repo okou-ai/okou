@@ -340,6 +340,15 @@ export function setupCatalogReleases(
     publishNewBaseline: () => {
       return publish({ ...baseline, catalogVersion: "tools-previous-2" });
     },
+    publishWithout: (slug: string) => {
+      return publish({
+        ...candidate,
+        catalogVersion: "tools-without-" + slug,
+        connectors: candidate.connectors.filter((entry) => {
+          return entry.slug !== slug;
+        }),
+      });
+    },
     holdCandidate: () => {
       const started = createDeferredPromise<void>(context.signal);
       const released = createDeferredPromise<void>(context.signal);

@@ -1,17 +1,13 @@
 "use strict";
-const {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  Menu,
-  shell,
-} = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  connectorHandoff,
+  settingsMenuItem,
+  refreshMenuItem,
   configureNavigation,
   secure,
   internal,
@@ -60,18 +56,12 @@ function fail() {
 }
 
 // Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installRefresh(win, trusted, origin) {
+function installAutoRefresh(win, trusted, origin, connector) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
   let version;
   let request = 0;
-  let manual = false;
-  function check(explicit) {
-    if (BrowserWindow.getAllWindows().length > 1) return;
-    manual = explicit;
-    contents.send("chat:check", ++request, explicit);
-  }
   function visibilityChanged() {
     request++;
     hiddenSince = visible() ? null : (hiddenSince ?? Date.now());
@@ -82,20 +72,16 @@ function installRefresh(win, trusted, origin) {
     if (exiting || !trusted(event) || id !== request) return;
     request++;
     if (
-      safe === true &&
-      (manual ||
-        canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe }))
+      !connector.active() &&
+      canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe })
     ) {
       contents.reload();
-    } else if (manual) {
-      void dialog.showMessageBox(win, {
-        message: "Finish your current action before refreshing Okou.",
-      });
     }
   });
   setInterval(async () => {
     if (
       !version ||
+      connector.active() ||
       !canRefresh({
         hiddenSince,
         now: Date.now(),
@@ -114,18 +100,21 @@ function installRefresh(win, trusted, origin) {
       });
       if (!response.ok) return;
       const html = await response.text();
-      if (expected === request && !exiting && isNewVersion(html, version))
-        check(false);
+      if (
+        expected === request &&
+        !exiting &&
+        isNewVersion(html, version) &&
+        BrowserWindow.getAllWindows().length === 1
+      ) {
+        contents.send("chat:check", ++request);
+      }
     } catch {
       // Offline. Wait for the next idle check.
     }
   }, 300000).unref();
-  return {
-    manual: () => check(true),
-    setVersion(value) {
-      version = value;
-      request++;
-    },
+  return (value) => {
+    version = value;
+    request++;
   };
 }
 
@@ -185,12 +174,34 @@ async function openChat(config, lines) {
       done({ requestHeaders: headers });
     });
   }
-  const refresh = installRefresh(win, trusted, origin);
+  const connector = connectorHandoff(shell);
+  const setVersion = installAutoRefresh(win, trusted, origin, connector);
+  let ready = false;
+  let wantsWindow = false;
+  let wantsSettings = false;
+  const show = () => {
+    if (!ready || !wantsWindow || exiting) return;
+    wantsWindow = false;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (wantsSettings && internal(contents.getURL(), origin)) {
+      wantsSettings = false;
+      contents.send("chat:settings");
+    }
+  };
+  const openSettings = () => {
+    wantsWindow = true;
+    wantsSettings = true;
+    show();
+  };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: "Okou",
         submenu: [
+          settingsMenuItem(openSettings),
+          { type: "separator" },
           {
             label: "Quit Chat",
             accelerator: "Command+Q",
@@ -202,11 +213,7 @@ async function openChat(config, lines) {
       {
         label: "View",
         submenu: [
-          {
-            label: "Refresh Okou",
-            accelerator: "Command+R",
-            click: refresh.manual,
-          },
+          refreshMenuItem(contents, origin, BrowserWindow),
           { role: "resetZoom" },
           { role: "zoomIn" },
           { role: "zoomOut" },
@@ -220,9 +227,7 @@ async function openChat(config, lines) {
     ]),
   );
 
-  let ready = false;
   installContextMenu(win, origin, () => ready && !exiting, require("electron"));
-  let wantsWindow = false;
   contents.on("before-input-event", (event, input) => {
     if (!ready || exiting) return;
     const action = commandWAction(input, contents, origin);
@@ -231,17 +236,11 @@ async function openChat(config, lines) {
     if (action === "home") contents.send("chat:home");
     if (action === "close") win.close();
   });
-  const show = () => {
-    if (!ready || !wantsWindow || exiting) return;
-    wantsWindow = false;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  };
   win.on("close", (event) => {
     if (exiting) return;
     event.preventDefault();
     wantsWindow = false;
+    wantsSettings = false;
     win.hide();
   });
   let computer;
@@ -251,6 +250,10 @@ async function openChat(config, lines) {
     }
   };
   lines.on("line", (line) => {
+    if (line === "settings") {
+      openSettings();
+      return;
+    }
     if (line === "show") {
       wantsWindow = true;
       show();
@@ -258,7 +261,17 @@ async function openChat(config, lines) {
     }
     try {
       const update = JSON.parse(line);
-      if (update.computer) {
+      if (update.connectorReturn) {
+        if (
+          ready &&
+          !exiting &&
+          internal(contents.getURL(), origin) &&
+          connector.receive(update.connectorReturn)
+        ) {
+          wantsWindow = true;
+          show();
+        }
+      } else if (update.computer) {
         computer = update.computer;
         sendComputer();
       } else if (
@@ -280,7 +293,8 @@ async function openChat(config, lines) {
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       ready = false;
-      refresh.setVersion(null);
+      connector.reset();
+      setVersion(null);
     }
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
@@ -291,7 +305,7 @@ async function openChat(config, lines) {
     }
     ready = true;
     sendComputer();
-    refresh.setVersion(version);
+    setVersion(version);
     if (signInOrigin) {
       signInOrigin = null;
       contents.navigationHistory.clear();
@@ -299,6 +313,13 @@ async function openChat(config, lines) {
     }
     show();
     return true;
+  });
+  ipcMain.handle("chat:connector", (event, attemptId, url) => {
+    if (!ready || exiting || !trusted(event)) return "failed";
+    return connector.open(attemptId, url);
+  });
+  ipcMain.on("chat:cancel-connector", (event, attemptId) => {
+    if (trusted(event)) connector.cancel(attemptId);
   });
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();

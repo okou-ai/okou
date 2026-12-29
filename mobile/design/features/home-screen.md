@@ -13,7 +13,7 @@ leave sending to the member.
 - `New chat` opens a focused composer and keyboard. `Voice input` starts
   tap-to-record through the normal permission flow. Wait for an active
   workspace and a ready composer through sign-in, selection, recovery and
-  [required updates](../shared/layout-and-navigation.md#required-updates).
+  [required updates](workspace.md#required-updates).
 - Android drops held actions on session end or access loss. `Take photo`
   attaches a system camera capture. If unavailable, stay on New Chat with
   `Couldn’t open a camera app.` `Photos` opens the photo/video picker, `Files`
@@ -52,11 +52,9 @@ These are one-shot actions. Neither represents an on/off state.
 
 ## Home screen widgets
 
-Use
-[widget sizing](../shared/foundations.md#platform-differences-spacing-shape-and-accessibility)
-and [color exceptions](../shared/foundations.md#color-exceptions). Android
-supports Dynamic Color. iOS uses Geist and Geist Mono with desaturated accents
-on tinted and clear Home Screens.
+Android supports Dynamic Color (keeping brand `#FFA500` for the Quick Capture
+widget mark even with Dynamic Color). iOS uses Geist and Geist Mono with
+desaturated accents on tinted and clear Home Screens.
 
 ### Quick Capture Bar widget
 
@@ -84,23 +82,25 @@ placeholder rows and `Open Okou`. Daytime quiet copy is `Nothing running`.
 
 #### Android home screen
 
-Keep this widget off the lock screen and out of cloud backup. Include chats in
-active Projects, excluding muted chats and archived Projects. Apply the same
-selection to chat shortcuts. Refresh on matching completion or failure
-notifications.
+Keep this widget off the lock screen and out of cloud backup. Exclude muted
+chats. Keep chats outside Projects visible even when Project data is
+unavailable. Include a grouped chat only when its Project is available and
+active. Update widget rows, status counts and chat shortcuts together as
+Project data changes. Refresh on matching completion or failure notifications.
 
 - **Small (`2×2`)** shows the Okou avatar, `N unread · M working` (omit absent
   counts), up to three lines of the lead unread or running title and
   `Updated HH:mm`. When quiet, show the prompt and quiet state.
 - **Wide (`4×2` or larger, at least `220` wide)** uses a single-line header
-  with a `22` avatar,
-  [busy summary and clock](../shared/foundations.md#registered-typography-exceptions)
-  or the prompt without time, and a `44 × 30` visible `New chat` pill. Use the
-  registered compact frame. Show `Start a chat to see updates here` when empty.
+  with a `22` avatar, `14sp` Bold busy summary and `12sp` muted clock (or the
+  prompt without time), and a `44 × 30` visible `New chat` pill (`48 × 36dp`
+  compact header touch target). Use a `36dp` minimum height (growing with font
+  scale) on full-width list rows so 3–4 rows remain scannable in `4×2` widgets.
+  Show `Start a chat to see updates here` when empty.
 - Separate scrollable rows with `1` inset-free dividers between items and leave
-  `12` bottom clearance. Use `pencil` only for drafts. Mark unread and running
-  states with solid and hollow `8` dots respectively. Idle rows show a compact
-  time or date.
+  `12` bottom clearance. Use Bold unread titles, `pencil` only for drafts, and
+  `Primary` solid and hollow `8` dots for unread and running states
+  respectively. Idle rows show a compact time or date.
 
 #### iOS Home and Lock Screens
 
@@ -111,14 +111,16 @@ Use `All quiet tonight` at night.
 - **Small** shows the lead active chat with `Finished` or `Working`, up to four
   title lines and relative time or a live timer. Otherwise show the mascot,
   greeting and quiet note.
-- **Medium and large** show two and six rows respectively. Use a `44` or `48`
-  mascot, greeting or busy summary with `Updated <time>` and a top-trailing
-  circular `New chat` (`square-pen`). Quiet large lists add `Pinned`, `Recent`
+- **Medium and large** show two and six rows (`36–52pt` full-width chat rows)
+  respectively. Use a `44` or `48` mascot, greeting or busy summary with
+  `Updated <time>`, and a top-trailing `36pt` circular `New chat` (`square-pen`,
+  ink circle with page-colored glyph). Quiet large lists add `Pinned`, `Recent`,
   or `Pinned and recent` with the update time.
 - Use inset hairlines, a status emoji or `message-circle`, a single-line title
-  and trailing state. Pair a finished dot with unread text or a working dot
-  with a monospaced timer. Drafts use `pencil` and idle chats show relative
-  time.
+  (SemiBold when unread in compact rows), and trailing state. Pair a `9pt`
+  `Running` finished dot with unread text, or a `9pt` `Running` working dot
+  with a `15pt` translucent ring and a monospaced timer. Drafts use `pencil` and
+  idle chats show relative time.
 - **Lock Screen** redacts titles when locked and shows `Open Okou to sign in`
   when signed out. Rectangular shows `Finished`, `Working` or `Okou` with lead
   title and counts or greeting. Circular opens New Chat from the mascot. Inline

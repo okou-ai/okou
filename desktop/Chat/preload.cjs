@@ -8,6 +8,14 @@ if (
 ) {
   // Only a real context click in this frame can request one native popup.
   let contextClick;
+  let settingsClick;
+  window.addEventListener(
+    "click",
+    (event) => {
+      if (event.isTrusted) settingsClick = new WeakRef(event);
+    },
+    true,
+  );
   window.addEventListener(
     "contextmenu",
     (event) => {
@@ -26,9 +34,24 @@ if (
   const checks = new Set();
   let computer;
   const listeners = new Set();
+  // A cold start can receive the menu command before the first device snapshot
+  // or the app subscription. Coalesce repeated requests across that boundary.
+  let settings;
+  let pendingSettings = false;
+  const showSettings = () => {
+    if (!computer || !listeners.size) {
+      pendingSettings = true;
+      return;
+    }
+    pendingSettings = false;
+    if (settings) settings();
+    else ipcRenderer.send("chat:open", "settings");
+  };
+  ipcRenderer.on("chat:settings", showSettings);
   ipcRenderer.on("chat:computer", (_, state) => {
     computer = state;
     for (const listener of listeners) listener(state);
+    if (pendingSettings) showSettings();
   });
   ipcRenderer.on("chat:home", () => {
     if (location.pathname === "/") return;
@@ -53,14 +76,15 @@ if (
     true,
   );
 
-  ipcRenderer.on("chat:check", async (_, id, manual) => {
+  ipcRenderer.on("chat:check", async (_, id) => {
     const [check] = checks;
     let safe = false;
     try {
-      const idle = check ? await check() : manual;
       safe =
-        idle === true &&
-        (!check || (checks.size === 1 && checks.has(check))) &&
+        !!check &&
+        (await check()) === true &&
+        checks.size === 1 &&
+        checks.has(check) &&
         navigator.onLine &&
         !composing &&
         !document.querySelector(
@@ -99,16 +123,31 @@ if (
       ),
     failed: () => ipcRenderer.send("chat:failed"),
     manageAccount: () => ipcRenderer.send("chat:open", "settings"),
+    connector: {
+      open: (attemptId, url) =>
+        ipcRenderer.invoke("chat:connector", attemptId, url),
+      cancel: (attemptId) =>
+        ipcRenderer.send("chat:cancel-connector", attemptId),
+    },
     computer: {
-      open: (action, connectionId, sessionId) =>
-        ipcRenderer.send("chat:open", action, connectionId, sessionId),
-      subscribe: (onChange, onThread) => {
+      open: (action, connectionId, sessionId) => {
+        // Only a real click can change a local preference without a native prompt.
+        if (action === "keepAwake" || action === "allowSleep") {
+          if (!settingsClick?.deref()?.eventPhase) return;
+          settingsClick = undefined;
+        }
+        ipcRenderer.send("chat:open", action, connectionId, sessionId);
+      },
+      subscribe: (onChange, onThread, onSettings) => {
         const thread = (_, id) => onThread(id);
         ipcRenderer.on("chat:thread", thread);
         listeners.add(onChange);
+        settings = onSettings;
         if (computer) onChange(computer);
+        if (pendingSettings) showSettings();
         return () => {
           ipcRenderer.off("chat:thread", thread);
+          if (settings === onSettings) settings = undefined;
           listeners.delete(onChange);
         };
       },

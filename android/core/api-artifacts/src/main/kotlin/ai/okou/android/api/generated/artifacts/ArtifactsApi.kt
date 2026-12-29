@@ -30,15 +30,6 @@ interface ArtifactsApi {
         @Query("keyword") `queryKeyword`: String? = null,
     ): Response<ArtifactMentionResults>
 
-    @GET("/api/chat-threads/{id}/artifact-mention-candidates")
-    suspend fun `artifactMentionCandidates`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("keyword") `queryKeyword`: String? = null,
-        @Query("cursor") `queryCursor`: String? = null,
-        @Query("limit") `queryLimit`: Long,
-    ): Response<ArtifactMentionCandidates>
-
     @GET("/api/artifacts/catalog/{artifactId}")
     suspend fun `artifactDetailWire`(
         @Header("Authorization") token: String,
@@ -147,7 +138,6 @@ fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                             "cursor",
                             "kind",
                             "category",
-                            "projectId",
                             "chatThreadId",
                             "keyword",
                             "direction",
@@ -195,15 +185,6 @@ fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
-                        }) &&
-                    (!value.containsKey("projectId") ||
-                        value["projectId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("chatThreadId") ||
                         value["chatThreadId"].let { field ->
@@ -282,9 +263,7 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactFavoritesQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all {
-                    it in setOf("limit", "cursor", "category", "projectId", "keyword")
-                } &&
+                (value.keys.all { it in setOf("limit", "cursor", "category", "keyword") } &&
                     (!value.containsKey("limit") ||
                         value["limit"].let { field ->
                             (field is JsonPrimitive &&
@@ -314,15 +293,6 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
-                        }) &&
-                    (!value.containsKey("projectId") ||
-                        value["projectId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("keyword") ||
                         value["keyword"].let { field ->

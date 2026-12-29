@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">Este celular</string>
     <string name="phone_local_name">%1$s · Este celular</string>
-    <string name="phone_quota_included">%1$d / %2$d · inclui este celular</string>
     <string name="phone_entry">Conectar este celular</string>
     <string name="phone_start">Conectar</string>
     <string name="phone_stop">Desconectar</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">Desconexão às %1$s</string>
     <string name="phone_count">Conexões ativas</string>
     <string name="phone_start_title">Conectar este celular</string>
-    <string name="phone_first">A primeira conexão ocupa 1 vaga de dispositivo. Os agentes ainda precisam de permissão separada para acessar o celular.</string>
+    <string name="phone_first">Os agentes ainda precisam de permissão separada para acessar o celular.</string>
     <string name="phone_background">O Okou continuará em segundo plano ao trocar de app ou bloquear a tela.</string>
     <string name="phone_handlers">O acesso se limita às pastas adicionadas. A rede local ainda não está disponível.</string>
     <string name="phone_files">Acesso a arquivos</string>
@@ -57,10 +56,10 @@
     <string name="phone_files_different">Selecione a pasta original para restaurar o acesso.</string>
     <string name="phone_files_error">Não foi possível acessar a pasta. Tente novamente.</string>
     <string name="phone_files_read_failed">Não foi possível carregar as pastas</string>
-    <string name="phone_slot">O dispositivo ainda ocupa 1 vaga. Toque em “%1$s” para liberá-la.</string>
+    <string name="phone_linked">Este celular ainda está vinculado. %1$s</string>
     <string name="phone_unlink">Desvincular</string>
     <string name="phone_unlink_title">Desvincular %1$s?</string>
-    <string name="phone_unlink_body">O acesso remoto será interrompido e o celular será removido da lista de computadores. A vaga será liberada após a confirmação da remoção.</string>
+    <string name="phone_unlink_body">O acesso remoto será interrompido e o celular será removido da lista de computadores.</string>
     <string name="phone_unlink_failed">Não foi possível confirmar a remoção. Verifique a conexão e tente novamente.</string>
     <string name="phone_cleanup_failed">Não foi possível apagar o vínculo salvo neste celular. Tente novamente.</string>
     <string name="phone_no_background">Para funcionar em segundo plano, é necessário exibir uma notificação. Permita notificações nas configurações ou permaneça no app.</string>
@@ -70,8 +69,7 @@
     <string name="phone_pause_note">O acesso está em pausa. Ao retomar, o horário de término será mantido.</string>
     <string name="phone_expired">A sessão terminou automaticamente.</string>
     <string name="phone_storage">Não foi possível ler o vínculo. Tente novamente.</string>
-    <string name="phone_corrupt">O vínculo está corrompido. Desvincular apaga apenas o registro local. Para liberar a vaga, remova o dispositivo antigo da lista de computadores.</string>
-    <string name="phone_limit">Não há vagas disponíveis. Remova outro dispositivo primeiro.</string>
+    <string name="phone_corrupt">O vínculo está corrompido. Desvincular apaga apenas o registro local.</string>
     <string name="phone_upgrade">Atualize o Okou para se conectar.</string>
     <string name="phone_sign_in">Faça login novamente para se conectar.</string>
     <string name="phone_denied">Você não tem permissão para conectar este celular.</string>

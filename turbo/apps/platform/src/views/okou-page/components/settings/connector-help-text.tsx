@@ -2,7 +2,7 @@ import { cn } from "@okouai/ui";
 import type { ReactNode } from "react";
 
 const DEFAULT_CONNECTOR_HELP_TEXT_CLASS =
-  "text-sm text-muted-foreground leading-relaxed whitespace-pre-line [&_a]:text-brand-text [&_a]:underline";
+  "text-sm text-muted-foreground leading-relaxed whitespace-pre-line [&_a]:text-brand-text [&_a]:underline mac-window:select-text";
 
 function renderBoldConnectorHelpMarkdown(
   text: string,

@@ -16,23 +16,17 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 const context = testContext();
 
 describe("Computer Use host START", () => {
-  it("allows only one of two new computers racing for a free member's slot", async () => {
+  it("registers both computers when a Free member connects them concurrently", async () => {
     const bdd = createBddApi(context);
     const owner = bdd.user();
     await bdd.provisionWorkspace(owner);
     const api = createComputerUseBddApi(context);
-    const results = await Promise.all([
-      api.requestStartComputerUseHost(owner, [200, 403]),
-      api.requestStartComputerUseHost(owner, [200, 403]),
+    const [first, second] = await Promise.all([
+      api.startComputerUseHost(owner),
+      api.startComputerUseHost(owner),
     ]);
-    expect(
-      results
-        .map((result) => {
-          return result.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 403]);
-    expect((await api.listComputerUseHosts(owner)).hosts).toHaveLength(1);
+    expect(first.hostId).not.toBe(second.hostId);
+    expect((await api.listComputerUseHosts(owner)).hosts).toHaveLength(2);
     await api.startComputerUseHost(bdd.user({ orgId: owner.orgId }));
     await api.startComputerUseHost(bdd.user({ userId: owner.userId }));
   });

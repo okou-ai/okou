@@ -238,7 +238,7 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
           })}
         />
       )}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.authorization.permissionBatch.myOkouSharedScopeNote;
         })}
@@ -287,7 +287,7 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
                         </span>
                       )}
                     {permission?.description && (
-                      <p className="text-sm text-foreground">
+                      <p className="text-sm text-foreground mac-window:select-text">
                         {permission.description}
                       </p>
                     )}
@@ -396,7 +396,7 @@ function BatchFeedback({ batch }: BatchViewProps) {
         </div>
       )}
       {!allowed && expiresIn === "always" && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.authorization.permissionBatch.alwaysNote;
           })}
@@ -558,7 +558,17 @@ function BatchCardStatus({ batch }: BatchViewProps) {
         },
         { count: allowedCount },
       );
-  return <ChatActionCardFacts facts={[status, progress]} />;
+  return (
+    <ChatActionCardFacts
+      facts={[
+        status,
+        progress,
+        t(($) => {
+          return $.chat.elicitation.grantScopeSummary;
+        }),
+      ]}
+    />
+  );
 }
 
 function BatchCardSummary({ batch }: BatchViewProps) {
@@ -566,6 +576,14 @@ function BatchCardSummary({ batch }: BatchViewProps) {
   const connectors = useBatchConnectors(batch);
   const error = useBatchCardError(batch);
   const icon = connectors.length === 1 ? connectors[0]?.icon : undefined;
+  const review = t(($) => {
+    return $.authorization.permissionBatch.review;
+  });
+  const services = connectors
+    .map(({ label }) => {
+      return label;
+    })
+    .join(", ");
   return (
     <ChatActionCardBody
       aria-busy={batch.busy || !batch.ready}
@@ -576,18 +594,7 @@ function BatchCardSummary({ batch }: BatchViewProps) {
           <ShieldCheck size={22} className="text-muted-foreground" />
         )
       }
-      title={t(
-        ($) => {
-          return $.chat.permissions.connectorTitle;
-        },
-        {
-          connectorName: connectors
-            .map(({ label }) => {
-              return label;
-            })
-            .join(", "),
-        },
-      )}
+      title={services ? `${review} · ${services}` : review}
       description={<BatchCardStatus batch={batch} />}
       error={error}
     >

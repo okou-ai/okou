@@ -173,15 +173,11 @@ pub(super) async fn send(
         source.file.rewind().await?;
     }
     let (reader, mut writer) = tokio::io::split(io);
-    commit(
-        reader,
-        async {
-            copy(&mut source, &mut writer).await?;
-            confirm_source(&mut writer, path, &source).await?;
-            Ok(writer)
-        },
-        None::<()>,
-    )
+    commit(reader, async {
+        copy(&mut source, &mut writer).await?;
+        confirm_source(&mut writer, path, &source).await?;
+        Ok(writer)
+    })
     .await?;
     Ok(Outcome::Transferred(size))
 }
@@ -210,11 +206,29 @@ enum Phase {
 // The payload future returns the writer only once the source has been rechecked.
 // Keep reading failures even when the last payload or commit byte is blocked.
 pub(super) async fn commit<W: AsyncWrite + Unpin>(
-    mut reader: impl AsyncRead + Unpin,
+    reader: impl AsyncRead + Unpin,
     payload: impl Future<Output = Result<W, TransferError>>,
-    next_offer: Option<impl Serialize>,
 ) -> Result<(), TransferError> {
-    let receipt = frame::read_json::<Receipt>(&mut reader);
+    commit_then(reader, payload, |_| async { Ok(()) }, |_| async { Ok(()) }).await?;
+    Ok(())
+}
+
+// The next exchange can start writing as soon as the commit is flushed.
+// Its reply must follow the receipt. Keep reading even if a write is blocked.
+pub(super) async fn commit_then<R: AsyncRead + Unpin, W: AsyncWrite + Unpin, A, B, S, T>(
+    mut reader: R,
+    payload: impl Future<Output = Result<W, TransferError>>,
+    send: impl FnOnce(W) -> S,
+    receive: impl FnOnce(R) -> T,
+) -> Result<(A, B), TransferError>
+where
+    S: Future<Output = Result<A, TransferError>>,
+    T: Future<Output = Result<B, TransferError>>,
+{
+    let receipt = async move {
+        let result = frame::read_json::<Receipt>(&mut reader).await;
+        (reader, result)
+    };
     tokio::pin!(receipt);
     let mut phase = Phase::SendingData;
     let transmit = async {
@@ -224,53 +238,48 @@ pub(super) async fn commit<W: AsyncWrite + Unpin>(
         frame::write_json(&mut writer, &COMMIT)
             .await
             .map_err(|_| TransferError::UnknownOutcome)?;
-        phase = Phase::AwaitingReceipt;
         Ok::<_, TransferError>(writer)
     };
-    let mut writer = tokio::select! {
+    let writer = tokio::select! {
         biased;
-        early = &mut receipt => return check_receipt(phase, early),
+        (_, early) = &mut receipt => return Err(receipt_error(phase, early)),
         sent = transmit => sent?,
     };
-    let Some(offer) = next_offer else {
-        return check_receipt(phase, receipt.await);
-    };
-    // A rejection cancels a blocked offer. A broken offer must still let
-    // the receiver tell us what happened to the already flushed commit.
-    let write = frame::write_json(&mut writer, &offer);
+    let write = send(writer);
     tokio::pin!(write);
     tokio::select! {
         biased;
-        reply = &mut receipt => {
-            check_receipt(phase, reply)?;
-            write.await?;
+        (reader, reply) = &mut receipt => {
+            check_receipt(reply)?;
+            tokio::try_join!(write, receive(reader))
         }
         sent = &mut write => {
-            check_receipt(phase, receipt.await)?;
-            sent?;
+            // A broken offer must not hide the previous commit's outcome.
+            let (reader, reply) = receipt.await;
+            check_receipt(reply)?;
+            Ok((sent?, receive(reader).await?))
         }
     }
-    Ok(())
 }
 
-fn check_receipt(phase: Phase, reply: io::Result<Receipt>) -> Result<(), TransferError> {
+fn check_receipt(reply: io::Result<Receipt>) -> Result<(), TransferError> {
     match reply {
-        Ok(Receipt::Status(status))
-            if matches!(phase, Phase::AwaitingReceipt) && status == COMMITTED =>
-        {
-            Ok(())
-        }
+        Ok(Receipt::Status(status)) if status == COMMITTED => Ok(()),
+        other => Err(receipt_error(Phase::AwaitingReceipt, other)),
+    }
+}
+
+fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> TransferError {
+    match reply {
         Ok(Receipt::Failure { failed })
             if failed.get("code").is_some_and(Value::is_string)
                 && failed.get("message").is_some_and(Value::is_string) =>
         {
-            Err(TransferError::Rejected(failed.to_string()))
+            TransferError::Rejected(failed.to_string())
         }
-        _ if !matches!(phase, Phase::SendingData) => Err(TransferError::UnknownOutcome),
-        Ok(_) => Err(TransferError::Rejected(
-            "Invalid or premature receipt".into(),
-        )),
-        Err(error) => Err(error.into()),
+        _ if !matches!(phase, Phase::SendingData) => TransferError::UnknownOutcome,
+        Ok(_) => TransferError::Rejected("Invalid or premature receipt".into()),
+        Err(error) => error.into(),
     }
 }
 

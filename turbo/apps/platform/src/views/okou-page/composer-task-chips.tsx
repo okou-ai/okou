@@ -1,3 +1,4 @@
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -33,7 +34,10 @@ import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
 import {
   composerTemplatePreviews,
+  DOCUMENT_CARD_PREVIEW_SIZE,
   illustrationPreview,
+  POSTER_CARD_PREVIEW_SIZE,
+  TECHNICAL_CARD_PREVIEW_SIZE,
   type ComposerTemplatePreview,
   toDocumentGenerationTemplate,
   type ComposerTemplatePreviewCategory,
@@ -392,13 +396,18 @@ export function ComposerTemplateRail({
   );
 }
 
-function socialImagePreviews() {
+function useSocialImagePreviews() {
+  const { t } = useTranslation();
   return SOCIAL_DESIGNS.map((design) => {
     const selection = socialImageSelection(design);
     return illustrationPreview({
       ...design,
+      title: t(($) => {
+        return $.chat.templates.socialTitles[design.slug];
+      }),
+      englishTitle: design.title,
       illustrationStyleId: selection.id,
-      cardPreviewImage: selection.url,
+      previewImage: selection.url,
     });
   });
 }
@@ -413,8 +422,9 @@ function useBrandGuidePreviews() {
       ...illustrationPreview({
         slug: guide.id,
         title,
+        englishTitle: ENGLISH_TEMPLATE_SEARCH.brandGuides[guide.slug],
         illustrationStyleId: guide.id,
-        cardPreviewImage: guide.cover,
+        previewImage: guide.cover,
       }),
       pages: guide.pages,
     };
@@ -457,12 +467,20 @@ function useImageTemplatePanels(signals: ComposerSignals) {
   const owned = templates.filter((template) => {
     return template.canManage;
   });
-  const social = socialImagePreviews();
-  const posters = catalog?.posters.map(illustrationPreview) ?? [];
+  const social = useSocialImagePreviews();
+  const posters =
+    catalog?.posters.map((item) => {
+      return illustrationPreview(item, POSTER_CARD_PREVIEW_SIZE);
+    }) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
-  const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
+  const technical =
+    catalog?.technicalImages.map((item) => {
+      return illustrationPreview(item, TECHNICAL_CARD_PREVIEW_SIZE);
+    }) ?? [];
   const productMaterial =
-    catalog?.productMaterialImages.map(illustrationPreview) ?? [];
+    catalog?.productMaterialImages.map((item) => {
+      return illustrationPreview(item);
+    }) ?? [];
   const guides = useBrandGuidePreviews();
   const panels = [
     {
@@ -516,7 +534,11 @@ function filterImagePanel<
       return matchesTemplateQuery(query, template.title);
     }),
     previews: panel.previews.filter((preview) => {
-      return matchesTemplateQuery(query, preview.title, [preview.slug]);
+      return matchesTemplateQuery(
+        query,
+        [preview.title, preview.englishTitle],
+        [preview.slug],
+      );
     }),
   };
 }
@@ -717,9 +739,10 @@ function ComposerDocumentTemplateRail({
                   page={page}
                   key={item.id}
                   title={item.title}
-                  coverUrl={r2ImageTransformUrl(item.previewImageUrl, {
-                    width: 284,
-                  })}
+                  coverUrl={r2ImageTransformUrl(
+                    item.previewImageUrl,
+                    DOCUMENT_CARD_PREVIEW_SIZE,
+                  )}
                   ratio="aspect-[4/3]"
                   documentPage={{ hasMorePages: item.previewPages.length > 1 }}
                   onPreview={() => {
@@ -817,9 +840,11 @@ export function ComposerDocumentTemplateCategories({
       return matchesTemplateQuery(query, template.title);
     }),
     items: activePanel.items.filter((item) => {
-      return matchesTemplateQuery(query, item.title, [
-        categoryLabels[item.category],
-      ]);
+      return matchesTemplateQuery(
+        query,
+        [item.title, item.englishTitle],
+        [categoryLabels[item.category]],
+      );
     }),
   };
   return (

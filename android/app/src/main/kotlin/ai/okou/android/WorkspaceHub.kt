@@ -47,9 +47,7 @@ import ai.okou.android.remotedevices.rememberComputersCatalogState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.ComputersDirectoryScope
-import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.ConnectorDirectoryScope
-import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowsMode
@@ -98,20 +96,20 @@ internal fun WorkspaceHubPane(
     workflowReturnFocus: DirectoryReturnFocus,
     workflowDirectoryAnnouncements: PaneReadAnnouncements,
     connectors: ConnectorModel?,
-    connectorDirectory: ConnectorDirectoryState,
+    connectorScope: ConnectorDirectoryScope,
+    connectorCategory: String?,
     connectorFilter: ConnectorBrowseFilter?,
     connectorPosition: LazyListState,
     connectorReturnFocus: DirectoryReturnFocus,
     connectorAnnouncements: PaneReadAnnouncements,
     connectorSelectedTarget: ConnectorTarget?,
     computers: RemoteDeviceDirectoryModel? = null,
-    computersDirectory: ComputersDirectoryState = remember { ComputersDirectoryState() },
+    computersScope: ComputersDirectoryScope,
     computersPosition: LazyListState = rememberLazyListState(),
     computersReturnFocus: DirectoryReturnFocus = remember { DirectoryReturnFocus() },
     computersAnnouncements: PaneReadAnnouncements = remember { PaneReadAnnouncements() },
     computerSelectedId: String? = null,
     currentUserId: String? = null,
-    computerLimit: Int? = null,
     isWorkspaceAdmin: Boolean = false,
     searchInputFocus: WorkspaceSearchInputFocus,
     wide: Boolean,
@@ -271,8 +269,8 @@ internal fun WorkspaceHubPane(
             WorkspaceSearchType.Connectors -> {
                 { onMenuOpened ->
                     ConnectorFilterButton(
-                        scope = connectorDirectory.scope,
-                        category = connectorDirectory.category,
+                        scope = connectorScope,
+                        category = connectorCategory,
                         categories = connectorCategories,
                         setScope = onSelectConnectorScope,
                         setCategory = onSelectConnectorCategory,
@@ -285,7 +283,7 @@ internal fun WorkspaceHubPane(
             WorkspaceSearchType.Computers -> {
                 { onMenuOpened ->
                     ComputersFilterButton(
-                        scope = computersDirectory.scope,
+                        scope = computersScope,
                         onScope = onSelectComputersScope,
                         onMenuOpened = onMenuOpened,
                         focusRequester = computersFilterFocus,
@@ -409,8 +407,8 @@ internal fun WorkspaceHubPane(
         },
         connectorsTab = { clearQuery, fallbackFocus ->
             ConnectorCatalogBody(
-                scope = connectorDirectory.scope,
-                category = connectorDirectory.category,
+                scope = connectorScope,
+                category = connectorCategory,
                 query = searchState.keyword,
                 directory = connectorState,
                 hasPendingInput = searchState.hasPendingInput,
@@ -426,7 +424,7 @@ internal fun WorkspaceHubPane(
                     latest == null ||
                         latest
                             .connectorCatalog(
-                                scope = connectorDirectory.scope,
+                                scope = connectorScope,
                                 filter = connectorFilter,
                                 query = searchState.keyword,
                             )
@@ -480,11 +478,10 @@ internal fun WorkspaceHubPane(
             ComputersCatalogBody(
                 model = computers,
                 state = computersState,
-                scope = computersDirectory.scope,
+                scope = computersScope,
                 query = searchState.keyword,
                 hasPendingInput = searchState.hasPendingInput,
                 currentUserId = currentUserId,
-                computerLimit = computerLimit,
                 isWorkspaceAdmin = isWorkspaceAdmin,
                 activeChats = activeCloudChats,
                 runningIndicator = { row -> ChatRunningWave(runningFrame, row) },
@@ -499,7 +496,7 @@ internal fun WorkspaceHubPane(
                     latest == null ||
                         computersCatalogSections(
                                 state = latest,
-                                scope = computersDirectory.scope,
+                                scope = computersScope,
                                 query = searchState.keyword,
                             )
                             ?.containsId(id) == true

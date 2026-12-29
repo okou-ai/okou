@@ -2,9 +2,6 @@ import {
   nodeAccessVersion$,
   type NodeAccessVersion,
 } from "./node-access-versions";
-import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
-
 import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 
@@ -34,12 +31,10 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { and, or, desc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
 import type {
   ComputerUseHost,
   ComputerUseHostKind,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import {
   desktopMinimumSupportedVersion,
@@ -99,7 +94,7 @@ type ComputerUseHostRow = typeof computerUseHosts.$inferSelect;
 
 interface StartComputerUseHostResult {
   readonly status: "started";
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly connectionGeneration: number;
 }
 
@@ -116,13 +111,13 @@ type SyncComputerUseHostStateResult =
   | DesktopUpgradeRequired
   | {
       readonly status: "ok";
-      readonly hostId: string;
+      readonly connectionId: string;
     }
   | { readonly status: "invalid_connection" }
   | { readonly status: "invalid_iroh_transport" };
 
 type StopComputerUseHostResult =
-  | { readonly status: "stopped"; readonly hostId: string }
+  | { readonly status: "stopped"; readonly connectionId: string }
   | { readonly status: "invalid_connection" };
 
 type DesktopUpgradeRequired = {
@@ -290,7 +285,7 @@ function presenceAuthority(
     return undefined;
   }
   return {
-    hostId: host.id,
+    connectionId: host.id,
     orgId: host.orgId,
     userId: host.userId,
     sessionId: host.sessionId,
@@ -347,7 +342,11 @@ export const computerUseHostAvailability$ = command(
       });
     const result = await settleIncludingAbort(async () => {
       const presence = await settle(
-        set(computerUseHostPresence$, host, signal),
+        set(
+          computerUseHostPresence$,
+          { ...authority, hostKind: host.hostKind },
+          signal,
+        ),
         signal,
       );
       span.setAttribute(
@@ -364,7 +363,7 @@ export const computerUseHostAvailability$ = command(
       }
       span.setAttribute("computer_use.online", presence.value.online);
       L.debug("Computer-use host availability evaluated", {
-        hostId: host.id,
+        connectionId: host.id,
         connectionGeneration: host.connectionGeneration,
         source: "ably_presence",
         online: presence.value.online,
@@ -460,42 +459,20 @@ function normalizeHostRegistration(params: {
 }
 
 const clearHostShares$ = command(
-  async ({ set }, hostId: string, signal: AbortSignal): Promise<void> => {
+  async ({ set }, connectionId: string, signal: AbortSignal): Promise<void> => {
     await set(writeDb$)
       .delete(remoteShares)
-      .where(eq(remoteShares.connectionId, hostId));
+      .where(eq(remoteShares.connectionId, connectionId));
     signal.throwIfAborted();
   },
 );
 
-type ComputerLimitReached = {
-  readonly status: "computer_limit_reached";
-  readonly limit: number;
-};
-
-// Both registration paths consume the same per-member allowance. Reconnecting
-// updates the original row even after a downgrade or before slots were assigned.
 type RegisterInstallationParams = (
   | StartComputerUseHostParams
   | (EnrollNodeHostParams & { readonly credentialHash: string })
 ) & {
   readonly verifiedIrohTransport?: ComputerUseIrohTransport | null;
 };
-
-function computerPlan(orgId: string) {
-  const query = new QueryBuilder();
-  return query.$with("computer_plan").as(
-    query
-      .select({
-        maxHosts:
-          sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
-            .mapWith(pgIntegerDecoder)
-            .as("max_hosts"),
-      })
-      .from(sql`(SELECT 1) AS workspace`)
-      .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, orgId)),
-  );
-}
 
 const registerInstallation$ = command(
   async ({ set }, params: RegisterInstallationParams, signal: AbortSignal) => {
@@ -507,117 +484,64 @@ const registerInstallation$ = command(
     const now = nowDate();
     const status = node ? "offline" : "online";
     const candidateId = randomUUID();
-    const owned = and(
-      eq(hosts.orgId, params.orgId),
-      eq(hosts.userId, params.userId),
-      isNull(hosts.revokedAt),
-    );
-    const fields = {
-      id: hosts.id,
-      connectionGeneration: hosts.connectionGeneration,
+    const registration = {
+      appVersion,
+      osVersion,
+      supportedCapabilities,
+      permissions: params.permissions,
+      ...(params.verifiedIrohTransport !== undefined
+        ? { irohTransport: params.verifiedIrohTransport }
+        : {}),
+      sessionValidatedAt: now,
+      nodeCredentialHash: node ? params.credentialHash : undefined,
+      status,
+      lastSeenAt: now,
+      updatedAt: now,
     };
-    const plan = computerPlan(params.orgId);
-    const active = db.$with("active_hosts").as(
-      db
-        .select({
-          slot: hosts.planSlot,
-          installationId: hosts.installationId,
-        })
-        .from(hosts)
-        .where(owned),
-    );
-    const nodeAudit = node
-      ? sql`, ${remoteConnectionAuditSql("connection.node_added")} AS audit_event_id`
-      : sql.empty();
-    // Count legacy and out-of-tier slots too. Offer remaining slots in order:
-    // concurrent registrations can take different slots, while the installation
-    // unique index permits only one successful insert per request.
-    const inserted = db.$with("added_host", fields).as(sql`
-      INSERT INTO ${hosts} (
-        id, org_id, user_id, installation_id, plan_slot, host_kind, display_name,
-        session_id, session_validated_at, gateway_credential_hash, connection_generation,
-        app_version, os_version, supported_capabilities, permissions,
-        iroh_transport, status, last_seen_at, created_at, updated_at
-      )
-      SELECT ${candidateId}, ${params.orgId}, ${params.userId}, ${params.installationId},
-        slot, ${params.hostKind}, ${displayName}, ${node ? nodeHostSessionId(candidateId) : params.sessionId},
-        ${sql.param(now, hosts.sessionValidatedAt)}, ${node ? params.credentialHash : null},
-        ${node ? 0 : 1}, ${appVersion}, ${osVersion},
-        ${sql.param(supportedCapabilities, hosts.supportedCapabilities)},
-        ${sql.param(params.permissions, hosts.permissions)},
-        ${sql.param(params.verifiedIrohTransport ?? null, hosts.irohTransport)}, ${status},
-        ${sql.param(now, hosts.lastSeenAt)}, ${sql.param(now, hosts.createdAt)}, ${sql.param(now, hosts.updatedAt)}
-      FROM ${plan}, generate_series(1, ${plan.maxHosts}) AS slots(slot)
-      WHERE NOT EXISTS (SELECT 1 FROM ${active} WHERE ${active.installationId} = ${params.installationId})
-        AND NOT EXISTS (SELECT 1 FROM ${active} WHERE ${active.slot} = slots.slot)
-      ORDER BY slot
-      LIMIT GREATEST(0, (SELECT ${plan.maxHosts} FROM ${plan}) - (SELECT count(*) FROM ${active}))
-      ON CONFLICT DO NOTHING
-      RETURNING id, connection_generation${nodeAudit}
-    `);
-    const [row] = await db
-      .with(plan, active, inserted)
-      .select({
-        limit: plan.maxHosts,
-        inserted: {
-          id: inserted.id,
-          connectionGeneration: inserted.connectionGeneration,
+
+    // Reconnect the same installation atomically. A different host kind cannot
+    // take over its identity, and only the first enrollment records node_added.
+    const [host] = await db
+      .insert(hosts)
+      .values({
+        ...registration,
+        id: candidateId,
+        orgId: params.orgId,
+        userId: params.userId,
+        installationId: params.installationId,
+        hostKind: params.hostKind,
+        displayName,
+        sessionId: node ? nodeHostSessionId(candidateId) : params.sessionId,
+        connectionGeneration: node ? 0 : 1,
+        createdAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [hosts.orgId, hosts.userId, hosts.installationId],
+        targetWhere: sql`${hosts.installationId} IS NOT NULL AND ${hosts.revokedAt} IS NULL`,
+        setWhere: eq(hosts.hostKind, params.hostKind),
+        set: {
+          ...registration,
+          displayName: sql`CASE WHEN ${hosts.nameCustomized} THEN ${hosts.displayName} ELSE ${displayName} END`,
+          sessionId: node
+            ? sql`${NODE_HOST_SESSION_PREFIX} || ${hosts.id}::text`
+            : params.sessionId,
+          connectionGeneration: sql`${hosts.connectionGeneration} + 1`,
         },
       })
-      .from(plan)
-      .leftJoin(inserted, sql`true`);
+      .returning({
+        id: hosts.id,
+        connectionGeneration: hosts.connectionGeneration,
+        ...(node && {
+          auditEventId: remoteConnectionAuditSql(
+            "connection.node_added",
+            eq(hosts.id, candidateId),
+          ),
+        }),
+      });
     signal.throwIfAborted();
-    if (!row) {
-      throw new Error("Missing computer plan");
-    }
-    if (row.inserted) {
-      return { status: "registered" as const, ...row.inserted };
-    }
-    // A concurrent first start of the same installation can win the insert.
-    // A fresh statement sees that winner and advances its generation as usual.
-    const [host] = await db
-      .update(hosts)
-      .set({
-        displayName: sql`CASE WHEN ${hosts.nameCustomized} THEN ${hosts.displayName} ELSE ${displayName} END`,
-        sessionId: node
-          ? sql`${NODE_HOST_SESSION_PREFIX} || ${hosts.id}::text`
-          : params.sessionId,
-        sessionValidatedAt: now,
-        nodeCredentialHash: node ? params.credentialHash : undefined,
-        connectionGeneration: sql`${hosts.connectionGeneration} + 1`,
-        appVersion,
-        osVersion,
-        supportedCapabilities,
-        permissions: params.permissions,
-        ...(params.verifiedIrohTransport !== undefined
-          ? { irohTransport: params.verifiedIrohTransport }
-          : {}),
-        status,
-        lastSeenAt: now,
-        updatedAt: now,
-      })
-      // Recheck the winning row under the update lock, including concurrent first starts.
-      .where(
-        and(
-          owned,
-          eq(hosts.installationId, params.installationId),
-          eq(hosts.hostKind, params.hostKind),
-        ),
-      )
-      .returning(fields);
-    signal.throwIfAborted();
-    if (host) {
-      return { status: "registered" as const, ...host };
-    }
-    const [conflict] = await db
-      .select({ id: hosts.id })
-      .from(hosts)
-      .where(and(owned, eq(hosts.installationId, params.installationId)))
-      .limit(1);
-    signal.throwIfAborted();
-    return conflict
-      ? { status: "invalid_host_profile" as const }
-      : { status: "computer_limit_reached" as const, limit: row.limit };
+    return host
+      ? { status: "registered" as const, ...host }
+      : { status: "invalid_host_profile" as const };
   },
 );
 
@@ -655,7 +579,6 @@ export const startComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<
     | StartComputerUseHostResult
-    | ComputerLimitReached
     | InvalidHostProfile
     | AndroidUpgradeRequired
     | DesktopUpgradeRequired
@@ -685,7 +608,7 @@ export const startComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "started",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
     };
   },
@@ -709,10 +632,9 @@ interface EnrollNodeHostParams {
 
 type EnrollNodeHostResult =
   | InvalidHostProfile
-  | ComputerLimitReached
   | {
       readonly status: "enrolled";
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly hostCredential: string;
     }
   | DesktopUpgradeRequired
@@ -753,7 +675,7 @@ export const enrollNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "enrolled",
-      hostId: host.id,
+      connectionId: host.id,
       hostCredential: credential,
     };
   },
@@ -767,7 +689,7 @@ export const startNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly userId: string;
       readonly orgId: string;
       readonly credentialHash: string;
@@ -815,7 +737,7 @@ export const startNodeComputerUseHost$ = command(
         .from(computerUseHosts)
         .where(
           and(
-            eq(computerUseHosts.id, params.hostId),
+            eq(computerUseHosts.id, params.connectionId),
             eq(computerUseHosts.orgId, params.orgId),
             eq(computerUseHosts.userId, params.userId),
             eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
@@ -843,7 +765,7 @@ export const startNodeComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-        sessionId: nodeHostSessionId(params.hostId),
+        sessionId: nodeHostSessionId(params.connectionId),
         sessionValidatedAt: now,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         appVersion,
@@ -859,7 +781,7 @@ export const startNodeComputerUseHost$ = command(
       })
       .where(
         and(
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
@@ -882,7 +804,7 @@ export const startNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     return {
       status: "started",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
     };
   },
@@ -896,7 +818,7 @@ export const revokeNodeComputerUseHost$ = command(
   async (
     { set },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
       readonly credentialHash?: string;
@@ -918,7 +840,7 @@ export const revokeNodeComputerUseHost$ = command(
       })
       .where(
         and(
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           isNull(computerUseHosts.revokedAt),
@@ -937,7 +859,7 @@ export const revokeNodeComputerUseHost$ = command(
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       });
     signal.throwIfAborted();
@@ -948,13 +870,13 @@ export const revokeNodeComputerUseHost$ = command(
     set(publishComputerUseAccessChangedSafely$, {
       userId: revoked.userId,
       orgId: revoked.orgId,
-      hostId: revoked.id,
-      supportedCapabilities: revoked.supportedCapabilities,
+      connectionId: revoked.id,
+      hostKind: revoked.hostKind,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
     await set(publishComputerUseHostsChanged$, revoked);
     signal.throwIfAborted();
-    return { status: "stopped", hostId: revoked.id };
+    return { status: "stopped", connectionId: revoked.id };
   },
 );
 
@@ -992,7 +914,7 @@ interface NodeAccessParams {
   readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
-  readonly targetHostId: string;
+  readonly connectionId: string;
   readonly services: readonly RemoteService[];
 }
 
@@ -1021,7 +943,7 @@ const resolveOnlineTargetHost$ = command(
             sharedConnection(params),
           ),
           isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.id, params.targetHostId),
+          eq(computerUseHosts.id, params.connectionId),
           params.credentialActive,
         ),
       )
@@ -1076,12 +998,12 @@ export const resolveGrantedNodeAccess$ = command(
   ): Promise<
     | {
         readonly status: "allowed";
-        readonly hostId: string;
+        readonly connectionId: string;
         readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
@@ -1105,7 +1027,7 @@ export const resolveGrantedNodeAccess$ = command(
     const allowedBase = {
       accessVersion,
       status: "allowed" as const,
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...hostTransport(host),
     };
@@ -1146,12 +1068,12 @@ export const resolveBrowserNodeAccess$ = command(
   ): Promise<
     | {
         readonly status: "allowed";
-        readonly hostId: string;
+        readonly connectionId: string;
         readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
-        readonly accessVersion?: NodeAccessVersion;
+        readonly accessVersion: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly serviceSessions: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
@@ -1183,7 +1105,7 @@ export const resolveBrowserNodeAccess$ = command(
     const transport = hostTransport(host);
     return {
       status: "allowed",
-      hostId: host.id,
+      connectionId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...transport,
       accessVersion,
@@ -1227,7 +1149,7 @@ export const syncComputerUseHostState$ = command(
       !samePermissions(host.permissions, params.permissions) ||
       irohChanged;
     if (!stateChanged) {
-      return { status: "ok", hostId: host.id };
+      return { status: "ok", connectionId: host.id };
     }
 
     const updated = await db
@@ -1256,7 +1178,7 @@ export const syncComputerUseHostState$ = command(
       await set(publishComputerUseHostsChanged$, host);
       signal.throwIfAborted();
     }
-    return { status: "ok", hostId: host.id };
+    return { status: "ok", connectionId: host.id };
   },
 );
 
@@ -1288,7 +1210,7 @@ export const stopComputerUseHost$ = command(
     }
     await set(publishComputerUseHostsChanged$, host);
     signal.throwIfAborted();
-    return { status: "stopped", hostId: stopped.id };
+    return { status: "stopped", connectionId: stopped.id };
   },
 );
 
@@ -1359,7 +1281,7 @@ export const readComputerUseHost$ = command(
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly credentialActive?: SQL;
     },
     signal: AbortSignal,
@@ -1370,7 +1292,7 @@ export const readComputerUseHost$ = command(
       .where(
         and(
           ownedHostsCondition(params),
-          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.id, params.connectionId),
         ),
       );
     signal.throwIfAborted();

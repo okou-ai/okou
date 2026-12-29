@@ -157,6 +157,28 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testConnectorReturnsRequireTheExactAppAttemptAndTicket() throws {
+    let attempt = "8811e9e3-91d2-4d3f-8ef2-b6b3fc03d097"
+    let ticket = String(repeating: "x", count: 43)
+    for id in ["ai.okou.desktop", "ai.okou.desktop.dev"] {
+      let path = "\(id)://connector-authorization/\(attempt)"
+      let address = "\(path)#ticket=\(ticket)"
+      let url = try XCTUnwrap(URL(string: address))
+      let result = try XCTUnwrap(DesktopConnectorReturn(url, bundleIdentifier: id))
+      XCTAssertEqual(result.attemptId, attempt)
+      XCTAssertEqual(result.ticket, ticket)
+      XCTAssertNil(DesktopConnectorReturn(url, bundleIdentifier: "ai.okou.ios"))
+      for invalid in [
+        "\(path)?ticket=\(ticket)", "\(path)#ticket=bad", "\(address)&extra=true",
+        "\(id)://connector-authorization/not-an-id#ticket=\(ticket)",
+        "\(id)://other/\(attempt)#ticket=\(ticket)",
+      ] {
+        let malformed = try XCTUnwrap(URL(string: invalid))
+        XCTAssertNil(DesktopConnectorReturn(malformed, bundleIdentifier: id))
+      }
+    }
+  }
+
   func testAgentWindowRequiresANamedSessionOnOneComputer() {
     let id = UUID().uuidString
     func request(_ name: String, action: String = "agent") -> DesktopChatRequest? {
@@ -186,6 +208,20 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","connectionId":"../file"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","connectionId":"\#(id)"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"grant"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
+  }
+
+  func testChatSettingsMayRequestAPromptForOneChromeProfile() {
+    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
+    for action in ["renameProfile", "stopProfile"] {
+      let request = #"{"action":"\#(action)","profileId":"\#(id)"}"#
+      XCTAssertEqual(DesktopChatRequest.parse(request)?.profileId, id)
+      XCTAssertNil(DesktopChatRequest.parse(request.replacingOccurrences(of: id, with: "Work")))
+      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
+      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopAllProfiles","profileId":"\#(id)"}"#))
   }
 
 

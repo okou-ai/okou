@@ -4,14 +4,14 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.settings.ModelAccountFramework
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
-import ai.okou.android.settings.ModelAvailability
-import ai.okou.android.settings.ModelCatalogItem
+import ai.okou.android.settings.AssistantRecoveryService
 import ai.okou.android.settings.ModelProvider
+import ai.okou.android.settings.QuotaPeriod
+import ai.okou.android.settings.RecoveryUsage
 import ai.okou.android.settings.WorkspaceBillingSummary
-import ai.okou.android.settings.parsedSubscriptionUsage
+import ai.okou.android.settings.isRecoveryReplacement
+import ai.okou.android.settings.recoveryModel
+import ai.okou.android.settings.recoveryUsage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,10 +31,9 @@ data class FailureRecoveryData(
     val selection: RecoverySelection,
     val failure: AssistantFailure,
     val classification: FailureClassification,
-    val models: List<ModelCatalogItem>? = null,
-    val account: ModelAccountSubscription? = null,
     val billing: WorkspaceBillingSummary? = null,
-    val resetTimes: List<String> = emptyList(),
+    val usage: RecoveryUsage = RecoveryUsage(),
+    val supportsPriorityTier: Boolean = false,
     val hasEligibleReplacement: Boolean = false,
     val hasQueuedMessage: Boolean = false,
 ) {
@@ -42,14 +41,6 @@ data class FailureRecoveryData(
         get() =
             classification.canContinue &&
                 (classification.kind != FailureKind.Unavailable || hasEligibleReplacement)
-
-    val resetAccount: ModelAccountSubscription?
-        get() = account?.takeIf {
-            classification.kind == FailureKind.Usage &&
-                classification.framework == RecoveryFramework.Codex &&
-                classification.limit != RecoveryLimit.Model &&
-                (it.subscriptionResetCredits?.let { credits -> credits > 0 } == true)
-        }
 }
 
 data class FailureRecoveryState(
@@ -358,17 +349,8 @@ class AssistantRecoveryModel(
             )
         val userModels = service.userModels()
         requireCurrent(selected, generation)
-        val route =
-            selected.model?.let { selectedModel ->
-                userModels.models.firstOrNull { it.id == selectedModel }?.provider
-            }
-        val personal =
-            when (route) {
-                ModelProvider.CODEX -> RecoveryFramework.Codex
-                ModelProvider.CLAUDE -> RecoveryFramework.Claude
-                ModelProvider.ANTIGRAVITY -> RecoveryFramework.Antigravity
-                else -> null
-            }
+        val model = userModels.recoveryModel(selected.model)
+        val personal = RecoveryFramework.entries.firstOrNull { it.provider == model.provider }
         val classification = classifyFailure(failure, personal)
         val originalModel =
             if (capturedModel != null) capturedModel.selectedModel
@@ -379,42 +361,23 @@ class AssistantRecoveryModel(
         val hasEligibleReplacement =
             classification.kind == FailureKind.Unavailable &&
                 !sameConversationModel(originalModel, selected.model) &&
-                (isAutoDefaultModel(selected.model) ||
-                    userModels.models.any {
-                        it.id == selected.model &&
-                            (it.availability == null ||
-                                it.availability == ModelAvailability.AVAILABLE)
-                    })
-        val account =
-            if (
-                classification.kind == FailureKind.Usage &&
-                    personal != null &&
-                    personal == classification.framework
-            ) {
-                service.recoverySubscriptions().subscriptions.firstOrNull {
-                    !it.needsReconnect &&
-                        when (personal) {
-                            RecoveryFramework.Codex ->
-                                it.isActive != false &&
-                                    it.type == ModelAccountType.CODEX_OAUTH_TOKEN &&
-                                    it.framework == ModelAccountFramework.CODEX
-                            RecoveryFramework.Claude ->
-                                it.isActive != false &&
-                                    it.type == ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN &&
-                                    it.framework == ModelAccountFramework.CLAUDE_CODE
-                            RecoveryFramework.Antigravity ->
-                                it.isActive != false && it.type == ModelAccountType.ANTIGRAVITY
-                        }
-                }
-            } else null
+                userModels.isRecoveryReplacement(selected.model)
+        val usage =
+            if (classification.kind == FailureKind.Usage)
+                service.recoveryUsage(
+                    model,
+                    classification.framework?.provider,
+                    classification.limit?.quotaPeriod,
+                    classification.limitModel,
+                )
+            else RecoveryUsage()
         requireCurrent(selected, generation)
         return FailureRecoveryData(
             selected,
             failure,
             classification,
-            userModels.models,
-            account,
-            resetTimes = recoveryResetTimes(account, classification),
+            usage = usage,
+            supportsPriorityTier = selected.priority && model.supportsPriority,
             hasEligibleReplacement = hasEligibleReplacement,
             hasQueuedMessage = hasQueuedMessage,
         )
@@ -427,24 +390,22 @@ class AssistantRecoveryModel(
     }
 }
 
-internal fun recoveryResetTimes(
-    account: ModelAccountSubscription?,
-    classification: FailureClassification,
-): List<String> {
-    val usage = account?.parsedSubscriptionUsage() ?: return emptyList()
-    return when (classification.limit) {
-        RecoveryLimit.FiveHour -> listOfNotNull(usage.fiveHour?.rawResetAt)
-        RecoveryLimit.Weekly -> listOfNotNull(usage.weekly?.rawResetAt)
-        RecoveryLimit.Model ->
-            listOfNotNull(classification.limitModel?.let { usage.modelWindow(it)?.rawResetAt })
-        RecoveryLimit.Unknown ->
-            buildList {
-                usage.fiveHour?.takeIf { it.isExhausted }?.rawResetAt?.let(::add)
-                usage.weekly?.takeIf { it.isExhausted }?.rawResetAt?.let(::add)
-            }
-        null -> emptyList()
-    }
-}
+private val RecoveryFramework.provider: ModelProvider
+    get() =
+        when (this) {
+            RecoveryFramework.Codex -> ModelProvider.CODEX
+            RecoveryFramework.Claude -> ModelProvider.CLAUDE
+            RecoveryFramework.Antigravity -> ModelProvider.ANTIGRAVITY
+        }
+
+private val RecoveryLimit.quotaPeriod: QuotaPeriod
+    get() =
+        when (this) {
+            RecoveryLimit.FiveHour -> QuotaPeriod.Short
+            RecoveryLimit.Weekly -> QuotaPeriod.Week
+            RecoveryLimit.Model -> QuotaPeriod.ModelWeek
+            RecoveryLimit.Unknown -> QuotaPeriod.Unknown
+        }
 
 private fun FailureRecoveryData.hasRefreshableDetails(): Boolean =
     classification.kind == FailureKind.Billing || hasRunModelRefreshableDetails()

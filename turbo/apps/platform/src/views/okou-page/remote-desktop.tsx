@@ -9,6 +9,12 @@ import { ClipboardSizeError } from "../../lib/desktop/clipboard.ts";
 import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
+  PanelHeader,
+  PanelTitle,
+  PanelControls,
+  PanelClose,
+  PanelOpenWindow,
+  PanelBody,
   Button,
   Card,
   DropdownMenu,
@@ -24,7 +30,6 @@ import {
   DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  TooltipHint,
   cn,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -34,7 +39,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  ExternalLink,
   LogOut,
   Monitor,
   MousePointer2,
@@ -506,7 +510,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
               dismiss();
             }}
           >
-            <X size={14} />
+            <X />
           </Button>
         )}
       </Card>
@@ -536,20 +540,17 @@ export function RemoteDesktop({
       })}
     >
       {!embedded && (
-        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
+        <PanelHeader className="gap-1 px-3">
           <Monitor
             aria-hidden
             size={16}
             className="shrink-0 text-muted-foreground"
           />
-          <span
-            className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
-            title={name}
-          >
+          <PanelTitle className="flex-1 px-1 tabular-nums" title={name}>
             {name}
-          </span>
+          </PanelTitle>
           <RemotePanelActions onClose={onClose} />
-        </header>
+        </PanelHeader>
       )}
       {connected && (
         <RemoteSessionBar
@@ -578,7 +579,7 @@ export function RemoteDesktop({
           )}
         </RemoteSessionBar>
       )}
-      <div className="ph-no-capture relative min-h-0 flex-1 overflow-hidden">
+      <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
           key={generation}
           data-connection-id={connectionId}
@@ -614,7 +615,7 @@ export function RemoteDesktop({
             />
           </div>
         )}
-      </div>
+      </PanelBody>
     </RemoteViewport>
   );
 }
@@ -665,53 +666,31 @@ export function RemotePanelActions({
     return $.artifacts.actions.openNewWindow;
   });
   return (
-    <>
-      <SidebarFullscreenAction
-        alwaysVisible
-        fullscreen={fullscreen}
-        onToggleFullscreen={() => {
-          toggle(view);
-        }}
-      />
-      {typeof popout === "function" && (
-        <Button
-          showTooltip
-          variant="quiet"
-          size="icon-sm"
-          aria-label={popoutLabel}
-          onClick={popout}
-        >
-          <ExternalLink size={16} />
-        </Button>
-      )}
-      {typeof popout === "string" && (
-        <TooltipHint
-          render={
-            <a
-              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-              href={popout}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={popoutLabel}
-            >
-              <ExternalLink size={16} />
-            </a>
-          }
-        >
-          {popoutLabel}
-        </TooltipHint>
-      )}
-      <Button
-        showTooltip
-        variant="quiet"
-        size="icon-sm"
-        aria-label={t(($) => {
-          return $.remoteDesktop.disconnect;
-        })}
-        onClick={onClose}
-      >
-        <X size={16} />
-      </Button>
-    </>
+    <PanelControls
+      fullscreen={
+        <SidebarFullscreenAction
+          alwaysVisible
+          fullscreen={fullscreen}
+          onToggleFullscreen={() => {
+            toggle(view);
+          }}
+        />
+      }
+      openWindow={
+        typeof popout === "function" ? (
+          <PanelOpenWindow aria-label={popoutLabel} onClick={popout} />
+        ) : popout ? (
+          <PanelOpenWindow aria-label={popoutLabel} href={popout} />
+        ) : null
+      }
+      close={
+        <PanelClose
+          aria-label={t(($) => {
+            return $.remoteDesktop.disconnect;
+          })}
+          onClick={onClose}
+        />
+      }
+    />
   );
 }

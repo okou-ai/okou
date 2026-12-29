@@ -20,6 +20,36 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+The standalone node credential is bound to one connection. The server uses
+the connection ID for presence and relay credentials. The node cannot use
+that credential to retrieve Clerk user or organization IDs, list assigned
+workspace paths, or sync skills. A user session handles workspace sync.
+
+## Add a host from an MCP client
+
+Use `remote_enroll` when the user asks to add a specific Linux or macOS
+computer. The MCP client needs `okou:remote:read` and `okou:remote:connect`.
+Run the commands as the intended user on that computer. If the client has
+no shell there, the user can run the commands locally.
+
+1. Call `remote_enroll` with `{}`. Run `inspect` to install the CLI if needed
+   and check its status. Skip login for an enrolled host.
+2. On a new host, run `login` and keep it running. Show the user the link
+   and code from `okou-node login`. They must approve with the same account
+   and organization. Stop on denial, expiry or failure. The host credential
+   stays on the computer.
+3. Pass only the `Connection ID` from the status output to `remote_enroll` as
+   `{"connectionId":"<uuid>"}`. After verifying ownership, the tool returns
+   `install` for a newly enrolled host. Run it once on the same computer.
+4. Check local status for a connected background service and repeat the
+   call with the same `connectionId` to verify `online`. A container may be online
+   only while the foreground process runs. For an offline existing host,
+   check `okou-node doctor` before making changes.
+
+Match `connectionId` to `connections[].id` in `remote_list` to find the device.
+Enrollment grants no Control or Network access. Follow the connection
+flow below to request those permissions.
+
 ## Connect from an MCP client
 
 Use this mode on the computer running Claude Code or Codex. It needs an
@@ -377,6 +407,49 @@ Or build from source:
 cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
+
+## Compare tree transfers
+
+Run [benchmark-tree.py](scripts/benchmark-tree.py) manually from the repository
+root on Linux with Python 3.11+, rsync 3.2.7, the packaged CLI and a release
+build of `okou-node` on both ends. Use an isolated test connection with file
+and command access to the **same machine and temporary paths**. Keep at least
+2.5 GiB free. The script checks a shared file before transferring repository
+data. It needs the Git objects for `fd376ec3b2`, `9d30f9b248` and `4a1a54badb`.
+
+```bash
+export OKOU_NODE_BIN="$PWD/crates/target/release/okou-node"
+bench=crates/okou-node/scripts/benchmark-tree.py
+for sample in full small; do
+  python3 "$bench" --connection-id "$CONNECTION_ID" --sample "$sample" --repeats 3
+done
+python3 "$bench" --connection-id "$CONNECTION_ID" --sample archive --directions download --runs 4
+```
+
+Run once over direct UDP, then repeat on a relay-only test connection shaped
+externally to 100 Mbit/s and 20 ms added RTT. Use `--cli` for another packaged
+executable and `--source-dir` to put the source on a separate filesystem.
+Use the same paths and builds for each comparison. The script warms the
+sessions and alternates native and rsync order by direction and trial.
+Use `--runs` to repeat the full trial on fresh destinations. Use `--repeats`
+to measure an unchanged tree several times on the same destination.
+
+Each trial starts with a new destination. The full tree and the subset
+without migration snapshots use tracked regular files, with commit times
+plus 123456789 ns. Only added or changed files get the second revision's
+timestamp. The archive case uses whole seconds, adds rsync checksum mode,
+and checks a same-size, same-time edit with native transfer. File paths,
+contents, mtimes and executable bits are checked outside the timer.
+
+JSON lines report elapsed time including CLI startup, foreground CPU and
+peak RSS from Linux `wait4` (excluding the separate daemon and host).
+Native counts use [tree stats](../../docs/node-tunnel-protocol.md#native-tree-transfer).
+Compare `manifestFrames` with `manifestWindows` to see how many arrays
+shared a decision round trip. The `batches` counter tracks commits.
+Native `bytes` counts logical file data and `payloadBytes` measures file
+content on the wire after compression.
+For rsync, payload is literal data and control is total bytes sent and
+received minus literal data. Both exclude transport framing.
 
 ## Local agent tools
 

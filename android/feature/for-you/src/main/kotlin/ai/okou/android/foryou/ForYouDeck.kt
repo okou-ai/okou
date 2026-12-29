@@ -223,14 +223,11 @@ internal fun ForYouDeckLayers(count: Int, composing: () -> Float, modifier: Modi
 @Composable
 internal fun ForYouCardSurface(
     modifier: Modifier = Modifier,
-    onCard: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(OkouRadius.sheet)
     Box(
-        if (onCard) {
-            modifier.clip(shape).background(forYouCardGround(), shape)
-        } else modifier,
+        modifier.clip(shape).background(forYouCardGround(), shape),
         content = content,
     )
 }

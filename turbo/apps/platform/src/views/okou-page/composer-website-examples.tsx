@@ -1,3 +1,4 @@
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { Button, cn, Input, RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
@@ -5,8 +6,12 @@ import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
-import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  WEBSITE_CARD_PREVIEW_SIZE,
+  websitePreview,
+} from "./composer-template-catalog.ts";
 import {
   buildAllHolidayWebsites,
   type HolidayWebsiteEntry,
@@ -184,7 +189,7 @@ type WebsiteExampleMatch =
  * category label.
  */
 function useWebsiteExampleMatches(
-  websites: readonly BuiltinWebsiteTemplateItem[],
+  websites: BuiltinTemplateCatalog["websites"],
   category: WebsiteExampleCategory,
   query: string,
 ): readonly WebsiteExampleMatch[] {
@@ -213,13 +218,20 @@ function useWebsiteExampleMatches(
           if (category !== "all" && category !== purpose) {
             return [];
           }
-          return matchesTemplateQuery(query, example.title, [
-            item.title,
-            item.slug,
-            item.description,
-            example.prompt,
-            copy.categories[purpose],
-          ])
+          return matchesTemplateQuery(
+            query,
+            [
+              example.title,
+              ENGLISH_TEMPLATE_SEARCH.websites[item.slug].title,
+              item.englishTitle,
+            ],
+            [
+              item.slug,
+              item.description,
+              example.prompt,
+              copy.categories[purpose],
+            ],
+          )
             ? [
                 {
                   kind: "catalog" as const,
@@ -240,13 +252,17 @@ function useWebsiteExampleMatches(
             return holidayCopy[season];
           });
           if (
-            !matchesTemplateQuery(query, site.title, [
-              site.slug,
-              site.description,
-              site.sample,
-              copy.categories.holiday,
-              ...seasonLabels,
-            ])
+            !matchesTemplateQuery(
+              query,
+              [site.title, site.englishTitle],
+              [
+                site.slug,
+                site.description,
+                site.sample,
+                copy.categories.holiday,
+                ...seasonLabels,
+              ],
+            )
           ) {
             return [];
           }
@@ -317,10 +333,10 @@ function WebsiteExampleCard({
   const lifetime = useViewSignal();
   if (match.kind === "holiday") {
     const { site, referencePrompt } = match;
-    const coverUrl = r2ImageTransformUrl(site.previewImageUrl, {
-      width: 416,
-      height: 234,
-    });
+    const coverUrl = r2ImageTransformUrl(
+      site.previewImageUrl,
+      WEBSITE_CARD_PREVIEW_SIZE,
+    );
     return (
       <TemplateSuggestionCard
         page={page}

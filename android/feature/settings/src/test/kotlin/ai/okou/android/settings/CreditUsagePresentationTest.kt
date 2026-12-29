@@ -296,9 +296,10 @@ class CreditUsagePresentationTest {
         assertEquals(90_000.0, cacheTokens(80_000.0, 10_000.0), 0.001)
         assertEquals(80_000.0 / 110_000.0, cacheHitRate(20_000.0, 80_000.0, 10_000.0)!!, 0.0001)
         assertNull(cacheHitRate(0.0, 0.0, 0.0))
-        assertEquals("—", formatCacheHitRate(null, Locale.US))
-        assertEquals("72.7%", formatCacheHitRate(80_000.0 / 110_000.0, Locale.US))
-        assertEquals("0%", formatCacheHitRate(0.0, Locale.US))
+        val formats = ModelUsageNumberFormats(Locale.US)
+        assertEquals("—", formats.cacheHitRate(null))
+        assertEquals("72.7%", formats.cacheHitRate(80_000.0 / 110_000.0))
+        assertEquals("0%", formats.cacheHitRate(0.0))
     }
 
     @Test

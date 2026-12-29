@@ -212,6 +212,7 @@ const connectionScope$ = computed((get) => {
   };
 });
 const account$ = connectorAccount(connectionScope$, {
+  scopeCheckFor: connectionScope$,
   includeIntegrationManaged: true,
 });
 

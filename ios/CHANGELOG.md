@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.143.1](https://github.com/okou-ai/okou/compare/ios-v0.143.0...ios-v0.143.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* align connector authorization and permission reviews across clients ([#60909](https://github.com/okou-ai/okou/issues/60909)) ([b6abcf7](https://github.com/okou-ai/okou/commit/b6abcf7da3239482d52b58840d1fc6b561c26e36)) [#60754](https://github.com/okou-ai/okou/issues/60754)
+
+## [0.143.0](https://github.com/okou-ai/okou/compare/ios-v0.142.6...ios-v0.143.0) (2026-12-29)
+
+
+### Features
+
+* remove remote device and workspace member caps ([#60969](https://github.com/okou-ai/okou/issues/60969)) ([9d64d60](https://github.com/okou-ai/okou/commit/9d64d600f022debed7a1abd5cd7713f43419b0bb))
+* show for you reflections as open letters on web and mobile ([#60936](https://github.com/okou-ai/okou/issues/60936)) ([697568e](https://github.com/okou-ai/okou/commit/697568e1ff0c9b251e5202dd10d7d677d663c173))
+
+## [0.142.6](https://github.com/okou-ai/okou/compare/ios-v0.142.5...ios-v0.142.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** localize chat activity status for display and voiceover ([#60876](https://github.com/okou-ai/okou/issues/60876)) ([ab860fe](https://github.com/okou-ai/okou/commit/ab860febde88931994b04307b61470e8f2bc6a1f))
+
 ## [0.142.5](https://github.com/okou-ai/okou/compare/ios-v0.142.4...ios-v0.142.5) (2026-12-29)
 
 

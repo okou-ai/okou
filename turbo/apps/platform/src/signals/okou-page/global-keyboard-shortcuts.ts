@@ -8,7 +8,6 @@ import {
 } from "../chat-page/workspace-panel-shortcut.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
-import { writeToClipboard } from "./clipboard.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
@@ -51,13 +50,6 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
-          },
-        },
-        [GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding]: {
-          allowInEditableTarget: true,
-          shouldHandle: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled,
-          run: async () => {
-            await writeToClipboard(window.location.href);
           },
         },
         [GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding]: {

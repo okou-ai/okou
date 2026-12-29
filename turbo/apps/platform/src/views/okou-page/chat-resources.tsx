@@ -16,6 +16,7 @@ import {
   buttonVariants,
   cn,
   Popover,
+  PopoverClose,
   PopoverContent,
   Skeleton,
   Tooltip,
@@ -87,7 +88,7 @@ function ChatResourcesButtonInner({
     >
       <ChatHeaderIconButton
         thread={thread}
-        icon={<Package size={18} />}
+        icon={<Package />}
         label={t(($) => {
           return $.chat.resources.title;
         })}
@@ -97,6 +98,7 @@ function ChatResourcesButtonInner({
       <PopoverContent
         align="end"
         sideOffset={8}
+        positionerClassName="data-anchor-hidden:invisible"
         aria-label={t(($) => {
           return $.chat.resources.title;
         })}
@@ -197,16 +199,16 @@ function ResourceOutputRow({
           {content}
         </a>
       ) : (
-        <Button
+        <PopoverClose
           {...titleReveal}
-          variant="quiet"
+          render={<Button variant="quiet" />}
           className={className}
           onClick={() => {
             onOpen(artifact.id);
           }}
         >
           {content}
-        </Button>
+        </PopoverClose>
       )}
       {text !== null && (
         <CopyButton

@@ -1,8 +1,17 @@
+import { SidebarFullscreenAction } from "../okou-page/sidebar-fullscreen-action.tsx";
 import { ArtifactWindowAction } from "../okou-page/artifact-window-action.tsx";
 import { ArtifactDiagramLightbox } from "./artifact-diagram-lightbox.tsx";
 import {
+  PanelActions,
+  PanelControls,
+  PanelSeparator,
+  PanelClose,
+  PanelHeader,
+  PanelHeading,
+  PanelTitle,
+  PanelSubtitle,
   PreserveScrollAnchor,
-  Button,
+  PanelAction,
   Dialog,
   DialogBody,
   DialogContent,
@@ -10,7 +19,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Download, Loader2, Maximize, Minimize, Share2, X } from "lucide-react";
+import { Download, Loader2, Share2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -102,19 +111,14 @@ function PublicArtifactDialog({
               : undefined
           }
         >
-          <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 pl-4 pr-3">
-            <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-sm font-medium">
-                {current.title}
-              </DialogTitle>
-              <div
-                role={downloadMessage ? "alert" : undefined}
-                className="truncate text-xs text-muted-foreground"
-              >
+          <PanelHeader>
+            <PanelHeading>
+              <PanelTitle render={<DialogTitle />}>{current.title}</PanelTitle>
+              <PanelSubtitle role={downloadMessage ? "alert" : undefined}>
                 {downloadMessage ??
                   artifactFallbackSubtitle(current.preview.kind, current.title)}
-              </div>
-            </div>
+              </PanelSubtitle>
+            </PanelHeading>
             <PublicArtifactActions
               url={current.preview.url}
               signals={signals}
@@ -129,7 +133,7 @@ function PublicArtifactDialog({
                 detach(download(pageSignal), Reason.DomCallback);
               }}
             />
-          </div>
+          </PanelHeader>
           <DialogBody
             scrollable={false}
             className="overflow-hidden bg-background"
@@ -171,63 +175,49 @@ function PublicArtifactActions({
   const copyLink = useSet(signals.copyLink$);
   const pageSignal = useGet(pageSignal$);
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.sharing.copyLink;
-        })}
-        onClick={() => {
-          detach(copyLink(pageSignal), Reason.DomCallback);
-        }}
-      >
-        <Share2 size={18} />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        showTooltip
-        disabled={downloading || !downloadAvailable}
-        aria-label={t(($) => {
-          return $.artifacts.actions.download;
-        })}
-        onClick={onDownload}
-      >
-        {downloading ? (
-          <Loader2 size={18} className="animate-spin" />
-        ) : (
-          <Download size={18} />
-        )}
-      </Button>
-      {supportsFullscreen && (
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          showTooltip
+    <>
+      <PanelActions>
+        <PanelAction
           aria-label={t(($) => {
-            return fullscreen
-              ? $.artifacts.actions.exitFullscreen
-              : $.artifacts.actions.enterFullscreen;
+            return $.artifacts.sharing.copyLink;
           })}
-          onClick={toggleFullscreen}
+          onClick={() => {
+            detach(copyLink(pageSignal), Reason.DomCallback);
+          }}
         >
-          {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-        </Button>
-      )}
-      {downloadAvailable && <ArtifactWindowAction url={url} />}
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        showTooltip
-        aria-label={t(($) => {
-          return $.artifacts.actions.close;
-        })}
-        onClick={close}
-      >
-        <X size={18} />
-      </Button>
-    </div>
+          <Share2 />
+        </PanelAction>
+        <PanelAction
+          disabled={downloading || !downloadAvailable}
+          aria-label={t(($) => {
+            return $.artifacts.actions.download;
+          })}
+          onClick={onDownload}
+        >
+          {downloading ? <Loader2 className="animate-spin" /> : <Download />}
+        </PanelAction>
+        <PanelSeparator />
+      </PanelActions>
+      <PanelControls
+        fullscreen={
+          supportsFullscreen && (
+            <SidebarFullscreenAction
+              alwaysVisible
+              fullscreen={fullscreen}
+              onToggleFullscreen={toggleFullscreen}
+            />
+          )
+        }
+        openWindow={downloadAvailable && <ArtifactWindowAction url={url} />}
+        close={
+          <PanelClose
+            aria-label={t(($) => {
+              return $.artifacts.actions.close;
+            })}
+            onClick={close}
+          />
+        }
+      />
+    </>
   );
 }

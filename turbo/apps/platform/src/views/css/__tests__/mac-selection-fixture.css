@@ -1,0 +1,5 @@
+/* Emit the same utilities without cascade layers for happy-dom. */
+@reference "../index.css";
+@tailwind utilities source(none);
+@source "../../okou-page/suggestions-complete.tsx";
+@source "../../okou-page/tiptap-instructions-editor.tsx";

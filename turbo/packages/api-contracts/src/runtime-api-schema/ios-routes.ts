@@ -154,10 +154,6 @@ export const iosClientContracts: readonly {
     route: artifactMentionCandidatesContract.search,
   },
   {
-    id: "ios.artifactMentionCandidatesContract.list",
-    route: artifactMentionCandidatesContract.list,
-  },
-  {
     id: "ios.artifactReferencesContract.byUrl",
     route: artifactReferencesContract.byUrl,
   },
@@ -165,6 +161,7 @@ export const iosClientContracts: readonly {
     id: "ios.artifactReferencesContract.resolve",
     route: artifactReferencesContract.resolve,
   },
+  { id: "ios.feedContract.reflection", route: feedContract.reflection },
   { id: "ios.feedContract.summary", route: feedContract.summary },
   { id: "ios.feedContract.list", route: feedContract.list },
   { id: "ios.feedContract.markRead", route: feedContract.markRead },
@@ -426,6 +423,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.connectorAccountsContract.connections",
     route: connectorAccountsContract.connections,
+  },
+  {
+    id: "ios.connectorAccountsContract.scopeDiff",
+    route: connectorAccountsContract.scopeDiff,
   },
   {
     id: "ios.connectorAccountsContract.inspect",

@@ -21,18 +21,21 @@ import {
 } from "../../signals/okou-page/workspace-composer-signals.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
-  HomeExploreKind,
+  HomeExploreCard,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
-import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
-import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
+import {
+  CREATE_TASKS,
+  useBuilderHome,
+  WORKFLOW_KINDS,
+} from "./composer-capabilities.ts";
 import {
   CapabilityTray,
   CapabilityCloseButton,
@@ -134,8 +137,8 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Each card opens its suggestions from anywhere on its surface. The developer
- * landing names both actions because Research also hosts Find people.
+ * Each card opens its suggestions from anywhere on its surface. On Home,
+ * Research also hosts Find customers, so both actions have explicit labels.
  */
 function ExploreCapabilityCard({
   signals,
@@ -143,7 +146,7 @@ function ExploreCapabilityCard({
   showPeople = false,
 }: {
   readonly signals: ComposerSignals;
-  readonly kind: HomeExploreKind;
+  readonly kind: HomeExploreCard;
   readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
@@ -151,7 +154,9 @@ function ExploreCapabilityCard({
     return $.chat.capabilityHome[kind].title;
   });
   const description = t(($) => {
-    return $.chat.capabilityHome[kind].description;
+    return showPeople
+      ? $.chat.capabilityHome.research.builder.description
+      : $.chat.capabilityHome[kind].description;
   });
   const swap = useHomeSwap(signals);
   const art = kind === "search" ? "people" : "research";
@@ -171,7 +176,7 @@ function ExploreCapabilityCard({
       <CapabilityCopy
         title={title}
         description={description}
-        className="max-w-36"
+        className={showPeople ? "max-w-52" : "max-w-36"}
       />
       <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
         <Button
@@ -196,7 +201,7 @@ function ExploreCapabilityCard({
             }}
           >
             {t(($) => {
-              return $.chat.capabilityHome.search.title;
+              return $.chat.capabilityHome.audience.title;
             })}
           </Button>
         )}
@@ -325,7 +330,7 @@ function BuildCapabilityCard({
       ref={setCard}
       className={cn(
         CAPABILITY_CARD,
-        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
+        "min-h-42 @2xl:col-span-full @2xl:min-h-39",
       )}
       aria-label={title}
     >
@@ -361,9 +366,7 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // On the developer landing Build fills the left column and Research
-  // and Create share the right. Narrow layouts keep Build first.
-  const developer = useGet(developerGuideVisible$);
+  const showBuild = useBuilderHome(signals);
   return (
     <div
       className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
@@ -372,22 +375,18 @@ function CapabilityCards({
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      {developer ? (
-        <BuildCapabilityCard signals={signals} />
-      ) : (
-        <ExploreCapabilityCard signals={signals} kind="search" />
-      )}
+      {!showBuild && <ExploreCapabilityCard signals={signals} kind="search" />}
       <ExploreCapabilityCard
         signals={signals}
         kind="research"
-        showPeople={developer}
+        showPeople={showBuild}
       />
       <section
         ref={setCreateCard}
         className={cn(
           CAPABILITY_CARD,
           "min-h-48",
-          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+          showBuild ? "@2xl:col-span-9" : "@2xl:col-span-10",
         )}
         aria-label={createTitle}
       >
@@ -414,7 +413,7 @@ function CapabilityCards({
             const button = (
               <Button
                 key={task}
-                className={developer ? "@2xl:px-2" : undefined}
+                className={showBuild ? "@2xl:px-2" : undefined}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
@@ -444,7 +443,11 @@ function CapabilityCards({
           <ChallengeTemplateEntry />
         </div>
       </section>
-      {!developer && <WorkflowCapabilityCard signals={signals} />}
+      {showBuild ? (
+        <BuildCapabilityCard signals={signals} />
+      ) : (
+        <WorkflowCapabilityCard signals={signals} />
+      )}
     </div>
   );
 }
@@ -644,6 +647,8 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const openCapability = useSet(signals.taskChips.home.openCapability$);
+  const pageSignal = useGet(pageSignal$);
   const landingReady = useGet(forkLandingReady$);
   const markLanding = useSet(markForkLanding$);
   return (
@@ -651,7 +656,11 @@ export function CapabilityHomePage({
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
           <ChristmasOfferEntry />
-          <GetStartedEntry />
+          <GetStartedEntry
+            onCreate={(kind) => {
+              detach(openCapability(kind, pageSignal), Reason.DomCallback);
+            }}
+          />
         </ChatPageHeader>
       }
       footer={

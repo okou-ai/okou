@@ -17,7 +17,6 @@
 import { FeatureSwitchKey } from "./feature-switch-key";
 import {
   EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-  STAFF_ORG_ID_FINGERPRINTS,
   STAFF_ORG_ID_HASHES,
   fnv1a,
 } from "./identity-hash";
@@ -55,10 +54,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Offer subscription and local computer setup on the developer onboarding link.",
     enabled: true,
   },
-  [FeatureSwitchKey.ForYouReflection]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.UnifiedBuildHome]: {
+    maintainer: "ming@okou.ai",
     description:
-      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
+      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -78,6 +77,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ThreadRecents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Show recently opened chats below the chat list.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -179,18 +184,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open an uploaded original in Google Drive from the artifact download menu.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
-  },
-  [FeatureSwitchKey.HostedSiteAccountSwitch]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Choose an account already signed in to this browser when a website denies access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ArtifactUploadFormat]: {
     maintainer: "bingjie@okou.ai",
@@ -204,6 +209,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {
     maintainer: "lancy@okou.ai",
@@ -246,6 +252,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerRoundControls]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Round the composer's action buttons, seat them 8px from the card, and line the message text up with the Add icon.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -255,7 +268,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",
-    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    description:
+      "Hide Okou’s avatar in chat replies on Web, iOS and Android. On Web, show the selected model’s icon beside the new chat greeting.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {
@@ -525,16 +539,6 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
-}
-
-/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
-export function staffRolloutFingerprints(key: FeatureSwitchKey) {
-  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
-    return hashes?.includes(hash);
-  }).map(({ sha256 }) => {
-    return sha256;
-  });
 }
 
 /**

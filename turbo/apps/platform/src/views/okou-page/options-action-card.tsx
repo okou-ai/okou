@@ -4,6 +4,7 @@ import type {
 } from "@okouai/api-contracts/validators/chat-options";
 import {
   Button,
+  cn,
   Select,
   SelectContent,
   SelectItem,
@@ -12,7 +13,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { AlertCircle, Check } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -23,6 +24,7 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { OptionsPreviewMarkdown } from "../components/options-preview-markdown.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 type OptionsReceiptViewState = "loading" | "error" | OptionsCardReceiptState;
 
@@ -86,7 +88,7 @@ function OptionsHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
+      <h3 className="min-w-0 truncate text-sm font-semibold text-foreground mac-window:select-text">
         {title}
       </h3>
       {options.length > 1 && (
@@ -141,7 +143,11 @@ function OptionsPreview({
       <div className="max-h-80 overflow-y-auto text-sm leading-relaxed">
         <OptionsPreviewMarkdown source={preview} />
       </div>
-      {note && <p className="mt-3 text-xs text-muted-foreground">{note}</p>}
+      {note && (
+        <p className="mt-3 text-xs text-muted-foreground mac-window:select-text">
+          {note}
+        </p>
+      )}
     </div>
   );
 }
@@ -175,34 +181,27 @@ function OptionsFooter({
 
   return (
     <div className="mt-3">
-      {isConfirmed ? (
+      {/* Keep both button rows in the layout when the actions stack. */}
+      <div className="grid items-center">
         <div
-          data-testid="options-action-card-confirmed"
-          role="status"
-          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+          aria-hidden={isConfirmed}
+          inert={isConfirmed}
+          className={cn(
+            "col-start-1 row-start-1 grid min-w-0 gap-2.5 aria-hidden:invisible",
+            prefillAction && "grid-cols-2 @max-xs:grid-cols-1",
+          )}
         >
-          <Check
-            className="size-3.5 shrink-0 text-brand-text"
-            aria-hidden="true"
-          />
-          <span className="truncate">
-            {confirmedLabel ??
-              t(($) => {
-                return $.chat.elicitation.submitted;
-              })}
-          </span>
-        </div>
-      ) : prefillAction ? (
-        <div className="grid grid-cols-2 gap-2.5 @max-xs:grid-cols-1">
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={controlsDisabled}
-            onClick={onPrefill}
-          >
-            {prefillAction.label}
-          </Button>
+          {prefillAction && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={controlsDisabled}
+              onClick={onPrefill}
+            >
+              {prefillAction.label}
+            </Button>
+          )}
           <Button
             type="button"
             className="w-full"
@@ -213,17 +212,22 @@ function OptionsFooter({
             {confirmAction.label}
           </Button>
         </div>
-      ) : (
-        <Button
-          type="button"
-          className="w-full"
-          disabled={controlsDisabled}
-          pending={busy}
-          onClick={onConfirm}
-        >
-          {confirmAction.label}
-        </Button>
-      )}
+        {isConfirmed && (
+          <div
+            data-testid="options-action-card-confirmed"
+            className="col-start-1 row-start-1 grid min-w-0 max-w-full justify-self-end"
+          >
+            <PermissionResult allowed>
+              <span className="truncate" title={confirmedLabel ?? undefined}>
+                {confirmedLabel ??
+                  t(($) => {
+                    return $.chat.elicitation.submitted;
+                  })}
+              </span>
+            </PermissionResult>
+          </div>
+        )}
+      </div>
       <OptionsCardAlert kind={isConfirmed ? null : alertKind} />
     </div>
   );

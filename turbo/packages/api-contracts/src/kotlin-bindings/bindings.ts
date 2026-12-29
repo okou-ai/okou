@@ -388,6 +388,12 @@ const connectorBindings = [
     route: connectorAccountsContract.connection,
   },
   {
+    name: "connectorAccountScopeDiff",
+    domain: "connectors",
+    response: "ConnectorAccountScopeDiff",
+    route: connectorAccountsContract.scopeDiff,
+  },
+  {
     name: "connectorAccountInspect",
     domain: "connectors",
     response: "ConnectorAccountInspection",
@@ -709,12 +715,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "searchArtifactMentions",
     response: "ArtifactMentionResults",
     route: artifactMentionCandidatesContract.search,
-  },
-  {
-    domain: "artifacts",
-    name: "artifactMentionCandidates",
-    response: "ArtifactMentionCandidates",
-    route: artifactMentionCandidatesContract.list,
   },
   {
     domain: "artifacts",
@@ -1134,6 +1134,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateForYouSources",
     response: "ForYouSources",
     route: feedContract.updateSources,
+  },
+  {
+    name: "forYouReflection",
+    response: "ForYouReflection",
+    route: feedContract.reflection,
   },
   {
     name: "forYouSummary",
@@ -2412,12 +2417,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "artifacts",
-    name: "ArtifactMentionCandidates",
-    schema: artifactMentionCandidatesContract.list.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
     name: "ArtifactDetail",
     schema: artifactCatalogContract.get.responses[200],
     direction: "output",
@@ -3053,6 +3052,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateForYouSources",
     schema: feedContract.updateSources.body,
     direction: "input",
+  },
+  {
+    name: "ForYouReflection",
+    schema: feedContract.reflection.responses[200],
+    direction: "output",
   },
   {
     name: "ForYouSummary",

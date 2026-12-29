@@ -35,11 +35,30 @@ final class DesktopChat {
     let supportsAgentViewer = true
     let supportsTerminalSession = true
     let canCheckForUpdates: Bool
+    let availableUpdateVersion: String?
     let busy: Bool
     let access: String?
+    let settings: Settings
+  }
+
+  struct Settings: Encodable, Equatable {
+    let keepAwake: Bool
+    let accessibility: Bool
+    let screenRecording: Bool
+    let accessUpdating: Bool
+    let accessError: String?
+    let profiles: [ChromeProfile]
+    let chromeNotice: String?
+    let email: String
+    let workspace: String
+    let antigravity: Bool
+    let syncing: Bool
+    let syncMessage: String?
+    let syncError: String?
   }
 
   private var lastComputer: Computer?
+  private var wantsSettings = false
 
   func update(_ computer: Computer) {
     guard ready, let input, lastComputer != computer else { return }
@@ -50,6 +69,13 @@ final class DesktopChat {
     } catch {
       // EOF on the event pipe also retires a failed helper.
     }
+  }
+
+  func resumeConnector(_ result: DesktopConnectorReturn) {
+    guard ready, let input,
+      let data = try? JSONEncoder().encode(["connectorReturn": result])
+    else { return }
+    try? input.write(contentsOf: data + Data([10]))
   }
 
   func showThread(_ id: String) {
@@ -96,7 +122,7 @@ final class DesktopChat {
 
   func open(
     identity: DesktopSessionIdentity, destination: URL, source: ClerkSessionSource,
-    onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     @MainActor func stillSignedIn() -> Bool {
@@ -109,9 +135,12 @@ final class DesktopChat {
       return
     }
     if owner == identity, let input {
-      guard ready else { return }
+      guard ready else {
+        if settings { wantsSettings = true }
+        return
+      }
       do {
-        try input.write(contentsOf: Data("show\n".utf8))
+        try input.write(contentsOf: Data((settings ? "settings\n" : "show\n").utf8))
         onOpened()
       } catch {
         stop()
@@ -134,6 +163,7 @@ final class DesktopChat {
       onFailure()
       return
     }
+    wantsSettings = settings
     child = process
     input = writer
     owner = identity
@@ -162,8 +192,9 @@ final class DesktopChat {
           case "ready" where sent && !ready:
             timeout?.cancel()
             ready = true
-            try writer.write(contentsOf: Data("show\n".utf8))
             onOpened()
+            try writer.write(contentsOf: Data((wantsSettings ? "settings\n" : "show\n").utf8))
+            wantsSettings = false
           case "closed":
             stop()
             return
@@ -185,6 +216,7 @@ final class DesktopChat {
   }
 
   func stop() {
+    wantsSettings = false
     lastComputer = nil
     owner = nil
     ready = false

@@ -245,15 +245,12 @@ class BuiltInToolsSettings(
         }
         this.foreground = foreground
         visible = true
-        val retained = catalogSnapshot?.forEntry()
-        if (retained == null) {
+        if (catalogSnapshot?.forEntry() == null) {
             catalogSnapshot = null
             mutable.update {
                 if (it.catalog == SettingsRead<List<DataToolFamily>>()) it
                 else it.copy(catalog = SettingsRead())
             }
-        } else {
-            clearCatalogFeedback()
         }
         if (foreground) refresh()
     }
@@ -265,7 +262,7 @@ class BuiltInToolsSettings(
         if (active) {
             refresh()
         } else {
-            cancelReads()
+            cancelReads(keepScheduledRetry = true)
         }
     }
 
@@ -295,32 +292,12 @@ class BuiltInToolsSettings(
         imagePreferenceRead.refresh()
     }
 
-    private fun cancelReads() {
-        catalogRead.cancel()
-        toolPreferencesRead.cancel()
-        imagePreferenceRead.cancel()
-        imagePlanRead.cancel()
-        clearCatalogFeedback()
-    }
-
-    private fun clearCatalogFeedback() {
-        mutable.update {
-            val catalog = it.catalog
-            if (
-                catalog.refreshing ||
-                    catalog.refreshFailure != null ||
-                    catalog.initialReadStartedAt != null
-            )
-                it.copy(
-                    catalog =
-                        catalog.copy(
-                            refreshing = false,
-                            refreshFailure = null,
-                            initialReadStartedAt = null,
-                        ),
-                )
-            else it
-        }
+    private fun cancelReads(keepScheduledRetry: Boolean = false) {
+        catalogRead.cancel(keepScheduledRetry)
+        toolPreferencesRead.cancel(keepScheduledRetry)
+        imagePreferenceRead.cancel(keepScheduledRetry)
+        imagePlanRead.cancel(keepScheduledRetry)
+        state.value.catalog.refreshFailure?.let(::dismissCatalogFailure)
     }
 
     fun dismissCatalogFailure(failure: SettingsRefreshFailure) {

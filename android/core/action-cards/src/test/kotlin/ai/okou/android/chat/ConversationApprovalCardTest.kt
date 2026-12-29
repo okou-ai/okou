@@ -1,0 +1,83 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.core.ui.R as UiR
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import org.junit.*
+import org.junit.Assert.assertEquals
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+class ConversationApprovalCardTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun setOkouContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(dark = false, content = content)
+    }
+
+    @Test
+    fun theCardOnlySummarizesAndItsSheetHoldsTheDecision() {
+        var answers = 0
+        setOkouContent {
+            ConversationApprovalCard(
+                title = "Cloud Browser",
+                icon = UiR.drawable.okou_ic_language,
+                status = "Review",
+                subtitle = "Check the booking page",
+                testTag = "request",
+            ) { close ->
+                ConversationApprovalSheet(
+                    "Cloud Browser",
+                    onDismiss = close,
+                    footer = { ConversationApprovalDone { answers++ } },
+                ) {
+                    ConversationApprovalText("Check the booking page before paying")
+                }
+            }
+        }
+        val sheet = compose.onNodeWithTag(ConversationApprovalSheetTag)
+        val card = compose.onNodeWithTag("request").assertHasClickAction()
+        card.assert(hasText("Review · Check the booking page"))
+        compose.onNodeWithText("Done").assertDoesNotExist()
+
+        card.performClick()
+        sheet.assertExists()
+        compose.onNodeWithText("Check the booking page before paying").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        sheet.assertDoesNotExist()
+        assertEquals(0, answers)
+
+        card.performClick()
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(1, answers)
+    }
+
+    @Test
+    fun aRequestThatCannotOpenIsNotATarget() {
+        var enabled by mutableStateOf(false)
+        var opened = 0
+        setOkouContent {
+            ConversationApprovalCard(
+                title = "Form",
+                icon = UiR.drawable.okou_ic_description,
+                status = "Checking request…",
+                testTag = "request",
+                enabled = enabled,
+                onOpen = { opened++ },
+            )
+        }
+        val card = compose.onNodeWithTag("request")
+        card.performClick()
+        assertEquals(0, opened)
+
+        compose.runOnIdle { enabled = true }
+        card.performClick()
+        assertEquals(1, opened)
+    }
+}

@@ -1,3 +1,4 @@
+import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 import { ArtifactWindowAction } from "./artifact-window-action.tsx";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import {
@@ -15,9 +16,18 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import {
   ArtifactPreviewCloseButton,
   ArtifactPreviewDialogFrame,
-  DialogIconButton,
 } from "./artifact-preview-dialog-frame.tsx";
-import { Button, DialogBody, cn } from "@okouai/ui";
+import {
+  PanelAction,
+  Panel,
+  PanelHeader,
+  PanelHeading,
+  PanelTitle,
+  PanelSubtitle,
+  Button,
+  DialogBody,
+  cn,
+} from "@okouai/ui";
 import { ProgressRing } from "@okouai/ui/components/ui/progress-ring";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -27,8 +37,6 @@ import {
   Download,
   Image,
   Loader2,
-  Maximize,
-  Minimize,
   Play,
   RotateCw,
   Video,
@@ -61,7 +69,6 @@ import {
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 import {
-  ArtifactActionSeparator,
   ArtifactDownloadMenu,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
@@ -79,40 +86,14 @@ type DocumentAttachmentPreviewKind =
 function ArtifactDialogSplitViewButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
-    <DialogIconButton
-      ariaLabel={t(($) => {
+    <PanelAction
+      aria-label={t(($) => {
         return $.artifacts.actions.openSplitView;
       })}
       onClick={onClick}
     >
-      <Columns2 size={18} />
-    </DialogIconButton>
-  );
-}
-
-function ArtifactDialogFullscreenButton({
-  fullscreen,
-  onClick,
-}: {
-  fullscreen: boolean;
-  onClick: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogIconButton
-      ariaLabel={
-        fullscreen
-          ? t(($) => {
-              return $.artifacts.actions.exitFullscreen;
-            })
-          : t(($) => {
-              return $.artifacts.actions.enterFullscreen;
-            })
-      }
-      onClick={onClick}
-    >
-      {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-    </DialogIconButton>
+      <Columns2 />
+    </PanelAction>
   );
 }
 
@@ -343,62 +324,32 @@ function ArtifactPreviewDialogActions({
     openLightboxInSplitView(preview, rootSignal);
   };
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <ArtifactPreviewActionGroup
-        key={preview.url}
-        metadataPending={actionsPending}
-        shareAvailable={showShare}
-        sharePending={share.state === "loading"}
-        shareUrl={shareUrl}
-        surface="dialog"
-        url={preview.url}
-      >
-        {showShare && (
-          <ArtifactShareButton
-            surface="dialog"
-            shareUrl={shareUrl}
-            ariaLabel={t(($) => {
-              return $.artifacts.actions.share;
-            })}
-            iconSize={18}
-            url={preview.url}
-          />
-        )}
-        <ArtifactDownloadMenu
-          surface="dialog"
-          key={`${preview.url}:${filename}`}
-          ariaLabel={t(($) => {
-            return $.artifacts.actions.downloadOptions;
-          })}
-          artifactKind={downloadMetadata.artifactKind}
-          contentType={downloadMetadata.contentType}
-          previewKind={preview.kind}
-          filename={filename}
-          iconSize={18}
-          syncTarget={
-            artifact
-              ? artifactSidebarSyncTarget({
-                  file: artifact,
-                  threadId: preview.threadId,
-                })
-              : undefined
-          }
-          url={preview.url}
-        />
-        <ArtifactLightboxFavoriteMenu url={preview.url} />
-        <ArtifactActionSeparator />
-        {showSplitView && (
+    <ArtifactPreviewActionGroup
+      key={preview.url}
+      metadataPending={actionsPending}
+      shareAvailable={showShare}
+      sharePending={share.state === "loading"}
+      shareUrl={shareUrl}
+      surface="dialog"
+      url={preview.url}
+      splitView={
+        showSplitView && (
           <ArtifactDialogSplitViewButton onClick={openInSplitView} />
-        )}
-        {artifactSupportsFullscreen(preview.kind) && (
-          <ArtifactDialogFullscreenButton
+        )
+      }
+      fullscreen={
+        artifactSupportsFullscreen(preview.kind) && (
+          <SidebarFullscreenAction
+            alwaysVisible
             fullscreen={fullscreen}
-            onClick={() => {
+            onToggleFullscreen={() => {
               toggleLightboxDialogFullscreen();
             }}
           />
-        )}
-        {share.state === "hasData" && (
+        )
+      }
+      openWindow={
+        share.state === "hasData" && (
           <ArtifactWindowAction
             url={preview.url}
             publication={
@@ -407,10 +358,42 @@ function ArtifactPreviewDialogActions({
             }
             shareUrl={shareUrl}
           />
-        )}
-      </ArtifactPreviewActionGroup>
-      <ArtifactPreviewCloseButton />
-    </div>
+        )
+      }
+      close={<ArtifactPreviewCloseButton />}
+    >
+      {showShare && (
+        <ArtifactShareButton
+          surface="dialog"
+          shareUrl={shareUrl}
+          ariaLabel={t(($) => {
+            return $.artifacts.actions.share;
+          })}
+          url={preview.url}
+        />
+      )}
+      <ArtifactDownloadMenu
+        surface="dialog"
+        key={`${preview.url}:${filename}`}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.downloadOptions;
+        })}
+        artifactKind={downloadMetadata.artifactKind}
+        contentType={downloadMetadata.contentType}
+        previewKind={preview.kind}
+        filename={filename}
+        syncTarget={
+          artifact
+            ? artifactSidebarSyncTarget({
+                file: artifact,
+                threadId: preview.threadId,
+              })
+            : undefined
+        }
+        url={preview.url}
+      />
+      <ArtifactLightboxFavoriteMenu url={preview.url} />
+    </ArtifactPreviewActionGroup>
   );
 }
 
@@ -485,25 +468,24 @@ function ArtifactPreviewDialogContent({
       )}
       kind={preview.kind}
     >
-      <div
-        className="relative flex min-h-0 flex-1 flex-col overflow-hidden text-foreground"
+      <Panel
+        render={<div />}
+        className="relative flex-1 overflow-hidden text-foreground"
         data-testid="attachment-lightbox-panel"
       >
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 pl-4 pr-3">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">
+        <PanelHeader>
+          <PanelHeading>
+            <PanelTitle>
               <ArtifactTitle title={title} link={titleLink} />
-            </div>
-            <div className="truncate text-xs text-muted-foreground">
-              {subtitle}
-            </div>
-          </div>
+            </PanelTitle>
+            <PanelSubtitle>{subtitle}</PanelSubtitle>
+          </PanelHeading>
           <ArtifactPreviewDialogHeaderActions
             actionsPending={actionsPending}
             artifact={artifact}
             preview={preview}
           />
-        </div>
+        </PanelHeader>
         <DialogBody className="overflow-hidden bg-background">
           <ArtifactPreviewDialogBody
             artifact={artifact}
@@ -511,7 +493,7 @@ function ArtifactPreviewDialogContent({
             preview={preview}
           />
         </DialogBody>
-      </div>
+      </Panel>
     </ArtifactPreviewDialogFrame>
   );
 }
@@ -1038,7 +1020,7 @@ export function AttachmentChips({
 }) {
   return (
     // 16px on top as well as at the start, matching the card corner.
-    <div className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden">
+    <div className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden">
       {attachments.map((a) => {
         return (
           <AttachmentChip

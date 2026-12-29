@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">Ce téléphone</string>
     <string name="phone_local_name">%1$s · Ce téléphone</string>
-    <string name="phone_quota_included">%1$d / %2$d · inclut ce téléphone</string>
     <string name="phone_entry">Connecter ce téléphone</string>
     <string name="phone_start">Connecter</string>
     <string name="phone_stop">Déconnecter</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">Déconnexion à %1$s</string>
     <string name="phone_count">Connexions actives</string>
     <string name="phone_start_title">Connecter ce téléphone</string>
-    <string name="phone_first">La première connexion utilise 1 emplacement d’appareil. Les agents ont toujours besoin d’une autorisation distincte pour accéder à ce téléphone.</string>
+    <string name="phone_first">Les agents ont toujours besoin d’une autorisation distincte pour accéder à ce téléphone.</string>
     <string name="phone_background">Okou reste actif en arrière-plan lorsque vous changez d’application ou verrouillez l’écran.</string>
     <string name="phone_handlers">Seuls les dossiers ajoutés sont accessibles. L’accès au réseau local reste indisponible.</string>
     <string name="phone_files">Accès aux fichiers</string>
@@ -57,10 +56,10 @@
     <string name="phone_files_different">Choisissez le dossier d’origine pour rétablir l’accès.</string>
     <string name="phone_files_error">Impossible d’accéder au dossier. Réessayez.</string>
     <string name="phone_files_read_failed">Impossible de charger les dossiers</string>
-    <string name="phone_slot">Cet appareil occupe toujours 1 emplacement. Touchez « %1$s » pour le libérer.</string>
+    <string name="phone_linked">Ce téléphone est toujours associé. %1$s</string>
     <string name="phone_unlink">Dissocier</string>
     <string name="phone_unlink_title">Dissocier %1$s ?</string>
-    <string name="phone_unlink_body">L’accès à distance sera interrompu et ce téléphone sera retiré de la liste des ordinateurs. L’emplacement sera libéré après confirmation du retrait.</string>
+    <string name="phone_unlink_body">L’accès à distance sera interrompu et ce téléphone sera retiré de la liste des ordinateurs.</string>
     <string name="phone_unlink_failed">Impossible de confirmer le retrait. Vérifiez votre connexion et réessayez.</string>
     <string name="phone_cleanup_failed">Impossible d’effacer l’association enregistrée sur ce téléphone. Réessayez.</string>
     <string name="phone_no_background">Une notification doit être visible pour fonctionner en arrière-plan. Autorisez les notifications dans les paramètres ou restez dans l’application.</string>
@@ -70,8 +69,7 @@
     <string name="phone_pause_note">L’accès est suspendu. La reprise conserve l’heure de fin prévue.</string>
     <string name="phone_expired">La session s’est terminée automatiquement.</string>
     <string name="phone_storage">Impossible de lire l’association. Réessayez.</string>
-    <string name="phone_corrupt">L’association est endommagée. La dissociation efface uniquement la trace locale. Retirez l’ancien appareil de la liste des ordinateurs pour libérer son emplacement.</string>
-    <string name="phone_limit">Il ne reste aucun emplacement. Retirez d’abord un autre appareil.</string>
+    <string name="phone_corrupt">L’association est endommagée. La dissociation efface uniquement la trace locale.</string>
     <string name="phone_upgrade">Mettez Okou à jour pour vous connecter.</string>
     <string name="phone_sign_in">Identifiez-vous à nouveau pour vous connecter.</string>
     <string name="phone_denied">Vous n’avez pas l’autorisation de connecter ce téléphone.</string>

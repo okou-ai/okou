@@ -617,7 +617,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
 
     @Test
     fun settingsPagesDeferOwnershipWhileStartedAndClaimOnResume() = withApiScope { api, scope ->
-        val fixture = SettingsApiFixture(api)
+        val fixture = api.installSettings()
         val toolsReads = AtomicInteger()
         val toolsService =
             object : BuiltInToolsService {

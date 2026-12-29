@@ -202,8 +202,6 @@ final class RemoteDeviceResources {
   private let accesses = CCState.State([UUID: Int]())
   private var accessAtReadStart = 0
   let recentAccess: Computed<[UUID: Int]>
-  let computerLimit: Computed<Task<Int, Error>>
-  private let allowance: WorkspaceRead<Int>
   private var checks = LifecycleTasks()
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
@@ -234,11 +232,6 @@ final class RemoteDeviceResources {
     self.read = read
     let directory = read.value
     self.directory = directory
-    let allowance = WorkspaceRead(
-      "computer limit", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: service.computerLimit)
-    self.allowance = allowance
-    computerLimit = allowance.value
     let write = write
     writeState = Computed { try $0(write) }
   }
@@ -271,7 +264,6 @@ final class RemoteDeviceResources {
     checks = LifecycleTasks()
     accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
-    try graph.set(allowance.reload)
   }
 
   func reload() async {
@@ -425,7 +417,6 @@ final class RemoteDeviceResources {
     closed = true
     viewer.close()
     lifecycleTasks.track(checks.close())
-    allowance.close()
     read.close()
   }
 }

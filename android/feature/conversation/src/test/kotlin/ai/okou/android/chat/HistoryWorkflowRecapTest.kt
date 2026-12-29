@@ -183,8 +183,8 @@ class HistoryWorkflowRecapTest {
         val expected =
             "Morning digest\ndaily-digest\nGitHub, Gmail\n1. Fetch changes (GitHub)\nRead the latest release notes\n2. Notify (Gmail)\n✓ Email"
         assertEquals(expected, copy)
-        suspend fun find(query: String) =
-            conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
+        val search = ConversationFindRows(transcript.messages, rows)
+        suspend fun find(query: String) = search.results(false, emptyMap(), query)
         assertEquals(message.id, find("Fetch changes").single().id)
         for (query in listOf("Obsolete", WORKFLOW_RELEASE, "mermaid", "flowchart")) {
             assertTrue(find(query).isEmpty())

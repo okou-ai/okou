@@ -23,6 +23,10 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { useTranslation } from "react-i18next";
+import {
+  selectsControlText,
+  startControlSelection,
+} from "../components/selects-control-text.ts";
 import { i18n } from "../../i18n/index.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
@@ -75,7 +79,11 @@ function CopyTextButton({
         "group inline-flex items-center gap-1 rounded font-medium text-foreground transition-colors hover:text-foreground/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         className,
       )}
+      onPointerDown={startControlSelection}
       onClick={(event) => {
+        if (selectsControlText(event)) {
+          return;
+        }
         const button = event.currentTarget;
         detach(
           (async () => {
@@ -91,7 +99,7 @@ function CopyTextButton({
         );
       }}
     >
-      {label}
+      <span className="mac-window:select-text">{label}</span>
       <Copy
         size={13}
         className="shrink-0 text-muted-foreground group-data-[copied=true]:hidden"
@@ -161,25 +169,38 @@ function ConnectionDetail({
  * Scanning is the way from a computer, so the QR leads and the code and number
  * sit beside it for anyone who would rather type. A phone cannot scan its own
  * screen, so on a narrow or touch viewport the QR gives way to a button that
- * opens Messages with the same prefilled text. Nothing else needs a button:
- * the link completes on the phone, and the dialog's own close is the way out.
+ * opens Messages with the same prefilled text. In chat we keep the QR visible
+ * alongside the Messages shortcut so a second device can still scan it.
  */
 export function AgentPhoneConnectionCodeContent({
   phoneNumber,
   connectionCode,
   onOpenMessages,
+  inline = false,
 }: {
   readonly phoneNumber: string;
   readonly connectionCode: AgentPhoneLinkCodeResponse;
   readonly onOpenMessages?: () => void;
+  readonly inline?: boolean;
 }) {
   const { t } = useTranslation();
   const messageHref = agentPhoneMessageHref(phoneNumber, connectionCode.code);
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="w-fit shrink-0 rounded-xl bg-gray-50 p-3 max-sm:hidden pointer-coarse:hidden">
+      <div
+        className={
+          inline
+            ? "flex flex-col items-center gap-3 @[420px]:flex-row @[420px]:gap-4"
+            : "flex flex-col gap-4 sm:flex-row sm:items-center"
+        }
+      >
+        <div
+          className={cn(
+            "w-fit shrink-0 rounded-xl bg-gray-50 p-3",
+            !inline && "max-sm:hidden pointer-coarse:hidden",
+          )}
+        >
           <QRCodeSVG
             value={messageHref}
             size={136}
@@ -194,11 +215,20 @@ export function AgentPhoneConnectionCodeContent({
             data-sms-href={messageHref}
           />
         </div>
-        <div className="hidden max-sm:block pointer-coarse:block">
+        <div
+          className={
+            inline
+              ? "w-full @[420px]:hidden @[420px]:pointer-coarse:block"
+              : "hidden max-sm:block pointer-coarse:block"
+          }
+        >
           <a
             href={messageHref}
             onClick={onOpenMessages}
-            className={cn(buttonVariants(), "w-full sm:w-auto")}
+            className={cn(
+              buttonVariants(),
+              inline ? "w-full" : "w-full sm:w-auto",
+            )}
             data-testid="agentphone-open-messages"
           >
             {t(($) => {
@@ -206,7 +236,14 @@ export function AgentPhoneConnectionCodeContent({
             })}
           </a>
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
+        <div
+          className={cn(
+            "min-w-0 flex-col gap-3",
+            inline
+              ? "hidden @[420px]:flex @[420px]:pointer-coarse:hidden"
+              : "flex",
+          )}
+        >
           <dl className="flex flex-col gap-3">
             <ConnectionDetail
               label={t(($) => {
@@ -253,7 +290,7 @@ export function AgentPhoneConnectionCodeContent({
           </p>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.connectors.providerSettings.agentphone.risk;
         })}
@@ -332,7 +369,7 @@ function AgentPhoneConnectDialogBody({
             { assistantName },
           )}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="mac-window:select-text">
           {t(($) => {
             return $.connectors.providerSettings.agentphone.connectDescription;
           })}

@@ -14,6 +14,7 @@ import {
   createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
+import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import {
   serveClaudeLogin,
@@ -30,12 +31,12 @@ function newcomer() {
   });
 }
 
-const developerTitle = "Which coding agent do you use?";
+const developerTitle = "How would you like to start with Okou?";
 const planNotice =
   "Tasks run on this plan count toward its usage limits and don’t use Okou credits.";
 
 test.each(["Codex", "Claude Code"])(
-  "developer onboarding explains usage only after Connect %s",
+  "developer onboarding explains plan usage only after Connect %s",
   async (provider) => {
     newcomer();
     context.mocks.data.personalModelProviders([]);
@@ -48,13 +49,13 @@ test.each(["Codex", "Claude Code"])(
     await screen.findByRole("heading", { name: developerTitle });
     expect(
       screen.getByText(
-        "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
+        "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
       ),
     ).toBeVisible();
-    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(planNotice)).not.toBeInTheDocument();
     click(screen.getByText(provider));
     const connect = await findAction("button", "Connect " + provider);
-    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(planNotice)).not.toBeInTheDocument();
     click(connect);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(planNotice)).toBeVisible();
@@ -62,7 +63,7 @@ test.each(["Codex", "Claude Code"])(
   },
 );
 
-test("developer onboarding requires a provider even with a saved beginner choice", async () => {
+test("developer onboarding recognizes a saved Okou choice and allows switching plans", async () => {
   newcomer();
   mockOnboardingDraft(context, {
     step: "slack",
@@ -79,10 +80,11 @@ test("developer onboarding requires a provider even with a saved beginner choice
   });
   await setupPage({ context, path });
   await screen.findByRole("radio", { name: /Codex/ });
-  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(screen.getByRole("radio", { name: /Claude Code/ })).not.toBeChecked();
-  expect(screen.queryByText(/Start with Okou/)).not.toBeInTheDocument();
-  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  expect(screen.queryByText("Start with Okou")).not.toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /Okou credits/ })).toBeChecked();
+  await expect(findAction("button", "Continue")).resolves.toBeEnabled();
   expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
     0,
   );
@@ -94,18 +96,68 @@ test("developer onboarding requires a provider even with a saved beginner choice
   expect(location.pathname + location.search).toBe("/");
 });
 
-test("a mobile developer skills link without a provider returns to the two tools", async () => {
+test("developers can switch to Okou credits and finish without connecting a plan", async () => {
+  newcomer();
+  const events = context.mocks.posthog().events;
+  await setupPage({ context, path });
+  await screen.findByRole("heading", { name: developerTitle });
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  click(screen.getByText("Codex"));
+  await findAction("button", "Connect Codex");
+  click(screen.getByRole("radio", { name: /Okou credits/ }));
+  expect(screen.getByText("No subscription needed.")).toBeInTheDocument();
+  expect(
+    screen.queryByText(/^Connect (Codex|Claude Code)$/),
+  ).not.toBeInTheDocument();
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  await expect(findAction("button", "Connect device")).resolves.toBeVisible();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: Completed",
+      properties: expect.objectContaining({
+        flow: "developer",
+        provider: "none",
+      }),
+    }),
+  );
+});
+
+test("Okou credits stay selected after refreshing computer setup and going back", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  await setupPage({ context, path });
+  click(await screen.findByText("Okou credits"));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  await waitFor(() => {
+    expect(saved()?.step).toBe("ready");
+  });
+  const url = location.pathname + location.search;
+  cleanup();
+  await setupPage({ context: createTestRuntime(context), path: url });
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Back"));
+  await expect(
+    screen.findByRole("radio", { name: /Okou credits/ }),
+  ).resolves.toBeChecked();
+});
+
+test("a mobile developer skills link without a choice offers all three options", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
   await setupPage({ context, path: "/onboarding/skills?flow=developer" });
-  await screen.findByRole("heading", { name: developerTitle });
+  await screen.findByRole("heading", { name: "Choose how to start" });
   await screen.findByRole("radio", { name: /Use my Codex plan/ });
+  expect(screen.getByRole("radio", { name: /Okou credits/ })).not.toBeChecked();
   expect(
     screen.getByRole("radio", { name: /Use my Claude Code plan/ }),
   ).toBeInTheDocument();
-  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(location.pathname).toBe("/onboarding/experience");
   expect(location.search).toBe("?flow=developer");
 });
@@ -268,7 +320,7 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
   await expect(
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
-  expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("Step 1 of 5").length).toBeGreaterThan(0);
 });
 
 function directoryDevice(
@@ -357,20 +409,27 @@ function watchHomeCard(card: "research" | "build") {
   };
 }
 
-test("developers can find people and explore topics from the Research card", async () => {
+test("developers can find customers and explore topics from the Research card", async () => {
   const expectClicks = watchHomeCard("research");
   await finishWithComputer(directoryDevice("Studio Mac"));
   const research = await screen.findByRole("region", { name: "Research" });
-  click(await findAction("button", "Find people", research));
+  click(await findAction("button", "Find customers", research));
   await expect(
-    screen.findByText("Potential customers"),
+    screen.findByText("Who would buy my product?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Which creators reach my audience?"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
   click(await findAction("button", "Start research", restored));
-  await expect(
-    screen.findByText("Compare website traffic"),
-  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Compare competitor traffic"));
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      "Compare traffic sources for products like mine",
+    );
+  });
   expectClicks("find_people", "explore");
 });
 
@@ -462,7 +521,7 @@ test("only linking a personal computer after skipping setup enables the shortcut
       .map((heading) => {
         return heading.textContent;
       }),
-  ).toStrictEqual(["Build", "Research", "Create"]);
+  ).toStrictEqual(["Research", "Create", "Build"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(

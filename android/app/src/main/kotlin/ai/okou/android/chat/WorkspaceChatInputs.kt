@@ -304,8 +304,8 @@ internal fun AssistantRecoveryModel.composerRecovery(): ComposerRecoveryAccess =
                     ?.takeIf { it.selection == selected }
                     ?.let {
                         DisplayedRecoveryAccount(
-                            it.account?.id,
-                            it.resetAccount?.reviewedRecoveryAccount(),
+                            it.usage.account?.id,
+                            it.usage.resetAccount?.reviewedRecoveryAccount(),
                         )
                     }
             return ComposerRecoveryContext(selected, generation, displayed)
@@ -330,28 +330,17 @@ internal fun AssistantRecoveryModel.composerRecovery(): ComposerRecoveryAccess =
             this@composerRecovery.hasNewerMessage(selection)
     }
 
-private fun FailureRecoveryData.toComposerSnapshot(): ComposerRecoverySnapshot {
-    val selected = selection
-    val supportsPriority =
-        selected.priority &&
-            selected.model?.let { model ->
-                model == "auto" || models?.any { it.id == model } == true
-            } == true
-    val canResetAccount =
-        classification.kind == FailureKind.Usage &&
-            classification.framework == RecoveryFramework.Codex &&
-            classification.limit != RecoveryLimit.Model
-    return ComposerRecoverySnapshot(
-        selection = selected,
+private fun FailureRecoveryData.toComposerSnapshot(): ComposerRecoverySnapshot =
+    ComposerRecoverySnapshot(
+        selection = selection,
         canSend = canSend,
-        accountId = account?.id,
-        resetAccount = resetAccount?.reviewedRecoveryAccount(),
-        resetTimes = resetTimes,
-        canResetAccount = canResetAccount,
-        supportsPriorityTier = supportsPriority,
+        accountId = usage.account?.id,
+        resetAccount = usage.resetAccount?.reviewedRecoveryAccount(),
+        resetTimes = usage.resetTimes,
+        canResetAccount = usage.canResetAccount,
+        supportsPriorityTier = supportsPriorityTier,
         hasQueuedMessage = hasQueuedMessage,
     )
-}
 
 internal fun ModelAccountSubscription.reviewedRecoveryAccount(): ReviewedRecoveryAccount =
     ReviewedRecoveryAccount(id, visibleName)

@@ -1,9 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
-import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startPasskeyCheck$ } from "./onboarding-passkey.ts";
-import { reloadOnboardingCapabilities$ } from "./onboarding-capabilities.ts";
 import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
@@ -105,19 +103,19 @@ function resolveStep({
   steps,
   developer,
   resume,
-  hasProvider,
+  hasPlanChoice,
 }: {
   readonly step: SourcesFirstStep;
   readonly steps: readonly SourcesFirstStep[];
   readonly developer: boolean;
   readonly resume: SourcesFirstStep | null;
-  readonly hasProvider: boolean;
+  readonly hasPlanChoice: boolean;
 }): SourcesFirstStep {
   // Only the entry route resumes. Old developer drafts and bookmarks used
   // Skills as the final step, which is now computer setup.
   const requested = step === "industry" && resume ? resume : step;
   if (developer) {
-    if (!hasProvider) {
+    if (!hasPlanChoice) {
       return "experience";
     }
     if (requested === "skills") {
@@ -173,7 +171,7 @@ function createSourcesFirstPageSetup(
       steps: get(sourcesFirstSteps$),
       developer,
       resume: savedDeveloper === developer ? resumeStep : null,
-      hasProvider: get(sourcesFirstDraft$).provider !== null,
+      hasPlanChoice: get(sourcesFirstDraft$).experienced !== null,
     });
     if (target !== config.step) {
       set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[target], developer);
@@ -189,8 +187,7 @@ function createSourcesFirstPageSetup(
       set(subscribeBuiltinConnectorChanges$, signal);
     }
 
-    if (config.step === "capabilities") {
-      set(reloadOnboardingCapabilities$);
+    if (config.step === "slack") {
       set(startPasskeyCheck$, signal);
     }
     // The two plans share the final route, but only the standard plan
@@ -269,14 +266,9 @@ export const setupOnboardingTeamPage$ = command(({ set }) => {
   set(redirectTo$, ROUTES.onboardingExperience);
 });
 
-export const setupOnboardingCapabilitiesPage$ = createSourcesFirstPageSetup({
-  step: "capabilities",
-  title: () => {
-    return i18n.t(($) => {
-      return $.onboarding.sourcesFirst.capabilities.title;
-    });
-  },
-  Page: OnboardingCapabilitiesPage,
+/** Old tools bookmarks continue directly to the first task. */
+export const setupOnboardingCapabilitiesPage$ = command(({ set }) => {
+  set(redirectTo$, ROUTES.onboardingReady);
 });
 
 export const setupOnboardingExperiencePage$ = createSourcesFirstPageSetup({

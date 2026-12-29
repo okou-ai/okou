@@ -1,7 +1,11 @@
-import { ArtifactBanner } from "@okouai/ui/components/ui/artifact-banner";
+import {
+  ArtifactBanner,
+  ArtifactBannerActions,
+} from "@okouai/ui/components/ui/artifact-banner";
 import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
+  PanelSeparator,
   PreserveScrollAnchor,
   Button,
   IconButton,
@@ -33,10 +37,7 @@ import { ArtifactAccessCard } from "../components/artifact-access-card.tsx";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import { ArtifactPreviewBody } from "../okou-page/attachment-chips.tsx";
-import {
-  ArtifactActionSeparator,
-  ArtifactDownloadMenu,
-} from "../okou-page/artifact-actions.tsx";
+import { ArtifactDownloadMenu } from "../okou-page/artifact-actions.tsx";
 import { ArtifactShareMenu } from "../okou-page/artifact-share-menu.tsx";
 import { ArtifactPageDeleteButton } from "../okou-page/artifact-deletion.tsx";
 import {
@@ -84,18 +85,19 @@ function ArtifactViewerActions({
     { brandName: BRAND_NAME },
   );
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <ArtifactBannerActions>
       {artifact.publicUrl === null && !artifact.sharedThreadSnapshot ? (
         <ArtifactShareMenu
           surface="viewer"
           url={artifact.preview.url}
           copyUrl={window.location.href}
-          iconSize={18}
+          iconSize="md"
         />
       ) : (
         <Button
           variant="quiet"
           size="icon-sm"
+          iconSize="md"
           showTooltip
           aria-label={t(($) => {
             return $.artifacts.actions.share;
@@ -107,7 +109,7 @@ function ArtifactViewerActions({
             );
           }}
         >
-          <Share2 size={18} />
+          <Share2 />
         </Button>
       )}
       <ArtifactDownloadMenu
@@ -115,7 +117,7 @@ function ArtifactViewerActions({
         contentType={artifact.contentType}
         previewKind={artifact.preview.kind}
         url={artifact.preview.url}
-        iconSize={18}
+        iconSize="md"
         showGoogleDriveAction={false}
       />
       {reference && !artifact.sharedThreadSnapshot && (
@@ -138,7 +140,7 @@ function ArtifactViewerActions({
           <Maximize aria-hidden />
         </Button>
       )}
-      <ArtifactActionSeparator />
+      <PanelSeparator />
       <TooltipProvider delay={200}>
         <Tooltip>
           <TooltipTrigger
@@ -161,7 +163,7 @@ function ArtifactViewerActions({
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-    </div>
+    </ArtifactBannerActions>
   );
 }
 

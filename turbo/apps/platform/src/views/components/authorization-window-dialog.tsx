@@ -17,6 +17,7 @@ import {
 } from "../../signals/okou-page/settings/authorization-window.ts";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
+import { ScopeReview } from "../okou-page/components/settings/scope-review-modal.tsx";
 import { useConnectorAccountLabel } from "../okou-page/components/settings/use-connector-account-label.ts";
 
 /**
@@ -35,6 +36,39 @@ export function AuthorizationWindowDialog() {
   }
   const { connector, account } = request;
   const label = connector.label;
+  const footer = (
+    <DialogFooter className="pt-2">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          dismiss();
+        }}
+      >
+        {t(($) => {
+          return $.connectors.actions.cancel;
+        })}
+      </Button>
+      <Button
+        type="button"
+        onClick={() => {
+          openWindow();
+        }}
+      >
+        {request.review
+          ? t(($) => {
+              return $.connectors.actions.reconnect;
+            })
+          : t(
+              ($) => {
+                return $.connectors.authorizationWindow.open;
+              },
+              { connector: label },
+            )}
+        <ExternalLink />
+      </Button>
+    </DialogFooter>
+  );
   return (
     <Dialog
       open
@@ -80,47 +114,36 @@ export function AuthorizationWindowDialog() {
                   )}
             </DialogTitle>
             {account ? (
-              <span className="truncate text-sm text-muted-foreground">
+              <span className="truncate text-sm text-muted-foreground mac-window:select-text">
                 {accountLabelOf(account)}
               </span>
             ) : null}
           </div>
         </DialogHeader>
-        <DialogDescription className="leading-6">
-          {t(
-            ($) => {
-              return $.connectors.authorizationWindow.description;
-            },
-            { connector: label },
-          )}
-        </DialogDescription>
-        <DialogFooter className="pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              dismiss();
-            }}
-          >
+        {request.review?.connectNotice && (
+          <DialogDescription className="mac-window:select-text">
             {t(($) => {
-              return $.connectors.actions.cancel;
+              return $.connectors.accounts.googleWarning;
             })}
-          </Button>
-          <Button
-            type="button"
-            onClick={() => {
-              openWindow();
-            }}
-          >
-            {t(
-              ($) => {
-                return $.connectors.authorizationWindow.open;
-              },
-              { connector: label },
+          </DialogDescription>
+        )}
+        {request.review?.scopeDiff$ ? (
+          <ScopeReview diff$={request.review.scopeDiff$}>{footer}</ScopeReview>
+        ) : (
+          <>
+            {!request.review && (
+              <DialogDescription className="leading-6 mac-window:select-text">
+                {t(
+                  ($) => {
+                    return $.connectors.authorizationWindow.description;
+                  },
+                  { connector: label },
+                )}
+              </DialogDescription>
             )}
-            <ExternalLink />
-          </Button>
-        </DialogFooter>
+            {footer}
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

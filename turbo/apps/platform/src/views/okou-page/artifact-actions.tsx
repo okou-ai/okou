@@ -3,6 +3,7 @@ import type { Command } from "ccstate";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
   googleWorkspaceConversion,
+  isGoogleWorkspaceMimeType,
   type GoogleDriveUploadMode,
   type GoogleWorkspaceConversionTarget,
   type GoogleWorkspaceTarget,
@@ -25,7 +26,9 @@ import {
   Share2,
 } from "lucide-react";
 import {
+  PanelAction,
   Button,
+  type ButtonProps,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +56,7 @@ import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-arti
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 import { artifactDriveCatalog } from "../../signals/artifact-preview-actions.ts";
+import { artifactOpenInGoogleDrive$ } from "../../signals/external/feature-switch.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
@@ -106,10 +110,9 @@ export type ArtifactDownloadSyncTarget = {
   readonly connectionId: string | undefined;
   readonly filename: string;
   readonly recovery: ChatThreadArtifactGoogleDriveRecovery | undefined;
-  readonly synced: boolean;
-  readonly mimeType?: string | undefined;
-  readonly originalUploaded?: boolean | undefined;
-  readonly webViewLink?: string | null | undefined;
+  readonly synced:
+    | Extract<ChatThreadArtifactFile["googleDriveSync"], { status: "synced" }>
+    | undefined;
 };
 
 export function artifactSidebarSyncTarget(params: {
@@ -124,46 +127,21 @@ export function artifactSidebarSyncTarget(params: {
   if (!artifactId || !params.threadId) {
     return undefined;
   }
-  const driveStatus = file.googleDriveSync?.status;
+  const sync = file.googleDriveSync;
   return {
-    accountReady: driveStatus !== undefined && driveStatus !== "disconnected",
+    accountReady: sync !== undefined && sync.status !== "disconnected",
     threadId: params.threadId,
-    disconnected: driveStatus === "disconnected",
-    recovery:
-      file.googleDriveSync?.status === "disconnected"
-        ? file.googleDriveSync.recovery
-        : undefined,
+    disconnected: sync?.status === "disconnected",
+    recovery: sync?.status === "disconnected" ? sync.recovery : undefined,
     artifactId,
     connectionId: file.googleDriveConnectionId,
     filename: file.filename,
-    synced: file.googleDriveSync?.status === "synced",
-    originalUploaded:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.originalUploaded
-        : undefined,
-    mimeType:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.mimeType
-        : undefined,
-    webViewLink:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.webViewLink
-        : undefined,
+    synced: sync?.status === "synced" ? sync : undefined,
   };
 }
 
 async function shareArtifactUrl(url: string): Promise<void> {
   await copyAttachmentLinkToClipboard(url);
-}
-
-export function ArtifactActionSeparator() {
-  return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      className="mx-0.5 h-5 w-px shrink-0 bg-divider/70"
-    />
-  );
 }
 
 export function ArtifactActionTooltip({
@@ -190,7 +168,6 @@ export function ArtifactShareButton({
   surface,
   ariaLabel,
   className,
-  iconSize = 16,
   onOpenChange,
   url,
 }: {
@@ -198,7 +175,6 @@ export function ArtifactShareButton({
   surface: "dialog" | "sidebar" | "hover-card";
   ariaLabel?: string;
   className?: string;
-  iconSize?: number;
   onOpenChange?: (open: boolean) => void;
   url: string;
 }) {
@@ -215,7 +191,6 @@ export function ArtifactShareButton({
         surface={surface}
         ariaLabel={label}
         className={className}
-        iconSize={iconSize}
         onOpenChange={onOpenChange}
       />
     );
@@ -232,19 +207,12 @@ export function ArtifactShareButton({
         surface={surface}
         ariaLabel={label}
         className={className}
-        iconSize={iconSize}
         onOpenChange={onOpenChange}
       />
     );
   }
   return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      variant="quiet"
-      size="icon-sm"
-      iconSize={iconSize === 18 ? "md" : iconSize === 20 ? "lg" : "sm"}
-      type="button"
+    <PanelAction
       onClick={() => {
         detach(
           shareArtifactUrl(shareUrl),
@@ -255,8 +223,8 @@ export function ArtifactShareButton({
       aria-label={label}
       className={cn("shrink-0", className)}
     >
-      <Share2 size={iconSize} />
-    </Button>
+      <Share2 />
+    </PanelAction>
   );
 }
 
@@ -265,6 +233,7 @@ function useGoogleDriveAvailability(
   enabled: boolean,
 ) {
   const operationFor = useGet(googleDriveArtifactOperation$);
+  const openInDrive = useGet(artifactOpenInGoogleDrive$);
   const completedOperation = syncTarget ? operationFor(syncTarget) : undefined;
   const recovery = completedOperation?.recovery ?? syncTarget?.recovery;
   const accountReady = completedOperation?.recovery
@@ -293,7 +262,8 @@ function useGoogleDriveAvailability(
     googleDriveReady: accountReady,
     pendingAction: resolveGoogleDrivePendingAction(recovery),
     scopeRequired: completedOperation?.recovery !== undefined,
-    googleImport: completedOperation?.googleImport,
+    openInDrive,
+    uploads: completedOperation?.uploads,
     googleDriveConnectionId: completedOperation
       ? completedOperation.connectionId
       : syncTarget?.connectionId,
@@ -470,6 +440,7 @@ function useGoogleDriveMenuAction(
                 },
             options: {
               account: action.account,
+              recoveryConnector: availability.googleDriveConnector,
               connectorIcon: availability.googleDriveConnector.icon,
               connectorLabel: availability.googleDriveConnector.label,
             },
@@ -493,31 +464,49 @@ type GoogleDriveCompletedAction =
   | { readonly kind: "synced" }
   | {
       readonly kind: "open";
-      readonly target: GoogleWorkspaceTarget;
+      readonly target?: GoogleWorkspaceTarget;
       readonly url: string;
     };
+
+function originalDriveAction(
+  url: string | null | undefined,
+): GoogleDriveCompletedAction {
+  return url ? { kind: "open", url } : { kind: "synced" };
+}
 
 function googleDriveCompletedAction(
   syncTarget: ArtifactDownloadSyncTarget,
   target: GoogleWorkspaceConversionTarget | undefined,
-  imported?: ReturnType<typeof useGoogleDriveAvailability>["googleImport"],
+  { openInDrive, uploads }: ReturnType<typeof useGoogleDriveAvailability>,
 ): GoogleDriveCompletedAction | null {
-  if (target && imported?.mimeType === GOOGLE_WORKSPACE_MIME_TYPES[target]) {
+  const { synced } = syncTarget;
+  if (!target) {
+    if (!openInDrive) {
+      return synced?.originalUploaded ? { kind: "synced" } : null;
+    }
+    if (uploads?.original) {
+      return originalDriveAction(uploads.original.webViewLink);
+    }
+    if (!synced?.originalUploaded) {
+      return null;
+    }
+    return originalDriveAction(
+      isGoogleWorkspaceMimeType(synced.mimeType)
+        ? synced.originalWebViewLink
+        : synced.webViewLink,
+    );
+  }
+  const imported = uploads?.google;
+  if (imported?.mimeType === GOOGLE_WORKSPACE_MIME_TYPES[target]) {
     if (!imported.webViewLink) {
       throw new Error("Converted Google file is missing its editor URL");
     }
     return { kind: "open", target, url: imported.webViewLink };
   }
-  if (!syncTarget.synced) {
-    return null;
-  }
-  if (target) {
-    return syncTarget.mimeType === GOOGLE_WORKSPACE_MIME_TYPES[target] &&
-      syncTarget.webViewLink
-      ? { kind: "open", target, url: syncTarget.webViewLink }
-      : null;
-  }
-  return syncTarget.originalUploaded === true ? { kind: "synced" } : null;
+  return synced?.mimeType === GOOGLE_WORKSPACE_MIME_TYPES[target] &&
+    synced.webViewLink
+    ? { kind: "open", target, url: synced.webViewLink }
+    : null;
 }
 
 function primaryOwnsDriveRecovery(
@@ -528,11 +517,7 @@ function primaryOwnsDriveRecovery(
   return (
     availability.scopeRequired &&
     (!syncTarget ||
-      googleDriveCompletedAction(
-        syncTarget,
-        target,
-        availability.googleImport,
-      ) === null)
+      googleDriveCompletedAction(syncTarget, target, availability) === null)
   );
 }
 
@@ -558,9 +543,13 @@ function GoogleDriveCompletedMenuItem({
           ? t(($) => {
               return $.artifacts.googleDrive.openSheets;
             })
-          : t(($) => {
-              return $.artifacts.googleDrive.openSlides;
-            })}
+          : action.target === "presentation"
+            ? t(($) => {
+                return $.artifacts.googleDrive.openSlides;
+              })
+            : t(($) => {
+                return $.artifacts.googleDrive.openDrive;
+              })}
     </DropdownMenuItem>
   );
 }
@@ -645,7 +634,7 @@ function GoogleDriveMenuItem({
   const completed = googleDriveCompletedAction(
     syncTarget,
     target,
-    availability.googleImport,
+    availability,
   );
   if (completed) {
     return <GoogleDriveCompletedMenuItem action={completed} />;
@@ -699,7 +688,7 @@ type ArtifactDownloadMenuProps = {
   contentType?: string | undefined;
   previewKind?: ArtifactKind | undefined;
   filename: string;
-  iconSize?: number;
+  iconSize?: ButtonProps["iconSize"];
   onOpenChange?: (open: boolean) => void;
   showGoogleDriveAction?: boolean;
   syncTarget?: ArtifactDownloadSyncTarget;
@@ -726,14 +715,14 @@ function useArtifactDriveMenu({
   return (
     <>
       {showGoogleDriveAction &&
-        syncTarget?.synced &&
-        syncTarget.mimeType === GOOGLE_WORKSPACE_MIME_TYPES.presentation &&
-        syncTarget.webViewLink && (
+        syncTarget?.synced?.mimeType ===
+          GOOGLE_WORKSPACE_MIME_TYPES.presentation &&
+        syncTarget.synced.webViewLink && (
           <GoogleDriveCompletedMenuItem
             action={{
               kind: "open",
               target: "presentation",
-              url: syncTarget.webViewLink,
+              url: syncTarget.synced.webViewLink,
             }}
           />
         )}
@@ -914,7 +903,7 @@ export function ArtifactDownloadMenu({
   contentType,
   previewKind,
   filename,
-  iconSize = 16,
+  iconSize,
   onOpenChange,
   showGoogleDriveAction = true,
   syncTarget,
@@ -989,8 +978,9 @@ export function ArtifactDownloadMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
+              iconSize={iconSize}
               highlightWhenOpen
-              className={cn("disabled:opacity-70", className)}
+              className={className}
             />
           }
         >
@@ -998,12 +988,12 @@ export function ArtifactDownloadMenu({
             <AttachmentDownloadProgress
               label={label}
               url={url}
-              className={iconSize === 18 ? "size-4.5" : undefined}
+              className={iconSize === "md" ? "size-4.5" : undefined}
             />
           ) : menuBusy ? (
-            <Loader2 size={iconSize} className="animate-spin" />
+            <Loader2 className="animate-spin" />
           ) : (
-            <Download size={iconSize} />
+            <Download />
           )}
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>

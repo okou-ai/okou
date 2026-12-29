@@ -301,7 +301,7 @@ struct DesktopView: View {
               .disabled(pendingProject.map { !$0.imported } ?? false)
             if let setup = pendingProject, let folder = setup.folder {
               projectStatus(setup, folder: folder)
-                .id(model.runtime.hostId)
+                .id(model.runtime.connectionId)
                 .id(ObjectIdentifier(setup))
             } else if showConnectionGuide {
               Text("In a chat, type @ and select \(model.deviceName) to use this Mac.")
@@ -1395,7 +1395,7 @@ struct DesktopView: View {
         VStack(alignment: .leading, spacing: 14) {
           Text("Local Computer Use runtime diagnostics").foregroundStyle(.secondary)
           Text(
-            "Status: \(model.statusLabel)\nHost ID: \(model.runtime.hostId ?? "Not registered")"
+            "Status: \(model.statusLabel)\nConnection ID: \(model.runtime.connectionId ?? "Not registered")"
           )
           Text("Latest error").fontWeight(.semibold)
           Text(model.error ?? model.runtime.lastError ?? "No errors captured.")

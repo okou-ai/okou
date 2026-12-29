@@ -17,6 +17,81 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1057.1](https://github.com/okou-ai/okou/compare/core-v8.1057.0...core-v8.1057.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* open uploaded artifacts in google drive from the download menu ([#61061](https://github.com/okou-ai/okou/issues/61061)) ([b3de2c1](https://github.com/okou-ai/okou/commit/b3de2c1c192bdaa38bdc59ced7f39505cce81c52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.1
+
+## [8.1057.0](https://github.com/okou-ai/okou/compare/core-v8.1056.0...core-v8.1057.0) (2026-12-29)
+
+
+### Features
+
+* connect messaging integrations from chat and resume the task ([#60833](https://github.com/okou-ai/okou/issues/60833)) ([80a755c](https://github.com/okou-ai/okou/commit/80a755cb1485bf0af1d502fe17f8865caf23d8fe))
+* **core:** enable desktop web chat by default for staff workspaces ([#61044](https://github.com/okou-ai/okou/issues/61044)) ([eea236a](https://github.com/okou-ai/okou/commit/eea236aaea90091e2deb42257aaacd31f4e1d915))
+
+
+### Refactoring
+
+* **app:** retire the hosted site account switching flag ([#61049](https://github.com/okou-ai/okou/issues/61049)) ([b564605](https://github.com/okou-ai/okou/commit/b564605a173428211bbaba4878acc992b5aa9fb1))
+* remove the for you reflection feature switch ([#61004](https://github.com/okou-ai/okou/issues/61004)) ([f15eaaa](https://github.com/okou-ai/okou/commit/f15eaaa1718aa20e40c50f4d8b09c84c1c36ea35))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.121.0
+
+## [8.1056.0](https://github.com/okou-ai/okou/compare/core-v8.1055.0...core-v8.1056.0) (2026-12-29)
+
+
+### Features
+
+* **app:** add a resizable recents panel below the chat list ([#60963](https://github.com/okou-ai/okou/issues/60963)) ([07b9f02](https://github.com/okou-ai/okou/commit/07b9f02d0a6277169a6c22b1a3b11ac04c9d6b03))
+
+## [8.1055.0](https://github.com/okou-ai/okou/compare/core-v8.1054.0...core-v8.1055.0) (2026-12-29)
+
+
+### Features
+
+* **app:** follow the composer model in the new chat greeting ([#60964](https://github.com/okou-ai/okou/issues/60964)) ([e62cf60](https://github.com/okou-ai/okou/commit/e62cf6025b927e8eb9d18123cde8727a899d52ef))
+* **app:** gate the unified build home behind a lab switch ([#60860](https://github.com/okou-ai/okou/issues/60860)) ([98f3a59](https://github.com/okou-ai/okou/commit/98f3a5957b1aaa74fe2a00a141ee8f5f21de3b53))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.120.0
+
+## [8.1054.0](https://github.com/okou-ai/okou/compare/core-v8.1053.1...core-v8.1054.0) (2026-12-29)
+
+
+### Features
+
+* **core:** enable smooth mail draft expansion for everyone ([#60903](https://github.com/okou-ai/okou/issues/60903)) ([6b14bc5](https://github.com/okou-ai/okou/commit/6b14bc5e6b698776f7ab7443bea96822ab87df7b))
+
+
+### Bug Fixes
+
+* **core:** distinguish node shutdown during tunnel handshake and renewal ([#60873](https://github.com/okou-ai/okou/issues/60873)) ([8459dc5](https://github.com/okou-ai/okou/commit/8459dc5a1c428c3edbb84fd63f01795a5cadd57c))
+* **platform:** preserve the cause of interrupted node subscription reads ([#60878](https://github.com/okou-ai/okou/issues/60878)) ([4c71c70](https://github.com/okou-ai/okou/commit/4c71c70b70aed35472e1ca071ea2b43a5c6d743d))
+
+
+### Refactoring
+
+* **app:** use one switch for image model guidance and native image tool copy ([#60901](https://github.com/okou-ai/okou/issues/60901)) ([065e592](https://github.com/okou-ai/okou/commit/065e592e94114ac76a74abadad04ae9166edbdfb))
+
 ## [8.1053.1](https://github.com/okou-ai/okou/compare/core-v8.1053.0...core-v8.1053.1) (2026-12-29)
 
 

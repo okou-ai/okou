@@ -54,7 +54,6 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { strFromU8, unzipSync } from "fflate";
@@ -171,7 +170,6 @@ import {
   mockDiscordMemberships,
 } from "./helpers/discord";
 import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -2594,6 +2592,9 @@ describe("Connector tool catalog promotion", () => {
     if (local.body.kind !== "approval") {
       throw new Error("Expected member authorization");
     }
+    // A Datadog release must not invalidate an open Gmail permission form.
+    setup.publishWithout("datadog");
+    expect((await setup.sync()).body.outcome).toBe("accepted");
     const granted = await accept(
       mixedRun.answer(local.body.requestId, { duration: "1h" }),
       [200],
@@ -2603,6 +2604,28 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
+    const prompt = await accept(mixedRun.confirm(call.arguments), [200]);
+    if (prompt.body.kind !== "approval" || prompt.body.source !== "provider") {
+      throw new Error("Expected a Google confirmation");
+    }
+    const confirmationId = prompt.body.requestId;
+    const content = { approval_choice: "ALLOW_ONCE" };
+    await mixedRun.saveAnswer(confirmationId, content);
+    setup.restoreCandidate();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    const resumed = await accept(mixedRun.resume(confirmationId), [200]);
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      arguments: call.arguments,
+    });
+    const continuation = {
+      confirmationId,
+      arguments: call.arguments,
+      requestState: "provider-state",
+      inputResponses: { decision: { action: "accept", content } },
+    };
+    await mixedRun.firewallGmail(continuation, [200]);
+    await mixedRun.firewallGmail(continuation, [403]);
     const directory = createConnectorBddApi(context);
     await directory.updateFeatureSwitches(second.actor, {
       _googleOAuthRemediation: true,
@@ -2672,7 +2695,12 @@ describe("Connector tool catalog promotion", () => {
         return accept(callReviewed(toolName), [404]);
       }),
     ]);
-    expect(secondCall.body).toMatchObject({ kind: "approval", source: "okou" });
+    if (
+      secondCall.body.kind !== "approval" ||
+      secondCall.body.source !== "okou"
+    ) {
+      throw new Error("Expected a separate grant for the second workspace");
+    }
     expect(
       secondPermissions.body.permissions.permissions
         .map((tool) => {
@@ -2680,6 +2708,31 @@ describe("Connector tool catalog promotion", () => {
         })
         .sort(),
     ).toStrictEqual(["search_threads", "trash_message"]);
+
+    // The legacy catalog reuses create_filter for HTTP. An open MCP prompt
+    // cannot grant the same name after that change in access.
+    const query = {
+      threadId: reviewed.threadId,
+      requestId: secondCall.body.requestId,
+    };
+    const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Missing pending Gmail grant");
+    }
+    setup.restoreBaseline();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          ...query,
+          token: form.body.token,
+          grant: form.body.payload.grant,
+          answer: { action: "accept", content: { duration: "1h" } },
+        },
+      }),
+      [409],
+    );
   });
 
   it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
@@ -2789,7 +2842,7 @@ describe("Connector tool catalog promotion", () => {
       }
     }
     expect(calls).toHaveLength(1);
-    await checkGmailForwarding(context);
+    await checkGmailForwarding(context, catalog);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {
@@ -5523,10 +5576,8 @@ describe("Nightly Learning", () => {
       };
       const actor = bdd.user(owner);
 
-      async function enable(member: Member) {
-        await updateFeatureSwitchesForUser(context, member, {
-          [FeatureSwitchKey.ForYouReflection]: true,
-        });
+      async function enableSuggestions(member: Member) {
+        createRouteMocks(context).clerk.session(member.userId, member.orgId);
         await accept(
           app(proactiveSuggestionsContract).update({
             headers,
@@ -5550,7 +5601,7 @@ describe("Nightly Learning", () => {
 
       mockNow(Date.UTC(2025, 0, 1, 1, 59, 55));
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
-      await enable(owner);
+      await enableSuggestions(owner);
 
       mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
@@ -5662,13 +5713,9 @@ describe("Nightly Learning", () => {
         { ...owner, orgId: `org_${randomUUID()}` },
         { ...owner, userId: `user_${randomUUID()}` },
       ]) {
-        await enable(other);
+        await enableSuggestions(other);
         await expect(readNote()).resolves.toBeNull();
       }
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.ForYouReflection]: false,
-      });
-      await expect(readNote()).resolves.toBeNull();
     },
   );
 });

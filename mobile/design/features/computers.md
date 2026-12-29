@@ -5,8 +5,7 @@ capacity. [Remote sessions](remote-sessions.md) covers the viewer after launch.
 
 ## Catalog
 
-Show `My computers` above `Shared with me`. Count each linked owned computer
-once toward `used / limit` when a limit applies. Sort each section by recent
+Show `My computers` above `Shared with me`. Sort each section by recent
 session access, breaking ties by name in natural numeric order.
 
 - **Android** opens the `Computers` category of
@@ -26,7 +25,7 @@ session access, breaking ties by name in natural numeric order.
   last seen for an unreachable device without disturbing others.
 - When empty, show `Connect your first computer`,
   `View your desktop, use a terminal or let your agent work on your computer.`
-  and a primary `Connect a computer` or the workspace limit notice.
+  and a primary `Connect a computer` button.
 
 ### Computer cards
 
@@ -58,16 +57,16 @@ leave agent access unchanged.
 
 - **Android** uses equal `48`-high buttons, `8` apart, stacking above `1.3×`
   font scale. Use `14` corners, `12 × 8` padding and a `16` glyph `6` before a
-  Medium body label. Pair `Desktop` (`monitor`) and `Terminal` (`terminal`)
-  with the [session colors](../shared/foundations.md#color-exceptions). Dim to
-  50% while checking and hide offline modes.
+  Medium body label. Pair `Desktop` (`monitor`, `OnSurface` fill with
+  `Surface` label) and `Terminal` (`terminal`, `FloatingControl` fill with
+  `OnSurface` text). Dim to 50% while checking and hide offline modes.
 - **iOS** adds `View only` on detail. Replace offline owned actions with
   `Check connection`, or `Try again` for unavailable status. A tap while
   checking shows `Checking connection…` with `Cancel` for three seconds.
 
 ## Connect a computer
 
-Confirm the current list and workspace limit before showing instructions. Start
+Confirm the current list before showing instructions. Start
 with `Mac` and keep the `Mac` / `Linux` selection through refresh and resize.
 Ask members to sign in to the same account and workspace. Use an illustration
 up to `208 × 144` for Mac or `100` tall for Linux.
@@ -95,15 +94,14 @@ checking. Retain instructions with a muted
 `Couldn’t check the connection. Try again.` Offer `Try again` if the initial
 read fails.
 
-Android lists all new computers above the steps, including the one filling the
-last slot. Selecting one opens detail without granting access. iOS returns to
-the directory on success.
+Android lists all new computers above the steps. Selecting one opens detail
+without granting access. iOS returns to the directory on success.
 
 ## Okou Cloud Computers
 
 Below the unfiltered directory, show a `cloud` overview card with `16` padding.
-Explain `Each running chat uses one cloud computer from your workspace.` This
-capacity is separate from linked device limits.
+Explain `Each running chat uses one cloud computer from your workspace.`
+Linked devices do not consume cloud capacity.
 
 - Show `Working for you` and `Other members` as tabular counts. For finite
   plans add `Available now` and a `6`-high segmented bar. Match the `8`-unit
@@ -194,8 +192,9 @@ search and detail with `Saved, syncing…` or, if the refresh fails,
 `Saved, access unconfirmed`. Keep revocation available in both states.
 Show the effective policy and any expiry once the directory confirms them.
 
-On iOS, keep errors inline in red, dismiss only after success and count
-remaining time down in seconds.
+On iOS, keep errors inline in red, dismiss only after success, show temporary
+expiry as `Until <time>`, and switch back to `Ask every time` promptly on
+expiration.
 
 ### Software updates
 
@@ -219,7 +218,7 @@ of permission.
 
 - `Sharing` shows `Only me`, `Workspace`, `Selected members` or
   `Shared with me`. In the Android owner sheet follow the
-  [sharing edit rules](../shared/state-and-feedback.md#sharing-edits).
+  [sharing edit rules](sharing.md#sharing-edits).
   `Selected members` requires at least one other member. On refresh keep
   selected members who are still eligible. Follow the
   [shared read rules](../shared/state-and-feedback.md#content-reads) while
@@ -243,10 +242,9 @@ of permission.
 
 ## Verification
 
-- Check sorting, quota, presence, search and empty results for owned and shared
+- Check sorting, presence, search and empty results for owned and shared
   devices.
-- Confirm setup detects a new computer, including the last slot, without
-  granting access.
+- Confirm setup detects additional computers without granting access.
 - Check independent cloud and device failures, busy and unlimited capacity, and
   active chat navigation.
 - Check offline session entry, mode availability and usage recovery.

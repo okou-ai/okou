@@ -286,7 +286,6 @@ private fun phoneMessage(state: PhoneUiState): Int? {
         PhoneNotice.Background -> null
         null ->
             when (state.error) {
-                AndroidNodeHostError.QuotaReached -> R.string.phone_limit
                 is AndroidNodeHostError.UpgradeRequired -> R.string.phone_upgrade
                 AndroidNodeHostError.Authentication -> R.string.phone_sign_in
                 AndroidNodeHostError.PermissionDenied -> R.string.phone_denied
@@ -340,11 +339,11 @@ internal fun PhoneConnection(
         PhoneBackgroundWarning { phone.backgroundTipDismissed = true }
     } else {
         val note = if (restricted) R.string.phone_notification_note else phoneMessage(state)
-        val showSlot =
+        val showUnlink =
             link is PhoneLink.Linked &&
                 time == null &&
                 state.status != AndroidNodeHostStatus.Stopping
-        if (note != null || showSlot)
+        if (note != null || showUnlink)
             Column(
                 Modifier.padding(horizontal = OkouListDefaults.RowEdge),
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
@@ -358,7 +357,7 @@ internal fun PhoneConnection(
                             enabled = enabled,
                             treatment = OkouActionTreatment.Outline,
                         )
-                    link == PhoneLink.Corrupt || showSlot -> {
+                    link == PhoneLink.Corrupt || showUnlink -> {
                         val focus = remember(link) { FocusRequester() }
                         val open =
                             rememberModalOpener(
@@ -368,7 +367,7 @@ internal fun PhoneConnection(
                                 enabled = enabled,
                             )
                         val modifier = Modifier.focusRequester(focus)
-                        if (showSlot) SlotNote(enabled, open, modifier)
+                        if (showUnlink) LinkedPhoneNote(enabled, open, modifier)
                         else
                             OkouActionButton(
                                 stringResource(R.string.phone_unlink),
@@ -415,9 +414,9 @@ internal fun PhoneConnection(
 }
 
 @Composable
-private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit, modifier: Modifier) {
+private fun LinkedPhoneNote(enabled: Boolean, onUnlink: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.phone_unlink)
-    val note = stringResource(R.string.phone_slot, label)
+    val note = stringResource(R.string.phone_linked, label)
     val start = note.indexOf(label)
     val style =
         TextLinkStyles(

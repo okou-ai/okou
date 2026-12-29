@@ -171,6 +171,29 @@ final class NativeEntryTests: XCTestCase {
     XCTAssertTrue(try fixture.sentMessages().isEmpty)
   }
 
+  func testTypingAfterFailedSendSyncStillEditsTheSelectedLocalText() async throws {
+    let fixture = AttachmentFlowFixture(failSend: true)
+    let storage = ChatDraftStorage(
+      scope: fixture.http.memberScope, directory: CacheTestDirectory(owner: self).url)
+    let original = try liveDraft("Submit PR, verify on device", revision: 1)
+    fixture.state.value.withLock { $0.draft = original }
+    let chat = fixture.conversation(storage: storage)
+    defer { chat.close() }
+    await chat.composer.synchronize()
+    await chat.send()
+    XCTAssertTrue(try XCTUnwrap(chat.pending.first).needsRetry)
+
+    let input = try await focus(chat)
+    input.insertText("verify on device")
+    input.selectedRange = (input.text as NSString).range(of: "device")
+    let web = try liveDraft("Submit PR 🚀", revision: 2, marker: "b")
+    fixture.state.value.withLock { $0.draft = web }
+    await chat.composer.synchronize()
+    try await eventually { input.text == "Submit PR 🚀\n\nverify on device" }
+    input.insertText("iPhone")
+    XCTAssertEqual(chat.draft, "Submit PR 🚀\n\nverify on iPhone")
+  }
+
   func testCutCopiesOnlyTheSelectedReferenceAndPreservesTheUnselectedOne() async throws {
     preserveNativePasteboard(for: self)
     let server = DraftServer(
@@ -194,6 +217,42 @@ final class NativeEntryTests: XCTestCase {
       draft.document.parts.compactMap { $0["threadId"]?.string },
       [MentionNavigationFixture.thread(30)])
     XCTAssertTrue(draft.text.hasSuffix("after 🌷"))
+  }
+
+  func testTappingTheCompactFollowupOpensAnEmptyDraftUntilUseIsTapped() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let prompt =
+      "Turn this into a slide deck with detailed speaker notes for the board and a checklist "
+      + "covering the dates and owners for the entire rollout."
+    let host = UIHostingController(
+      rootView: MentionComposerHarness(conversation: chat, followup: prompt))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    let hint = try XCTUnwrap(input.followupHint)
+    try await eventually { !hint.isHidden }
+    host.view.layoutIfNeeded()
+
+    // Tap the trailing end of a long hint, where the compact chip used to accept it.
+    let container = try XCTUnwrap(input.superview)
+    let trailing = CGPoint(
+      x: container.bounds.maxX - OkouControl.minimumTarget / 2, y: container.bounds.midY)
+    let tap = try XCTUnwrap(container.hitTest(trailing, with: nil) as? UIControl)
+    tap.sendActions(for: .touchUpInside)
+    XCTAssertTrue(input.isFirstResponder)
+    XCTAssertEqual(chat.draft, "")
+
+    let use = hint.useButton
+    try await eventually { hint.hitTest(use.center, with: nil) === use }
+    // Tapping the line above the inline target must leave the suggestion unaccepted.
+    let above = CGPoint(x: use.center.x, y: try XCTUnwrap(input.font).lineHeight / 2)
+    (container.hitTest(above, with: nil) as? UIControl)?.sendActions(for: .touchUpInside)
+    XCTAssertEqual(chat.draft, "")
+    use.sendActions(for: .touchUpInside)
+    XCTAssertEqual(chat.draft, prompt)
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
   }
 
   func testAcceptingAFollowupWithTabEditsTheDraftWithoutSendingIt() async throws {

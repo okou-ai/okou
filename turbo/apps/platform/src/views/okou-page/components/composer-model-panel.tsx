@@ -15,6 +15,8 @@ import {
 } from "@okouai/core/auto-run-model";
 import {
   Button,
+  DropdownChevron,
+  type ButtonProps,
   MENU_ROW_HEIGHT_CLASS,
   Popover,
   PopoverContent,
@@ -25,7 +27,7 @@ import {
   cn,
 } from "@okouai/ui";
 import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
-import { ChevronDown, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -73,6 +75,7 @@ interface ComposerModelPanelProps {
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
   triggerClassName: string;
+  triggerShape: ButtonProps["shape"];
   iconOnly: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -534,6 +537,7 @@ export function ComposerModelPanel({
   onChange,
   placeholder,
   triggerClassName,
+  triggerShape,
   iconOnly,
   open,
   onOpenChange,
@@ -565,10 +569,10 @@ export function ComposerModelPanel({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="ghost" />}
+        render={<Button variant="quiet" shape={triggerShape} />}
         aria-label={triggerAriaLabel}
         className={cn(
-          "h-9 w-full justify-start gap-2 rounded-lg text-sm font-normal",
+          "h-9 w-full justify-start gap-2 text-sm font-normal",
           triggerClassName,
         )}
       >
@@ -580,11 +584,7 @@ export function ComposerModelPanel({
           />
         </span>
         <span data-slot="select-icon">
-          <ChevronDown
-            size={16}
-            className="shrink-0 opacity-50"
-            aria-hidden="true"
-          />
+          <DropdownChevron />
         </span>
       </PopoverTrigger>
       <PopoverContent

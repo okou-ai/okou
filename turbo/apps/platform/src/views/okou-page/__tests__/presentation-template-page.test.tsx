@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { SOCIAL_IMAGE_BASE } from "@okouai/core/social-image-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -331,6 +332,45 @@ test("presentation-template-page-011 a search ignores accents, sets the import c
   await findAction("button", deck.title, reopened);
 });
 
+test("a document can be found by its catalog name and used under its localized name", async () => {
+  const catalog = buildBuiltinTemplatesResponse();
+  const notes = catalog.documents.find((item) => {
+    return item.slug === "document-meeting-notes";
+  })!;
+  // Page tests use the English resource in every locale. Vary the API copy
+  // to exercise both names without depending on any particular translation.
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...catalog,
+      documents: [
+        { ...notes, title: "Board minutes", description: "Board agenda" },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    locale: "es-ES",
+    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  click(await findAction("button", "Document"));
+  const search = await screen.findByLabelText("Search templates");
+  await fill(search, "Board minutes");
+  await findAction("button", notes.title);
+  await fill(search, "bm");
+  await findAction("button", notes.title);
+  await fill(search, notes.title);
+  click(await findAction("button", notes.title));
+  const preview = await screen.findByRole("dialog");
+  expect(preview).toHaveTextContent(notes.description);
+  click(await findAction("button", "Use this template", preview));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(notes.title);
+  });
+});
+
 test("presentation-template-page-012 searching charts hides a chosen chart without unchoosing it", async () => {
   await openHome();
   const create = await screen.findByRole("region", { name: "Create" });
@@ -462,7 +502,9 @@ test("an image opens at full size and can be used before the catalog arrives", a
   const image = await within(modal).findByRole("img", { name: "Solar Veil" });
   expect(image).toHaveAttribute(
     "src",
-    `${SOCIAL_IMAGE_BASE}/solar-veil/feed.webp`,
+    r2ImageTransformUrl(`${SOCIAL_IMAGE_BASE}/solar-veil/feed.webp`, {
+      width: 1600,
+    }),
   );
   expect(editor).not.toHaveTextContent("Solar Veil");
   click(await findAction("button", "Use this template", modal));

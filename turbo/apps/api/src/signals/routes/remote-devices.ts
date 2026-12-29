@@ -323,7 +323,7 @@ const notifyDesktopHostsAccessChanged$ = command(
     const hosts = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
+        hostKind: computerUseHosts.hostKind,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -341,8 +341,8 @@ const notifyDesktopHostsAccessChanged$ = command(
       const target = {
         userId: input.owner.userId,
         orgId: input.owner.orgId,
-        hostId: host.id,
-        supportedCapabilities: host.supportedCapabilities,
+        connectionId: host.id,
+        hostKind: host.hostKind,
         connectionGeneration: host.connectionGeneration,
       };
       set(publishComputerUseAccessChangedSafely$, target);
@@ -689,7 +689,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(and(ownedConnection(owner, deviceId), get(agentCredential$)?.active))
     .returning({
       id: computerUseHosts.id,
-      supportedCapabilities: computerUseHosts.supportedCapabilities,
+      hostKind: computerUseHosts.hostKind,
       generation: computerUseHosts.connectionGeneration,
       auditEventId: remoteConnectionAuditSql(
         "connection.node_removed",
@@ -703,8 +703,8 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
-    hostId: deleted.id,
-    supportedCapabilities: deleted.supportedCapabilities,
+    connectionId: deleted.id,
+    hostKind: deleted.hostKind,
     connectionGeneration: deleted.generation,
   });
   await set(publishMemberSignal$, owner, "computerUseHostsChanged");
@@ -784,7 +784,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    set(requestComputerUpdate$, { ...host, hostId: host.id }),
+    set(requestComputerUpdate$, { ...host, connectionId: host.id }),
     signal,
   );
   signal.throwIfAborted();

@@ -214,9 +214,14 @@ struct ForYouView: View {
       }
       .transition(panelTransition)
     } else if visit.loaded {
-      standalone(onCard: false) {
-        ForYouCaughtUp(done: workspace.sidebarInteraction.isSplit ? nil : goBack)
-          .disabled(visit.busy)
+      ForYouCaughtUp(
+        reflection: visit.reflection, done: workspace.sidebarInteraction.isSplit ? nil : goBack
+      )
+      .disabled(visit.busy)
+      .task { await store.loadReflection() }
+      .refreshable {
+        await store.load()
+        await store.loadReflection()
       }
       .transition(panelTransition)
     } else {
@@ -297,13 +302,12 @@ struct ForYouView: View {
   private static let exitScale: CGFloat = 0.94
   private static let exitDuration: Double = 0.14
 
-  /// A standalone panel: loading and its failure on the card, or the caught-up rest, which stands
-  /// on the ground itself because no card is left to handle.
+  /// A standalone card for loading or its failure.
   private func standalone<Content: View>(
-    foot: CGFloat = OkouSpace.sm, onCard: Bool = true, @ViewBuilder _ content: () -> Content
+    foot: CGFloat = OkouSpace.sm, @ViewBuilder _ content: () -> Content
   ) -> some View {
     ScrollView {
-      surface(onCard: onCard, content)
+      surface(content)
         .padding(.top, OkouSpace.xxl)
         .padding(.bottom, foot)
     }
@@ -313,10 +317,9 @@ struct ForYouView: View {
     .refreshable { await store.load() }
   }
 
-  /// The one surface of the page. The card in front reports where it sits, so a tap around it
-  /// can put the input away. Off the card, the content keeps the card's insets on the bare ground.
+  /// The front card reports its placement so a tap around it can put the input away.
   private func surface<Content: View>(
-    reportsPlacement: Bool = false, asContext: Bool = false, onCard: Bool = true,
+    reportsPlacement: Bool = false, asContext: Bool = false,
     @ViewBuilder _ content: () -> Content
   ) -> some View {
     // The card's large corner takes room from its content, so the text keeps well clear of the
@@ -327,13 +330,11 @@ struct ForYouView: View {
       .padding(.bottom, asContext ? ForYouCardInset.textBottom : ForYouCardInset.bottom)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background {
-        if onCard {
-          RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
-            .overlay {
-              RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
-                .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
-            }
-        }
+        RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
+          .overlay {
+            RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
+              .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
+          }
       }
       .onGeometryChange(for: ForYouCardPlacement.self) { proxy in
         ForYouCardPlacement(proxy.frame(in: .global))

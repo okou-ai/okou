@@ -369,14 +369,14 @@ function FeishuGuideControls({
         </SegmentControl>
       ) : null}
       {platform === "lark" && step !== "create" ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.providerSettings.lark.guideReference;
           })}
         </p>
       ) : null}
       {step === "permissions" ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.setupGuide.permissionReference;
           })}

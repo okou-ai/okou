@@ -731,6 +731,20 @@ imports, class factories and returned style helpers at their consumers. It also
 checks state and viewport variants. Media backgrounds, artwork and translucent
 overlays are separate surfaces and do not authorize a black action button.
 
+### Round buttons
+
+Buttons keep the shared 8px radius. Use `Button shape="round"` in two cases:
+
+- **In the corner of a large-radius surface.** The button's radius plus its gap
+  to the edge should equal the surface's radius. The composer card is 24px, so a
+  32px round button sits 8px from it. Keep the same gap on every side; to align
+  text with a borderless icon, move the text rather than the button, whose hover
+  fill shows any uneven gap.
+- **Floating over content,** such as carousel and image arrows.
+
+New round buttons use `shape`, not `rounded-full` through `className`. Do not use a
+round button in page, dialog, form or list actions.
+
 ### Neutral button and select variants
 
 Use `Button variant="neutral"` for neutral actions and
@@ -922,6 +936,42 @@ its overflow. Inside a `pre`, which admits phrasing content only, its
 `phrasing` option renders every part, the bar and its thumb as block-level
 `span`s. Its root clips to the caller's radius, because the bar is placed
 against the root's box rather than inside the rounded viewport.
+
+### Action icons
+
+Choose the target with `size` and the glyph with `iconSize` on a quiet
+`Button`. A child SVG's numeric size can lose to the button's CSS. Check the
+rendered box, including the clickable area, in a browser.
+
+| Use                                  | Glyph | Desktop target           | Shared control                                           |
+| ------------------------------------ | ----- | ------------------------ | -------------------------------------------------------- |
+| Composer dropdown indicator          | 12px  | Part of the 32px trigger | `DropdownChevron` or `<SelectTrigger compactIcon />`     |
+| Clear search, reply actions          | 16px  | 28 × 28px                | `SearchField` or `size="icon-xs"`                        |
+| Computer row, panel actions          | 16px  | 32 × 32px                | `PanelAction` or `size="icon-sm"`                        |
+| Chat and file headers, sidebar menus | 18px  | 32 × 32px                | `ChatHeaderIconButton` or `size="icon-sm" iconSize="md"` |
+| Existing large standalone actions    | 20px  | 36 × 36px                | `size="icon" iconSize="lg"`                              |
+
+```tsx
+<Button variant="quiet" size="icon-sm" iconSize="md" aria-label={downloadLabel}>
+  <Download />
+</Button>
+```
+
+- Keep leading glyphs and regular form select arrows at 16px. Allow 6px
+  between a compact trigger's parts. Use the shared 36px search input and
+  return focus to it when clearing.
+- Center glyphs, use the default 8px radius and leave 4px between independent
+  actions. Keep compact navigation spacing. Reserve 44 × 44px per independent
+  touch action, allowing the row to grow or wrap without overlapping targets.
+- Inherit `currentColor` and the shared 1.5 stroke. Quiet controls move from
+  muted to foreground on hover. Keep the focus ring, pressed background,
+  open or selected state and 50% disabled opacity on the whole button.
+  Preserve meaningful status colors, rating fills, destructive actions,
+  progress graphics and brand marks.
+- `ccstate/icon-button-style` checks direct Lucide icons in standard quiet
+  buttons, including Base UI triggers, panel actions and chat headers.
+  Remove local glyph sizing, stroke, ink and opacity overrides. For a new
+  size, update the shared control and this table together.
 
 ### Icon controls and dialog bodies
 
@@ -1437,11 +1487,25 @@ Independent pages that already own their structure, such as `ExportPage`, keep
 their native root element. A page does not restate the shell it renders inside.
 
 For workspace side panels, `SplitPane` owns the width, resize handle, and
-divider. Use `panelSurfaceClassName` from `@okouai/ui` on the panel root to fill
-the slot and allow the body to shrink. `FullscreenPanel` applies it when docked.
-Use `ThreadPanelHeader` for titles, counts, and actions, or `panelHeaderClassName` for
-a custom toolbar. Keep filters and scrollable content below the header. Live
-browser tabs and chat retain their own controls.
+divider. Compose [Panel](../../turbo/packages/ui/src/components/ui/panel.tsx)
+from `@okouai/ui` inside that slot. Use `FullscreenPanel` when the same content
+can expand in place. It already renders `Panel` and preserves the mounted view.
+
+- Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
+  `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
+  first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.
+  Use `render` to preserve a native landmark, heading level, or router link.
+- Put content actions in `PanelActions`. Use `PanelAction` for an icon command
+  and `PanelSeparator` between content and window actions. `PanelControls`
+  orders the available split, fullscreen, open-window, and close controls.
+  Pass destinations to `PanelOpenWindow` as links and native commands as
+  callbacks. The owner decides what closing a panel does to a live session.
+- Keep filters below the header and fixed actions in `PanelFooter`.
+  `PanelBody` uses the shared `ScrollArea` for lists. Refs, scroll handlers and
+  `className` target the viewport. Use `contentClassName` for inner layout and
+  `focusable="native"` for non-interactive content that can overflow. Set
+  `scrollable={false}` for static content or a child-owned viewport. Browser
+  tabs and chat keep their specialized controls.
 
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve

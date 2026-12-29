@@ -98,6 +98,7 @@ final class DesktopModel: ObservableObject {
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
+  var availableUpdateVersion: String?
   @Published var showDiagnostics = false
   let computers = ComputersModel()
   @Published private(set) var computersAvailable = false
@@ -132,15 +133,22 @@ final class DesktopModel: ObservableObject {
     return "localHost.\(identity.userId).\(org)"
   }
   var localConnectionId: String? {
-    runtime.hostId ?? localConnectionKey.flatMap { preferences.string($0) }
+    runtime.connectionId ?? localConnectionKey.flatMap { preferences.string($0) }
   }
   var chatComputer: DesktopChat.Computer {
     DesktopChat.Computer(
       name: deviceName, version: version, connectionId: localConnectionId,
       status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
       chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
-      canCheckForUpdates: canCheckForUpdates, busy: busy,
-      access: accessState?.accessLabel(at: accessNow))
+      canCheckForUpdates: canCheckForUpdates, availableUpdateVersion: availableUpdateVersion,
+      busy: busy,
+      access: accessState.flatMap { $0.services.isEmpty ? nil : $0.accessLabel(at: accessNow) },
+      settings: .init(
+        keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,
+        screenRecording: permissions["screenRecording"].bool == true, accessUpdating: accessUpdating,
+        accessError: accessError, profiles: chromeProfiles, chromeNotice: chromeNotice,
+        email: email, workspace: organization ?? "", antigravity: antigravityAvailable,
+        syncing: subscriptionSyncing, syncMessage: subscriptionSyncMessage, syncError: subscriptionSyncError))
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
@@ -245,7 +253,9 @@ final class DesktopModel: ObservableObject {
         let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
-        if let id = state.hostId, let key = self.localConnectionKey, self.preferences.string(key) != id {
+        if let id = state.connectionId, let key = self.localConnectionKey,
+          self.preferences.string(key) != id
+        {
           try? self.preferences.set(key, .string(id))
         }
         self.runtime = state
@@ -476,7 +486,7 @@ final class DesktopModel: ObservableObject {
       },
       currentHost: { [weak self] in
         guard let self, self.ready, self.runtime.status == "online" else { return nil }
-        return self.runtime.hostId
+        return self.runtime.connectionId
       },
       open: { NSWorkspace.shared.open($0) })
   }
@@ -533,7 +543,7 @@ final class DesktopModel: ObservableObject {
       defer { self.signingIn = false }
       self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth()
+        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
       }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()
@@ -553,13 +563,13 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, source: clerkSession,
-      onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
@@ -693,7 +703,10 @@ final class DesktopModel: ObservableObject {
           self.chromeProfiles = status.profiles
           self.didChange?()
         }
-        if self.chromeNotice != status.notice { self.chromeNotice = status.notice }
+        if self.chromeNotice != status.notice {
+          self.chromeNotice = status.notice
+          self.didChange?()
+        }
       }
     }
   }

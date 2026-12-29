@@ -1,3 +1,4 @@
+import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
@@ -116,7 +117,6 @@ import {
   Package,
   Route,
   Search,
-  X,
   Clock,
   Hourglass,
   Share2,
@@ -126,7 +126,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  panelSurfaceClassName,
+  Panel,
+  PanelBody,
+  PanelTitle,
+  PanelControls,
+  PanelClose,
+  PanelActions,
+  PanelSeparator,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -185,8 +191,8 @@ import type {
 } from "@okouai/api-contracts/contracts/workflows";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
-  findUserModel,
   userModelDisplayName,
+  userModelIconType,
   userModelShortName,
   userModels$,
 } from "../../signals/external/user-models.ts";
@@ -273,7 +279,6 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -330,7 +335,6 @@ import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
@@ -398,9 +402,8 @@ import {
 } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -510,7 +513,7 @@ export function AutomationMenuButton({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Clock size={18} />}
+      icon={<Clock />}
       label={
         ariaLabel ??
         t(($) => {
@@ -565,15 +568,16 @@ export function ChatThreadHeaderTitle({
         />
       )}
       {threadTitleText && (
-        <span
-          className="min-w-0 truncate text-sm font-medium text-foreground mac-window:[app-region:no-drag]"
+        <PanelTitle
+          render={<span />}
+          className="text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
           onDoubleClick={
             optimisticCreateUnsettled ? undefined : openRenameDialog
           }
         >
           {threadTitleText}
-        </span>
+        </PanelTitle>
       )}
     </div>
   );
@@ -598,6 +602,7 @@ export function SettledChatThreadActions({
 function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
   const close = useSet(unloadRightThread$);
+  const transitioning = useChatHeaderTransitioning(thread);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -619,10 +624,10 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
         </SettledChatThreadActions>
       </div>
       <SettledChatThreadActions thread={thread}>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <PanelActions className="gap-0.5">
           <ChatHeaderIconButton
             thread={thread}
-            icon={<Share2 size={18} />}
+            icon={<Share2 />}
             label={t(($) => {
               return $.chat.sharing.start;
             })}
@@ -641,22 +646,25 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
+          {side && <PanelSeparator />}
           {side && (
-            <ChatHeaderIconButton
-              thread={thread}
-              icon={<X size={18} />}
-              label={t(($) => {
-                return $.actions.close;
-              })}
-              usage={{
-                kind: "action",
-                onClick: () => {
-                  close();
-                },
-              }}
+            <PanelControls
+              close={
+                <PanelClose
+                  disabled={transitioning}
+                  focusableWhenDisabled
+                  aria-busy={transitioning}
+                  aria-label={t(($) => {
+                    return $.actions.close;
+                  })}
+                  onClick={() => {
+                    close();
+                  }}
+                />
+              }
             />
           )}
-        </div>
+        </PanelActions>
       </SettledChatThreadActions>
     </ChatPageHeader>
   );
@@ -743,7 +751,7 @@ function ChatThreadEmojiMenuButton({
                     {emoji}
                   </span>
                 ) : (
-                  <SmilePlus size={18} aria-hidden="true" />
+                  <SmilePlus aria-hidden="true" />
                 )}
               </Button>
             }
@@ -2106,11 +2114,10 @@ function HeaderAutomationSidebar({
     lastResolvedAutomations === undefined;
 
   return (
-    <aside
+    <Panel
       aria-label={t(($) => {
         return $.chat.automations.title;
       })}
-      className={panelSurfaceClassName}
       data-testid="automation-sidebar"
     >
       <ThreadPanelHeader
@@ -2122,7 +2129,10 @@ function HeaderAutomationSidebar({
         })}
         onClose={onClose}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <PanelBody
+        className="px-4 py-4"
+        contentClassName={isEmpty && !loading ? "grid" : undefined}
+      >
         {loading ? (
           <div className="grid gap-3">
             <Skeleton className="h-36 rounded-lg" />
@@ -2162,8 +2172,8 @@ function HeaderAutomationSidebar({
             })}
           </div>
         )}
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -2186,10 +2196,7 @@ function ChatThreadAppSkeletonHandoff({
   return <span ref={hideAppSkeletonOnContentReadyRef} hidden />;
 }
 
-const chatPaneClassName = cn(
-  panelSurfaceClassName,
-  "flex-1 bg-transparent focus:outline-none",
-);
+const chatPaneClassName = "flex-1 bg-transparent focus:outline-none";
 
 function ChatThread({
   isMain,
@@ -2204,7 +2211,8 @@ function ChatThread({
   );
 
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
@@ -2217,14 +2225,15 @@ function ChatThread({
         <ChatThreadContent thread={thread} />
       </ChatResponseFeedbackDialog>
       {isMain ? <ChatThreadAppSkeletonHandoff thread={thread} /> : null}
-    </section>
+    </Panel>
   );
 }
 
 function MissingChatThread({ threadId }: { threadId: string }) {
   const { t } = useTranslation();
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
@@ -2233,7 +2242,7 @@ function MissingChatThread({ threadId }: { threadId: string }) {
       tabIndex={-1}
     >
       <ChatThreadNotFound />
-    </section>
+    </Panel>
   );
 }
 
@@ -2623,7 +2632,7 @@ function formatCompactDuration(totalSeconds: number): string {
 const RUN_SECTION_LABEL_CLASS =
   "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
-  "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
+  "grid grid-cols-1 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start";
 
 function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
   const fullDateFormat = useGet(fullDateFormat$);
@@ -2695,7 +2704,7 @@ function RunSectionDividerRow({
       aria-live={announce ? "polite" : undefined}
       className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {avatarColumn && <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden transcript-wide:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -2750,12 +2759,6 @@ function modelChangeLabel(
         });
 }
 
-const RUN_MODEL_ICONS = Object.freeze({
-  claude: settingsIcon("anthropic"),
-  codex: settingsIcon("openai"),
-  antigravity: settingsIcon("gemini"),
-});
-
 function ModelWorkSectionRow({
   model,
   section,
@@ -2765,14 +2768,11 @@ function ModelWorkSectionRow({
 }) {
   const models = useLastResolved(userModels$);
   const { hideAvatar } = useGet(chatReplyLayout$);
-  const entry = findUserModel(models, model);
+  const iconType = userModelIconType(models, model);
   const icon =
-    hideAvatar &&
-    (isAutoSelectedModel(model) || entry?.provider === "built-in") ? (
-      <ProviderIcon type="built-in" className="size-[1lh]" />
-    ) : entry && entry.provider !== "built-in" ? (
-      <ConnectorIcon
-        icon={RUN_MODEL_ICONS[entry.provider]}
+    iconType && (hideAvatar || iconType !== "built-in") ? (
+      <ProviderIcon
+        type={iconType}
         className={hideAvatar ? "size-[1lh]" : "size-4"}
       />
     ) : undefined;
@@ -3525,7 +3525,7 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
         ) : avatarColumn ? (
-          <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
+          <Skeleton className="h-7 w-7 transcript-wide:h-9 transcript-wide:w-9 shrink-0 transcript-wide:mt-0.5 rounded-xl" />
         ) : null}
         <div className="flex flex-col gap-2">
           <Skeleton
@@ -3822,7 +3822,6 @@ function ChatConnectorActionConnectModal() {
 function ActiveChatConnectorActionConnectModal() {
   const active = useGet(activeChatConnectorAction$);
   const close = useSet(closeChatConnectorActionConnectDialog$);
-  const customConnectors = useLastResolved(customConnectors$);
   const accountLabelOf = useConnectorAccountLabel();
 
   if (!active) {
@@ -3834,15 +3833,19 @@ function ActiveChatConnectorActionConnectModal() {
   }
 
   if (active.kind === "custom") {
-    const connector = customConnectors?.find((candidate) => {
-      return candidate.slug === active.connectorSlug;
-    });
-    const accountOptions = connector
-      ? defaultCustomConnectorAccountOptions(connector)
-      : null;
-    return connector && accountOptions ? (
+    const { connector, account } = active;
+    const accountOptions = defaultCustomConnectorAccountOptions(
+      connector,
+      account,
+    );
+    return accountOptions ? (
       <CustomConnectorConnectDialog
         connector={connector}
+        accountMode={
+          account
+            ? { kind: "reconnect", connectionId: account.id, account }
+            : { kind: "add" }
+        }
         accountOptions={accountOptions}
         origin={{ kind: "chat-action" }}
       />
@@ -4290,7 +4293,7 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
       <div className="flex h-full min-w-0 flex-col justify-between gap-3 p-3 @[640px]:flex-row @[640px]:items-center">
         <div className="flex min-w-0 items-start gap-2.5 @[640px]:flex-1">
           {icon}
-          <div className="min-w-0">
+          <div className="min-w-0 mac-window:select-text">
             <p
               title={headline}
               className={cn(
@@ -4648,7 +4651,7 @@ function AssistantErrorCard({
         ) : (
           <Icon size={16} className="mt-1 shrink-0 text-brand-text" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 mac-window:select-text">
           <div
             title={pending ? undefined : title}
             className={cn(
@@ -5467,7 +5470,9 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
+        <div
+          className={cn("min-w-0", avatarColumn && "transcript-wide:pl-[46px]")}
+        >
           {messages}
         </div>
       </div>
@@ -6647,7 +6652,7 @@ function WorkflowUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
           <MessageAnnotation renderPart={renderPart} />
@@ -6841,7 +6846,7 @@ function PagedUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
           {annotationPart ? (
@@ -7195,11 +7200,13 @@ function AssistantGroupLayout({
         {nameLine ? (
           <AssistantNameLine />
         ) : avatarColumn ? (
-          <MyOkouAvatarButton
-            size={36}
-            animated={animateAvatar}
-            className="size-7 @[900px]:size-9"
-          />
+          <MyOkouAvatarButton>
+            <OkouMessageAvatar
+              size={36}
+              animated={animateAvatar}
+              className="size-7 transcript-wide:size-9"
+            />
+          </MyOkouAvatarButton>
         ) : null}
         <div
           className={cn(
@@ -7844,7 +7851,7 @@ function PagedGroupActions({
   }
   return (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS}>
-      <div className="hidden @[900px]:block" />
+      <div className="hidden transcript-wide:block" />
       {actions}
     </div>
   );

@@ -183,7 +183,7 @@ function RecapSteps({
             >
               {step.number}
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 mac-window:select-text">
               <div className="flex flex-wrap items-center gap-1">
                 <span className="mr-1 font-semibold">{step.title}</span>
                 {[...new Set(step.connectors)].map((slug) => {
@@ -208,7 +208,7 @@ function RecapOutputs({ outputs }: { readonly outputs: readonly string[] }) {
     return null;
   }
   return (
-    <div className="flex flex-wrap gap-1.5 border-t border-border pt-3.5">
+    <div className="flex flex-wrap gap-1.5 border-t border-border pt-3.5 mac-window:select-text">
       {[...new Set(outputs)].map((output) => {
         return (
           <span
@@ -280,7 +280,9 @@ export function WorkflowRecapView({
           />
         </Link>
       ) : (
-        <div className="flex items-center gap-3">{title}</div>
+        <div className="flex items-center gap-3 mac-window:select-text">
+          {title}
+        </div>
       )}
       {connectors.length > 0 && (
         <div className="flex flex-wrap gap-2">

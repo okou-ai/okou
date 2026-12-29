@@ -341,7 +341,7 @@ function FeishuCreateStep() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.create.title;
@@ -389,7 +389,7 @@ function FeishuCreateStep() {
               { brandName },
             )}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground mac-window:select-text">
             <a
               href={platformFeishuAppIconImg}
               download={iconFilename}
@@ -458,7 +458,7 @@ function FeishuCredentialsStep({
   const { t } = useTranslation();
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.credentials.title;
@@ -494,7 +494,7 @@ function FeishuTokensStep({
   const provider = feishuPlatformName(platform);
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.tokens.title;
@@ -539,7 +539,7 @@ function FeishuEventsStep({ data }: { data: FeishuSetupData | null }) {
   const provider = feishuPlatformName(useGet(feishuPlatform$));
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">
             {t(($) => {
@@ -593,7 +593,7 @@ function FeishuEventsStep({ data }: { data: FeishuSetupData | null }) {
         ) : null}
       </div>
       {!data?.callbackVerified ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(
             ($) => {
               return $.connectors.providerSettings.feishuLark.events.continue;
@@ -614,7 +614,7 @@ function FeishuRedirectStep({ data }: { data: FeishuSetupData | null }) {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.redirect.title;
@@ -686,7 +686,7 @@ function FeishuPermissionsStep({ data }: { data: FeishuSetupData | null }) {
   );
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.permissions.title;
@@ -753,7 +753,7 @@ function FeishuPublishStep() {
   const { t } = useTranslation();
   return (
     <div className="space-y-4">
-      <div className="space-y-3 text-sm text-muted-foreground">
+      <div className="space-y-3 text-sm text-muted-foreground mac-window:select-text">
         <h2 className="mb-3 text-2xl font-semibold tracking-tight text-foreground">
           {t(($) => {
             return $.connectors.providerSettings.feishuLark.publish.title;
@@ -819,7 +819,9 @@ function FeishuSetupHelp({ step }: { readonly step: FeishuSetupStep }) {
         <ChevronRight size={14} className="mt-0.5 shrink-0" />
         {question}
       </summary>
-      <p className="mt-3 pl-5 leading-relaxed">{answer}</p>
+      <p className="mt-3 pl-5 leading-relaxed mac-window:select-text">
+        {answer}
+      </p>
     </details>
   );
 }
@@ -1306,7 +1308,7 @@ function FeishuBotMenu({
               { bot: title },
             )}
           >
-            <EllipsisVertical size={16} />
+            <EllipsisVertical />
           </Button>
         }
       />
@@ -1614,7 +1616,7 @@ function FeishuSetupFaq() {
               })}
             </span>
           </summary>
-          <div className="mt-2 space-y-3 pl-[25px] text-sm leading-relaxed text-muted-foreground">
+          <div className="mt-2 space-y-3 pl-[25px] text-sm leading-relaxed text-muted-foreground mac-window:select-text">
             <p>
               {t(
                 ($) => {
@@ -1650,7 +1652,7 @@ function FeishuSetupFaq() {
               )}
             </span>
           </summary>
-          <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground">
+          <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground mac-window:select-text">
             {t(($) => {
               return $.connectors.providerSettings.feishuLark.faq
                 .challengeAnswer;
@@ -1671,7 +1673,7 @@ function FeishuSetupFaq() {
               })}
             </span>
           </summary>
-          <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground">
+          <p className="mt-2 pl-[25px] text-sm leading-relaxed text-muted-foreground mac-window:select-text">
             {t(
               ($) => {
                 return $.connectors.providerSettings.feishuLark.faq

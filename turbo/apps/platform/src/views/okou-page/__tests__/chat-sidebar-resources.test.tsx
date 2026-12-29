@@ -46,6 +46,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 
 const context = testContext();
 
@@ -381,6 +382,38 @@ function reportPage(catalog: readonly ArtifactSummary[], cursor?: string) {
   };
 }
 
+test("Scrolling the artifacts panel after Back appends the next page and keeps earlier reports", async () => {
+  const { panel } = await setupOverflowResources(context, 6, {
+    withLinks: false,
+    mock(catalog) {
+      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+        return respond(200, reportPage(catalog, query.cursor));
+      });
+    },
+  });
+  click(within(panel).getByText("report-1.pdf").closest("button")!);
+  click(await findFastControl("button", "Back to all artifacts"));
+  const gallery = within(await screen.findByTestId("thread-sidebar-artifacts"));
+  const first = await gallery.findByText("report-1.pdf");
+  const scrollArea = '[data-slot="scroll-area-viewport"]';
+  const viewport = first.closest<HTMLElement>(scrollArea)!;
+  Object.defineProperties(viewport, {
+    clientHeight: { configurable: true, value: 500 },
+    scrollHeight: { configurable: true, value: 2000 },
+  });
+  expect(
+    gallery.getByRole("heading", { name: "Artifacts 4+" }),
+  ).toBeInTheDocument();
+  viewport.scrollTop = 1400;
+  fireEvent.scroll(viewport);
+  const last = await gallery.findByText("report-6.pdf");
+  expect(last.closest(scrollArea)?.scrollTop).toBe(1400);
+  expect(gallery.getByText("report-1.pdf")).toBeInTheDocument();
+  expect(
+    gallery.getByRole("heading", { name: "Artifacts 6" }),
+  ).toBeInTheDocument();
+});
+
 test("chat-resources-catalog-009 All 10 distinct reports survive pagination, collapse and re-expansion", async () => {
   const { panel } = await setupOverflowResources(context, 10, {
     mock(catalog) {
@@ -598,8 +631,15 @@ test("chat-resources-catalog-013 Keyboard activation copies the fourth expanded 
   });
 });
 
-test("chat-resources-catalog-001 A report without a public source opens its downloaded file from the resource list", async () => {
-  await setupResources(context, { sourceUrl: false });
+test("chat-resources-catalog-001 Opening a report without a public source dismisses the resource list on a narrow desktop", async () => {
+  await setupResources(context, {
+    sourceUrl: false,
+    mock() {
+      context.mocks.browser.matchMedia((query) => {
+        return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+      });
+    },
+  });
   const panel = await screen.findByRole("dialog", {
     name: "Artifacts and chats",
   });
@@ -618,6 +658,7 @@ test("chat-resources-catalog-001 A report without a public source opens its down
     within(sidebar).getByText("report.pdf", { exact: true }),
   ).toBeVisible();
   expect(getButtonByName("Download artifact", sidebar)).toBeEnabled();
+  await expectClosed();
   click(getButtonByName("Back to all artifacts", sidebar));
   await waitFor(() => {
     return expect(sidebar).not.toBeInTheDocument();

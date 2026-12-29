@@ -3,6 +3,7 @@ import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builti
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -54,6 +55,55 @@ test("Website offers plain templates when website categories are off", async () 
   await expectInlineTemplate("Blueprint Grid");
 });
 
+test("a website example matches its displayed name, English example name and catalog style", async () => {
+  const catalog = buildBuiltinTemplatesResponse();
+  const court = catalog.websites.find((item) => {
+    return item.slug === "blueprint-grid";
+  })!;
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    return respond(200, { ...catalog, websites: [court] });
+  });
+  // Give the example a distinct label without depending on translated copy.
+  context.mocks.http.get("*/locales/es-ES/common.json", () => {
+    return HttpResponse.json({
+      chat: {
+        websiteExamples: {
+          title: "Website examples",
+          search: "Search examples",
+          categories: { all: "All", booking: "Booking", holiday: "Holiday" },
+          items: {
+            "blueprint-grid": { title: "Padel club", prompt: "Reserve a spot" },
+          },
+        },
+      },
+    });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    locale: "es-ES",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+    },
+  });
+  const gallery = await openWebsite();
+  const search = screen.getByLabelText("Search examples");
+  for (const query of [
+    "Padel club",
+    court.title,
+    "Court and lesson booking",
+    "calb",
+  ]) {
+    await fill(search, query);
+    await expect(
+      findAction("button", "Padel club", gallery),
+    ).resolves.toBeEnabled();
+  }
+  click(getNamedButton("Use template Padel club", gallery));
+  await expectInlineTemplate("Padel club");
+});
+
 test("the purpose filters use the catalog's covers, full previews and template IDs", async () => {
   const chat = mockTemplateChat();
   const { websites } = buildBuiltinTemplatesResponse();
@@ -75,8 +125,8 @@ test("the purpose filters use the catalog's covers, full previews and template I
   expect(images.slice(0, websites.length)).toStrictEqual(
     websites.map((item) => {
       return r2ImageTransformUrl(item.previewImageUrl, {
-        width: 416,
-        height: 234,
+        width: 832,
+        height: 468,
       });
     }),
   );

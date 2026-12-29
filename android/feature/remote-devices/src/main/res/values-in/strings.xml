@@ -22,7 +22,6 @@
     <string name="computers_scope_mine">Komputer saya</string>
     <string name="computers_connect">Hubungkan</string>
     <string name="computers_setup_title">Hubungkan komputer</string>
-    <string name="computers_setup_limit">Batas komputer di ruang kerja ini telah tercapai. Hapus satu komputer sebelum menghubungkan komputer lain.</string>
     <string name="computers_setup_install_mac">Di Mac dengan Apple silicon dan macOS 14 atau lebih baru, buka %1$s lalu unduh Okou Desktop dari menu Komputer.</string>
     <string name="computers_setup_copy_link">Salin tautan unduhan Mac</string>
     <string name="computers_setup_sign_in_mac">Buka Okou Desktop dan gunakan akun serta ruang kerja yang sama dengan di ponsel. Pastikan Mac tetap aktif dan online.</string>

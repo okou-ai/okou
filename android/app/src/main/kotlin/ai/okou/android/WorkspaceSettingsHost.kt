@@ -51,8 +51,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -171,7 +173,7 @@ internal fun WorkspaceSettingsScreenHost(
                         OpenSourceLicenseDetail(
                             selectedLicense,
                             checkNotNull(visit.catalog),
-                            state.models.snackbar,
+                            state.inputs.snackbar,
                         )
                     }
                 }
@@ -230,18 +232,16 @@ internal fun WorkspaceTwoPaneHost(
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
 ) {
-    val models = frame.models
-    val session = frame.session
-    val backNavigation = frame.backNavigation
-    val hub = frame.hub
-    val showList = frame.showList
-    val listWidth = frame.listWidth
-    val codeVisit = frame.codeVisit
-    val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
-    val recoveryAbovePanes =
-        startupRecovery != null &&
-            !showingWorkspaceChatList &&
-            !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible))
+    val list = frame.list
+    val conversation = frame.conversation
+    val hubDetail = frame.hubDetail
+    val session = conversation.session
+    val inputs = conversation.inputs
+    // Both outlets can outlive their pane during a transition. Transfer the reader according to
+    // the displayed workspace, even while an outer screen retains that workspace as its underlay.
+    val codePane by rememberUpdatedState(frame.codePane)
+    val retainedCodeVisit = frame.retainedCodeVisit
+    val recoveryAbovePanes = startupRecovery != null && frame.recoveryAbovePanes
     Column(Modifier.fillMaxSize()) {
         if (recoveryAbovePanes) {
             Box(
@@ -254,8 +254,8 @@ internal fun WorkspaceTwoPaneHost(
             }
         }
         WorkspaceTwoPaneLayout(
-            listWidth = listWidth,
-            showList = showList,
+            listWidth = frame.listWidth,
+            showList = frame.showList,
             // The recovery banner already stands below the status bar.
             modifier =
                 if (recoveryAbovePanes) {
@@ -263,27 +263,21 @@ internal fun WorkspaceTwoPaneHost(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                     )
                 } else Modifier,
-            showDetail =
-                hub.hubShowingDirectoryDetail ||
-                    session.wideWelcome ||
-                    codeVisit != null ||
-                    (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
-                    (models.chats != null && listWidth != null),
-            hubDetail = hub.phoneHubDetailVisible,
+            showDetail = frame.showDetail,
+            hubDetail = frame.phoneHubDetailVisible,
             composerKey = session.activeComposerKey,
-            showingFullCode = codeVisit != null,
+            showingFullCode = frame.codePane != null,
             animateNavigation = frame.animateNavigation,
-            predictiveBack = backNavigation.panePredictiveBack,
+            predictiveBack = frame.panePredictiveBack,
             expandedCodeContent = { modifier ->
-                val retainedCodeVisit = frame.retainedCodeVisit
-                val history = models.history
-                // Check live paneCodeVisit so collapsing expanded code hands off ownership on the
-                // same frame the detail pane mounts FullCode.
-                if (retainedCodeVisit != null && state.paneCodeVisit == null && history != null) {
+                val history = inputs.models.history
+                if (
+                    retainedCodeVisit != null && codePane != WorkspacePane.Detail && history != null
+                ) {
                     Box(modifier) {
                         fullCodeReader(
                             history,
-                            session.runPresentation(models.composerInput)?.presentation,
+                            session.runPresentation(inputs.composerInput)?.presentation,
                             retainedCodeVisit,
                             true,
                         )
@@ -293,7 +287,7 @@ internal fun WorkspaceTwoPaneHost(
             list = { listModifier ->
                 WorkspaceListPaneHost(
                     state = state,
-                    frame = frame,
+                    frame = list,
                     workspaceAvatar = workspaceAvatar,
                     startupRecovery = startupRecovery,
                     modifier = listModifier,
@@ -301,13 +295,9 @@ internal fun WorkspaceTwoPaneHost(
             },
             detail =
                 workspaceDetailContent(
-                    backStack = backNavigation.detailBackStack,
-                    animate =
-                        frame.animateNavigation &&
-                            !frame.expandedCode &&
-                            !session.conversationMissing &&
-                            !frame.lostInMemoryArtifactPreview,
-                    onBack = backNavigation.detailBackAction,
+                    backStack = frame.detailBackStack,
+                    animate = frame.animateDetail,
+                    onBack = frame.detailBackAction,
                 ) { route ->
                     val interactive = LocalDestinationInteractive.current
                     when (val page = route.page) {
@@ -316,10 +306,19 @@ internal fun WorkspaceTwoPaneHost(
                                 kind = page.kind,
                                 interactive = interactive,
                                 state = state,
-                                frame = frame,
+                                frame = hubDetail,
                                 startupRecovery = startupRecovery,
                             )
-                        is WorkspaceDetailPage.FullCode,
+                        is WorkspaceDetailPage.FullCode -> {
+                            if (codePane != WorkspacePane.ExpandedCode) {
+                                fullCodeReader(
+                                    checkNotNull(inputs.models.history),
+                                    session.runPresentation(inputs.composerInput)?.presentation,
+                                    page.visit,
+                                    conversation.listWidth != null,
+                                )
+                            }
+                        }
                         is WorkspaceDetailPage.InlineArtifact,
                         is WorkspaceDetailPage.DraftPreview,
                         is WorkspaceDetailPage.Resources,
@@ -328,15 +327,14 @@ internal fun WorkspaceTwoPaneHost(
                                 page = page,
                                 interactive = interactive,
                                 state = state,
-                                frame = frame,
-                                fullCodeReader = fullCodeReader,
+                                frame = conversation,
                             )
                         is WorkspaceDetailPage.Main ->
                             WorkspaceMainDetailHost(
                                 route = route,
                                 page = page,
                                 state = state,
-                                frame = frame,
+                                frame = conversation,
                             )
                     }
                 },
@@ -352,19 +350,20 @@ internal fun WorkspaceScaffoldHost(
     backNavigation: WorkspaceBackNavigation,
     pageContent: @Composable (WorkspaceScreen) -> Unit,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val workflowOverlay = state.chrome.workflowOverlay
     val htmlPreviewDensity = LocalDensity.current
     val htmlPreviewInk = MaterialTheme.colorScheme.onSurface
     val markdownHtmlPreview =
         remember(
-            models.renderContext,
-            models.actionOrgId,
-            models.actionUserId,
+            inputs.renderContext,
+            inputs.actionOrgId,
+            inputs.actionUserId,
             htmlPreviewDensity,
             htmlPreviewInk,
         ) {
-            MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
+            MarkdownHtmlPreviewHost { startChatWebView(inputs.renderContext) }
         }
     val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
     val workflowRecapConnectorNames =
@@ -372,7 +371,7 @@ internal fun WorkspaceScaffoldHost(
             workflowRecapConnectorNames(models.connectors?.uiState)
         }
     CompositionLocalProvider(
-        LocalConversationMermaidRenderer provides models.mermaidRenderer,
+        LocalConversationMermaidRenderer provides inputs.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
         LocalReplyMarkdownCache provides replyMarkdownCache,
         LocalWorkflowRecapConnectorNames provides workflowRecapConnectorNames,
@@ -394,14 +393,14 @@ internal fun WorkspaceScaffoldHost(
                     session.visibleConversationId == null
             ) {
                 // The visible host can move into the model picker during the same notice.
-                WorkspaceFeedbackTimeout(models.snackbar)
-                if (!models.feedbackInOverlay) {
+                WorkspaceFeedbackTimeout(inputs.snackbar)
+                if (!inputs.feedbackInOverlay) {
                     Box(
                         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         WorkspaceFeedbackHost(
-                            models.snackbar,
+                            inputs.snackbar,
                             Modifier.padding(bottom = 8.dp),
                             manageTimeout = false,
                         )
@@ -417,7 +416,8 @@ internal fun WorkspaceOverlayHost(
     state: WorkspaceState,
     session: WorkspaceConversationSession,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val actions = state.actions
     val conversationActions = state.conversationActions
@@ -439,14 +439,14 @@ internal fun WorkspaceOverlayHost(
             session.actionableThread?.takeIf {
                 session.forkReady && session.activeShare == null && it.id == visibleConversationId
             },
-            models.projectsState.value,
+            inputs.projectsState.value,
             models.defaultModel,
             state.attachmentPicker,
             models.chatArtifacts?.inlineImages,
             session.conversationSnackbar,
             isSourceVisible = { id, fork -> state.isInputVisible(WorkspaceTarget.Chat(id), fork) },
         ) { created ->
-            val latest = models.listState.value
+            val latest = inputs.listState.value
             val confirmed = latest.threads.visibleChat(created)
             if (confirmed != null) conversationActions.openChat(confirmed)
             else {
@@ -460,7 +460,7 @@ internal fun WorkspaceOverlayHost(
         chats,
         models.namePresentation,
         models.projectExpansion,
-        models.listState,
+        inputs.listState,
         { state.workspaceReady },
         computers = { state.projectComputers(models.computers) },
     )
@@ -481,12 +481,12 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        ProjectRenameDialogHost(chats, models.listState.value, editor, names)
+                        ProjectRenameDialogHost(chats, inputs.listState.value, editor, names)
                     is ChatManagement -> {
                         val target = editor.target
                         ChatManagementPanel(
                             management = editor,
-                            list = models.listState.value,
+                            list = inputs.listState.value,
                             names = names,
                             perform = { actions.rowAction(target.id, it, target.fromConversation) },
                             setStatus = {
@@ -514,8 +514,8 @@ internal fun WorkspaceOverlayHost(
         WorkspaceChatFeedback(
             chats,
             checkNotNull(models.history),
-            models.listState,
-            models.snackbar,
+            inputs.listState,
+            inputs.snackbar,
             session.conversationSnackbar,
             state.showChatList,
             listNavigationError = state.listNavigationError.takeIf { state.showChatList },

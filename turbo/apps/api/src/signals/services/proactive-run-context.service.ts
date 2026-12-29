@@ -1,4 +1,3 @@
-import { reflectionEnabled } from "./proactive-reflection";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -44,7 +43,6 @@ const inputSchema = object({
   task: zEnum(proactiveTasks).exclude(["reflection"]),
   suggestionsEnabled: boolean(),
   cardDeliveryEnabled: boolean(),
-  includeReflection: boolean(),
   locale: userLocaleSchema.nullable(),
   previousReflection: string().nullable(),
 });
@@ -61,28 +59,24 @@ export function proactiveInputSql(
   commit?: {
     readonly suggestionsEnabled: boolean;
     readonly cardDeliveryEnabled: boolean;
-    readonly includeReflection: boolean;
   },
 ) {
   const suggestions = sql`coalesce(m.proactive_suggestions_enabled,false)`;
   return sql`SELECT o.task,o.scheduled_at,o.preference_revision,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled",
-    gate.enabled AS "includeReflection",m.locale,r.content AS "previousReflection"
+    m.locale,r.content AS "previousReflection"
     FROM proactive_occurrences o JOIN proactive_schedules s USING (org_id,user_id,task)
     JOIN chat_threads t ON t.id=o.chat_thread_id AND t.org_id=o.org_id AND t.user_id=o.user_id AND t.hidden
     JOIN org_members_cache member ON member.org_id=o.org_id AND member.user_id=o.user_id
     LEFT JOIN org_members_metadata m ON m.org_id=o.org_id AND m.user_id=o.user_id
     LEFT JOIN feed_preferences f ON f.org_id=o.org_id AND f.user_id=o.user_id
-    CROSS JOIN LATERAL (
-      SELECT o.task='learning' AND ${reflectionEnabled(sql`o.org_id`, sql`o.user_id`)} AS enabled
-    ) gate
-    LEFT JOIN member_reflections r ON gate.enabled AND r.org_id=o.org_id AND r.user_id=o.user_id
+    LEFT JOIN member_reflections r ON o.task='learning' AND r.org_id=o.org_id AND r.user_id=o.user_id
     WHERE o.id=${identity.id}::uuid AND o.org_id=${identity.orgId} AND o.user_id=${identity.userId}
       AND o.chat_thread_id=${identity.chatThreadId}::uuid AND s.chat_thread_id=o.chat_thread_id
       AND o.settled_at IS NULL AND o.run_id IS NULL AND o.preference_revision=s.preference_revision
       AND s.enabled AND s.intended_enabled AND o.task<>'reflection'
       AND (o.task='morning-brief' OR ${suggestions})
       AND EXISTS (${activePlatformScheduleOwnerQuery(identity, nowDate())})
-      ${commit ? sql`AND gate.enabled=${commit.includeReflection} AND ${suggestions}=${commit.suggestionsEnabled} AND coalesce(f.suggestions,true)=${commit.cardDeliveryEnabled} FOR UPDATE OF s,o` : sql.empty()}`;
+      ${commit ? sql`AND ${suggestions}=${commit.suggestionsEnabled} AND coalesce(f.suggestions,true)=${commit.cardDeliveryEnabled} FOR UPDATE OF s,o` : sql.empty()}`;
 }
 
 // Use the previous successful check's input timestamp, not its completion time.
@@ -153,9 +147,6 @@ export function createProactiveInput(
           pgBooleanDecoder,
         ),
         cardDeliveryEnabled: sql`source."cardDeliveryEnabled"`.mapWith(
-          pgBooleanDecoder,
-        ),
-        includeReflection: sql`source."includeReflection"`.mapWith(
           pgBooleanDecoder,
         ),
         locale: sql`source.locale`.mapWith(

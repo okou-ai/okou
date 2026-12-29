@@ -10,10 +10,7 @@ import {
   type OrgMessageResponse,
   type OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
-import {
-  type OrgResponse,
-  isOrgTier,
-} from "@okouai/api-contracts/contracts/orgs";
+import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
@@ -23,7 +20,6 @@ import {
   type ComputerPolicy,
 } from "./computer-access-limit";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
@@ -185,18 +181,9 @@ export const createdOrganizationsCount$ = command(
   },
 );
 
-function computerAllowance(tier: string, limit: number) {
-  const next = isOrgTier(tier)
-    ? ORG_PLAN_ENTITLEMENT_TIER_VALUES[tier].computerUpgradeTier
-    : null;
-  const target = next && ORG_PLAN_ENTITLEMENT_TIER_VALUES[next];
-  return {
-    computerLimit: limit,
-    ...(next && target && target.computerLimit > limit
-      ? { computerUpgrade: { tier: next, limit: target.computerLimit } }
-      : {}),
-  } satisfies Pick<OrgResponse, "computerLimit" | "computerUpgrade">;
-}
+// Installed clients require an integer and compare their device count against it.
+// Retire this field once the Web, Desktop and mobile compatibility floors allow it.
+const LEGACY_COMPUTER_LIMIT = 2_147_483_647;
 
 function orgResponse(
   id: string,
@@ -206,7 +193,6 @@ function orgResponse(
     | (ComputerPolicy & {
         readonly tier: string;
         readonly requireReverification: boolean;
-        readonly computerLimit: number | null;
         readonly reverificationAllowed: boolean | null;
       })
     | undefined,
@@ -217,11 +203,7 @@ function orgResponse(
     id,
     name: identity.name,
     tier,
-    ...computerAllowance(
-      tier,
-      meta?.computerLimit ??
-        ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
-    ),
+    computerLimit: LEGACY_COMPUTER_LIMIT,
     ...(computerAccessLimit ? { computerAccessLimit } : {}),
     ...(meta?.reverificationAllowed
       ? { requireReverification: meta.requireReverification }
@@ -239,7 +221,6 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
       .select({
         name: orgCache.name,
         createdBy: orgCache.createdBy,
-        computerLimit: orgPlanEntitlements.computerLimit,
         reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
         computerAccessLimitAllowed,
         // Keep nullable fields out of the joined group. Drizzle uses its
@@ -270,7 +251,6 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
                     ...row.meta,
                     computerAccessHours: row.computerAccessHours,
                     computerAccessLimitAllowed: row.computerAccessLimitAllowed,
-                    computerLimit: row.computerLimit,
                     reverificationAllowed: row.reverificationAllowed,
                   }
                 : undefined,
@@ -303,7 +283,6 @@ export const orgDetail$ = command(
           computerAccessHours: orgMetadata.computerAccessHours,
           computerAccessLimitAllowed,
           tier: orgMetadata.tier,
-          computerLimit: orgPlanEntitlements.computerLimit,
           reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
           requireReverification: orgMetadata.requireReverification,
         })
