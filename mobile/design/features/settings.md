@@ -260,7 +260,8 @@ and selectable license text. Back restores search, scroll and focus.
   presentations.
 - Restore Developer options and Model usage during a slow access check. Verify
   Back, unavailable actions, uninterrupted loading on grant and return focus
-  on denial or failure.
+  on denial or failure. Check that the first Developer options card keeps its
+  height when the build commit wraps at large text sizes.
 - Change appearance and language with a draft open. Confirm independent
   recovery for failed preferences.
 - Check partial Suggestions, source controls and Morning Brief repair after a

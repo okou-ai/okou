@@ -65,13 +65,13 @@ import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.CreditUsagePage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
+import ai.okou.android.settings.DeveloperOptionsPlaceholder
 import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.SettingsFocusAction
 import ai.okou.android.settings.SettingsPageAvailability
-import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsReadError
 import ai.okou.android.settings.SettingsReturnFocus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
@@ -685,9 +685,7 @@ private fun ColumnScope.WorkspaceSettingsContent(
             } else if (redirect == null) {
                 if (startupReadFailed) SettingsReadError()
                 else {
-                    SettingsPlaceholder(
-                        loadingLabel =
-                            stringResource(SettingsR.string.settings_feature_switches_refreshing),
+                    DeveloperOptionsPlaceholder(
                         visible =
                             rememberContentPresentationSkeleton(
                                 settingsState?.conversationOptions?.initialReadStartedAt,
