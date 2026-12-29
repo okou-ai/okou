@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.142.6](https://github.com/okou-ai/okou/compare/ios-v0.142.5...ios-v0.142.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** localize chat activity status for display and voiceover ([#60876](https://github.com/okou-ai/okou/issues/60876)) ([ab860fe](https://github.com/okou-ai/okou/commit/ab860febde88931994b04307b61470e8f2bc6a1f))
+
+## [0.142.5](https://github.com/okou-ai/okou/compare/ios-v0.142.4...ios-v0.142.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ios:** confirm before discarding unsent fork notes ([#60874](https://github.com/okou-ai/okou/issues/60874)) ([e145361](https://github.com/okou-ai/okou/commit/e14536140d73a2e5987ba14bf5d9f00e9f57cf1f))
+
+## [0.142.4](https://github.com/okou-ai/okou/compare/ios-v0.142.3...ios-v0.142.4) (2026-12-29)
+
+
+### CI
+
+* **ios:** verify five queue predecessors with bounded mini api reads ([#60836](https://github.com/okou-ai/okou/issues/60836)) ([0275cb9](https://github.com/okou-ai/okou/commit/0275cb91fbfa1a205936d7ef9babc9fdbc9e42d8))
+
+## [0.142.3](https://github.com/okou-ai/okou/compare/ios-v0.142.2...ios-v0.142.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+
 ## [0.142.2](https://github.com/okou-ai/okou/compare/ios-v0.142.1...ios-v0.142.2) (2026-12-28)
 
 

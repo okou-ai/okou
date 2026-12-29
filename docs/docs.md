@@ -67,7 +67,8 @@ not precedent for adding another one.
 - `docs/app/`: browser application behavior, React/ccstate, styling,
   and application testing.
 - `mobile/design/`: unified iOS and Android product design specification
-  (principles, shared UX rules, feature contracts, and platform-only specs).
+  (principles, shared UX rules, and feature contracts including platform-only
+  native capabilities).
 - `docs/ios/`: native iOS development, ccstate, design, testing, and verification.
 - `docs/android/`: native Android development, state ownership, and testing.
 - `docs/desktop/`: native Desktop application behavior, testing, and release contracts.

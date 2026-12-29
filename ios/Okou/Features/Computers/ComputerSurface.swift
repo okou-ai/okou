@@ -75,6 +75,7 @@ final class ComputerInput {
 
 struct ComputerFrame: Equatable {
   var phase = "connecting"
+  var replacedBy: DesktopController?
   var ids: [String] = []
   var titles: [String: String] = [:]
   var current = ""
@@ -85,6 +86,7 @@ struct ComputerFrame: Equatable {
   var failure: String? {
     switch phase {
     case "connecting", "watching", "controlling", "ready": nil
+    case "replaced": computerText("\((replacedBy ?? .other).name) took control of this desktop.")
     case "offline": computerText("This computer is offline.")
     case "denied": computerText("Access was denied. Verify your account and try again.")
     case "unsupported": computerText("Update Okou on this computer to connect.")
@@ -239,7 +241,7 @@ final class ComputerStream: Identifiable {
   var panning = false
   private var decoder = ComputerVideoDecoder()
   private let resume: String
-  private let watching: Bool
+  private var watching: Bool
   private var terminal: ComputerTerminal?
   private(set) var desktop: ComputerDesktopInput?
   private var closed = false
@@ -332,6 +334,25 @@ final class ComputerStream: Identifiable {
     return data
   }
 
+  struct Handoff {
+    let device: String
+    let answer: AsyncStream<Bool>.Continuation
+  }
+
+  private(set) var handoff: Handoff?
+
+  private func confirm(_ device: String) async -> Bool {
+    guard !Task.isCancelled else { return false }
+    let (stream, answer) = AsyncStream.makeStream(of: Bool.self)
+    handoff = Handoff(device: device, answer: answer)
+    defer {
+      answer.finish()
+      handoff = nil
+    }
+    for await decision in stream { return decision }
+    return false
+  }
+
   func start(_ view: UIView) {
     guard view === input.view, opening == nil, !closed, let session else { return }
     opening = Task { [weak self, weak view] in
@@ -356,7 +377,9 @@ final class ComputerStream: Identifiable {
           authorize: { id in
             try await self.authorize(in: view, request: .stream(sessionID: id))
           },
-          viewer: viewer(), quality: quality)
+          viewer: viewer(), quality: quality,
+          controller: UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone,
+          confirm: { [weak self] owner in await self?.confirm(owner.name) ?? false })
         try await tunnel.run()
         throw ComputerConnectionFailure.disconnected
       } catch {
@@ -375,7 +398,7 @@ final class ComputerStream: Identifiable {
         try await self.display(format, data: data, key: key)
       },
       connected: { format, channel, link in
-        try await self.enable(format, write: channel.write, link: link)
+        try await self.enable(format, write: channel.write, link: link, inherited: link.inherited)
       },
       configure: { try await self.configure($0) })
   }
@@ -406,17 +429,18 @@ final class ComputerStream: Identifiable {
 
   private func enable(
     _ format: DesktopFormat, write: @escaping @Sendable (Data) async throws -> Void,
-    link: DesktopLink? = nil, supportsPrivacy: Bool = false
+    link: DesktopLink? = nil, supportsPrivacy: Bool = false, inherited: ComputerPrivacy.Style? = nil
   ) throws -> ComputerDesktopInput {
     try Task.checkCancellation()
     guard let viewport, isActive(viewport) else { throw CancellationError() }
     let viewer = resources?.viewer
     let host = selection.id
+    if inherited != nil { watching = false }
     let saved = viewer?.privacyScreens[host]
     let privacy =
       (link?.privacy ?? supportsPrivacy)
       ? ComputerPrivacy(
-        saved: saved,
+        saved: saved, inherited: inherited,
         remember: { [weak viewer] style in
           viewer?.privacyScreens[host] = style == .off ? nil : style
         },
@@ -426,7 +450,7 @@ final class ComputerStream: Identifiable {
       format: format, watching: true, privacy: privacy, write: write,
       disconnected: { [weak self] in self?.update(ComputerFrame(phase: "disconnected")) })
     self.desktop = desktop
-    if let saved { desktop.setPrivacyScreen(saved) }
+    if inherited == nil, let saved { desktop.setPrivacyScreen(saved) }
     performance.path = link?.path
     if let connect = link?.clipboard { clipboard = ComputerClipboard(connect: connect) }
     return desktop
@@ -481,12 +505,16 @@ final class ComputerStream: Identifiable {
       let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
       guard let viewport else { throw CancellationError() }
       let input = ComputerPicturePreview.input(on: viewport)
+      let peer = ComputerPicturePreview.handoffPeer
+      let inherited = try await peer?.claimDesktop { [weak self] owner in
+        await self?.confirm(owner.name) ?? false
+      }
       _ = try enable(
         format,
         write: { [weak self] packet in
           await input(packet)
           try await self?.previewCommand(packet)
-        }, supportsPrivacy: ComputerPicturePreview.enabled)
+        }, supportsPrivacy: ComputerPicturePreview.enabled, inherited: inherited)
       if ComputerPicturePreview.enabled {
         _ = try configure(ComputerPicturePreview.displays(id: 1, selection: 0))
         performance.path = { ComputerPath(direct: true, milliseconds: 22) }
@@ -500,6 +528,10 @@ final class ComputerStream: Identifiable {
           }
           try await display(format, data: bytes, key: true)
           try await Task.sleep(for: .milliseconds(700))
+          if ComputerPicturePreview.replaced {
+            try await peer?.receivePicture(
+              first: false, displaySwitch: true, display: { _, _ in }, acknowledge: {})
+          }
         }
       }
     }
@@ -540,6 +572,9 @@ final class ComputerStream: Identifiable {
     let api = error as? APIClientError
     let phase: String
     switch error as? ComputerConnectionFailure {
+    case .replaced(let device):
+      update(ComputerFrame(phase: "replaced", replacedBy: device))
+      return
     case .denied: phase = "denied"
     case .unsupported: phase = "unsupported"
     case .invalidVideo: phase = "nativeUnavailable"

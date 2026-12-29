@@ -171,7 +171,7 @@ internal fun WorkspaceSettingsScreenHost(
                         OpenSourceLicenseDetail(
                             selectedLicense,
                             checkNotNull(visit.catalog),
-                            state.models.snackbar,
+                            state.inputs.snackbar,
                         )
                     }
                 }
@@ -230,7 +230,8 @@ internal fun WorkspaceTwoPaneHost(
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
 ) {
-    val models = frame.models
+    val inputs = frame.inputs
+    val models = inputs.models
     val session = frame.session
     val backNavigation = frame.backNavigation
     val hub = frame.hub
@@ -283,7 +284,7 @@ internal fun WorkspaceTwoPaneHost(
                     Box(modifier) {
                         fullCodeReader(
                             history,
-                            session.runPresentation(models.composerInput)?.presentation,
+                            session.runPresentation(inputs.composerInput)?.presentation,
                             retainedCodeVisit,
                             true,
                         )
@@ -352,19 +353,20 @@ internal fun WorkspaceScaffoldHost(
     backNavigation: WorkspaceBackNavigation,
     pageContent: @Composable (WorkspaceScreen) -> Unit,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val workflowOverlay = state.chrome.workflowOverlay
     val htmlPreviewDensity = LocalDensity.current
     val htmlPreviewInk = MaterialTheme.colorScheme.onSurface
     val markdownHtmlPreview =
         remember(
-            models.renderContext,
-            models.actionOrgId,
-            models.actionUserId,
+            inputs.renderContext,
+            inputs.actionOrgId,
+            inputs.actionUserId,
             htmlPreviewDensity,
             htmlPreviewInk,
         ) {
-            MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
+            MarkdownHtmlPreviewHost { startChatWebView(inputs.renderContext) }
         }
     val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
     val workflowRecapConnectorNames =
@@ -372,7 +374,7 @@ internal fun WorkspaceScaffoldHost(
             workflowRecapConnectorNames(models.connectors?.uiState)
         }
     CompositionLocalProvider(
-        LocalConversationMermaidRenderer provides models.mermaidRenderer,
+        LocalConversationMermaidRenderer provides inputs.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
         LocalReplyMarkdownCache provides replyMarkdownCache,
         LocalWorkflowRecapConnectorNames provides workflowRecapConnectorNames,
@@ -394,14 +396,14 @@ internal fun WorkspaceScaffoldHost(
                     session.visibleConversationId == null
             ) {
                 // The visible host can move into the model picker during the same notice.
-                WorkspaceFeedbackTimeout(models.snackbar)
-                if (!models.feedbackInOverlay) {
+                WorkspaceFeedbackTimeout(inputs.snackbar)
+                if (!inputs.feedbackInOverlay) {
                     Box(
                         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         WorkspaceFeedbackHost(
-                            models.snackbar,
+                            inputs.snackbar,
                             Modifier.padding(bottom = 8.dp),
                             manageTimeout = false,
                         )
@@ -417,7 +419,8 @@ internal fun WorkspaceOverlayHost(
     state: WorkspaceState,
     session: WorkspaceConversationSession,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val actions = state.actions
     val conversationActions = state.conversationActions
@@ -439,14 +442,14 @@ internal fun WorkspaceOverlayHost(
             session.actionableThread?.takeIf {
                 session.forkReady && session.activeShare == null && it.id == visibleConversationId
             },
-            models.projectsState.value,
+            inputs.projectsState.value,
             models.defaultModel,
             state.attachmentPicker,
             models.chatArtifacts?.inlineImages,
             session.conversationSnackbar,
             isSourceVisible = { id, fork -> state.isInputVisible(WorkspaceTarget.Chat(id), fork) },
         ) { created ->
-            val latest = models.listState.value
+            val latest = inputs.listState.value
             val confirmed = latest.threads.visibleChat(created)
             if (confirmed != null) conversationActions.openChat(confirmed)
             else {
@@ -460,8 +463,8 @@ internal fun WorkspaceOverlayHost(
         chats,
         models.namePresentation,
         models.projectExpansion,
-        models.listState,
-        state.workspaceReady,
+        inputs.listState,
+        { state.workspaceReady },
         computers = { state.projectComputers(models.computers) },
     )
     WorkspaceProjectDraftRecovery(
@@ -481,12 +484,12 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        ProjectRenameDialogHost(chats, models.listState.value, editor, names)
+                        ProjectRenameDialogHost(chats, inputs.listState.value, editor, names)
                     is ChatManagement -> {
                         val target = editor.target
                         ChatManagementPanel(
                             management = editor,
-                            list = models.listState.value,
+                            list = inputs.listState.value,
                             names = names,
                             perform = { actions.rowAction(target.id, it, target.fromConversation) },
                             setStatus = {
@@ -514,8 +517,8 @@ internal fun WorkspaceOverlayHost(
         WorkspaceChatFeedback(
             chats,
             checkNotNull(models.history),
-            models.listState,
-            models.snackbar,
+            inputs.listState,
+            inputs.snackbar,
             session.conversationSnackbar,
             state.showChatList,
             listNavigationError = state.listNavigationError.takeIf { state.showChatList },

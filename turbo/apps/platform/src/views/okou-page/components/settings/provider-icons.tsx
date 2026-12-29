@@ -18,12 +18,12 @@ export function ProviderIcon({
   size,
   className,
 }: {
-  type: ModelProviderType;
+  type: ModelProviderType | undefined;
   size?: number;
   className?: string;
 }) {
-  const icon = PROVIDER_ICONS[type];
-  if (!icon) {
+  const icon = type && PROVIDER_ICONS[type];
+  if (type && !icon) {
     return <DefaultIcon size={size ?? 28} />;
   }
   return <ConnectorIcon icon={icon} size={size} className={className} />;

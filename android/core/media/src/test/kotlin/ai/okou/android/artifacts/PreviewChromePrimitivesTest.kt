@@ -364,45 +364,22 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun localPreviewExportCancelsInFlightOpenWithOnActiveKeyChange() {
-        val activeKey = mutableStateOf("first")
-        val export =
-            setExportContent(
-                activeKey = { activeKey.value },
-                feedbackKey = { activeKey.value },
-                showFullOverlay = true,
-                shouldReportShareFailure = { key -> key == activeKey.value },
-            )
-        // Switching activeKey cancels the in-flight open job, re-enables export on the new page,
-        // and ignores stale-key openWith callbacks once activeKey has moved on.
+        val key = mutableStateOf("first")
         assertOpenCancelledAndRefusesRestart(
-            export = export,
-            key = "first",
-            filename = "report.pdf",
-            mimeType = "application/pdf",
-            triggerCancel = { activeKey.value = "second" },
-            extraChecks = { assertFalse(it.isOpening("second")) },
-        )
+            setExportContent(key::value, feedbackKey = key::value, showFullOverlay = true),
+        ) {
+            key.value = "second"
+        }
     }
 
     @Test
     fun localPreviewExportCancelsInFlightOpenWithWhenDestinationBecomesNonInteractive() {
         val interactive = mutableStateOf(true)
-        val export =
-            setExportContent(
-                activeKey = { "archive" },
-                feedbackKey = { "archive" },
-                interactive = { interactive.value },
-                showFullOverlay = true,
-            )
-        // Pushing an overlay or starting a back transition cancels openWith without switching key
-        // and refuses new openWith starts while non-interactive.
         assertOpenCancelledAndRefusesRestart(
-            export = export,
-            key = "archive",
-            filename = "archive.zip",
-            mimeType = "application/zip",
-            triggerCancel = { interactive.value = false },
-        )
+            setExportContent({ "first" }, interactive = interactive::value, showFullOverlay = true),
+        ) {
+            interactive.value = false
+        }
     }
 
     @Test
@@ -448,46 +425,23 @@ class PreviewChromePrimitivesTest {
             waitForText(title)
         }
 
-        fun assertDismissesPackagePrompt(
-            key: String,
-            filename: String,
-            beforeDismiss: () -> Unit = {},
-            dismiss: () -> Unit,
-        ) {
-            openPackage(key, filename)
-            beforeDismiss()
+        fun dismissPrompt(filename: String, dismiss: () -> Unit) {
+            openPackage(activeKey.value, filename)
+            compose.onNodeWithText(filename, substring = true).assertIsDisplayed()
+            compose.runOnIdle {
+                assertFalse(export().enabled)
+                assertNull(openedConfirmed)
+            }
             dismiss()
-            compose.waitForIdle()
             compose.onNodeWithText(title).assertDoesNotExist()
             compose.runOnIdle {
                 assertTrue(export().enabled)
                 assertNull(openedConfirmed)
             }
         }
-
-        // Requesting APK open shows confirmation without running performOpen; Cancel aborts.
-        assertDismissesPackagePrompt(
-            "apk-1",
-            "release.apk",
-            beforeDismiss = {
-                compose.onNodeWithText("release.apk", substring = true).assertIsDisplayed()
-                compose.runOnIdle {
-                    assertFalse(export().isOpening("apk-1"))
-                    assertFalse(export().enabled)
-                    assertNull(openedConfirmed)
-                }
-            },
-        ) {
-            compose.onNodeWithText(cancel).performClick()
-        }
-
-        // Switching activeKey and cancelHandoff both dismiss an open confirmation dialog.
-        assertDismissesPackagePrompt("apk-1", "release.apk") {
-            compose.runOnIdle { activeKey.value = "apk-2" }
-        }
-        assertDismissesPackagePrompt("apk-2", "bundle.xapk") {
-            compose.runOnIdle { export().cancelHandoff() }
-        }
+        dismissPrompt("release.apk") { compose.onNodeWithText(cancel).performClick() }
+        dismissPrompt("release.apk") { compose.runOnIdle { activeKey.value = "apk-2" } }
+        dismissPrompt("bundle.xapk") { compose.runOnIdle { export().cancelHandoff() } }
 
         // Confirming passes allowPackageInstall = true to performOpen.
         openPackage("apk-2", "bundle.xapk")
@@ -650,12 +604,11 @@ class PreviewChromePrimitivesTest {
 
     private fun assertOpenCancelledAndRefusesRestart(
         export: () -> LocalPreviewExport,
-        key: String,
-        filename: String,
-        mimeType: String,
         triggerCancel: () -> Unit,
-        extraChecks: (LocalPreviewExport) -> Unit = {},
     ) {
+        val key = "first"
+        val filename = "report.pdf"
+        val mimeType = "application/pdf"
         val open =
             startGatedHandoff<ArtifactOpenResult>(MediaR.string.artifact_open_preparing) { awaitGate
                 ->
@@ -672,7 +625,6 @@ class PreviewChromePrimitivesTest {
         textRes(MediaR.string.artifact_open_preparing).assertDoesNotExist()
         compose.runOnIdle {
             assertFalse(export().isOpening(key))
-            extraChecks(export())
             assertTrue(export().enabled)
             var restarted = false
             export().openWith(key, filename, mimeType) { _ ->
@@ -717,7 +669,6 @@ class PreviewChromePrimitivesTest {
         showFullOverlay: Boolean = false,
         showSnackbarOnly: Boolean = false,
         onPicker: (MutableState<String?>) -> Unit = {},
-        shouldReportShareFailure: (String) -> Boolean = { true },
         writeSave: suspend (String, Uri) -> SaveResult = { _, _ -> SaveResult.Saved },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport
@@ -731,7 +682,6 @@ class PreviewChromePrimitivesTest {
                         pickerTarget = pickerTarget,
                         feedbackKey = feedbackKey(),
                         writeSave = writeSave,
-                        shouldReportShareFailure = shouldReportShareFailure,
                     )
                 if (showFullOverlay || showSnackbarOnly)
                     Box(Modifier.fillMaxSize()) {

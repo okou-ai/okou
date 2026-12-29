@@ -146,6 +146,7 @@ private final class DesktopSession {
   }
   // Keep the verified process for quality/display restarts while the cover is on.
   private var privacyOwner: SCRunningApplication?
+  private var inheritedActivation = false
   private var enablingPrivacy: Bool { privacy.style.enabled && privacyOwner == nil }
   private var switching: Bool { flags & 32 != 0 }
   private let cursor = Cursor()
@@ -165,14 +166,8 @@ private final class DesktopSession {
   func run(initial: SCDisplay) async throws {
     _ = catalog.update(try DisplaySource.active(), primary: initial.displayID)
     guard let source = catalog.current else { return }
-    let (width, height) = source.size(flags: flags)
-    let first = try prepare(source)
-    codec = first.codec
-    try FileHandle.standardOutput.write(
-      contentsOf: Data([
-        UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
-        codec,
-      ]))
+    let (first, header) = try prepareViewer(source)
+    try FileHandle.standardOutput.write(contentsOf: header)
     guard readLine() == "V" else { return }
     if switching {
       first.write(4, catalog.packet(flags: flags))
@@ -221,6 +216,33 @@ private final class DesktopSession {
         try await command(line)
       }
     }
+  }
+
+  private func prepareViewer(_ source: DisplaySource) throws -> (Capture, Data) {
+    let (width, height) = source.size(flags: flags)
+    let first = try prepare(source)
+    codec = first.codec
+    return (
+      first,
+      Data([
+        UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255), codec,
+      ])
+    )
+  }
+
+  private func handoff(_ capabilities: Int) async throws {
+    // Drain old pictures and release input, but never tear down the local cover.
+    await stop()
+    flags = capabilities
+    codec = 0
+    localCursor = false
+    inheritedActivation = enablingPrivacy
+    _ = catalog.update(try DisplaySource.active(), primary: CGMainDisplayID())
+    catalog.handoff()
+    guard let source = catalog.current else { throw CocoaError(.fileReadUnknown) }
+    let (first, header) = try prepareViewer(source)
+    first.write(7, Data([privacy.style.rawValue]) + header)
+    first.write(4, catalog.packet(flags: flags))
   }
 
   private func prepare(_ source: DisplaySource) throws -> Capture {
@@ -319,6 +341,7 @@ private final class DesktopSession {
   private func setPrivacy(_ style: PrivacyScreen) async throws {
     // Drain the unfiltered producer before presenting the first cover. The
     // replacement stream starts only after the viewer accepts its new epoch.
+    inheritedActivation = false
     let enabling = style.enabled && !privacy.style.enabled
     guard !enabling || catalog.current != nil else {
       try reportPrivacy(.unavailable)
@@ -384,7 +407,7 @@ private final class DesktopSession {
     guard catalog.epoch == epoch else { return }
     if let owner {
       privacyOwner = owner
-      try reportPrivacy(.applied)
+      if !inheritedActivation { try reportPrivacy(.applied) }
     } else {
       // Discard partial output and late failure events before restarting video.
       await stop()
@@ -396,7 +419,9 @@ private final class DesktopSession {
   }
 
   private func command(_ line: String) async throws {
-    if switching, line.hasPrefix("M "), let value = UInt8(line.dropFirst(2)),
+    if switching, line.hasPrefix("H "), let next = Int(line.dropFirst(2)), next & 32 != 0 {
+      try await handoff(next)
+    } else if switching, line.hasPrefix("M "), let value = UInt8(line.dropFirst(2)),
       let style = PrivacyScreen(rawValue: value)
     {
       try await setPrivacy(style)

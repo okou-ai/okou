@@ -29,10 +29,10 @@
   initial-value: 0px;
 }
 
-/* Only the Mac chat window opts in. Native drag regions intercept pointer
-   events even through a floating menu, so yield them while a portal is open. */
+/* Only the trusted Mac window opts in. Exclude controls at their actual
+   bounds so gaps and static labels in a toolbar still move the window. */
 @custom-variant mac-window (:root[data-mac-titlebar] &);
-@custom-variant mac-drag (:root[data-mac-titlebar] body:not(:has(> [data-base-ui-portal])) &);
+@custom-variant mac-control (:root[data-mac-titlebar] & :where(a, button, input, textarea, select, label, summary, [tabindex], [contenteditable], [role="button"], [role="tablist"], [draggable="true"]));
 
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a
@@ -1498,6 +1498,47 @@ body {
   code,
   pre {
     font-family: var(--font-family-mono);
+  }
+
+  /* On Mac, the shell behaves like native chrome. Reading surfaces and
+     editors opt back in. Utilities such as select-all and select-text on
+     individual controls (including suggestion options) take precedence. */
+  :root[data-mac-titlebar] {
+    body,
+    button,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [data-markdown-ui] {
+      user-select: none;
+    }
+
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    [role="textbox"],
+    [role="alert"],
+    [role="log"],
+    pre,
+    code,
+    table,
+    [data-slot="markdown"],
+    [data-slot="chat-user-message"],
+    [data-chat-selection-source],
+    [data-feedback-source] {
+      user-select: text;
+    }
+
+    /* Electron hit-tests rectangles independently of DOM stacking. Punch
+       out the popup or backdrop itself. A hidden portal has no rectangle
+       and a tooltip elsewhere cannot disable the whole title bar. */
+    [data-base-ui-portal] [data-side],
+    [data-slot="dialog-overlay"],
+    [data-slot="sheet-overlay"],
+    [data-slot="drawer-overlay"],
+    [data-sonner-toast] {
+      app-region: no-drag;
+    }
   }
 
   /* Global scrollbar styling. Only the standard properties: Chrome 121+ and

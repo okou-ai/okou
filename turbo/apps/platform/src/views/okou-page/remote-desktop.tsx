@@ -9,9 +9,14 @@ import { ClipboardSizeError } from "../../lib/desktop/clipboard.ts";
 import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
+  PanelHeader,
+  PanelTitle,
+  PanelControls,
+  PanelClose,
+  PanelOpenWindow,
+  PanelBody,
   Button,
   Card,
-  ToggleButton,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -25,7 +30,6 @@ import {
   DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  TooltipHint,
   cn,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -35,7 +39,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  ExternalLink,
   LogOut,
   Monitor,
   MousePointer2,
@@ -59,10 +62,13 @@ import { RemoteSessionBar } from "./remote-session-bar.tsx";
 function DesktopPrompt({
   signals,
   connectionId,
-}: Pick<DesktopProps, "signals" | "connectionId">) {
+  name,
+  onClose,
+}: Pick<DesktopProps, "signals" | "connectionId" | "name" | "onClose">) {
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
+  const answer = useSet(signals.answerHandoff$);
   const retry1080p = useSet(signals.retry1080p$);
   const higherResolution = useGet(signals.higherResolution$) === connectionId;
   const offer1080p =
@@ -73,15 +79,70 @@ function DesktopPrompt({
   if (phase === "watching" || phase === "controlling") {
     return null;
   }
+  const peer = typeof phase === "object" ? phase.device : undefined;
+  const device =
+    peer === "browser" || peer === "other"
+      ? t(($) => {
+          return $.remoteDesktop[peer];
+        })
+      : peer;
+  if (typeof phase === "object" && phase.kind === "confirm") {
+    return (
+      <div
+        role="alertdialog"
+        aria-label={name}
+        className="grid max-w-xs justify-items-center gap-4 text-center"
+      >
+        <p className="text-sm">
+          {t(
+            ($) => {
+              return $.remoteDesktop.confirmHandoff;
+            },
+            { device, name },
+          )}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onClose();
+            }}
+          >
+            {t(($) => {
+              return $.remoteDevices.cancel;
+            })}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              answer(true);
+            }}
+          >
+            {t(($) => {
+              return $.remoteDesktop.takeOver;
+            })}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="grid w-full max-w-xs justify-items-center gap-4 text-center">
       <Monitor className="text-muted-foreground" size={26} aria-hidden />
       <p role="status" className="text-sm text-muted-foreground">
-        {t(($) => {
-          return higherResolution && phase === "nativeUnavailable"
-            ? $.remoteDesktop.resolutionFailed
-            : $.remoteDesktop[phase];
-        })}
+        {typeof phase === "object"
+          ? t(
+              ($) => {
+                return $.remoteDesktop.replaced;
+              },
+              { device },
+            )
+          : t(($) => {
+              return higherResolution && phase === "nativeUnavailable"
+                ? $.remoteDesktop.resolutionFailed
+                : $.remoteDesktop[phase];
+            })}
       </p>
       {offer1080p && (
         <Button
@@ -102,45 +163,6 @@ function DesktopPrompt({
         </Button>
       )}
     </div>
-  );
-}
-
-function DesktopControl({
-  signals,
-  active,
-}: {
-  readonly signals: DesktopSignals;
-  readonly active: boolean;
-}) {
-  const { t } = useTranslation();
-  const toggle = useSet(signals.toggle$);
-  return (
-    <ToggleButton
-      aria-label={t(($) => {
-        return $.remoteDesktop.input;
-      })}
-      title={
-        active
-          ? t(($) => {
-              return $.remoteDesktop.release;
-            })
-          : t(($) => {
-              return $.remoteDesktop.control;
-            })
-      }
-      selected={active}
-      onClick={toggle}
-      className={cn(
-        "size-8 shrink-0 justify-center p-0",
-        !active ? "border-transparent bg-transparent" : "hover:bg-primary/20",
-      )}
-    >
-      <MousePointer2
-        size={16}
-        aria-hidden
-        className={cn(active && "fill-current")}
-      />
-    </ToggleButton>
   );
 }
 
@@ -505,6 +527,7 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
+  const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const catalog = useGet(signals.displays$);
@@ -517,26 +540,27 @@ export function RemoteDesktop({
       })}
     >
       {!embedded && (
-        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
+        <PanelHeader className="gap-1 px-3">
           <Monitor
             aria-hidden
             size={16}
             className="shrink-0 text-muted-foreground"
           />
-          <span
-            className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
-            title={name}
-          >
+          <PanelTitle className="flex-1 px-1 tabular-nums" title={name}>
             {name}
-          </span>
+          </PanelTitle>
           <RemotePanelActions onClose={onClose} />
-        </header>
+        </PanelHeader>
       )}
       {connected && (
         <RemoteSessionBar
           covered={catalog?.privacy && catalog.privacy.current !== "off"}
           controlling={phase === "controlling"}
+          onToggle={toggle}
           statistics={<DesktopStatistics signals={signals} />}
+          resolution={
+            <CaptureResolution signals={signals} connectionId={connectionId} />
+          }
           menu={
             <DesktopMenu
               connectionId={connectionId}
@@ -546,23 +570,16 @@ export function RemoteDesktop({
             />
           }
         >
-          <div className="flex items-center gap-2">
-            <CaptureResolution signals={signals} connectionId={connectionId} />
-            <DesktopControl
-              signals={signals}
-              active={phase === "controlling"}
-            />
-            {embedded && (
-              <Button size="sm" variant="outline" onClick={onClose}>
-                {t(($) => {
-                  return $.remoteDesktop.disconnect;
-                })}
-              </Button>
-            )}
-          </div>
+          {embedded && (
+            <Button size="sm" variant="outline" onClick={onClose}>
+              {t(($) => {
+                return $.remoteDesktop.disconnect;
+              })}
+            </Button>
+          )}
         </RemoteSessionBar>
       )}
-      <div className="ph-no-capture relative min-h-0 flex-1 overflow-hidden">
+      <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
           key={generation}
           data-connection-id={connectionId}
@@ -590,10 +607,15 @@ export function RemoteDesktop({
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
-            <DesktopPrompt signals={signals} connectionId={connectionId} />
+            <DesktopPrompt
+              signals={signals}
+              connectionId={connectionId}
+              name={name}
+              onClose={onClose}
+            />
           </div>
         )}
-      </div>
+      </PanelBody>
     </RemoteViewport>
   );
 }
@@ -644,53 +666,31 @@ export function RemotePanelActions({
     return $.artifacts.actions.openNewWindow;
   });
   return (
-    <>
-      <SidebarFullscreenAction
-        alwaysVisible
-        fullscreen={fullscreen}
-        onToggleFullscreen={() => {
-          toggle(view);
-        }}
-      />
-      {typeof popout === "function" && (
-        <Button
-          showTooltip
-          variant="quiet"
-          size="icon-sm"
-          aria-label={popoutLabel}
-          onClick={popout}
-        >
-          <ExternalLink size={16} />
-        </Button>
-      )}
-      {typeof popout === "string" && (
-        <TooltipHint
-          render={
-            <a
-              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-              href={popout}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={popoutLabel}
-            >
-              <ExternalLink size={16} />
-            </a>
-          }
-        >
-          {popoutLabel}
-        </TooltipHint>
-      )}
-      <Button
-        showTooltip
-        variant="quiet"
-        size="icon-sm"
-        aria-label={t(($) => {
-          return $.remoteDesktop.disconnect;
-        })}
-        onClick={onClose}
-      >
-        <X size={16} />
-      </Button>
-    </>
+    <PanelControls
+      fullscreen={
+        <SidebarFullscreenAction
+          alwaysVisible
+          fullscreen={fullscreen}
+          onToggleFullscreen={() => {
+            toggle(view);
+          }}
+        />
+      }
+      openWindow={
+        typeof popout === "function" ? (
+          <PanelOpenWindow aria-label={popoutLabel} onClick={popout} />
+        ) : popout ? (
+          <PanelOpenWindow aria-label={popoutLabel} href={popout} />
+        ) : null
+      }
+      close={
+        <PanelClose
+          aria-label={t(($) => {
+            return $.remoteDesktop.disconnect;
+          })}
+          onClick={onClose}
+        />
+      }
+    />
   );
 }

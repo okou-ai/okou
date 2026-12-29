@@ -8,14 +8,23 @@ import {
   type infer as Infer,
 } from "zod";
 
+// Absent for the original Drive connection and on responses from older APIs.
+const workspaceDriveSlug = literal("google-workspace-drive-mcp").optional();
+
+export const googleDriveReconnectSchema = object({
+  action: literal("reconnect"),
+  connectionId: uuid(),
+  connectorSlug: workspaceDriveSlug,
+});
+
 export const chatThreadArtifactGoogleDriveRecoverySchema = discriminatedUnion(
   "action",
   [
-    object({ action: literal("connect") }),
     object({
-      action: literal("reconnect"),
-      connectionId: uuid(),
+      action: literal("connect"),
+      connectorSlug: workspaceDriveSlug,
     }),
+    googleDriveReconnectSchema,
     object({ action: literal("unavailable") }),
   ],
 );

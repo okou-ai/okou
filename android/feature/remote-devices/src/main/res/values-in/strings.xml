@@ -116,6 +116,11 @@
     <string name="computer_viewer_terminal">Terminal</string>
     <string name="computer_viewer_connecting">Menghubungkan…</string>
     <string name="computer_viewer_disconnected">Terputus</string>
+    <string name="computer_viewer_browser">Browser web</string>
+    <string name="computer_viewer_other_device">Perangkat lain</string>
+    <string name="computer_viewer_handoff">%1$s terhubung ke %2$s. Mengambil alih akan memutuskan koneksi tersebut.</string>
+    <string name="computer_viewer_take_over">Ambil alih</string>
+    <string name="computer_viewer_replaced">%1$s mengambil alih kendali desktop ini.</string>
     <string name="computer_viewer_reconnect">Hubungkan kembali</string>
     <string name="computer_viewer_denied">Anda tidak memiliki akses ke sesi ini.</string>
     <string name="computer_viewer_unsupported">Komputer ini tidak mendukung sesi ini.</string>

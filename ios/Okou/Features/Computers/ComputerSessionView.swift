@@ -83,6 +83,20 @@ struct ComputerSessionView: View {
           computerText("Running commands will stop. Closing the viewer keeps the terminal running.")
         )
       }
+      .alert(
+        computerText("Take over \(computer.device.displayName)?"),
+        isPresented: Binding(get: { stream.handoff != nil }, set: { _ in }),
+        presenting: stream.handoff
+      ) { request in
+        Button("Cancel", role: .cancel) {
+          request.answer.yield(false)
+          stream.close()
+          dismiss()
+        }
+        Button(computerText("Take over")) { request.answer.yield(true) }
+      } message: { request in
+        Text(computerText("\(request.device) is connected. Taking over will disconnect it."))
+      }
       .alert(computerText("Couldn’t rotate the display."), isPresented: $orientationFailed) {}
       .alert(computerText("Couldn’t start Picture in Picture."), isPresented: $pip.failed) {}
       .onAppear { stream.pip.appeared() }

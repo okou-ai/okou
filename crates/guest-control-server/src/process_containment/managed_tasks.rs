@@ -294,25 +294,25 @@ impl ManagedTasks {
         self.stop(handle, ProcessContainmentCleanupMode::Graceful)
     }
 
+    /// The operation owner joins this worker before collecting evidence and
+    /// removing the task cgroups.
     pub(super) fn serve(
-        self: Arc<Self>,
+        &self,
         listener: UnixListener,
-        active: Arc<ActiveToolPlacement>,
-        cancel: Arc<AtomicBool>,
+        active: &Arc<ActiveToolPlacement>,
+        cancel: &AtomicBool,
+        cancel_fd: RawFd,
     ) {
-        while !cancel.load(Ordering::Acquire) {
-            let stream = match process_control_ipc::accept_with_timeout(
-                &listener,
-                Duration::from_millis(100),
-            ) {
-                Ok(stream) => stream,
-                Err(error) if error.kind() == io::ErrorKind::TimedOut => continue,
+        loop {
+            let stream = match accept_placement_or_cancelled(&listener, cancel, cancel_fd) {
+                Ok(Some(stream)) => stream,
+                Ok(None) => return,
                 Err(error) => {
                     log("WARN", &format!("task placement accept failed: {error}"));
                     return;
                 }
             };
-            let stream = match active.register(stream, &cancel) {
+            let stream = match active.register(stream, cancel) {
                 Ok(Some(stream)) => stream,
                 Ok(None) => return,
                 Err(error) => {
@@ -349,8 +349,6 @@ impl ManagedTasks {
                 log("WARN", &format!("managed task request rejected: {error}"));
             }
         }
-        // The outer owner joins all placement workers, captures evidence, and
-        // recursively empties/removes the complete operation, including tasks.
     }
 }
 

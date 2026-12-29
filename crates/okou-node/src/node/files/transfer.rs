@@ -1,7 +1,7 @@
-//! One regular file per authenticated svc:fs upgrade. The opener supplies the
-//! local state in the request, so even a download needs no preliminary stat RPC.
+//! Streaming transfers over an authenticated svc:fs upgrade.
 
 mod stream;
+pub mod tree;
 
 use std::{
     fs::Metadata,
@@ -17,7 +17,6 @@ use hyper::header::{HeaderName, HeaderValue};
 use hyper::{Method, StatusCode, Version};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncReadExt;
 
 use super::{
     Conflict, Error, Native,
@@ -51,7 +50,7 @@ enum Open {
 
 // Only a source offers permissions. An existing destination retains its
 // access rules, so the quick check needs just its size and modification time.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Offer {
     stamp: Stamp,
@@ -131,6 +130,27 @@ impl Stamp {
 }
 
 impl Destination {
+    /// Existing contents are optional and only need to support sequential reads.
+    async fn open_basis(&self) -> super::Result<Option<tokio::fs::File>> {
+        let Some(old) = &self.existing else {
+            return Ok(None);
+        };
+        match tokio::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.path)
+            .await
+        {
+            Ok(file) => {
+                verify_version(old, &file.metadata().await?)?;
+                Ok(Some(file))
+            }
+            // A write-only file may still be replaced under normal publication rules.
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     fn comparison_stamp(&self) -> Option<Stamp> {
         let meta = self.existing.as_ref()?;
         let stamp = Stamp::from(meta);
@@ -187,21 +207,26 @@ pub(in crate::node) async fn handle(
     upgrade: UpgradeSlot,
     host: Native<'_>,
 ) -> Response {
+    let tree = req.uri().path() == tree::ROUTE;
+    let protocol = if tree { tree::PROTOCOL } else { PROTOCOL };
     if req.version() != Version::HTTP_11
-        || !http::has_upgrade(req.headers(), PROTOCOL)
+        || !http::has_upgrade(req.headers(), protocol)
         || req.uri().query().is_some()
         || super::validate_request(req.method(), req.uri(), req.headers()).is_err()
     {
-        return Error::BadRequest(
-            "Expected an okou-transfer/1 upgrade without query or conditions",
-        )
-        .response();
+        return Error::BadRequest("Expected a transfer upgrade without query or conditions")
+            .response();
     }
     let on_upgrade = hyper::upgrade::on(&mut req);
     let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
+    if tree {
+        return tree::accept(host, &bytes, upgrade, on_upgrade)
+            .await
+            .unwrap_or_else(Error::response);
+    }
     let Ok(open) = serde_json::from_slice(&bytes) else {
         return Error::BadRequest("Invalid transfer request").response();
     };
@@ -249,7 +274,7 @@ async fn accept(
                 stamp.modified()?;
             }
             let path = resolve(path)?;
-            let source = open_source(&path).await?;
+            let source = LocalFile::open(&path).await?;
             let file = Offer::from(&source.meta);
             let plan = file.stamp.plan(existing);
             if plan != Plan::Skip {
@@ -323,7 +348,7 @@ impl IrohSession {
 
     /// Copy one local file to an exact remote destination under the session's file grant.
     pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
-        let source = open_source(local).await?;
+        let source = LocalFile::open(local).await?;
         let open = Open::Upload {
             path: remote.to_owned(),
             file: Offer::from(&source.meta),
@@ -374,22 +399,12 @@ impl IrohSession {
     }
 }
 
-async fn open_source(path: &Path) -> super::Result<LocalFile> {
-    let mut source = LocalFile::open(path).await?;
-    // Some virtual files report zero length but yield data. Confirm EOF before
-    // offering an empty file or using its metadata to skip the transfer.
-    if source.meta.len() == 0 && source.file.read(&mut [0]).await? != 0 {
-        return Err(Error::Unsupported);
-    }
-    Ok(source)
-}
-
 async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
     verify_version(before, &tokio::fs::metadata(path).await?)
 }
 
 fn verify_version(before: &Metadata, current: &Metadata) -> super::Result<()> {
-    if FileVersion::from(current).token() != FileVersion::from(before).token() {
+    if FileVersion::from(current) != FileVersion::from(before) {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
     Ok(())

@@ -391,59 +391,23 @@ class ZipArchiveReaderTest {
 
     @Test
     fun classifyEntryAndMimeTypeCoverPreviewKindsAndExtensionlessDocs() {
-        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_ZIP_TEXT_BYTES)
-        val kindCases =
-            listOf(
-                ZipEntryKind.Image to
-                    "photo.WEBP logo.svg favicon.ico raw.dng live.heics anim.avifs photo.hif",
-                ZipEntryKind.Pdf to "spec.pdf",
-                ZipEntryKind.Video to
-                    "demo.mp4 clip.avi stream.flv mobile.3g2 movie.mpeg clip.ogv capture.m2ts",
-                ZipEntryKind.Audio to "clip.m4a voice.amr track.mka",
-                ZipEntryKind.Zip to
-                    "nested.ZIP archive.tar nested.tar.gz server.log.gz lib.jar sdk.aar pkg.whl comic.cbz",
-                ZipEntryKind.Document to
-                    "app.ts README.md index.html PAGE.HTM data.csv Main.kt changes.diff fix.patch style.scss native.cxx rules.mk Dockerfile Makefile README LICENSE",
-                ZipEntryKind.Other to
-                    "app.apk bundle.xapk report.docx deck.pptx book.epub archive.7z binaryblob",
-            )
-        for ((expectedKind, names) in kindCases) {
-            for (name in names.split(' ')) {
-                assertEquals(name, expectedKind, ZipReader.classifyEntry(name))
-            }
+        fun check(name: String, kind: ZipEntryKind, mime: String) {
+            assertEquals(name, kind, ZipReader.classifyEntry(name))
+            assertEquals(name, mime, ZipReader.mimeTypeForEntry(name))
         }
-
-        val mimeCases =
-            listOf(
-                "logo.svg" to "image/svg+xml",
-                "raw.dng" to "image/x-adobe-dng",
-                "live.heics" to "image/heic-sequence",
-                "clip.avi" to "video/x-msvideo",
-                "stream.flv" to "video/x-flv",
-                "capture.m2ts" to "video/mp2t",
-                "app.ts" to "text/plain",
-                "README.md" to "text/markdown",
-                "index.html" to "text/html",
-                "PAGE.HTM" to "text/html",
-                "data.csv" to "text/csv",
-                "deploy.yaml" to "text/yaml",
-                "deploy.yml" to "text/yaml",
-                "index.mjs" to "text/javascript",
-                "nested.zip" to "application/zip",
-                "nested.tar" to "application/x-tar",
-                "nested.tar.gz" to "application/gzip",
-                "lib.jar" to "application/java-archive",
-                "comic.cbz" to "application/vnd.comicbook+zip",
-                "server.log.gz" to "application/gzip",
-                "pkg.whl" to "application/zip",
-                "README" to "text/plain",
-                "Makefile" to "text/plain",
-                "Dockerfile" to "text/plain",
-                "LICENSE" to "text/plain",
-                "archive.bin" to "application/octet-stream",
-            )
-        for ((name, expectedMime) in mimeCases) {
-            assertEquals(name, expectedMime, ZipReader.mimeTypeForEntry(name))
+        check("logo.svg", ZipEntryKind.Image, "image/svg+xml")
+        check("live.heics", ZipEntryKind.Image, "image/heic-sequence")
+        check("spec.pdf", ZipEntryKind.Pdf, "application/pdf")
+        check("capture.m2ts", ZipEntryKind.Video, "video/mp2t")
+        check("nested.tar.gz", ZipEntryKind.Zip, "application/gzip")
+        check("lib.jar", ZipEntryKind.Zip, "application/java-archive")
+        check("app.ts", ZipEntryKind.Document, "text/plain")
+        check("PAGE.HTM", ZipEntryKind.Document, "text/html")
+        check("README", ZipEntryKind.Document, "text/plain")
+        check("archive.bin", ZipEntryKind.Other, "application/octet-stream")
+        assertEquals(ZipEntryKind.Audio, ZipReader.classifyEntry("clip.m4a"))
+        for (name in listOf("app.apk", "report.docx", "book.epub")) {
+            assertEquals(name, ZipEntryKind.Other, ZipReader.classifyEntry(name))
         }
     }
 

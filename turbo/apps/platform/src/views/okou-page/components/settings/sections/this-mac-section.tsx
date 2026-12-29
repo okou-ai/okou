@@ -24,7 +24,7 @@ import {
 } from "../../../../../signals/desktop-computer.ts";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 
-function useMacStatus(mac: DesktopComputer) {
+export function useMacStatus(mac: DesktopComputer) {
   const { t } = useTranslation();
   if (!mac.permissionsReady) {
     return t(($) => {
@@ -65,7 +65,7 @@ function useMacStatus(mac: DesktopComputer) {
   }
 }
 
-function dot(mac: DesktopComputer) {
+export function macStatusDot(mac: DesktopComputer) {
   return !mac.permissionsReady || mac.status === "error"
     ? "bg-amber-500"
     : mac.status === "online"
@@ -214,7 +214,7 @@ function MacStatus({ mac }: { readonly mac: DesktopComputer }) {
   const open = useSet(openMacPanel$);
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className={cn("size-1.5 rounded-full", dot(mac))} />
+      <span className={cn("size-1.5 rounded-full", macStatusDot(mac))} />
       {status}
       <span>·</span>
       <span>

@@ -116,6 +116,11 @@ internal sealed interface ArtifactLinkUpdate {
 private val ArtifactLink.managedKey: ArtifactPolicyKey?
     get() = if (canManage && artifactId != null) ArtifactPolicyKey(artifactId, siteId) else null
 
+private fun ArtifactLink.sameAccessAs(other: ArtifactLink): Boolean =
+    managedKey == other.managedKey &&
+        audience == other.audience &&
+        audienceRole == other.audienceRole
+
 class ArtifactLinkAccess
 internal constructor(
     private val transport: ApiTransport,
@@ -647,11 +652,19 @@ internal constructor(
             current.copy(phase = ArtifactLinkPhase.Ready, draft = current.draft?.copy(role = role))
     }
 
-    fun save() {
+    fun save(reviewed: ArtifactLinkState) {
         val current = mutable.value
         val confirmed = current.confirmed ?: return
         val draft = current.draft ?: return
-        if (!current.canSave) return
+        val original = reviewed.confirmed ?: return
+        if (
+            !reviewed.canSave ||
+                !current.canSave ||
+                !confirmed.sameAccessAs(original) ||
+                current.accessUnconfirmed != reviewed.accessUnconfirmed ||
+                draft != reviewed.draft
+        )
+            return
         readJob?.cancel()
         readJob = null
         val requestGeneration = ++generation
@@ -679,15 +692,7 @@ internal constructor(
                     )
                         ArtifactLinkPhase.AccessChanged
                     else ArtifactLinkPhase.Ready
-                // Keep a pending scope edit for review. A role-only edit belongs to its old scope.
-                val nextDraft =
-                    if (
-                        requested.audience != confirmed?.audience &&
-                            phase == ArtifactLinkPhase.AccessChanged
-                    )
-                        refreshedDraft(saved)
-                    else saved.draftFor()
-                ArtifactLinkState(phase, saved, nextDraft)
+                ArtifactLinkState(phase, saved, refreshedDraft(saved))
             }
             is ArtifactLinkUpdate.Failed ->
                 when {
@@ -713,10 +718,11 @@ internal constructor(
         mutable.value =
             when (policy) {
                 is SitePolicy.Unavailable -> ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                // A queued save also loses its confirmation before it can take the policy lock.
                 SitePolicy.Unconfirmed ->
                     current.copy(
                         phase =
-                            if (current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
+                            if (current.busy || current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
                             else current.phase,
                         accessUnconfirmed = true,
                     )
@@ -731,19 +737,12 @@ internal constructor(
         val previous = checkNotNull(confirmed)
         // An unchanged read cannot dismiss a rejected edit in another preview.
         if (updated == previous && !accessUnconfirmed) return this
-        if (busy) {
-            // Finish on the first change to the save's preconditions. A later read can
-            // restore the original audience or role, but must not revive the old request.
-            val requested = checkNotNull(draft)
-            val roleOnly = requested.audience == previous.audience
-            if (
-                updated.audience != previous.audience ||
-                    (roleOnly && updated.audienceRole != previous.audienceRole)
-            )
-                return afterSave(ArtifactLinkUpdate.Confirmed(updated), requested)
-        }
+        // Settle before releasing the policy lock, even if a later read restores the old access.
+        if (busy && !previous.sameAccessAs(updated))
+            return afterSave(ArtifactLinkUpdate.Confirmed(updated), checkNotNull(draft))
+        val satisfied = phase == ArtifactLinkPhase.AccessChanged && draft == updated.draftFor()
         return copy(
-            phase = if (saveFailed) ArtifactLinkPhase.Ready else phase,
+            phase = if (saveFailed || satisfied) ArtifactLinkPhase.Ready else phase,
             confirmed = updated,
             draft = refreshedDraft(updated),
             accessUnconfirmed = false,
@@ -756,14 +755,11 @@ internal constructor(
             return link.draftFor()
         val key = link.managedKey
         if (key == null || key != confirmed.managedKey) return link.draftFor()
-        val base = link.draftFor(localDraft.audience)
-        val keepRole =
-            link.audienceRole != null &&
-                localDraft.role != null &&
-                (localDraft.audience == ArtifactAudience.ORGANIZATION ||
-                    (localDraft.audience == ArtifactAudience.PUBLIC &&
-                        link.audience == ArtifactAudience.PUBLIC))
-        return if (keepRole) base.copy(role = localDraft.role) else base
+        // A role edit must never reopen its old audience or silently grant a different role.
+        if (localDraft.audience == confirmed.audience && link.audience != confirmed.audience)
+            return link.draftFor()
+        if (localDraft.role == null) return link.draftFor(localDraft.audience)
+        return if (link.audienceRole != null) localDraft else link.draftFor()
     }
 }
 

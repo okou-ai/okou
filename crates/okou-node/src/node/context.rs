@@ -129,6 +129,7 @@ pub struct NodeContext {
     #[cfg(not(target_os = "android"))]
     pub(super) directory_pages: Arc<super::files::DirectoryPages>,
     pub(super) terminals: super::terminal::Hub,
+    pub(super) desktops: super::screen::Hub,
     // Dialers must never enumerate, attach to or take a human viewer's shell.
     pub(super) agent_terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
@@ -189,6 +190,7 @@ impl NodeContext {
             terminals: super::terminal::Hub::new(updates.clone(), options.directories.clone()),
             agent_terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
+            desktops: Default::default(),
             native_screen: watch::channel(false).0,
             #[cfg(target_os = "macos")]
             screen_check: Default::default(),

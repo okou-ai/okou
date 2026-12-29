@@ -205,6 +205,70 @@ test("keeps Gmail attachments out of batch headers and scoped to each full messa
   expect(box.rest).toStrictEqual([]);
 });
 
+test("recognizes a body-only Gmail draft when the full preview omits attachment fields", async () => {
+  const bodyOnly = {
+    id: draftId,
+    threadId,
+    messageId,
+    raw: "U3ViamVjdDogUmV2aWV3DQoNCk1lc3NhZ2UgYm9keQ",
+  };
+  const box = await reviewMailbox((tool) => {
+    return complete(tool.arguments.messageFormat === "RAW" ? bodyOnly : draft);
+  });
+  const preview = await accept(box.get(), [200]);
+  expect(preview.body.mailDraft).toMatchObject({
+    status: "draft",
+    gmailMessageId: messageId,
+    gmailAttachmentMetadata: [],
+    body: draft.plaintextBody,
+    bodyHtml: draft.htmlBody,
+  });
+  expect(JSON.stringify(preview.body)).not.toContain(bodyOnly.raw);
+  expect(
+    box.calls.map((tool) => {
+      return tool.arguments;
+    }),
+  ).toStrictEqual([
+    { draftId, messageFormat: "MINIMAL" },
+    { draftId, messageFormat: "FULL_CONTENT" },
+    { draftId, messageFormat: "RAW" },
+  ]);
+  expect(box.rest).toStrictEqual([]);
+});
+
+test.each([
+  ["an unsupported MIME structure", { isError: true }],
+  [
+    "a different revision",
+    complete({ ...draft, messageId: "edited", raw: "body" }),
+  ],
+  ["an incomplete response", complete(draft)],
+  [
+    "conflicting file IDs",
+    complete({ ...draft, raw: "body", attachmentIds: ["file"] }),
+  ],
+  ["a new approval", gmailSendApproval()],
+] as const)(
+  "keeps Gmail attachment lookup available for %s",
+  async (_, response) => {
+    const box = await reviewMailbox((tool) => {
+      return tool.arguments.messageFormat === "RAW"
+        ? response
+        : complete(draft);
+    });
+    const preview = await accept(box.get(), [200]);
+    expect(preview.body.mailDraft).toMatchObject({
+      gmailReview: "ready",
+      gmailMessageId: messageId,
+      body: draft.plaintextBody,
+    });
+    expect(preview.body.mailDraft).not.toHaveProperty(
+      "gmailAttachmentMetadata",
+    );
+    expect(box.rest).toStrictEqual([]);
+  },
+);
+
 test("preserves explicit empty Gmail lists for a draft, send and reopen", async () => {
   const box = await reviewMailbox(({ name }) => {
     return complete(
@@ -376,15 +440,23 @@ test.each(["before", "during"])(
   },
 );
 
-test.each(["missing", "timeout"])(
+test.each(["missing", "timeout", 429, 503])(
   "retains the confirmed sent card when the sent preview fails (%s)",
   async (failure) => {
+    const message = { id: "sent-id", threadId, subject: "Sent subject" };
+    let available = false;
     const box = await reviewMailbox(({ name }) => {
       if (name === "send_message") {
-        return complete({ id: "sent-id", threadId });
+        return complete(message);
       }
       if (name !== "get_message") {
         return complete(draft);
+      }
+      if (available) {
+        return complete({ ...message, plaintextBody: "Sent body" });
+      }
+      if (typeof failure === "number") {
+        return new HttpResponse(null, { status: failure });
       }
       return failure === "timeout"
         ? gmailConnectTimeout()
@@ -395,13 +467,25 @@ test.each(["missing", "timeout"])(
             ],
           };
     });
-    await accept(mail.sendReviewedDraft(box.input()), [200]);
+    const sent = await accept(mail.sendReviewedDraft(box.input()), [200]);
+    const receipt = {
+      status: "sent",
+      sentGmailMessageId: message.id,
+      sentAt: sent.body.mailDraft.sentAt,
+      subject: message.subject,
+    };
     const preview = await accept(box.get(), [200]);
     expect(preview.body.mailDraft).toMatchObject({
-      status: "sent",
-      sentGmailMessageId: "sent-id",
-      subject: draft.subject,
+      ...receipt,
       detailAvailable: false,
+      body: "",
+    });
+    available = true;
+    const recovered = await accept(box.get(), [200]);
+    expect(recovered.body.mailDraft).toMatchObject({
+      ...receipt,
+      detailAvailable: true,
+      body: "Sent body",
     });
   },
 );
@@ -453,6 +537,8 @@ test("a Gmail MCP preview timeout allows an explicit retry of the same draft", a
 
 test("reads fail closed for revoked grants, tool errors and mismatched resources", async () => {
   const replies = [
+    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, { status: 503 }),
     new HttpResponse(null, { status: 403 }),
     new HttpResponse(
       new ReadableStream({

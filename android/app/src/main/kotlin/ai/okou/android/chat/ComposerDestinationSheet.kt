@@ -121,6 +121,7 @@ private class WorkspaceComposerDestinationPicker(
                     computers = if (active.editor.needsComputers) computers() else null,
                     selectedName = selected.projectName,
                     selectedFolder = selected.folder,
+                    isActive = { panel.value === active },
                     onFolderAccessLost = onFolderAccessLost,
                     select = { name, folder ->
                         onSelect(DraftSendDestination(projectName = name, folder = folder))

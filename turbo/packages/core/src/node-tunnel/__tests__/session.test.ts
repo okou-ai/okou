@@ -326,6 +326,26 @@ describe("node tunnel session", () => {
     session.close();
   });
 
+  it("negotiates single-file and tree transfers independently", async () => {
+    for (const route of ["tree", "transfer"]) {
+      const other = route === "tree" ? "transfer" : "tree";
+      const link = fakeNode(undefined, {
+        ...WELCOME,
+        fsFeatures: [route, "future"],
+      });
+      const session = await start(link);
+      expect(session.welcome.fsFeatures).toEqual([route]);
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", {
+          method: "POST",
+          path: `/v1/fs/${other}`,
+        }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+      expect(link.opens).toHaveLength(0);
+      session.close();
+    }
+  });
+
   it("requires explicit file features before opening a stream", async () => {
     for (const flags of [undefined, ["stat", "future", 1]]) {
       const link = fakeNode(undefined, { ...WELCOME, fsFeatures: flags });
@@ -601,6 +621,10 @@ describe("node tunnel session", () => {
       "Peer aborted the tunnel while awaiting welcome",
     ],
     [
+      "closed by peer: access_revoked (code 403)",
+      "Tunnel link closed while awaiting welcome",
+    ],
+    [
       `disconnected from ${NODE_ID}`,
       "Tunnel link closed while awaiting welcome",
     ],
@@ -783,18 +807,49 @@ describe("node tunnel session", () => {
     );
   });
 
-  it("keeps an interrupted renewal distinct from the initial handshake", async () => {
+  it("reports shutdown while waiting for welcome", async () => {
     const link = new TestNode({
-      control(request) {
-        if (request.type === "hello") return WELCOME;
-        link.close("connection lost");
+      control() {
+        link.close("closed by peer: shutdown (code 403)");
       },
     });
-    const session = await start(link);
-    await expect(session.reauth("next")).rejects.toStrictEqual(
-      new NodeTunnelError("internal", "connection lost"),
-    );
+    await expect(start(link)).rejects.toMatchObject({
+      code: "node_shutdown",
+      message: "Node shut down during hello",
+    });
+    expect(link.streamCount).toBe(0);
   });
+
+  it.each([
+    { reason: "connection lost", code: "internal" },
+    { reason: "closed by peer: access_revoked (code 403)", code: "internal" },
+    {
+      reason: "closed by peer: shutdown (code 403)",
+      code: "node_shutdown",
+      message: "Node shut down during reauth",
+    },
+  ])(
+    "ends the session and preserves the cause of an interrupted renewal ($reason)",
+    async ({ reason, code, message = reason }) => {
+      const link = new TestNode({
+        control(request) {
+          if (request.type === "hello") return WELCOME;
+          link.close(reason);
+        },
+      });
+      const session = await start(link);
+      await expect(session.reauth("next")).rejects.toMatchObject({
+        code,
+        message,
+      });
+      await expect(session.closed).resolves.toBe(reason);
+      expect(link.streamCount).toBe(0);
+      expect(session.welcome.ticketExp).toBe(WELCOME.ticketExp);
+      await expect(session.openStream("svc:meta")).rejects.toMatchObject({
+        code,
+      });
+    },
+  );
 
   it("rejects re-authentication at once when the session has closed", async () => {
     const link = fakeNode();

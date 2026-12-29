@@ -1,8 +1,9 @@
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import {
+  Panel,
+  PanelBody,
   cn,
-  panelSurfaceClassName,
   ScrollArea,
   ScrollBar,
   ToggleButton,
@@ -46,21 +47,23 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current) {
     return (
-      <aside className={panelSurfaceClassName} aria-busy={loading}>
+      <Panel aria-busy={loading}>
         <ThreadPanelHeader
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
           onClose={close}
         />
-        {!loading && (
-          <p className="m-auto text-sm text-muted-foreground">
-            {t(($) => {
-              return $.artifacts.sidebar.unavailable;
-            })}
-          </p>
-        )}
-      </aside>
+        <PanelBody scrollable={false} className="flex">
+          {!loading && (
+            <p className="m-auto text-sm text-muted-foreground">
+              {t(($) => {
+                return $.artifacts.sidebar.unavailable;
+              })}
+            </p>
+          )}
+        </PanelBody>
+      </Panel>
     );
   }
   return (

@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.227.7](https://github.com/okou-ai/okou/compare/android-v0.227.6...android-v0.227.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** recheck computer card permissions and duration before approval ([#60790](https://github.com/okou-ai/okou/issues/60790)) ([55e82fa](https://github.com/okou-ai/okou/commit/55e82faec36d3db2b5795a6fbe59f618b33a35a4))
+
+
+### Refactoring
+
+* **android:** share draft and message voice playback in core media ([#60785](https://github.com/okou-ai/okou/issues/60785)) ([aa57c4c](https://github.com/okou-ai/okou/commit/aa57c4c55576e855732b9c5091bd3390709dccd4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.6](https://github.com/okou-ai/okou/compare/android-v0.227.5...android-v0.227.6) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.5](https://github.com/okou-ai/okou/compare/android-v0.227.4...android-v0.227.5) (2026-12-29)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.227.4](https://github.com/okou-ai/okou/compare/android-v0.227.3...android-v0.227.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** place the reply overflow menu after credit usage ([#60795](https://github.com/okou-ai/okou/issues/60795)) ([dc82498](https://github.com/okou-ai/okou/commit/dc82498287ffc2fcf0c25f146bb10c44f42ab302))
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+## [0.227.3](https://github.com/okou-ai/okou/compare/android-v0.227.2...android-v0.227.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **android:** reject stale artifact link saves after draft or access changes ([#60789](https://github.com/okou-ai/okou/issues/60789)) ([c648e79](https://github.com/okou-ai/okou/commit/c648e792184a33b2946807344d7c28a5ce64ff82))
+* **android:** reject stale project confirmations after editor or folder changes ([#60791](https://github.com/okou-ai/okou/issues/60791)) ([b4215d3](https://github.com/okou-ai/okou/commit/b4215d308ab3e0323f10173272876ae4ff4c0cd4))
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+
+
+### Documentation
+
+* **mobile:** split core chat design chapters and consolidate shared rules ([#60718](https://github.com/okou-ai/okou/issues/60718)) ([13482b8](https://github.com/okou-ai/okou/commit/13482b81a5961bcdb7f01c083dd952dc91e2b23b))
+
+
+### Refactoring
+
+* **android:** coordinate manual and automatic chat read writes ([#60786](https://github.com/okou-ai/okou/issues/60786)) ([6cc0a5f](https://github.com/okou-ai/okou/commit/6cc0a5f65b9d7d3198fd1621af37f644132689f1))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.227.2](https://github.com/okou-ai/okou/compare/android-v0.227.1...android-v0.227.2) (2026-12-29)
 
 

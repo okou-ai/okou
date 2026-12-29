@@ -37,7 +37,10 @@ import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { oauthRequestMethod } from "../services/connector-oauth-request.service";
+import {
+  isGoogleUserConnector,
+  oauthRequestMethod,
+} from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { insertConnectorOAuthState$ } from "../services/connector-oauth-state.service";
 
@@ -455,7 +458,7 @@ async function prepareAuthorization(
   });
   if (!prepared.ok) {
     if (
-      resolved.connectorSlug === "gmail" &&
+      isGoogleUserConnector(resolved.connectorSlug) &&
       prepared.reason === "auth_client_not_configured"
     ) {
       return connectorUnavailable(resolved.connectorSlug);
@@ -557,7 +560,7 @@ function authorizationPolicy(
     const { connectorSlug } = get(params$);
     const workspace = workspaceMcpService(connectorSlug);
     const gmail = isGmailConnector(connectorSlug);
-    if (!workspace && !gmail) {
+    if (!workspace && !gmail && !isGoogleUserConnector(connectorSlug)) {
       return { features: undefined, requestFilters: false };
     }
     const features = await get(connectorFeatures$);

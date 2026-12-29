@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var window: NSWindow!
   private var model: DesktopModel!
   private var chatOwner: DesktopSessionIdentity?
+  private var chromeSetup: ChromeSetupPanel?
   private let chatViewer = ChatViewerWindow()
   private var statusItem: NSStatusItem!
   private var defaultTrayImage: NSImage?
@@ -53,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var lockDescriptor: Int32 = -1
   private lazy var checkForUpdatesItem = item(
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
-  private lazy var settingsItem = item("Settings...", action: #selector(showSettings), key: ",")
+  private lazy var settingsItem = item("Settings…", action: #selector(showSettings), key: ",")
   private lazy var viewItems = WindowMode.allCases.map { mode in
     let action: Selector = switch mode {
     case .status: #selector(showStatus)
@@ -190,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       model.showChat = { [weak self] in self?.showWindow() }
       model.showAccessWindow = { [weak self] in
         guard let self else { return }
-        if model.chatIdentity != nil { showSettings() } else { showNativeWindow() }
+        if model.chatIdentity != nil { showNativeSettings() } else { showNativeWindow() }
       }
       model.requestRequiredUpdate = { [weak self] in
         self?.showNativeWindow()
@@ -702,28 +703,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     installedStatusMenu = state
     statusItem.menu = makeStatusMenu(state)
   }
+  // The user picks a grant in AppKit. The renderer can only ask to see this menu.
+  private func accessMenu(_ options: [ServiceAccessOption], open: Bool, enabled: Bool) -> NSMenu {
+    let choices = NSMenu()
+    choices.autoenablesItems = false
+    for option in options {
+      let choice = item(option.title(currentlyOpen: open), action: #selector(changePermission(_:)), enabled: enabled)
+      choice.representedObject = option
+      choices.addItem(choice)
+    }
+    return choices
+  }
   private func makeStatusMenu(_ state: StatusMenuState) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
     menu.addItem(item("Okou · \(state.status)", enabled: false))
     if let accessTitle = state.accessTitle {
       let entry = item(accessTitle)
-      let choices = NSMenu()
-      choices.autoenablesItems = false
-      for option in state.options {
-        let title = option.title(currentlyOpen: state.accessOpen)
-        let choice = item(title, action: #selector(changePermission(_:)), enabled: state.canChangeAccess)
-        choice.representedObject = option
-        choices.addItem(choice)
-      }
-      entry.submenu = choices
+      entry.submenu = accessMenu(state.options, open: state.accessOpen, enabled: state.canChangeAccess)
       menu.addItem(entry)
     }
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
     if state.ready {
       menu.addItem(item("Logs", action: #selector(showLogs)))
-      menu.addItem(item("Settings...", action: #selector(showSettings)))
+      menu.addItem(item("Settings…", action: #selector(showSettings)))
     }
     if let enabled = state.signInEnabled {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: enabled))
@@ -831,6 +835,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     showNativeWindow()
   }
   @objc private func showSettings() {
+    if model.chatIdentity != nil, model.chatPane != .failure {
+      openChatWindow(settings: true)
+    } else {
+      showNativeSettings()
+    }
+  }
+  private func showNativeSettings() {
     model.setWindowMode(.settings)
     showNativeWindow()
   }
@@ -883,6 +894,8 @@ extension AppDelegate {
     let owner = model.chatIdentity
     if chatOwner != owner {
       let wasChat = chatOwner != nil
+      chromeSetup?.close()
+      chromeSetup = nil
       chatOwner = owner
       chatViewer.reset()
       model.chat.stop()
@@ -896,16 +909,29 @@ extension AppDelegate {
     }
     guard owner != nil else { return }
     if !model.computersAvailable { chatViewer.reset() }
+    if let chromeSetup {
+      if model.chromeAvailable, model.runtime.status == "online", chromeSetup.isVisible {
+        chromeSetup.update(profiles: model.chromeProfiles)
+      } else {
+        chromeSetup.close()
+        self.chromeSetup = nil
+      }
+    }
     model.chat.update(model.chatComputer)
   }
 
   @objc private func showWindow() {
+    openChatWindow(settings: false)
+  }
+
+  private func openChatWindow(settings: Bool) {
     guard let owner = model.chatIdentity else {
       showNativeWindow()
       return
     }
     if model.chatPane == .failure { model.chatPane = .opening }
     model.openChat(
+      settings: settings,
       onRequest: { [weak self] request in
         guard let self, !terminating, model.chatIdentity == owner else { return }
         present(request)
@@ -921,6 +947,43 @@ extension AppDelegate {
         model.chatPane = .failure
         showNativeWindow()
       })
+  }
+
+  private func confirm(_ title: String, _ detail: String, _ action: String, input: NSTextField? = nil) -> Bool {
+    guard let owner = model.chatIdentity, !model.busy else { return false }
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = detail
+    alert.addButton(withTitle: action)
+    alert.addButton(withTitle: "Cancel")
+    if let input {
+      alert.accessoryView = input
+      alert.window.initialFirstResponder = input
+    }
+    NSApplication.shared.activate(ignoringOtherApps: true)
+    return alert.runModal() == .alertFirstButtonReturn && owner == model.chatIdentity && !model.busy
+  }
+
+  private func manageProfiles(_ request: DesktopChatRequest) {
+    guard model.chromeAvailable, model.runtime.status == "online" else { return }
+    let active = model.chromeProfiles.filter { $0.active > 0 }
+    if request.action == .stopAllProfiles {
+      guard active.count > 1, confirm("Stop all Chrome tasks?", "This stops tasks in all active profiles.", "Stop all")
+      else { return }
+      for profile in active { model.manageChrome(profile) }
+      return
+    }
+    guard let profile = model.chromeProfiles.first(where: { $0.id == request.profileId }) else { return }
+    if request.action == .renameProfile {
+      let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+      name.stringValue = profile.name
+      guard confirm("Rename Chrome profile", "Choose a name for this profile in Okou.", "Save", input: name)
+      else { return }
+      let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !value.isEmpty { model.manageChrome(profile, name: String(value.prefix(40))) }
+    } else if profile.active > 0, confirm("Stop Chrome tasks?", "Stop tasks in \(profile.name).", "Stop") {
+      model.manageChrome(profile)
+    }
   }
 
   private func present(_ request: DesktopChatRequest) {
@@ -942,23 +1005,54 @@ extension AppDelegate {
       model.chatPane = request.action == .chrome ? .chrome : .permissions
       showNativeWindow()
     case .logs: showLogs()
-    case .settings: showSettings()
+    // Older web clients can still request the native panel.
+    case .settings: showNativeSettings()
+    case .keepAwake, .allowSleep:
+      model.setKeepAwake(request.action == .keepAwake)
+    case .accessMenu:
+      guard model.runtime.status == "online", let access = model.accessState,
+        !access.services.isEmpty, !model.accessUpdating
+      else { return }
+      let choices = accessMenu(access.serviceOptions, open: model.accessPhase.isOpen, enabled: true)
+      choices.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    case .enableAccessibility, .enableScreenRecording:
+      model.requestPermission(screenRecording: request.action == .enableScreenRecording)
+    case .accessibilitySettings, .recordingSettings:
+      model.openPermissionSettings(request.action == .recordingSettings ? "ScreenCapture" : "Accessibility")
+    case .installChrome:
+      guard model.chromeAvailable, model.runtime.status == "online" else { return }
+      if chromeSetup?.isVisible != true {
+        chromeSetup = ChromeSetupPanel(profiles: model.chromeProfiles, revealFolder: model.revealChromeExtension)
+      }
+      NSApplication.shared.activate(ignoringOtherApps: true)
+      chromeSetup?.present()
+    case .renameProfile, .stopProfile, .stopAllProfiles:
+      manageProfiles(request)
+    case .confirmWorkspace:
+      if confirm("Switch workspace?", "This disconnects this Mac from the current workspace.", "Continue") {
+        model.switchWorkspace()
+      }
+    case .confirmSignOut:
+      if confirm("Sign out of Okou?", "This disconnects this Mac and closes the chat window.", "Sign out") {
+        model.signOut()
+      }
+    case .confirmSync:
+      if model.antigravityAvailable, !model.subscriptionSyncing,
+        confirm("Sync Antigravity subscription?", "Use your local agy sign-in to sync your subscription to Okou.", "Sync")
+      {
+        model.syncAntigravitySubscription()
+      }
     case .updates:
       if model.canCheckForUpdates { checkForUpdates() }
     case .online, .offline:
       let online = request.action == .online
-      guard model.ready, !model.busy, model.online != online, let owner = model.chatIdentity
-      else { return }
-      let alert = NSAlert()
-      alert.messageText = online ? "Bring this Mac online?" : "Take this Mac offline?"
-      alert.informativeText = online
-        ? "People with desktop access can view and control this Mac while it’s online."
-        : "This disconnects active sessions on this Mac."
-      alert.addButton(withTitle: online ? "Go online" : "Go offline")
-      alert.addButton(withTitle: "Cancel")
-      NSApplication.shared.activate(ignoringOtherApps: true)
-      guard alert.runModal() == .alertFirstButtonReturn, owner == model.chatIdentity,
-        model.ready, !model.busy, model.online != online
+      guard model.ready, model.online != online, model.runtime.status != "disabled",
+        confirm(
+          online ? "Bring this Mac online?" : "Take this Mac offline?",
+          online ? "People with desktop access can view and control this Mac while it’s online."
+            : "This disconnects active sessions on this Mac.",
+          online ? "Go online" : "Go offline"),
+        model.ready, model.online != online, model.runtime.status != "disabled"
       else { return }
       toggleOnline()
     }

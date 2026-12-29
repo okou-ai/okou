@@ -51,9 +51,12 @@ enum ComposerDraftRules {
   static func hasContent(
     _ draft: ComposerDraftSignals.Content, _ uploads: AttachmentDraftStore.Content
   ) -> Bool {
-    !draft.document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      || draft.document.parts.contains { $0["type"]?.string != "text" }
-      || uploads.hasAttachments
+    hasContent(draft.document) || uploads.hasAttachments
+  }
+
+  static func hasContent(_ document: ChatDraftDocument) -> Bool {
+    !document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || document.parts.contains { $0["type"]?.string != "text" }
   }
 
   static func canSend(

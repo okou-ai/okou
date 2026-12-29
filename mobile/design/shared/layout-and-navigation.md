@@ -1,202 +1,137 @@
 # Layout and navigation
 
-Both Android and iOS share Okou's mobile screen hierarchy, full-screen entry
-layout, external link routing, scroll-anchor stability, and state restoration
-rules, while each platform uses its native windowing, navigation chrome, and
-gesture mechanics.
+Both platforms share Okou's mobile screen hierarchy, full-screen entry layout,
+external link routing, scroll-anchor stability, and state restoration rules,
+while each uses its native windowing, navigation chrome, and gestures.
 
 ## Window and pane rules
 
-Extend page backgrounds edge-to-edge and apply system bar, safe-area, display
-cutout, keyboard, and system gesture insets to content and actions. Across
-layout changes and navigation returns, preserve the active conversation, scroll
-anchor, draft, filter, expanded Projects, and focus. Keep system edge gestures
-unobstructed, keep the active reading column centered within comfortable
-readable widths on wide screens, and coordinate keyboard avoidance smoothly
-with input controls and navigation transitions.
+Extend page backgrounds edge-to-edge and apply system bar, safe-area, cutout,
+keyboard, and gesture insets to content and actions. Across layout changes and
+returns, preserve the active conversation, scroll anchor, draft, filter,
+expanded Projects, and focus. Keep edge gestures unobstructed, center reading
+columns on wide screens, and coordinate keyboard avoidance smoothly.
 
 - **Android:**
-  - Uses Android `WindowSizeClass` with width breakpoints at `600dp` and
-    `840dp` and compact height below `480dp`. Determine pane structure from the
-    application window **before the IME opens**: use one pane in narrow or
-    compact-height windows, and two panes at `>= 840dp` wide and `>= 480dp`
-    high. In two panes, the list pane is `320dp` wide (`344dp` at `>= 1100dp`),
-    separated from the detail pane by a `1dp` `OutlineVariant` divider.
-  - In one pane, opening a chat replaces the list. In two panes, keep the list
-    visible on the start side with the active chat highlighted, and show the
-    conversation or New Chat on the detail side.
-  - Widening from the list opens New Chat beside it; narrowing with a
-    conversation open keeps that conversation visible.
-  - Keep pane count stable while the keyboard opens or closes, align both panes
-    to the same bottom baseline after IME avoidance, and move input controls
-    smoothly with system IME inset animation. See
-    [short conversation windows](../features/composer.md#short-windows-and-keyboard).
-  - Phones, tablets, split-screen, and continuous foldable windows follow these
-    same size rules.
+  - `WindowSizeClass` breakpoints at `600dp` and `840dp` width and `< 480dp`
+    compact height (evaluated **before IME opens**): one pane in narrow or
+    compact-height windows; two panes at `>= 840dp` wide and `>= 480dp` high
+    (`320dp` list pane, `344dp` at `>= 1100dp`, `1dp` `OutlineVariant` divider).
+  - **Content width caps:** `720dp` for Inbox, Workspace Search, tool catalogs
+    and details, Settings, and Find messages; `760dp` for conversations and the
+    composer; `768dp` for conversation resources and reading artifact previews.
+    Detail bodies use `20dp` horizontal insets in one pane and `32dp` in two
+    panes.
+  - Opening a chat replaces the list in one pane and highlights the active chat
+    beside the detail pane in two panes. Widening from the list opens New Chat
+    beside it; narrowing with an open chat keeps it visible. Keep pane count
+    stable across IME changes, align both panes to the same bottom baseline, and
+    animate input controls with system IME insets across phones, tablets,
+    split-screen, and foldables.
 - **iOS:**
-  - iPad follows all four system orientations. Use the current window's
-    available space throughout rotation and resizing. Use minimal window
-    controls above the app header so the leading button stays aligned with
-    its column. Compact windows keep the list and conversation on one navigation
-    stack. In regular iPad windows let the system arrange, resize and toggle
-    the two columns. Prefer a 320pt sidebar and reserve 420pt for the detail.
-    Keep the selected chat or For You active across window changes.
-  - On iPhone, regular windows with room for a 320pt list and at least 420pt
-    of chat after safe areas and controls show them side by side. Accessibility
-    text sizes prefer a stack.
-  - In all layouts, chat titles stay on one line and end with an ellipsis
-    when they overflow.
-  - A vertical fold separates the list and detail at the system division.
-    A horizontal fold keeps the transcript above the fold and editing below.
-    Resizing preserves the current selection. Never select an unread row
-    just to fill an empty detail pane.
-  - On wider screens (such as iPad), reading content centers within readable
-    width caps (`440pt` for entry screens, For You, Computers, and Share;
-    `760pt` for the conversation transcript).
-  - Retain both page hosts across navigation so drafts and scroll state survive
-    transitions. The sidebar host observes container safe areas only so the
-    chat's keyboard never lifts the sidebar list or footer while navigating.
+  - iPad follows all four orientations using full available space with minimal
+    window controls above the header. Compact windows stack list and chat;
+    regular iPad windows let the system manage two columns (`320pt` preferred
+    sidebar, `420pt` reserved detail). Regular iPhone windows with room for
+    `320pt` + `420pt` after safe areas show side-by-side panes, preferring a
+    stack at accessibility text sizes. Chat titles stay single-line with an
+    ellipsis everywhere.
+  - Vertical folds divide list and detail at the hinge; horizontal folds keep
+    transcript above and editing below. Resizing preserves selection (active
+    chat or For You) and never selects an unread row to fill an empty detail
+    pane.
+  - **Readable width caps:** `440pt` for entry screens, For You, Computers, and
+    Share; `760pt` for the conversation transcript.
+  - Retain both page hosts across navigation so drafts and scroll state survive;
+    the sidebar observes container safe areas only so the chat keyboard never
+    lifts it.
 
 ## App bars
 
-Inbox/Sidebar has no traditional top bar background or divider: its header
-holds the workspace switcher at the start and a floating trailing capsule for
-the list menu (joined by `Back to chat` on Android phones), while account/Settings,
-`New Message`, and search sit in a thumb-reach bottom bar
-([Inbox](../features/inbox.md#home-toolbar)). Conversation
-headers float over the transcript with no bar background or divider, and
-grouped Settings/sheet bars sit directly on `GroupedBackground` with no
-divider. Content scrolls behind floating top and bottom bars while standing
-clear of them at rest.
+Inbox and conversation headers float over scrolling content with no bar
+background or divider, and grouped Settings/sheet bars sit directly on
+`GroupedBackground` without a divider. Content scrolls behind floating top and
+bottom bars while standing clear of them at rest.
 
 - **Android:**
-  - Uses the small Material 3 `TopAppBar` (`64dp` baseline height excluding
-    system insets) with `12dp` standard horizontal page padding (`8dp` below
-    `360dp` phone width on Home, `10dp` in the `320dp` two-pane list, and
-    `16dp` in wider single panes). The Inbox header keeps this same baseline
-    height and horizontal padding without a `TopAppBar` container.
-  - **Titles:** Default `titleMedium` (`17sp` SemiBold) for Settings, tool
-    details, Full Code, media/preview toolbars (showing the open file's name,
-    middle-truncated, or the originating list scope while unknown per
-    [Artifacts](../features/artifacts.md#preview-framing-and-containers)), and
-    [conversation titles](../features/conversation.md#transcript-and-app-bar);
-    `titleLarge` (`22sp` SemiBold, `Title 2`) for the For You header.
-  - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum
-    touch target with a centered `40dp` visual state layer and `4dp` gaps
-    between adjacent toolbar actions. Floating controls in the Inbox header and
-    bottom bar stand `8–12dp` apart.
-  - **Conversation bar:** Back and the `⋮` overflow are
-    [floating controls](components.md#floating-controls) over the transcript,
-    with no divider under the bar; the title and optional Project subtitle sit
-    between them. Share mode keeps a plain bar with Close and a divider
-    ([Conversation](../features/conversation.md#transcript-and-app-bar)).
-  - **Behind floating bars:** The Inbox header, chat header, and composer have
-    no ground of their own. The list runs on for `32dp` behind them and
-    dissolves into the page's ground on a smooth curve: full where the bar's
-    title ends, clear `16dp` past the bar. At rest its ends stand clear of the
-    bar and nothing veils them. There is no blur.
+  - Small Material 3 `TopAppBar` (`64dp` height excluding insets) with `12dp`
+    standard horizontal padding (`8dp` below `360dp` on Home, `10dp` in the
+    `320dp` two-pane list, `16dp` in wider single panes); the Inbox header keeps
+    this height and padding without a `TopAppBar` container.
+  - **Titles & actions:** Default `titleMedium` (`17sp` SemiBold) for Settings,
+    details, preview toolbars (middle-truncated file name or originating list
+    scope while unknown), and conversation titles; `titleLarge` (`22sp`
+    SemiBold) for For You. Standalone `IconButton` controls use `48 × 48dp`
+    targets (`40dp` state layer, `4dp` gaps); floating bar controls stand
+    `8–12dp` apart. Conversation Back and `⋮` use
+    [floating controls](components.md#floating-controls) (title and optional
+    Project subtitle between them); Share mode uses a plain bar with Close and a
+    divider.
+  - **Behind floating bars:** Content extends `32dp` behind floating bars and
+    dissolves into the page ground (full where the bar's title ends, clear
+    `16dp` past the bar; clear at rest, no blur).
 - **iOS:**
-  - Uses native navigation bars (`44pt` toolbar action targets) with Lucide
-    `chevron-left` as the navigation back indicator.
-  - Places the close button (`x`) consistently at the trailing end of the
-    toolbar, after screen-specific actions, on every sheet and full-screen
-    viewer (never on the leading/cancellation side); system pickers retain
-    their native chrome.
-  - **Conversation bar:** Carries no title—the circular sidebar menu button
-    sits at the leading edge and the `•••` chat menu sits at the trailing edge
-    (the selected sidebar row names the open chat, and the `•••` menu is titled
-    with the chat). On a flat display, honor a vertical bar preference by
-    stacking those same controls at the preferred edge, clear of the camera.
-    On a partially open display, reserve a horizontal row above the transcript
-    for the controls. Omit the list toggle when the fold fixes the list in
-    place. Keep the sharing count horizontal.
-  - **Behind floating bars:** Uses the native `.soft` progressive top
-    scroll-edge blur (limited to the status bar band via content insets in the
-    chat transcript so text under the header's glass controls stays sharp; the
-    sidebar workspace name fades out when rows scroll under the header) with
-    the bottom scroll edge hidden everywhere. Search uses a solid hard top
-    scroll edge so results end cleanly under its header.
+  - Native navigation bars (`44pt` targets, Lucide `chevron-left` Back). Place
+    close (`x`) consistently at the trailing end after screen-specific actions
+    on every sheet and full-screen viewer; system pickers keep native chrome.
+  - **Conversation bar:** Titleless (leading circular sidebar toggle, trailing
+    `•••` titled with the chat name; selected sidebar row names the open chat).
+    On a flat display, honor a vertical bar preference by stacking controls at
+    the preferred edge clear of the camera; on a partially open display, reserve
+    a horizontal row above the transcript. Omit the sidebar toggle when a fold
+    fixes the list; keep sharing counts horizontal.
+  - **Behind floating bars:** Native `.soft` progressive top scroll-edge blur
+    (constrained to the status bar band in chat via content insets so text under
+    glass controls stays sharp; sidebar workspace name fades as rows scroll
+    under it), bottom scroll edge hidden everywhere, and solid hard top edge on
+    Search.
 
 ## Full-screen entry screens
 
 Workspace preparation and selection, empty workspace access, access recovery,
-signing out and Android required updates share a leading-aligned full-screen
-entry shell so the brand stays anchored from step to step. Screen-specific
-sign-in steps, session restoration, invitation/workspace buttons, and errors
-live in [Workspace](../features/workspace.md#sign-in).
+signing out, and Android required updates share a leading-aligned entry shell
+(sign-in's bespoke wordmark layout lives in the Workspace chapter):
 
 | Element | Shared specification |
 | --- | --- |
-| Page | `Background` edge-to-edge, `24` page insets, content centered vertically below the brand and capped at the `440` readable width. |
-| Brand | Place the `96`-wide OKOU wordmark in `OnBackground` at the top leading edge. On iOS wrap it in a `>= 44pt` `Okou home` link. [Sign-in](../features/workspace.md#sign-in) has its own wordmark layout. |
-| Titles and body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart. The page scrolls when text scales up. |
-| Actions | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below the actions. |
-| Load failure | The shared `52` round mark (`user-round-x`) over the failure heading, muted explanation, and recovery actions. |
+| Page | `Background` edge-to-edge, `24` insets, content centered vertically below the brand and capped at `440` wide. |
+| Brand | `96`-wide OKOU wordmark in `OnBackground` at top leading edge (wrapped in a `>= 44pt` `Okou home` link on iOS). |
+| Titles & body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart; scrolls when text scales up. |
+| Actions | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below actions. |
+| Load failure | `52` round mark (`user-round-x`) over heading, muted explanation, and recovery actions. |
 
-Additional authentication verification and recovery steps use the sign-in SDK's
-native fields, transitions, and platform Back/IME behavior. Announce step
-changes and material status updates to assistive technologies.
+Additional verification and recovery steps use the sign-in SDK's native fields,
+transitions, and Back/IME behavior, announcing step and material status changes.
 
-- **Android compact height (`< 480dp` pre-IME):** Tightens vertical insets to
-  `12dp`, starting content at least `16dp` below the `48dp` brand row (instead
-  of `116dp`, or `48dp` with a pinned bottom action). TalkBack reads the
-  wordmark once as the app's name. Loading entry steps reveal a `20dp`
-  indeterminate indicator after `250ms` (static arc at reduced motion).
+- **Android compact height (`< 480dp` pre-IME):** `12dp` vertical insets,
+  content starting `>= 16dp` below the `48dp` brand row (instead of `116dp`, or
+  `48dp` with a pinned bottom action). TalkBack reads the wordmark once as the
+  app name; loading steps reveal a `20dp` indeterminate indicator after `250ms`
+  (static arc at reduced motion).
 - **iOS** uses the shared entry shell on recovery and selection screens.
-
-### Required updates
-
-When the installed build is no longer supported, replace the workspace with
-a non-dismissible update screen. Keep it in place after cancellation, a
-return from the store or a restart until a supported build can open. If the
-distribution or an eligible release is unknown, keep a way to check again.
-
-- **Android** uses the entry shell with wordmark, `Update Okou to continue`
-  and `This version is no longer supported. Update to keep working.` Keep
-  the installed version, reason and [channel actions](../platform/android/app-updates.md)
-  available. Suspend push registration and notification sync while blocked.
-- **iOS** uses a centered empty state without the wordmark. Show `download`
-  in the `52` circle, `Update required` and `This build no longer supports
-  the current API. Install the latest Okou build to continue.` Show progress
-  while identifying the distribution, then a compact primary `Open App Store`,
-  `Open TestFlight` or `Try again` action as appropriate.
 
 ## External links
 
-External web transitions—including third-party conversation, document, PDF, and
-mail links, external action cards, provider authorization, terms links, debug
-run links, and hosted website or presentation `Open in browser` actions—open in
-the platform's browser or in-app browser sheet rather than hijacking app
-navigation. Preserve the destination URL and parameters, let the browser own
-loading and page errors, route `mailto:` links to the system mail handler, and
-always verify provider authorization outcomes against the original attempt on
-return. Same-origin chat links route in-app and explain clearly if the target
-chat is unavailable.
+External web transitions—third-party links, external action cards, provider
+OAuth, terms/debug links, and `Open in browser` actions—open in the platform's
+browser or in-app browser sheet rather than hijacking navigation. Preserve URLs
+and parameters, let the browser own loading/errors, route `mailto:` to system
+mail, verify provider OAuth outcomes against the original attempt on return, and
+route same-origin chat links in-app with a clear error if unavailable.
 
-- **Android:**
-  - Opens external web links in Android Custom Tabs (resolving App Links and
-    falling back to a full browser when Custom Tabs are unavailable).
-  - **Email links:** Opens `mailto:` via Android's email send-to intent; if no
-    email app is available, shows `Couldn’t open an email app.` in the
-    originating conversation Snackbar.
-  - **Launch failures:** If Android cannot open a browser link, shows
-    `Couldn’t open a browser.`
-    ([shared error copy](state-and-feedback.md#error-copy-and-formatting)) in
-    the originating Snackbar for conversations, Settings (including child
-    pages), and previews. On full-screen entry screens and the connector
-    authorization panel (which have no Snackbar host), displays the message
-    inline in their operation status area using `Error`. Android product UI
-    never uses Toasts.
-- **iOS:**
-  - Opens ordinary external links and connector OAuth handoffs in the user's
-    default browser outside Okou; uses an in-app Safari view controller where
-    an embedded browser session belongs in flow (such as Cloud Browser live
-    viewers) and the native web authentication session for sign-in OAuth.
-  - Intercepts same-origin chat links to route in-app, showing an `Unable to
-    open chat` alert when a chat link cannot open.
-  - Opens `mailto:` links via system URL handling. Hosted artifact previews run
-    in isolated non-authenticated web views that hand external links off to the
-    system browser.
+- **Android:** Opens web links in Custom Tabs (App Links first, full browser
+  fallback) and `mailto:` via system email intent (`Couldn’t open an email app.`
+  in the originating conversation Snackbar if unavailable). Browser launch
+  failures show `Couldn’t open a browser.`
+  ([error copy](state-and-feedback.md#error-copy-and-formatting)) in the
+  originating Snackbar for chats, Settings, and previews, or inline in `Error`
+  on entry screens and the connector authorization panel.
+- **iOS:** Opens ordinary web links and connector OAuth in the default browser,
+  embedded flows (such as Cloud Browser live viewers) in Safari view controller,
+  sign-in OAuth in native web authentication session, and `mailto:` via system
+  URL handling. Intercepts same-origin chat links in-app (`Unable to open chat`
+  alert on failure). Hosted previews run in isolated non-authenticated web views
+  handing external links to the system browser.
 
 ### Authenticated first-party in-app WebView
 
@@ -205,154 +140,86 @@ and always stay outside any authenticated first-party web session on both
 platforms.
 
 - **Android:**
-  - First-party Okou web destinations that rely on the signed-in Okou session
-    (such as Cloud Browser sessions, billing pages, computer management pages,
-    and shared conversation pages) open in a transient full-screen
-    authenticated in-app web view above the workspace whenever the device's
-    system WebView supports isolated profiles; otherwise they fall back
-    directly to [External links](#external-links) (Custom Tabs). After process
-    death, the transient web view does not restore and returns to the
-    underlying native screen.
-  - **Session isolation & navigation safety:** Isolate web session storage from
-    hosted website and presentation previews and clear it on fresh sign-in
-    handoff, sign-out, account reset, loss of workspace access or a change to
-    the active membership's role or permissions. When reopening after a role
-    change, wait for membership confirmation before loading the page. Show
-    the same retry action if confirmation fails. A delayed confirmation of
-    the same access keeps the reopened page open. Keep in-view navigation strictly on Okou's
-    first-party web origin without ever exposing Web sign-in or sign-up forms;
-    route external links and popups to Custom Tabs (and `mailto:` to email
-    apps). On session transfer failure, auth redirect, network/TLS error, or
-    renderer crash, show the shared load-failure state with a manual `Try
-    again` reload button.
-  - **File selection:** Pass only eligible documents from external providers
-    to the page, in selection order. If no documents qualify, treat the
-    selection as canceled and let the user choose again.
-  - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`x` button, page
-    title defaulting to `Okou` when no caller title is supplied, `⋮`
-    (`ellipsis-vertical`) overflow menu with `Open in browser` for the allowed
-    destination URL), an overlay `LinearProgressIndicator` while loading with
-    no layout shift, and a theme-matched background to avoid white flashes.
-    Support IME resizing, file choosers, and Back precedence `IME → web history
-    → close`. Close immediately on sign-out, workspace switch, loss of access,
-    an active role or permission change, or a required update.
-  - For WebView profile isolation and implementation constraints, see
+  - Signed-in first-party destinations (Cloud Browser, billing, computer
+    management, shared conversation pages) open in a transient full-screen
+    authenticated WebView above the workspace when isolated WebView profiles are
+    supported, falling back directly to [External links](#external-links)
+    otherwise; process death returns to the underlying native screen.
+  - Keep web storage isolated from hosted previews and clear it on sign-out,
+    account reset, access loss, or active role/permission change. Restrict
+    in-view navigation to Okou's first-party origin without Web sign-in/sign-up
+    forms (external links/popups → Custom Tabs; `mailto:` → email apps). Show
+    the shared load failure with manual `Try again` on transfer, auth redirect,
+    network/TLS, or renderer errors.
+  - Pass only eligible external-provider documents in selection order (empty
+    qualifying selection cancels cleanly). Use small `TopAppBar` (`x` close,
+    title defaulting to `Okou`, `⋮` with `Open in browser`), overlay
+    `LinearProgressIndicator`, theme-matched background, IME resizing, and Back
+    `IME → web history → close`. Close immediately on sign-out, workspace
+    switch, access loss, role/permission change, or required update. See
     [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
-- **iOS:**
-  - Does not host an authenticated first-party in-app web view session:
-    first-party web pages (such as `Open Okou on web`, `Open on Web`, and
-    account security) open in the system browser, while Cloud Browser live
-    viewers open in an in-app Safari view controller that refreshes session
-    state on dismissal.
+- **iOS:** Opens first-party web pages (`Open Okou on web`, `Open on Web`,
+  account security) in the system browser and Cloud Browser live viewers in an
+  in-app Safari view controller that refreshes session state on dismissal.
 
 ## Back and restoration
 
-Preserve workspace, filter, expanded Projects, scroll position, active
-conversation, draft, and reading anchor across navigation and app reopen; if a
-restored chat is no longer accessible, explain why and return to the list.
-Notification taps, chat links, system shares, and quick-entry deep links
-dismiss transient panels and route to their target workspace/chat (or New Chat
-draft for system share). If a deep entry covers an in-progress authorization
-panel, keep verification attached to the original attempt and reachable from
-its source. Returning inside a multi-level modal or sheet moves back one level
-and restores focus while active write locks hold the panel open.
+Preserve workspace, filter, expanded Projects, scroll position, active chat,
+draft, and reading anchor across navigation and reopen (explaining and returning
+to the list if a restored chat becomes inaccessible). Deep links, notifications,
+system shares, and quick entries dismiss transient panels and route to their
+target (keeping covered in-progress authorization verification attached to its
+original attempt). Returning inside a multi-level panel steps back one level
+while active write locks hold the panel open.
 
-- **Android:**
-  - Honors system Back and predictive Back everywhere. Dismissal precedence is:
-    `IME → text selection → topmost menu, dialog, sheet, or system overlay →
-    in-app page navigation`. Toolbar Back (`arrow-left`) matches system Back's
-    page target. Back from workspace root leaves the app.
-
-  | Origin                         | What Back restores                                                                                                                                                                |
-  | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                                  |
-  | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../features/workspace-search.md#navigation-and-return)) |
-  | Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                                         |
-  | Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                                     |
-  | Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                                          |
-  | Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                                         |
-
-  - **Nested adaptive panels:** In multi-level adaptive panels (such as
-    `Add to chat` and batch mail review), Back returns one level within the panel and
-    restores originating focus (after dismissing IME and honoring any discard
-    guard). At the panel root, header Back follows the same discard and write
-    guards as system Back, dragging the sheet down, or tapping outside it.
-    Keep native Back (including Android 14+ predictive sheet dismissal) when
-    unguarded. Return keyboard focus to the trigger once the last modal
-    closes and the original window regains focus. Focus already behind
-    the modal does not cancel that return. If the trigger is still disabled,
-    wait until it is available. Cancel the return if the user moves focus
-    to another control while waiting, including within either pane.
-- **iOS:**
-  - Uses native navigation Back (`chevron-left`), interactive right-swipe pop
-    from Chat or For You back to the Sidebar (restricted to the leading edge on
-    For You while showing a card, and disabled while a card action is busy),
-    and VoiceOver's escape gesture from the sidebar back to the chat.
-  - Content that scrolls sideways (code blocks, tables) keeps its pan away from
-    the leading edge so horizontal scrolling does not fight the return gesture.
-    Return actions release keyboard focus before the page leaves its window.
-    A cancelled swipe restores the same editor and selection when navigation
-    settles. A completed swipe leaves the list footer ready for input.
-  - With a hardware keyboard, `⌘1`–`⌘9` jump to the first nine chats outside
-    Projects.
+- **Android:** Honors system and predictive Back (`IME → text selection →
+  topmost menu/dialog/sheet/overlay → in-app page navigation`; toolbar Back
+  matches system Back; Back from workspace root leaves the app). Returning to
+  any originating list, search/Find hub, parent Settings page, conversation, or
+  trigger restores query, filters, scroll, draft/anchor, and keyboard/D-pad
+  [focus restoration](components.md#press-hover-focus-and-selection). In nested
+  adaptive panels, Back steps out one level after IME/discard guards; at root,
+  header Back matches system Back, drag-down, and scrim tap (keeping native
+  predictive sheet dismissal when unguarded).
+- **iOS:** Native Back (`chevron-left`), interactive right-swipe pop from Chat
+  or For You to Sidebar (leading-edge-only on For You cards; disabled while a
+  card action is busy), and VoiceOver escape from sidebar to chat. Horizontal
+  scrollers (code blocks, tables) stay clear of the leading edge. Return
+  releases keyboard focus before exit; a cancelled swipe restores editor and
+  selection, while a completed swipe leaves the list footer ready for input.
 
 ### Back stack and live predictive previews
 
-- **Android:**
-  - On phones, the chat list and search hub push to conversations, New Chat,
-    For You, or selected tool/artifact details; Settings and its child pages
-    push in both single- and two-pane layouts. Within the detail pane, a
-    multi-entry back stack supports returning from Conversation Resources, Full
-    Code, inline artifacts, Find results, opened Find matches, and cross-chat
-    links back to their origin—preserving repeated cyclic routes by stack
-    position and failing closed if a source thread becomes unavailable.
-  - During a physical edge-swipe predictive Back gesture, reveal the **live**
-    underlying destination (keeping the revealed underlay non-interactive and
-    hidden from input, keyboard traversal, and accessibility until Back
-    commits).
-  - **Defer side effects until commit:** Show already available content and
-    cached thumbnails/posters during the drag, but wait until Back commits
-    before loading hosted presentations, preparing media, fetching another
-    resource page, fetching a mail batch, or retrying missing images. Pause
-    active video as the drag begins, keeping its surface clipped to the moving
-    pane.
-  - **Guarded and non-previewed Back actions:** Dirty workflow editors, pending
-    connector-permission edits, active write locks, share-selection mode,
-    same-chat anchor jumps, and composer workflow pickers handle Back on
-    release without a page-slide preview. IME insets pause page previews.
-  - **Workspace Search:** When Workspace Search owns Back (including wide
-    layouts where Conversation Find is also open), dragging Back smoothly
-    shrinks the search field back toward the Inbox header, fading in the
-    workspace switcher and list menu over live Home, and cancels back to the
-    intact query and selection if released early.
-- **iOS:**
-  - On iPad, let the system transition between columns. Changing the selection
-    in an expanded sidebar replaces the detail without pushing a new page.
-  - On iPhone and in compact iPad windows, use native navigation-stack
-    push/pop transitions and a single interactive
-    pop pan gesture between Sidebar, For You, and Chat, revealing live retained
-    page hosts during the drag (crossfading under Reduce Motion) and reversing
-    cleanly on cancel without losing drafts or scroll anchors.
+- **Android:** Phones push from list/search to chats, New Chat, For You, or
+  details; Settings and child pages push in both pane layouts. Detail panes keep
+  a multi-entry stack (preserving cyclic routes by stack position and failing
+  closed if a source thread becomes unavailable). Physical edge-swipe predictive
+  Back reveals the **live** underlying destination (non-interactive and hidden
+  from input/focus/accessibility until commit), showing cached content/posters
+  while deferring new remote fetches, media preparation, or retries until
+  commit, and pausing active video clipped to the moving pane. Guarded/busy
+  routes (dirty editors, pending permission edits, write locks, selection modes,
+  same-chat anchor jumps, open IME) handle Back on release without a slide
+  preview.
+- **iOS:** iPad lets the system transition columns (expanded sidebar selection
+  replaces detail in place). iPhone and compact iPad use native push/pop and a
+  single interactive pop gesture revealing retained page hosts (crossfading
+  under Reduce Motion) and reversing cleanly on cancel.
 
-See [Motion](motion.md) for the exact page slide-over, parallax, and
-reduced-motion rules.
+See [Motion](motion.md) for slide-over, parallax, and reduced-motion rules.
 
 ## Stable layout and gestures
 
-- **Anchor stability:** Keep the same scroll container and visible anchor on
-  refreshes (using a stable message ID and viewport offset across history
-  updates). Skeletons, empty/error states, and resolved content share the same
-  content bounds; progress bars and floating feedback overlay without shifting
-  scroll ranges.
-- **Variable panels:** Measure variable panels (such as Queue and reference
-  search) from normal content at the current window and font scale, retaining
-  their frame while open. Align short or empty results to body start, scroll
-  overflow internally, and shrink decorative illustrations first when vertical
-  space tightens.
-- **Localized reflow:** Adding attachments, expanding Projects, changing
-  filters, or resizing moves only the affected region while keeping controls
-  reachable and preserving reading anchor and focus.
-- **Gesture continuity:** Keep moving content continuous and clipped to its
-  viewport during drags, interactive pops, and predictive Back, keeping
-  neighbors or equal-size placeholders present and reversing cleanly from the
-  current offset.
+- **Anchor stability:** Keep one scroll container and visible anchor on refresh
+  (stable message ID + viewport offset). Skeletons, empty/error states, and
+  content share bounds; progress bars and floating feedback overlay without
+  shifting scroll ranges.
+- **Variable panels:** Measure variable panels from normal content at current
+  window and font scale, retaining frame while open; align short/empty results
+  to body start, scroll overflow internally, and shrink decorative illustrations
+  first when space tightens.
+- **Localized reflow & gesture continuity:** Adding attachments, expanding
+  Projects, changing filters, or resizing reflows only the affected region while
+  preserving anchor and focus. Keep moving content continuous and clipped to its
+  viewport during drags and interactive pops, keeping neighbors or equal-size
+  placeholders present and reversing cleanly from the current offset.

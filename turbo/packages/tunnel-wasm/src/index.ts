@@ -1,4 +1,5 @@
 import {
+  NodeShutdownError,
   NodeTunnelError,
   type NativeTunnelLink,
   type IrohNetworkStats,
@@ -440,12 +441,14 @@ export function createIrohWasmDialer(
   };
 }
 
-/** Let diagnostics handle dial timeouts and publication changes independently. */
+/** Keep transport failures separate from publication changes during the control hello. */
 export async function tryConnectBrowserSession(
   options: Omit<ConnectNodeTunnelV3Options, "loopback">,
 ): Promise<
   | NodeTunnelSession
   | "timed-out"
+  | "peer-refused"
+  | "node_shutdown"
   | "publication_stale"
   | "publication_unavailable"
 > {
@@ -457,6 +460,13 @@ export async function tryConnectBrowserSession(
     if (error === "iroh-wasm QUIC connect failed: timed out") {
       return "timed-out";
     }
+    if (
+      error ===
+      "iroh-wasm QUIC connect failed: aborted by peer: the server refused to accept a new connection"
+    ) {
+      return "peer-refused";
+    }
+    if (error instanceof NodeShutdownError) return "node_shutdown";
     if (
       error instanceof NodeTunnelError &&
       (error.code === "publication_stale" ||

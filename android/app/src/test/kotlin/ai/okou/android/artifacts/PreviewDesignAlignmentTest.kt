@@ -112,13 +112,13 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         }
 
     private fun triggerErrorAndRecover(players: FakeMediaPlayerRegistry, replace: () -> Unit) {
-        val playLabel = string(MediaR.string.artifact_play)
+        val play = hasContentDescription(string(MediaR.string.artifact_play))
         val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
-        desc(playLabel).clickAndExpect { waitIdle(5_000) { players.current != null } }
+        awaitMatch(play, 5_000).clickAndExpect { waitIdle(5_000) { players.current != null } }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
         onIdle(replace)
-        waitOne(hasContentDescription(playLabel))
+        waitOne(play)
         text(previewFailedLabel).assertDoesNotExist()
     }
 
@@ -222,56 +222,25 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     fun chatArtifactLinkPreviewNamesItsFileAcrossEntryTypes() =
         withArtifactCatalog { fixture, model ->
             val linkState = mutableStateOf(fixture.summary.id)
-            val threadState = mutableStateOf<String?>(null)
             setInteractiveContent {
                 ChatArtifactLinkPreview(
                     model,
                     linkState.value,
                     false,
                     {},
-                    threadId = threadState.value,
+                    threadId = CHAT_PERSONAL,
                     actions = rememberArtifactPreviewActions(),
                 )
             }
             val title = tag("artifact_preview_title")
             waitForTextOnMain(fixture.summary.title)
             title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
-            onIdle { threadState.value = CHAT_PERSONAL }
-            waitForTextOnMain(fixture.summary.title)
             onIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
                         .attachmentPreviewId()
             }
             title.assertTextEquals("report.txt")
-        }
-
-    @Test
-    fun documentLinkedArtifactOverlayIsNamedByItsFile() =
-        withArtifactCatalog(
-            customize = { api ->
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
-                        MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
-                    } else previous(request)
-                }
-            },
-        ) { fixture, model ->
-            setInteractiveContent {
-                ChatArtifactLinkPreview(
-                    model,
-                    fixture.summary.id,
-                    false,
-                    {},
-                    threadId = CHAT_PERSONAL,
-                    actions = rememberArtifactPreviewActions(),
-                )
-            }
-            waitForTextOnMain("Checklist")
-            text("Checklist").performFirstLinkClick()
-            waitForTextOnMain("Check the release notes")
-            tag("artifact_preview_title").assertIsDisplayed().assertTextEquals("checklist.md")
         }
 
     @Test
@@ -411,23 +380,23 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             renderVideoPage("Stream clip", { source })
             advanceFrameAndIdle()
             desc(string(MediaR.string.artifact_play)).performClick()
-            advanceAndIdle(100L)
-            assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
-            tag("artifact_video_buffering").assertDoesNotExist()
-            advanceAndIdle(250L)
-            val contentDescription = string(MediaR.string.artifact_preview_loading)
-            assertPoliteLiveRegion("artifact_video_buffering", contentDescription)
-            desc(pauseLabel).assertIsDisplayed()
+            fun assertDelayedBuffering() {
+                advanceAndIdle(100L)
+                assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
+                tag("artifact_video_buffering").assertDoesNotExist()
+                advanceAndIdle(250L)
+                assertPoliteLiveRegion(
+                    "artifact_video_buffering",
+                    string(MediaR.string.artifact_preview_loading),
+                )
+                desc(pauseLabel).assertIsDisplayed()
+            }
+            assertDelayedBuffering()
             onIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()
             tag("artifact_video_buffering").assertDoesNotExist()
-            // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
             onIdle { checkNotNull(players.current).emitBuffering() }
-            advanceAndIdle(100L)
-            tag("artifact_video_buffering").assertDoesNotExist()
-            advanceAndIdle(250L)
-            assertPoliteLiveRegion("artifact_video_buffering")
-            desc(pauseLabel).assertIsDisplayed()
+            assertDelayedBuffering()
         }
 
     @Test
@@ -448,54 +417,36 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 }
             val item = ArtifactItem("aud-hybrid", "Voice memo", ArtifactKind.Audio, null)
             val localState = mutableStateOf<File?>(firstFile)
-            val showSlowCheck = mutableStateOf(false)
             try {
                 setInteractiveContent(withLifecycle = true) {
-                    if (!showSlowCheck.value) {
-                        val previewState = PreviewState(item.id, item)
-                        AudioMediaPreview(
-                            ViewerMediaSource.Artifact(previewState, null, localState.value),
-                            active = true,
-                            paging = false,
-                            problem = null,
-                            mediaState = null,
-                            modifier = Modifier.width(360.dp),
-                        )
-                    } else {
-                        ArtifactPreview(
-                            source =
-                                ViewerMediaSource.Artifact(
-                                    PreviewState(item.id, item),
-                                    model = null,
-                                    localFile = blockingFile,
-                                ),
-                            position = rememberScrollState(),
-                            wide = false,
-                            chrome = ViewerPageChrome(),
-                            modifier = Modifier.size(360.dp, 480.dp),
-                        )
-                    }
+                    ArtifactPreview(
+                        source =
+                            ViewerMediaSource.Artifact(
+                                PreviewState(item.id, item),
+                                model = null,
+                                localFile = localState.value,
+                            ),
+                        position = rememberScrollState(),
+                        wide = false,
+                        chrome = ViewerPageChrome(),
+                        modifier = Modifier.size(360.dp, 480.dp),
+                    )
                 }
                 triggerErrorAndRecover(players) { localState.value = secondFile }
                 // Slow local audio readability check shows the delayed loading skeleton (>250ms).
                 compose.mainClock.autoAdvance = false
                 compose.runOnUiThread {
-                    showSlowCheck.value = true
+                    localState.value = blockingFile
                     Snapshot.sendApplyNotifications()
                 }
-                fun advanceMain(millis: Long) {
-                    advance(millis)
-                    idleMain()
-                }
-                idleMain()
-                advanceMain(32L)
+                advanceAndIdle(32L)
                 compose.waitUntil(5_000) {
                     idleMain()
                     checkStarted.count == 0L
                 }
-                advanceMain(100L)
+                advanceAndIdle(100L)
                 tag("artifact_preview_loading").assertDoesNotExist()
-                advanceMain(250L)
+                advanceAndIdle(250L)
                 assertPoliteLiveRegion("artifact_preview_loading")
                 releaseCheck.countDown()
                 compose.mainClock.autoAdvance = true

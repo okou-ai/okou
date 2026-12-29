@@ -1,6 +1,5 @@
 import { cn } from "@okouai/ui";
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 export function PreferenceCardRow({
   icon: Icon,
@@ -13,7 +12,7 @@ export function PreferenceCardRow({
   iconContainerClassName,
   children,
 }: {
-  readonly icon: LucideIcon;
+  readonly icon: ComponentType<{ size: number }>;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly descriptionId?: string;

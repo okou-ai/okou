@@ -3,6 +3,8 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -138,6 +140,8 @@ async function connectGoogleDriveAccount(
   apis: ReturnType<typeof pickerSessionApis>,
   actor: { readonly userId: string; readonly orgId: string },
   label: string,
+  connectorSlug = "google-drive",
+  subject = randomUUID(),
 ) {
   const bddUser: ApiTestUser = {
     userId: actor.userId,
@@ -146,11 +150,15 @@ async function connectGoogleDriveAccount(
     orgRole: "org:member",
   };
   mockGoogleDriveConnectorOAuth({
-    userInfo: { id: randomUUID(), email: `${label}@example.test`, name: label },
+    userInfo: { id: subject, email: `${label}@example.test`, name: label },
+    grantedScope:
+      connectorSlug === "google-workspace-slides-mcp"
+        ? "https://www.googleapis.com/auth/presentations https://www.googleapis.com/auth/userinfo.email"
+        : undefined,
   });
   const started = await apis.connectors.startOauth(
     bddUser,
-    "google-drive",
+    connectorSlug,
     "oauth",
   );
   const state = new URL(started.authorizationUrl).searchParams.get("state");
@@ -158,7 +166,7 @@ async function connectGoogleDriveAccount(
     throw new Error("Expected Google Drive OAuth state");
   }
   const callback = await apis.connectors.completeOauthCallbackResult(
-    "google-drive",
+    connectorSlug,
     { code: label, state },
   );
   expect(callback.body.status).toBe("success");
@@ -166,7 +174,7 @@ async function connectGoogleDriveAccount(
     apis.accounts.oauthCompletion({
       headers: asUser(actor),
       params: { attemptId: started.oauthAttemptId },
-      query: { kind: "builtin", connectorSlug: "google-drive" },
+      query: { kind: "builtin", connectorSlug },
     }),
     [200],
   );
@@ -339,4 +347,154 @@ test("pf-345 (3/3) refreshes expiring Picker credentials and falls back to autho
     connectionId,
     authMethod: "oauth",
   });
+});
+
+test("picker requires a separate OAuth connection and refreshes it with its issuing client after rollback", async () => {
+  const apis = pickerSessionApis();
+  const actor = {
+    ...session(),
+    orgRole: "org:member",
+    email: "picker@example.test",
+  } satisfies ApiTestUser;
+  const baseTime = now();
+  mockNow(baseTime);
+  await apis.connectors.updateFeatureSwitches(actor, {
+    _googleDriveOAuthRemediation: true,
+    _googleSlidesOAuthRemediation: true,
+  });
+  const drive = await connectGoogleDriveAccount(
+    apis,
+    actor,
+    "workspace",
+    "google-workspace-drive-mcp",
+  );
+  const slides = await connectGoogleDriveAccount(
+    apis,
+    actor,
+    "slides",
+    "google-workspace-slides-mcp",
+  );
+  const pick = (connectionId?: string) => {
+    return apis.picker.getSession({
+      headers: asUser(actor),
+      body: { connectionId },
+    });
+  };
+  const standalone = await accept(pick(), [200]);
+  expect(standalone.body).toStrictEqual({ kind: "connect" });
+  await accept(pick(drive), [403]);
+  await accept(pick(slides), [403]);
+  const legacy = await connectGoogleDriveAccount(apis, actor, "legacy");
+  const selected = await accept(pick(), [200]);
+  expect(selected.headers.get("cache-control")).toBe("no-store");
+  expect(selected.body).toMatchObject({
+    kind: "ready",
+    connectionId: legacy,
+    accessToken: "drive-access-legacy",
+  });
+  await apis.connectors.updateFeatureSwitches(actor, {
+    _googleDriveOAuthRemediation: false,
+  });
+  mockNow(baseTime + 3550 * 1000);
+  const recorder = mockGoogleDriveConnectorOAuth({
+    refreshOutcome: { type: "ok", accessToken: "refreshed-user" },
+  });
+  const original = await accept(pick(legacy), [200]);
+  expect(original.body).toMatchObject({
+    kind: "ready",
+    connectionId: legacy,
+    accessToken: "refreshed-user",
+  });
+  expect(
+    recorder.refreshBodies.map((body) => {
+      return [body.get("refresh_token"), body.get("client_id")];
+    }),
+  ).toStrictEqual([["drive-refresh-legacy", "google-user-client-id"]]);
+});
+test("picker reads through Drive MCP only for the same account and never retries a refusal via REST", async () => {
+  const apis = pickerSessionApis();
+  const actor = {
+    ...session(),
+    orgRole: "org:member",
+    email: "picker@example.test",
+  } satisfies ApiTestUser;
+  await apis.connectors.updateFeatureSwitches(actor, {
+    _googleDriveOAuthRemediation: true,
+  });
+  const subject = randomUUID();
+  const regular = await connectGoogleDriveAccount(
+    apis,
+    actor,
+    "regular",
+    "google-drive",
+    subject,
+  );
+  const thread = await accept(
+    apis.threads.create({
+      headers: asUser(actor),
+      body: { title: "Review picks" },
+    }),
+    [201],
+  );
+  const download = (connectionId: string, fileId = "presentation") => {
+    return apis.picker.download({
+      body: {
+        connectionId,
+        chatThreadId: thread.body.id,
+        fileId,
+        exportMimeType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
+      headers: asUser(actor),
+    });
+  };
+  const calls: unknown[] = [];
+  server.use(
+    http.post("https://drivemcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params } = (await request.json()) as {
+        id: string;
+        params: { name: string; arguments: { fileId: string } };
+      };
+      calls.push({
+        token: request.headers.get("authorization"),
+        name: params.name,
+        input: params.arguments,
+      });
+      const result =
+        params.arguments.fileId === "denied"
+          ? { isError: true }
+          : { structuredContent: { content: "ZmlsZQ==" } };
+      return HttpResponse.json({ id, jsonrpc: "2.0", result });
+    }),
+  );
+  const noChatGrant = await accept(download(regular), [200]);
+  expect(noChatGrant.body).toStrictEqual({ kind: "picker" });
+  const workspace = await connectGoogleDriveAccount(
+    apis,
+    actor,
+    "workspace",
+    "google-workspace-drive-mcp",
+    subject,
+  );
+  const different = await connectGoogleDriveAccount(apis, actor, "other");
+  await accept(download(workspace), [403]);
+  const mismatch = await accept(download(different), [200]);
+  expect(mismatch.body).toStrictEqual({ kind: "picker" });
+  expect(calls).toHaveLength(0);
+  const response = await accept(download(regular), [200]);
+  expect(response.body).toStrictEqual({ kind: "file", content: "ZmlsZQ==" });
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(calls).toStrictEqual([
+    {
+      token: "Bearer drive-access-workspace",
+      name: "download_file_content",
+      input: {
+        fileId: "presentation",
+        exportMimeType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
+    },
+  ]);
+  await accept(download(regular, "denied"), [403]);
+  expect(calls).toHaveLength(2);
 });

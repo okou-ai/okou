@@ -9,10 +9,12 @@ and [result rows](../shared/components.md#list-rows-and-segmented-lists).
 
 On Android, expand the field across the existing Inbox header. Replace the
 workspace and menu controls with Back and the field while the list fades into
-results. Keep the leading edge and pane steady through keyboard changes.
-Reverse on exit, retaining the outgoing query visually but immediately
-removing its input and accessibility actions. Returning from a result on a
-phone restores Search directly.
+results. Keep the leading edge and pane steady through keyboard changes. Reverse
+on exit (and smoothly shrink the field back toward the Inbox header during
+predictive Back, fading in the workspace switcher and list menu over live Home
+and cancelling cleanly if released early), retaining the outgoing query visually
+while immediately removing its input and accessibility actions. Returning from a
+result on a phone restores Search directly.
 
 ## Categories and filters
 
@@ -70,7 +72,8 @@ promotion, counts and shortcuts to other categories.
   Open the conversation. On a list failure, identify local coverage on
   Android and offer `Reload chats` on iOS.
 - **Messages** group matches by chat. Show the title, first highlighted
-  excerpt, date and `N matches` for multiple hits. On Android jump to the
+  excerpt (`labelLarge` Bold `700` on Android), date and `N matches` for
+  multiple hits. On Android jump to the
   matching block, expanding only its turn. On iOS open at the reading
   position and use `New Chat` when a local title is missing.
 - **Workflows** show name and purpose. On Android put personal workflows
@@ -95,10 +98,12 @@ promotion, counts and shortcuts to other categories.
 ### Message excerpts
 
 Show the text a reader would recognize. Use titles and choice labels for
-Options without implying a selection, and saved titles and steps for workflow
-recaps. Omit hidden card data, option previews and diagram source. For a
-diagram use `Mermaid` or nearby prose. For a rendered HTML preview use the
-text available to Copy reply and Find messages, or surrounding prose.
+[Options](conversation-approvals.md#options-preview-and-confirmation) without
+implying a selection, and saved titles and steps for
+[workflow recaps](conversation-cards.md#workflow-recaps). Omit hidden card
+data, option previews and diagram source. For a diagram use `Mermaid` or nearby
+prose. For a rendered [HTML preview](conversation-content.md#static-html-preview)
+use the text available to Copy reply and Find messages, or surrounding prose.
 Examples displayed as code remain searchable as code.
 
 Highlight a visible match even if a hidden match occurs earlier. A hidden-only
@@ -107,10 +112,11 @@ give matched emoji a subtle brand tint so the emphasis remains visible.
 
 ## Loading, empty and partial results
 
-Follow [on-demand queries](../shared/state-and-feedback.md#data-patterns)
-and [search progress](../shared/state-and-feedback.md#refresh-priority).
-Show `Searching messages…` where message results will appear. Use
-`Searching artifacts…` or `Loading workflows…` in the corresponding iOS tabs.
+Follow [on-demand queries](../shared/state-and-feedback.md#data-patterns).
+With partial results, show progress after `250ms` (`Searching…`), resetting the
+timer per query or category. Show `Searching messages…` where message results
+will appear. Use `Searching artifacts…` or `Loading workflows…` in the
+corresponding iOS tabs.
 
 - Retain usable hits when another group fails. On Android show
   `Some search results are temporarily unavailable.` once for a lasting

@@ -5,6 +5,7 @@
  */
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
+  UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
@@ -16,7 +17,6 @@ export enum FeatureSwitchKey {
   HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
   ImageModelGuidance = "imageModelGuidance",
-  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",

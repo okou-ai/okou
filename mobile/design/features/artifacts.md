@@ -29,7 +29,7 @@ The Android directory supports browsing without a query. Use
   search and mixed sequences.
 - Use [catalog refresh](../shared/state-and-feedback.md#catalog-memory-cache)
   for changes and reconnect. Update
-  [conversation resources](conversation.md#conversation-resources) for the open
+  [conversation resources](conversation-tools.md#conversation-resources) for the open
   chat. Preserve search, filter, reading position and loaded items. Keep a
   failed page’s tail notice until that page changes or the list ends.
 
@@ -76,7 +76,7 @@ original chat file.
 
 Use the same recognition in search,
 [result cards](conversation-cards.md#result-cards) and
-[Deliverables](conversation.md#run-activity-and-turn-summaries). Recognize
+[Deliverables](conversation-cards.md#deliverables). Recognize
 canonical artifacts, uploaded files, media links, published sites and exact
 official template links. Open listed illustrations as images and HTML embeds as
 [hosted content](media-viewers.md#presentation-viewer). Treat unlisted
@@ -144,7 +144,7 @@ before Close.
 ### Waiting and failure
 
 Follow
-[media placeholders](../shared/state-and-feedback.md#full-screen-media-skeletons)
+[media placeholders](media-viewers.md#full-screen-media-skeletons)
 and
 [empty states](../shared/state-and-feedback.md#empty-and-failure-presentation).
 Keep permitted export and source actions available. Overlay `Saving file…`,
@@ -235,16 +235,17 @@ ms after typing commits and immediately on Clear. Reserve the widest counter
 including `1,000 / 1,000+`, `Searching…` or `2,000 / 2,000`. Wrap controls
 below when the field would have less than `136` available.
 
-- **Text** matches without case, highlights up to 1,000 results using
-  [registered colors](../shared/foundations.md#color-exceptions), wraps
+- **Text** matches without case, highlights up to 1,000 results
+  (`SecondaryContainer` / `OnSecondaryContainer` for non-active matches,
+  `PrimaryAction` / `OnPrimaryAction` at `>= 4.5:1` for the active match), wraps
   navigation and reveals the active hit in both directions. Show `0 / 0` when
   empty. Preserve truncation notices. Follow visible Markdown reading order
   including table cells and code. Exclude hidden descriptions, diagrams,
   embeds, controls and Full Code overflow. Keep matches separate across media
   and formulas.
 - **PDF** searches pages progressively, reveals the active hit and locks
-  sequence paging. Preserve
-  [paper highlights](../shared/foundations.md#color-exceptions) across themes.
+  sequence paging. Preserve fixed multiply paper highlights (`#99FFEB3B`
+  non-active and `#CCFF9800` active, `>= 11:1`) across themes.
 - **Files and rows** filter without case and omit navigation arrows. Follow
   [archive](document-viewers.md#archives) and
   [table](document-viewers.md#tabular-data-previews) behavior.

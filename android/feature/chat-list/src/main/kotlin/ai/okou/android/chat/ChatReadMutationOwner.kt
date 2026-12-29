@@ -7,9 +7,7 @@ import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Owns read transactions and their receipts. The list model schedules and publishes indicators. */
@@ -26,11 +24,9 @@ internal class ChatReadMutationOwner(
     private val restartIndicatorsAfterBulkRead: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
-    private val automaticReadSubmission: (String) -> Job?,
-    private val stopAutomaticRead: (String) -> Unit,
+    private val readCoordinator: ChatReadCoordinator,
     private val readDetail: suspend (String) -> ThreadDetail?,
 ) {
-    private val readWrites = mutableMapOf<String, Job>()
     private val indicatorReadReceipts = mutableMapOf<String, ChatTimestamp>()
     private val readConfirmations = mutableMapOf<String, ReadConfirmation>()
 
@@ -92,16 +88,6 @@ internal class ChatReadMutationOwner(
                 )
     }
 
-    fun beginReadBarrier(threadId: String): CompletableDeferred<Unit> =
-        CompletableDeferred<Unit>().also { readWrites[threadId] = it }
-
-    fun finishReadBarrier(threadId: String, write: CompletableDeferred<Unit>) {
-        readWrites.remove(threadId)
-        write.complete(Unit)
-    }
-
-    fun precedingWrite(threadId: String): Job? = readWrites[threadId]
-
     fun nextUndo(threadId: String, action: ChatRowAction, fromConversation: Boolean): ChatRowUndo =
         ChatRowUndo(threadId, action, ++undoSequence, fromConversation = fromConversation)
 
@@ -121,10 +107,8 @@ internal class ChatReadMutationOwner(
             )
                 nextUndo(threadId, action, fromConversation)
             else null
-        val acknowledgement =
-            if (action == ChatRowAction.MarkUnread) automaticReadSubmission(threadId) else null
         val intent = ChatReadIntent(action, state.displayUnreadAt?.get(threadId), undoRequest)
-        val write = beginReadBarrier(threadId)
+        val write = readCoordinator.beginManualWrite(threadId)
         val pending =
             state.copy(
                 pendingRowActions = state.pendingRowActions + (threadId to action),
@@ -135,12 +119,14 @@ internal class ChatReadMutationOwner(
             else
                 pending.withUndo(fromConversation, undoRequest.copy(phase = ChatUndoPhase.Applying))
         // A new visit can start while the unread write waits for the old acknowledgement.
-        if (action == ChatRowAction.MarkUnread && undoRequest == null) stopAutomaticRead(threadId)
+        if (action == ChatRowAction.MarkUnread && undoRequest == null)
+            readCoordinator.markUnread(threadId)
         scope.launch {
             try {
                 var confirmation: ReadConfirmation? = null
                 try {
-                    acknowledgement?.join()
+                    if (action == ChatRowAction.MarkUnread)
+                        readCoordinator.awaitSubmission(threadId)
                     requireCurrent()
                     if (undoRequest != null) {
                         val latest = mutable.value
@@ -154,11 +140,11 @@ internal class ChatReadMutationOwner(
                             return@launch
                         }
                         // Undo is conditional on its target still being valid.
-                        stopAutomaticRead(threadId)
+                        readCoordinator.markUnread(threadId)
                     }
                     confirmation = writeReadIntent(threadId, intent, conversationId)
                 } finally {
-                    finishReadBarrier(threadId, write)
+                    write.close()
                     if (undoRequest == null && current()) releasePending(threadId, confirmation)
                 }
                 requireCurrent()
@@ -424,6 +410,8 @@ internal class ChatReadMutationOwner(
         val previous = readConfirmations[threadId]
         val lastReadAt = service.markRead(threadId, throughEventId).lastReadAt
         requireCurrent()
+        if (throughEventId != null && readCoordinator.receiptOverlapsNewerEvent(threadId))
+            return false
         val watermark = lastReadAt?.let(::chatTimestamp) ?: return false
         var state = mutable.value
         val undo = previous?.intent?.undoRequest

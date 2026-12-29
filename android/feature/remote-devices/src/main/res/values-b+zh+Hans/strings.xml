@@ -116,6 +116,11 @@
     <string name="computer_viewer_terminal">终端</string>
     <string name="computer_viewer_connecting">正在连接…</string>
     <string name="computer_viewer_disconnected">连接已断开</string>
+    <string name="computer_viewer_browser">网页浏览器</string>
+    <string name="computer_viewer_other_device">另一台设备</string>
+    <string name="computer_viewer_handoff">%1$s 正在远程连接 %2$s，接管后该设备将断开连接。</string>
+    <string name="computer_viewer_take_over">接管</string>
+    <string name="computer_viewer_replaced">%1$s 已接管这台电脑。</string>
     <string name="computer_viewer_reconnect">重新连接</string>
     <string name="computer_viewer_denied">你没有此会话的访问权限。</string>
     <string name="computer_viewer_unsupported">这台电脑不支持这种会话。</string>

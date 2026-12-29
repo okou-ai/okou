@@ -1,5 +1,68 @@
 # Changelog
 
+## [11.70.2](https://github.com/okou-ai/okou/compare/cli-v11.70.1...cli-v11.70.2) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/pi-agent-runtime bumped to 1.59.89
+
+## [11.70.1](https://github.com/okou-ai/okou/compare/cli-v11.70.0...cli-v11.70.1) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/pi-agent-runtime bumped to 1.59.88
+
+## [11.70.0](https://github.com/okou-ai/okou/compare/cli-v11.69.3...cli-v11.70.0) (2026-12-29)
+
+
+### Features
+
+* **okou-node:** batch directory transfers and compare svc:fs with rsync in the cli ([#60753](https://github.com/okou-ai/okou/issues/60753)) ([5646080](https://github.com/okou-ai/okou/commit/564608099ea4f065df612d1dec0bab806f509b5d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1053.0
+    * @okouai/pi-agent-runtime bumped to 1.59.87
+
+## [11.69.3](https://github.com/okou-ai/okou/compare/cli-v11.69.2...cli-v11.69.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.119.2
+    * @okouai/core bumped to 8.1052.0
+    * @okouai/pi-agent-runtime bumped to 1.59.86
+
+## [11.69.2](https://github.com/okou-ai/okou/compare/cli-v11.69.1...cli-v11.69.2) (2026-12-29)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.119.1
+    * @okouai/core bumped to 8.1051.1
+    * @okouai/pi-agent-runtime bumped to 1.59.85
+
 ## [11.69.1](https://github.com/okou-ai/okou/compare/cli-v11.69.0...cli-v11.69.1) (2026-12-29)
 
 

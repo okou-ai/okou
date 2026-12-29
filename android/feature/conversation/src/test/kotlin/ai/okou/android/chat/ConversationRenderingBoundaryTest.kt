@@ -27,11 +27,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -312,18 +317,10 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     }
 
     @Test
-    fun modelNoticeUsagePanelWorkflowRecapAndVoiceHookRenderWithoutFeatureImports() {
-        val played = mutableListOf<List<String>>()
-        val voiceHook =
-            object : ConversationVoicePlayback {
-                @Composable
-                override fun MessagePlayer(clipIds: List<String>) {
-                    Text(
-                        "Host voice ${clipIds.joinToString(",")}",
-                        Modifier.testTag("fake-voice-player"),
-                    )
-                    SideEffect { if (played.isEmpty()) played += clipIds }
-                }
+    fun modelNoticeUsagePanelWorkflowRecapAndVoiceMessageRenderWithoutFeatureImports() {
+        val playback =
+            VoicePlayback("test", sentVoiceSeconds = { if (it == "c1") 12 else null }) {
+                error("Unexpected playback")
             }
         var attachVoice by mutableStateOf(true)
         var connectorLabels by mutableStateOf(mapOf("github" to "GitHub Workspace"))
@@ -393,7 +390,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             val recapNames =
                 remember(connectorLabels) { WorkflowRecapConnectorNames { connectorLabels } }
             CompositionLocalProvider(
-                LocalConversationVoicePlayback provides if (attachVoice) voiceHook else null,
+                LocalVoicePlayback provides if (attachVoice) playback else null,
                 LocalWorkflowRecapConnectorNames provides recapNames,
             ) {
                 OkouTheme {
@@ -421,8 +418,14 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
 
         assertTrue(resolvedCustom.contains("Custom Model"))
         assertTrue(resolvedAuto.contains(compose.activity.getString(UiR.string.app_name)))
-        compose.onNodeWithTag("fake-voice-player").assertIsDisplayed()
-        assertEquals(listOf(listOf("c1")), played)
+        val voice = compose.onNodeWithTag("voice-clip")
+        voice
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertHasClickAction()
+            .assertContentDescriptionEquals("Play voice recording")
+            .assert(hasStateDescription("0:12"))
+        val voiceBounds = voice.bounds()
         compose.onAllNodesWithText("GitHub Workspace").onFirst().assertIsDisplayed()
         compose.onNodeWithText("Host Model Row").assertIsDisplayed()
 
@@ -430,8 +433,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             attachVoice = false
             connectorLabels = mapOf("github" to "GitHub Renamed")
         }
-        compose.onNodeWithTag("fake-voice-player").assertDoesNotExist()
-        compose.onNodeWithTag("voice-clip").assertIsDisplayed().assertIsNotEnabled()
+        assertEquals(voiceBounds, voice.assertIsDisplayed().assertIsNotEnabled().bounds())
         compose.onAllNodesWithText("GitHub Renamed").onFirst().assertIsDisplayed()
     }
 

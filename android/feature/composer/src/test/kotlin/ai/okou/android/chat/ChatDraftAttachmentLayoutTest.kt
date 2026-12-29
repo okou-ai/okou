@@ -257,12 +257,13 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     fun voiceOnlyKeepsPlaybackAndRemovalOnRestoredDrafts() {
         val clip = restoredVoiceClip()
         withDraft(Draft(dirty = true, attachments = listOf(clip))) { model ->
-            val playback = FakeComposerVoicePlayback()
+            val playback =
+                VoicePlayback("test", resolve = checkNotNull(model.voiceService)::resolve)
             val voiceOnly = mutableStateOf(false)
             openField(model) { target ->
                 CompositionLocalProvider(
                     LocalComposerVoiceOnly provides voiceOnly.value,
-                    LocalComposerVoicePlayback provides playback,
+                    LocalVoicePlayback provides playback,
                 ) {
                     ChatComposerField(model, target)
                 }
@@ -317,14 +318,14 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val result = CompletableDeferred<String>()
         withDraft(Draft(attachments = listOf(clip)), result) { model ->
             val service = checkNotNull(model.voiceService)
-            val playback = FakeComposerVoicePlayback()
+            val playback = VoicePlayback("test", resolve = service::resolve)
             val controller =
                 ComposerTextController(JournalEditor(TextFieldState()), model, ComposerTarget())
             val input = VoiceInput(controller, ServerDraftTarget().key, service, playback) { false }
             restoration.setContent {
                 OkouTheme {
                     CompositionLocalProvider(
-                        LocalComposerVoicePlayback provides playback,
+                        LocalVoicePlayback provides playback,
                         LocalDestinationInteractive provides interactive.value,
                     ) {
                         VoiceDrafts(input, model, listOf(clip), true, null) {}
@@ -355,7 +356,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val narrow = mutableStateOf(false)
         withDraft { model ->
             val service = checkNotNull(model.voiceService)
-            val playback = FakeComposerVoicePlayback()
+            val playback = VoicePlayback("test", resolve = service::resolve)
             val controller =
                 ComposerTextController(JournalEditor(TextFieldState()), model, ComposerTarget())
             val input = VoiceInput(controller, ServerDraftTarget().key, service, playback) { false }
@@ -364,7 +365,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
                     CompositionLocalProvider(
                         LocalDensity provides
                             Density(LocalDensity.current.density, if (narrow.value) 1.6f else 1f),
-                        LocalComposerVoicePlayback provides playback,
+                        LocalVoicePlayback provides playback,
                     ) {
                         Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
                             val clips = listOf(current.value)
@@ -375,12 +376,14 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
             }
             fun bounds() = tag("voice-clip").displayedBounds()
             val uploading = bounds()
+            assertEquals(136.dp, uploading.width)
             desc("Uploading recording…").assertIsDisplayed()
             current.value = clip.copy(failure = Failure.UploadFailed)
             desc("Retry voice recording").assertIsEnabled().assertHasClickAction()
             assertEquals(uploading, bounds())
             current.value = clip.copy(reference = voiceReference(clip.key))
-            desc("Play voice recording").assertIsEnabled()
+            desc("Play voice recording").assertIsEnabled().assertHasClickAction()
+            compose.onNodeWithTag("voice-clip-bars", useUnmergedTree = true).assertIsDisplayed()
             assertEquals(uploading, bounds())
             narrow.value = true
             val ready = bounds()
@@ -404,11 +407,12 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val uploaded = restoredVoiceClip().copy(staged = true)
         withDraft(Draft(dirty = true, attachments = listOf(failed, uploaded, document))) { model ->
             withLocalFile(model, failed.key, wave) { local ->
-                val playback = FakeComposerVoicePlayback()
+                val playback =
+                    VoicePlayback("test", resolve = checkNotNull(model.voiceService)::resolve)
                 val _ =
                     openField(model) { target ->
                         CompositionLocalProvider(
-                            LocalComposerVoicePlayback provides playback,
+                            LocalVoicePlayback provides playback,
                             LocalDestinationInteractive provides interactive.value,
                         ) {
                             ChatComposerField(model, target)

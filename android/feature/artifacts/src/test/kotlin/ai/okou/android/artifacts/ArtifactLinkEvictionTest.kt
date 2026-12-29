@@ -126,7 +126,7 @@ class ArtifactLinkEvictionTest {
                     }
                     releaseLatches(gate.release) {
                         prepare(api, writer, gate)
-                        writer.save()
+                        writer.save(writer.state.value)
                         testScheduler.runCurrent()
                         assertTrue(gate.started.await(5, TimeUnit.SECONDS))
                         cache.evict(source)

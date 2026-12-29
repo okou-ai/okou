@@ -17,7 +17,7 @@ use std::{
 static PUBLICATION: Mutex<()> = Mutex::new(());
 
 /// Android supplies the same fields from Os.fstat on its open read descriptor.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, PartialEq, Eq)]
 pub struct FileVersion {
     dev: i64,
     ino: i64,
@@ -84,7 +84,11 @@ impl From<rustix::io::Errno> for Error {
     }
 }
 
-fn rename_exclusive(dir: BorrowedFd<'_>, source: &Path, destination: &Path) -> Result<()> {
+pub(super) fn rename_exclusive(
+    dir: BorrowedFd<'_>,
+    source: &Path,
+    destination: &Path,
+) -> Result<()> {
     match renameat_with(dir, source, dir, destination, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
         Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -344,23 +346,6 @@ fun ConversationReplyActions(
                 }
             }
             actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
-            if (debugRun != null || forkTarget != null) {
-                ReplyMoreMenu(
-                    debugRun,
-                    canInvoke,
-                    active,
-                    Modifier.focusRequester(moreFocus),
-                    onFork =
-                        forkTarget?.let { target ->
-                            {
-                                if (onFork(target)) {
-                                    if (rowHasFocus) focus.clearFocus()
-                                    returnFocus = ReplyPanel.Fork
-                                }
-                            }
-                        },
-                )
-            }
             val usageTextStyle =
                 MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
@@ -421,13 +406,30 @@ fun ConversationReplyActions(
                         .height(maxOf(ReplyActionIconSize, lineHeight)),
                 )
             }
+            if (debugRun != null || forkTarget != null) {
+                ReplyMoreMenu(
+                    debugRun,
+                    canInvoke,
+                    active,
+                    Modifier.focusRequester(moreFocus),
+                    onFork =
+                        forkTarget?.let { target ->
+                            {
+                                if (onFork(target)) {
+                                    if (rowHasFocus) focus.clearFocus()
+                                    returnFocus = ReplyPanel.Fork
+                                }
+                            }
+                        },
+                )
+            }
         }
     }
 }
 
 /** The occasional actions of a turn, kept out of the row the reader uses on every reply. */
 @Composable
-private fun ReplyMoreMenu(
+private fun RowScope.ReplyMoreMenu(
     debugRunId: String?,
     canInvoke: () -> Boolean,
     active: Boolean,
@@ -435,7 +437,8 @@ private fun ReplyMoreMenu(
     onFork: (() -> Unit)?,
 ) {
     var open by remember(LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    Box {
+    // Keep the menu at the end of its line even when the credit slot collapses.
+    Box(Modifier.weight(1f).wrapContentWidth(Alignment.End)) {
         ReplyIconButton(
             UiR.drawable.okou_ic_more_vert,
             R.string.conversation_reply_more,
@@ -470,12 +473,7 @@ private fun ReplyMoreMenu(
                         }
                     },
                 )
-        WorkspaceMenu(
-            open,
-            items,
-            close = { open = false },
-            alignment = Alignment.Start,
-        )
+        WorkspaceMenu(open, items, close = { open = false })
     }
 }
 

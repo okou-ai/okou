@@ -11,6 +11,89 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.125.6](https://github.com/okou-ai/okou/compare/api-v3.125.5...api-v3.125.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mail:** keep confirmed sends visible during gmail preview failures ([#60890](https://github.com/okou-ai/okou/issues/60890)) ([5a981b0](https://github.com/okou-ai/okou/commit/5a981b0a6f18d331885580326930492d818d5613))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/db bumped to 3.55.6
+    * @okouai/pi-agent-runtime bumped to 1.59.89
+
+## [3.125.5](https://github.com/okou-ai/okou/compare/api-v3.125.4...api-v3.125.5) (2026-12-29)
+
+
+### Performance Improvements
+
+* **api:** move completed chat push delivery off the response path ([#60683](https://github.com/okou-ai/okou/issues/60683)) ([af4a5cb](https://github.com/okou-ai/okou/commit/af4a5cb597828ea819cb45e32efbd96c2459759f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/db bumped to 3.55.5
+    * @okouai/pi-agent-runtime bumped to 1.59.88
+
+## [3.125.4](https://github.com/okou-ai/okou/compare/api-v3.125.3...api-v3.125.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mail:** hide attachment lookup for confirmed body-only gmail drafts ([#60857](https://github.com/okou-ai/okou/issues/60857)) ([4522bcc](https://github.com/okou-ai/okou/commit/4522bcce693f3f0b31a323f50e99c6b2ab21a5c5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1053.0
+    * @okouai/db bumped to 3.55.4
+    * @okouai/pi-agent-runtime bumped to 1.59.87
+
+## [3.125.3](https://github.com/okou-ai/okou/compare/api-v3.125.2...api-v3.125.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.2
+    * @okouai/core bumped to 8.1052.0
+    * @okouai/db bumped to 3.55.3
+    * @okouai/pi-agent-runtime bumped to 1.59.86
+
+## [3.125.2](https://github.com/okou-ai/okou/compare/api-v3.125.1...api-v3.125.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **billing:** correct unpaid, late and unreadable invoices ([#60799](https://github.com/okou-ai/okou/issues/60799)) ([e48c6d3](https://github.com/okou-ai/okou/commit/e48c6d31b9de430a9980a837c4db739cea89bead))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.1
+    * @okouai/core bumped to 8.1051.1
+    * @okouai/db bumped to 3.55.2
+    * @okouai/pi-agent-runtime bumped to 1.59.85
+
 ## [3.125.1](https://github.com/okou-ai/okou/compare/api-v3.125.0...api-v3.125.1) (2026-12-29)
 
 

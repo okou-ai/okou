@@ -58,9 +58,9 @@ leave agent access unchanged.
 
 - **Android** uses equal `48`-high buttons, `8` apart, stacking above `1.3×`
   font scale. Use `14` corners, `12 × 8` padding and a `16` glyph `6` before a
-  Medium body label. Pair `Desktop` (`monitor`) and `Terminal` (`terminal`)
-  with the [session colors](../shared/foundations.md#color-exceptions). Dim to
-  50% while checking and hide offline modes.
+  Medium body label. Pair `Desktop` (`monitor`, `OnSurface` fill with
+  `Surface` label) and `Terminal` (`terminal`, `FloatingControl` fill with
+  `OnSurface` text). Dim to 50% while checking and hide offline modes.
 - **iOS** adds `View only` on detail. Replace offline owned actions with
   `Check connection`, or `Try again` for unavailable status. A tap while
   checking shows `Checking connection…` with `Cancel` for three seconds.
@@ -150,11 +150,11 @@ for menus, confirmations and temporarily disabled controls in either pane.
 ### New chat and system usage
 
 `New chat` opens a workspace draft with a removable
-[computer mention](composer.md#at-sign-mention-suggestions). Allow linked owned
+[computer mention](composer-tools.md#at-sign-mention-suggestions). Allow linked owned
 and shared devices even offline. Preserve any draft and destination. Show
 progress in the menu button and errors on the identity card. Send, access and
-optional Chrome profile selection remain explicit. Profiles use existing
-Computer Control on supported Macs.
+optional [Chrome profile selection](composer-tools.md#chrome-profiles) remain
+explicit. Profiles use existing Computer Control on supported Macs.
 
 Show usage on reachable hosts offering monitoring. Check shared access on open.
 Stop updates when hidden, inactive or access ends.
@@ -219,7 +219,7 @@ of permission.
 
 - `Sharing` shows `Only me`, `Workspace`, `Selected members` or
   `Shared with me`. In the Android owner sheet follow the
-  [sharing edit rules](../shared/state-and-feedback.md#sharing-edits).
+  [sharing edit rules](sharing.md#sharing-edits).
   `Selected members` requires at least one other member. On refresh keep
   selected members who are still eligible. Follow the
   [shared read rules](../shared/state-and-feedback.md#content-reads) while

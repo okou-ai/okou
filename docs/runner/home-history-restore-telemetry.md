@@ -221,6 +221,37 @@ An unrecognized exit or unusable success report keeps the phase's generic
 failure reason. Only a complete, expected report with exit zero can advance
 recovery.
 
+### Host cleanup before Home handoff
+
+`runner_host_cleanup` measures one executor attempt from the return of Guest
+execution through post-job cleanup. It includes activity reader teardown and
+any pre-process failure diagnostics. The supervisor records
+`runner_host_finalization_started` later. For the full exit-to-finalization
+interval, compare that marker with `agent_execute` on the same host and Run.
+Separate retries, which can produce multiple attempts before finalization.
+Sandbox preparation rollback does not emit these cleanup timings.
+
+| Operation                                | Interval                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| `runner_host_cleanup_guest_rpc_shutdown` | Shutdown and join of the installed Guest RPC owner               |
+| `runner_host_cleanup_guest_logs`         | Parallel best-effort copies and appending stream diagnostics     |
+| `runner_proxy_unregister`                | Registry lock acquisition through removal and locked publication |
+| `runner_host_cleanup_connector_runtime`  | Connector unregistration, even after a registry error            |
+| `runner_host_cleanup_addon_observation`  | Waiting for a receipt after publication and connector cleanup    |
+
+Cleanup success requires RPC shutdown and registry publication to succeed.
+The logs operation measures completion of the attempt. An addon observation
+succeeds when a coherent receipt arrives, including a superseded or rejected
+result. A missing reply does not undo publication or fail cleanup. Optional
+services without a target emit no timing. Treat missing observations as unknown.
+
+The `runner_proxy_unregister_*` timings are children of the registry interval.
+`publish` itself contains `publish_queue` and `publish_write`. Avoid adding
+parents to children. The zero-duration `registry_bytes` and `registry_entries`
+operations bucket the locked input **before** removal using the registration
+thresholds. Entry count describes registry occupancy and can differ from the
+number of running agents. Older Runners omit these operations.
+
 ### Host Home lifecycle timings
 
 Host-owned `runner_home_lifecycle_timing` operations use the existing telemetry

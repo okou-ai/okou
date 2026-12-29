@@ -186,6 +186,20 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","connectionId":"../file"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","connectionId":"\#(id)"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"grant"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
+  }
+
+  func testChatSettingsMayRequestAPromptForOneChromeProfile() {
+    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
+    for action in ["renameProfile", "stopProfile"] {
+      let request = #"{"action":"\#(action)","profileId":"\#(id)"}"#
+      XCTAssertEqual(DesktopChatRequest.parse(request)?.profileId, id)
+      XCTAssertNil(DesktopChatRequest.parse(request.replacingOccurrences(of: id, with: "Work")))
+      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
+      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopAllProfiles","profileId":"\#(id)"}"#))
   }
 
 

@@ -42,6 +42,7 @@ function permissionRequestHandler(contents, origin) {
         details.isMainFrame &&
         internal(details.requestingUrl, origin) &&
         (microphone ||
+          permission === "fullscreen" ||
           permission === "notifications" ||
           permission === "clipboard-sanitized-write"),
     );
@@ -104,10 +105,11 @@ function configureNavigation(
     child.on("will-attach-webview", (event) => event.preventDefault());
   });
   contents.session.setPermissionCheckHandler(
-    (wc, permission, url) =>
+    (wc, permission, url, details) =>
       wc === contents &&
       internal(url, origin) &&
-      ["media", "notifications"].includes(permission),
+      (["media", "notifications"].includes(permission) ||
+        (permission === "fullscreen" && details.isMainFrame)),
   );
   contents.session.setPermissionRequestHandler(
     permissionRequestHandler(contents, origin),
@@ -195,6 +197,9 @@ function computerRequest(action, connectionId, sessionId) {
       return null;
     return { action, connectionId, sessionId };
   }
+  if (action === "renameProfile" || action === "stopProfile") {
+    return validId(connectionId) ? { action, profileId: connectionId } : null;
+  }
   if (action === "desktop" || action === "terminal") {
     if (!validId(connectionId)) return null;
     return { action, connectionId };
@@ -209,13 +214,30 @@ function computerRequest(action, connectionId, sessionId) {
       "updates",
       "online",
       "offline",
+      "keepAwake",
+      "allowSleep",
+      "accessMenu",
+      "enableAccessibility",
+      "enableScreenRecording",
+      "accessibilitySettings",
+      "recordingSettings",
+      "installChrome",
+      "stopAllProfiles",
+      "confirmWorkspace",
+      "confirmSignOut",
+      "confirmSync",
     ].includes(action)
   )
     return null;
   return { action };
 }
 
+function settingsMenuItem(click) {
+  return { label: "Settings…", accelerator: "Command+,", click };
+}
+
 module.exports = {
+  settingsMenuItem,
   configureNavigation,
   computerRequest,
   canOpenExternal,

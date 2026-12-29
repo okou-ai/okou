@@ -187,7 +187,7 @@ export function RemoteTerminal(props: TerminalProps) {
           ref={mount}
           data-embedded={props.embedded || undefined}
           className={cn(
-            "relative h-full w-full caret-transparent outline-none",
+            "relative h-full w-full caret-transparent outline-none mac-window:select-text",
             !id && "invisible",
           )}
         />

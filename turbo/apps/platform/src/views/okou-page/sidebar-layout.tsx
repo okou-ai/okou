@@ -89,6 +89,7 @@ import { CreditPurchaseConfirmDialog } from "./components/org-manage/credit-purc
 import { SubscriptionPurchaseConfirmDialog } from "./components/org-manage/subscription-purchase-confirm-dialog.tsx";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { AttachmentLightbox } from "./attachment-chips.tsx";
+import { DriveReviewDialog } from "./drive-review-dialog.tsx";
 import { MarkdownTableConnectionDialog } from "../components/markdown-table.tsx";
 import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
@@ -695,6 +696,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       <SubscriptionPurchaseConfirmDialog />
       <AttachmentLightboxMount />
       <MarkdownTableConnectionDialog />
+      <DriveReviewDialog />
       <SkillImportDialogMount />
 
       <QueuePlanUpgradeDialog />

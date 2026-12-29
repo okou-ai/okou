@@ -11,7 +11,10 @@ import {
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
 import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
-import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
+import {
+  isGoogleUserConnector,
+  resolveConnectorOAuthClient,
+} from "./connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
@@ -295,12 +298,13 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
   if (secretNames.length === 0 && variableNames.length === 0) {
     return null;
   }
-  // Gmail can change clients during reconnect. Keep the token and the
+  // Google user connections can change clients during reconnect. Keep the token and the
   // client selected by the caller on the same account revision.
-  const connectorUpdatedAt =
-    args.connection.connectorSlug === "gmail"
-      ? args.connection.stateRevision
-      : args.connectorUpdatedAt;
+  const connectorUpdatedAt = isGoogleUserConnector(
+    args.connection.connectorSlug,
+  )
+    ? args.connection.stateRevision
+    : args.connectorUpdatedAt;
   const readGroup = {
     access: args.connection.access,
     ...(connectorUpdatedAt === undefined ? {} : { connectorUpdatedAt }),

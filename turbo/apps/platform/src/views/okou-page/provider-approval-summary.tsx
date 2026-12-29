@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   gmailActionName,
+  approvalConnectorName,
   gmailActionQuestion,
   isGmail,
   workspaceAction,
@@ -164,7 +165,7 @@ export function useProviderSummary(
     form,
     recorded?.toolName,
   );
-  const remediation = useGoogleRemediation();
+  const remediation = useGoogleRemediation(source);
   const gmailTool = remediation && gmail ? verifiedTool : undefined;
   const operation = gmailOperation(gmailTool, t);
   return {
@@ -179,7 +180,7 @@ export function useProviderSummary(
       ? t(($) => {
           return $.chat.elicitation.gmail.name;
         })
-      : (metadata?.label ?? source),
+      : approvalConnectorName(source, metadata?.label, remediation),
     icon: metadata?.icon ?? (source ? connectorCatalogIcon(source) : undefined),
     account,
     title:

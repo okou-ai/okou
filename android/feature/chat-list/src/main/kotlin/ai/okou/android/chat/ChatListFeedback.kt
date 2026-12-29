@@ -31,7 +31,7 @@ fun ProjectCreationHost(
     names: WorkspaceNamePresentation?,
     expansion: ProjectExpansionModel?,
     listState: State<ChatListUiState>,
-    workspaceReady: Boolean,
+    workspaceReady: () -> Boolean,
     computers: @Composable () -> ProjectComputers?,
 ) {
     val creation =
@@ -40,17 +40,22 @@ fun ProjectCreationHost(
     val keyboard = LocalSoftwareKeyboardController.current
     if (editor != null) {
         val source = if (editor.needsComputers) computers() else null
+        val threadId = editor.fromThreadId
+        val thread = threadId?.let { listState.value.moveSource(it) }
         CreateProjectDialog(
             editor,
-            creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
-            canSubmit = workspaceReady && chats != null,
+            creation?.takeIf { it.fromThreadId == threadId }?.phase,
+            canSubmit = workspaceReady() && chats != null && (threadId == null || thread != null),
+            isActive = {
+                names.projectCreation === editor &&
+                    workspaceReady() &&
+                    chats != null &&
+                    (threadId == null || chats.uiState.value.moveSource(threadId) != null)
+            },
             computers = source,
-            sourceTitle =
-                editor.fromThreadId?.let { id ->
-                    listState.value.threads.firstOrNull { it.id == id }?.title
-                },
-            create = { name ->
-                chats?.createProject(name, editor.fromThreadId, editor.folder, source?.retry)
+            sourceTitle = thread?.title,
+            create = { name, folder ->
+                chats?.createProject(name, threadId, folder, source?.retry)
             },
             dismiss = { names.dismissProjectCreation(editor, chats) },
         )
@@ -61,6 +66,13 @@ fun ProjectCreationHost(
         else if (names.settleProjectCreation(chats, creation, expansion)) keyboard?.hide()
     }
 }
+
+private fun ChatListUiState.moveSource(id: String): ConfirmedChat? =
+    threads
+        .firstOrNull { it.id == id && it.hidden != true }
+        ?.takeIf {
+            id !in pendingRowActions && ChatRowAction.MoveProject in rowActions(it)
+        }
 
 /** Presents the project rename dialog and clears any pending rejection on dismissal. */
 @Composable

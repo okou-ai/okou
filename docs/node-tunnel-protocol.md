@@ -317,7 +317,8 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    "transfer"
+    "transfer",
+    "tree"
   ],
   "limits": {
     "maxStreams": 128
@@ -492,10 +493,32 @@ the legacy transport default, 1 requests 1920 × 1080, 2 requests 2560 × 1440 a
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Bit 5 opts into display switching only when
 `welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
-and the advertised `videoFeedback` feature. Keep bit 7 zero.
+and the advertised `videoFeedback` feature. Bit 7 requires bit 5 and
+`desktopHandoff` (Mac). Keep unsupported bits zero.
 The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
 ceiling requires a fresh desktop stream unless the host supports command 9
 below. Bandwidth feedback never changes it.
+
+A Mac admits one remote desktop at a time, including view-only mode.
+Terminal and resource streams are independent. A legacy viewer can open an
+idle desktop but cannot displace an existing viewer.
+
+With bit 7 the viewer appends a device class byte to its flags (1 Mac,
+2 iPhone, 3 iPad, 4 browser, 5 Android). These are display hints only.
+Before the display header the node returns one byte:
+
+- 0 means the desktop was idle. Continue to the header.
+- 1–5 name the current viewer, 6 means another or legacy device. Keep
+  the current viewer running until the newcomer explicitly confirms with
+  byte 1. Close to cancel. A 60-second timeout or an intervening handoff
+  invalidates the prompt. A successful replacement adds one byte before
+  the header with the live privacy style (including off). Do not apply
+  saved preferences over it.
+
+The previous bit-7 viewer receives downstream kind 7 with a single device
+class byte, then disconnects without automatic retry. No ACK is required.
+The host retains its cover, releases held input, drains stale output and
+renegotiates video. The new viewer uses its own authorization and clipboard.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -572,8 +595,8 @@ closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
 Only Mac hosts advertising `privacyScreen` accept these extensions, and only
 on a desktop stream with display switching enabled. They share the existing
-grant, revocation checks and helper lifetime. No extension packets are sent
-to a viewer that never requests a cover.
+grant and revocation checks. During a handoff the helper and its local
+cover outlive the old viewer, but the grant does not transfer.
 
 - Command 8 takes a u8 style. Values 0 through 4 mean off, work, cloud,
   magnifier and solid black. The helper covers all local displays and filters
@@ -734,7 +757,7 @@ each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive`, `renameOverwrite` and `transfer` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite`, `transfer` and `tree` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -898,7 +921,9 @@ ownership.
   without `Accept-Ranges` and a range request returns `416` without
   `Content-Range`. Full and partial reads of a local regular file return
   the same opaque `X-Okou-File-Version` for that revision. A stream without
-  a local version omits the header.
+  a local version omits the header. Native hosts return `501 unsupported`
+  when a file reports zero length but yields data, as some Linux procfs
+  files do.
 - With `fileVersion`, pass one nonempty `expectedVersion` query parameter to
   GET read or PUT write. Use the exact unquoted response token. Check the
   feature before opening a stream, even if the peer supports `writeConditional`.
@@ -969,8 +994,8 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-Directory archives are intentionally not part of `svc:fs`; directory transfer
-uses rsync over `svc:exec`.
+The public CLI uses rsync over `svc:exec`. Native directory transfers use
+individual file offers on one upgraded stream.
 
 #### Single-file transfer
 
@@ -1052,6 +1077,95 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Native tree transfer
+
+Desktop and standalone advertise `tree` independently of `transfer`.
+Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
+with `Connection: Upgrade`, `Upgrade: okou-tree/1` and a JSON body such as
+`{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
+direction. Require the feature and a matching 101 response. The same size,
+label, condition and path rules as single-file transfer apply. Each endpoint
+uses an exact path without a trailing slash. The parent must already exist.
+A directory merges its contents into that path and keeps unrelated children.
+Pin the destination parent and record the current root before requesting a
+download or accepting an upload. The first offer must not redirect the copy
+to a different parent, merge into a replaced directory or overwrite an edit
+made during negotiation. Inspect child destinations as their batches arrive.
+
+After upgrade the source sends depth-first arrays of up to 64 entries in
+the same 64 KiB length-prefixed JSON format. The total offered file size
+per batch is at most 8 MiB except for a single larger file. Each entry has
+a `type` and the following fields.
+
+| Type        | Fields                                                  |
+| ----------- | ------------------------------------------------------- |
+| `directory` | `name`, `directory` with the single-file stamp and mode |
+| `file`      | `name`, `file` with the single-file stamp and mode      |
+| `link`      | `name`, literal UTF-8 `target`                          |
+| `leave`     | Ends the current directory                              |
+
+Use the empty name for the root only. Other names are single UTF-8
+components. Reject dot segments, reserved staging names, duplicates,
+special files and incomplete scans. On macOS compare lowercase NFC names for
+duplicates, even on case-sensitive volumes. Preserve the original spelling
+when creating each entry. Limit nesting to 64 directories and account at
+most 32 MiB for names in open directories. Include dotfiles and
+empty directories. Never descend through child links. Create a symbolic link
+only if its name was absent at inspection and is still free at commit. Skip
+an existing link only if its version and literal target still match. Reject
+other conflicts. Source hard links are copied as independent files. A source
+enumeration failure can send `{"scanError":"…"}` in place of
+the next batch. EOF before the root is complete indicates interruption.
+
+Reject known destination conflicts before requesting any file data for the
+batch. This includes a link offered over a non-link or a different literal
+link target. Reject a copy that would replace a read-only file or replace
+two names for the same destination inode in one batch. Replacing either
+name can change the other name's version. Check these rules again after
+digest comparison, counting only copies. Skips are allowed. Recheck the
+original destinations at commit. Earlier batches and directories created
+during inspection can remain after a rejection.
+
+For an accepted batch the receiver replies with
+`{"decisions":["copy","skip","compare"]}`, one
+decision per regular file in order. Use the single-file metadata rule.
+For matching whole-second stamps, compare even small files. The sender
+provides one raw 32-byte SHA-256 digest per comparison. The receiver sends
+the full decision array again, replacing only comparisons with `copy` or
+`skip`. Unreadable existing contents require copying. Each `copy` consumes
+exactly the offered number of bytes in order.
+
+Recheck source versions including skips, then send one `"commit"` authorizing
+the batch. The sender may send the next metadata array while awaiting
+`"committed"`. It must read failures during writes. Check skipped versions
+and publish up to four staged files concurrently with the single-file
+sync and replacement guarantees. Finish links and directory times after
+children. Keep existing directory modes and apply ordinary creation
+permissions to new directories. Invalidate host caches before acknowledging.
+The final receipt covers the root file, link or closing directory entry.
+The receiver can report `{"failed":{"code":"transfer_failed","message":"…","partial":true}}`.
+Created directories and committed children can remain after interruption.
+The receiver also removes temporary owner access from new directories on
+failure or cancellation. It leaves existing directory permissions unchanged.
+A failed write of the next offer does not supersede the current receipt.
+A missing commit receipt leaves the sender uncertain. Never replay writes.
+The receiver knows the local result even if it cannot deliver the final
+receipt. An interruption before the root is complete still fails the transfer.
+Record one host activity result for the operation.
+
+The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`
+or `okou remote __fs download <remote> <local>` with `--connection-id` and
+`--reason`. The file daemon uses a separate Control session requesting
+only `svc:fs`, including renewals. The local helper sends one newline-delimited
+`{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
+`{"ok":true,"protocol":"okou-tree/1"}` reply before sending HTTP. The reply
+can include the existing activity thread labels. Keep the local path in the
+helper. A missing feature or failed transfer stops the command without a retry.
+Optional `--stats` reports helper elapsed time in milliseconds, regular file
+and skip counts, batches, copied file bytes and bytes per second. It excludes
+CLI startup, device discovery, tunnel setup and protocol bytes. Public
+`remote upload` and `remote download` continue to use rsync.
 
 ### `svc:terminal`
 
@@ -1256,6 +1370,13 @@ with a changed endpoint or epoch. On `publication_unavailable` or a second
 rejection, Web waits for the next demand event. It skips the last rejected
 publication while the view stays open. Web never retries a generic
 `policy_denied` based on its message.
+
+A Node can close QUIC with application code 403 while a client awaits
+`welcome` or `reauthOk`. The reason `shutdown` ends the session and its
+pending control read. The same code with `access_revoked` indicates
+revocation. When the Node shuts down during hello, Web treats the diagnostics
+publication as withdrawn. A later demand requires a fresh grant for the same
+Thread and Run with a changed endpoint or epoch.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size

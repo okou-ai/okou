@@ -294,6 +294,18 @@ class MessageArtifactResolutionTest {
         }
     }
 
+    private suspend fun ArtifactCatalogModel.openSite(
+        id: String,
+        expected: String,
+    ): ArtifactPreviewState {
+        select(id)
+        val page =
+            checkNotNull(observePreview(id).first { it?.content is ArtifactContent.HostedWeb })
+        assertEquals(expected, (page.content as ArtifactContent.HostedWeb).url.toString())
+        assertEquals(expected, page.info?.browserUrl?.toString())
+        return page
+    }
+
     @Test
     fun privateHostedSiteUsesSignedPreviewUrlForBrowserActionWhilePublicKeepsSiteUrl() =
         withArtifactCatalogModel { api, model, _ ->
@@ -305,24 +317,17 @@ class MessageArtifactResolutionTest {
                 sitePreviewResponse("https://public-deck.okou.app/")
             }
             val privUrl = "https://private-deck.okou.app/reports/q4?tab=summary#revenue"
-            model.select(privUrl)
-            val priv =
-                model.observePreview(privUrl).first { it?.content is ArtifactContent.HostedWeb }
-            val expectedPrivate = "https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue"
-            assertEquals(expectedPrivate, priv?.info?.browserUrl?.toString())
+            val page =
+                model.openSite(
+                    privUrl,
+                    "https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue",
+                )
             assertEquals(
-                expectedPrivate,
-                (priv?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
+                "https://private-deck.okou.app/",
+                (page.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
             )
-            val actualValue = (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
-            assertEquals("https://private-deck.okou.app/", actualValue)
-
-            val pubUrl = "https://public-deck.okou.app/"
-            model.select(pubUrl)
-            val pub =
-                model.observePreview(pubUrl).first { it?.content is ArtifactContent.HostedWeb }
-            assertEquals(pubUrl, pub?.info?.browserUrl?.toString())
-            assertEquals(pubUrl, (pub?.content as? ArtifactContent.HostedWeb)?.url?.toString())
+            val publicUrl = "https://public-deck.okou.app/"
+            model.openSite(publicUrl, publicUrl)
         }
 
     @Test
@@ -330,7 +335,6 @@ class MessageArtifactResolutionTest {
         withArtifactCatalogModel { api, model, _ ->
             model.setActive(true, showCatalog = false)
             val privateId = "10000000-1000-4000-8000-000000000501"
-            val publicId = "10000000-1000-4000-8000-000000000502"
             val catalogCover = api.server.url("/artifact-bytes/catalog-cover.png").toString()
             api.onPath("/api/artifacts/catalog/$privateId") {
                 websiteDetail(
@@ -343,33 +347,12 @@ class MessageArtifactResolutionTest {
             api.onPath("/api/host/sites/private-site/preview") {
                 sitePreviewResponse("https://pv-private-site.okou.app/", "2099-01-01T00:00:00.000Z")
             }
-            api.onPath("/api/artifacts/catalog/$publicId") {
-                websiteDetail(publicId, "Public Site", "public-site")
-            }
-            api.onPath("/api/host/sites/public-site/preview") {
-                sitePreviewResponse("https://public-site.okou.app/")
-            }
-
-            model.select(privateId)
-            val priv =
-                model.observePreview(privateId).first { it?.content is ArtifactContent.HostedWeb }
+            val page = model.openSite(privateId, "https://pv-private-site.okou.app/")
+            assertEquals(catalogCover, page.info?.item?.thumbnail)
             assertEquals(
-                "https://pv-private-site.okou.app/",
-                (priv?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
+                "https://private-site.okou.app/",
+                (page.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
             )
-            assertEquals("https://pv-private-site.okou.app/", priv?.info?.browserUrl?.toString())
-            assertEquals(catalogCover, priv?.info?.item?.thumbnail)
-            val actual = (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
-            assertEquals("https://private-site.okou.app/", actual)
-
-            model.select(publicId)
-            val pub =
-                model.observePreview(publicId).first { it?.content is ArtifactContent.HostedWeb }
-            assertEquals(
-                "https://public-site.okou.app/",
-                (pub?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
-            )
-            assertEquals("https://public-site.okou.app/", pub?.info?.browserUrl?.toString())
         }
 
     @Test
@@ -377,37 +360,13 @@ class MessageArtifactResolutionTest {
         withArtifactCatalogModel { api, model, _ ->
             model.setActive(true, showCatalog = false)
             val legacyId = "10000000-1000-4000-8000-000000000505"
-            val catalogCover = api.server.url("/artifact-bytes/legacy-cover.png").toString()
-            val previewCalls = AtomicInteger()
-            api.commandResponse = { req ->
-                val path = req.requestUrl?.encodedPath.orEmpty()
-                when {
-                    path == "/api/artifacts/catalog/$legacyId" ->
-                        websiteDetail(
-                            legacyId,
-                            "Legacy Site",
-                            "legacy-site",
-                            thumbnailUrl = catalogCover,
-                            siteUrl = "https://legacy-site.sites.vm0.io/",
-                        )
-                    path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
-                        previewCalls.incrementAndGet()
-                        MockResponse().setResponseCode(404)
-                    }
-                    else -> null
-                }
+            val url = "https://legacy-site.sites.vm0.io/"
+            val seen = recordPaths(api, encoded = true)
+            api.onPath("/api/artifacts/catalog/$legacyId") {
+                websiteDetail(legacyId, "Legacy Site", "legacy-site", siteUrl = url)
             }
-
-            model.select(legacyId)
-            val loaded =
-                model.observePreview(legacyId).first { it?.content is ArtifactContent.HostedWeb }
-            assertEquals(0, previewCalls.get())
-            assertEquals(
-                "https://legacy-site.sites.vm0.io/",
-                (loaded?.content as? ArtifactContent.HostedWeb)?.url?.toString(),
-            )
-            assertEquals("https://legacy-site.sites.vm0.io/", loaded?.info?.browserUrl?.toString())
-            assertEquals(catalogCover, loaded?.info?.item?.thumbnail)
+            model.openSite(legacyId, url)
+            assertTrue(seen.none { it.startsWith("/api/host/sites/") })
         }
 
     @Test
@@ -433,16 +392,12 @@ class MessageArtifactResolutionTest {
                 sitePreviewResponse("https://pv-public-deck.okou.app/")
             }
 
-            model.select(privateId)
-            val first =
-                model.observePreview(privateId).first { it?.content is ArtifactContent.HostedWeb }
+            val page = model.openSite(privateId, "https://pv-private-deck-1.okou.app/")
             assertEquals(1, privateGrants.get())
-            val actual = (first?.content as? ArtifactContent.HostedWeb)?.url?.toString()
-            assertEquals("https://pv-private-deck-1.okou.app/", actual)
-            assertEquals("https://pv-private-deck-1.okou.app/", first?.info?.browserUrl?.toString())
-            val actualValue =
-                (first?.linkSource as? ArtifactLinkSource.Website)?.address?.toString()
-            assertEquals("https://private-deck.okou.app/", actualValue)
+            assertEquals(
+                "https://private-deck.okou.app/",
+                (page.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
+            )
 
             model.pause()
             model.resume()

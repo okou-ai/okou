@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -290,6 +291,10 @@ fun ForYouScreen(
         }
     LaunchedEffect(card?.id, sourceIds, resumed) {
         if (resumed) sourceIds.forEach(model::checkSource)
+    }
+    val completed = state.cards?.isEmpty() == true && !state.readFailed
+    LaunchedEffect(model, completed, resumed) {
+        if (completed && resumed) model.loadReflection()
     }
     ForYouShown(model, card?.id, resumed)
     ForYouHaptics(state)
@@ -608,7 +613,7 @@ private fun ForYouPages(
             }
             ForYouPage.Loading -> ForYouLoadingPage(state, room, inset)
             ForYouPage.Failed ->
-                ForYouPanel(room, inset, roomHeight, onCard = true) {
+                ForYouPanel(room, inset, roomHeight) {
                     OkouLoadErrorRow(
                         stringResource(R.string.for_you_read_failed),
                         Modifier.padding(
@@ -620,10 +625,7 @@ private fun ForYouPages(
                         onRetry = retry,
                     )
                 }
-            ForYouPage.Empty ->
-                ForYouPanel(room, inset, roomHeight, onCard = false) {
-                    ForYouCaughtUp(showsBack = !wide)
-                }
+            ForYouPage.Empty -> ForYouCaughtUp(state.reflection, showsBack = !wide, inset = inset)
         }
     }
 }
@@ -827,16 +829,12 @@ private object ForYouPanelArrangement : Arrangement.Vertical {
     }
 }
 
-/**
- * A standalone panel: the load failure on the card, or the caught-up rest, which stands on the
- * ground itself because no card is left to handle. Off the card it keeps the card's insets.
- */
+/** Standalone panel for the load failure. */
 @Composable
 private fun ForYouPanel(
     room: ForYouRoom,
     inset: Dp,
     roomHeight: Dp,
-    onCard: Boolean,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -847,27 +845,51 @@ private fun ForYouPanel(
         verticalArrangement = ForYouPanelArrangement,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ForYouCardSurface(Modifier.forYouReadableWidth(inset), onCard = onCard) { content() }
+        ForYouCardSurface(Modifier.forYouReadableWidth(inset)) { content() }
     }
 }
 
-/**
- * Every card is settled, as iOS `ForYouCaughtUp`: the rest picture (`104 dp` tall), a Title 3 line,
- * one Subheadline line in the muted grey, and the way back to the chats, `12 dp` apart and centred
- * on the bare ground.
- */
+/** The return action is measured first and remains outside both scrolling regions. */
 @Composable
-private fun ForYouCaughtUp(showsBack: Boolean) {
+private fun ForYouCaughtUp(reflection: String?, showsBack: Boolean, inset: Dp) {
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    Column(
+        Modifier.forYouReadableWidth(inset)
+            .fillMaxHeight()
+            .padding(top = OkouSpace.lg, bottom = OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (reflection != null) {
+            ForYouLetter(reflection, Modifier.weight(1f))
+        } else {
+            Column(
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = ForYouCardInset.side),
+                verticalArrangement = ForYouPanelArrangement,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ForYouRest()
+            }
+        }
+        if (showsBack && back != null) {
+            // The page's own Back: the same step as the app bar's back arrow.
+            OkouActionButton(
+                label = stringResource(R.string.for_you_back_to_chats),
+                onClick = { back.onBackPressed() },
+                modifier = Modifier.padding(top = OkouSpace.xs),
+                treatment = OkouActionTreatment.Outline,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ForYouRest() {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth()
-            .padding(
-                start = ForYouCardInset.side,
-                end = ForYouCardInset.side,
-                top = ForYouCardInset.top,
-                bottom = ForYouCardInset.bottom,
-            ),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -890,15 +912,6 @@ private fun ForYouCaughtUp(showsBack: Boolean) {
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
-        if (showsBack && back != null) {
-            // The page's own Back: the same step as the app bar's back arrow.
-            OkouActionButton(
-                label = stringResource(R.string.for_you_back_to_chats),
-                onClick = { back.onBackPressed() },
-                modifier = Modifier.padding(top = OkouSpace.xs),
-                treatment = OkouActionTreatment.Outline,
-            )
-        }
     }
 }
 

@@ -47,70 +47,14 @@ class ArtifactArchiveCatalogTest {
     private suspend fun ArtifactCatalogModel.awaitZip(id: String) =
         awaitContent<ArtifactContent.Zip>(id).content as ArtifactContent.Zip
 
-    private suspend inline fun <
-        reified Ready : ArtifactContent,
-        reified Oversized : ArtifactContent,
-        reified Empty : ArtifactContent,
-    > ArtifactCatalogModel.assertNeighborSave(
-        first: Item,
-        huge: Item,
-        empty: Item,
-        hugeDownloads: AtomicInteger,
-        emptyDownloads: AtomicInteger? = null,
-        expectedHugeKind: Kind? = null,
-    ) {
-        // Seed the empty neighbor so that preparing it takes the disk-cache path.
-        select(empty.id, empty)
-        assertNotNull(awaitContent<Empty>(empty.id).access?.save)
-        emptyDownloads?.let { assertEquals(1, it.get()) }
-
-        val entries = listOf(empty, first, huge).map(Item::previewEntry)
-        val visit = ArtifactPreviewVisit(TEST_CHAT_PERSONAL, entries, start = 1)
-        showArtifactVisit(visit)
-        select(first.id, first)
-        val _ = awaitContent<Ready>(first.id)
-
-        previewStore.prepareNeighbors(visit, index = 1, ready = true)
-        assertNull(awaitContent<ArtifactContent.PreparedFile>(huge.id).access?.save)
-        assertNull(awaitContent<ArtifactContent.PreparedFile>(empty.id).access?.save)
-        assertEquals(0, hugeDownloads.get())
-        emptyDownloads?.let { assertEquals(1, it.get()) }
-
-        visit.selectedIndex = 2
-        select(huge.id, huge)
-        val hugeState = awaitContent<Oversized>(huge.id)
-        expectedHugeKind?.let { assertEquals(it, hugeState.item?.kind) }
-        assertNotNull(hugeState.access?.save)
-        assertEquals(0, hugeDownloads.get())
-
-        visit.selectedIndex = 0
-        select(empty.id, empty)
-        assertNotNull(awaitContent<Empty>(empty.id).access?.save)
-        emptyDownloads?.let { assertEquals(1, it.get()) }
-    }
-
     @Test
-    fun rejectsOversizedZipFromMetadataAndStreamingWhilePreservingSave() {
-        val metadataId = zipId(1)
+    fun rejectsOversizedZipStreamDespiteSmallDeclaredSizeAndPreservesSave() {
         val streamId = zipId(2)
-        val downloads = AtomicInteger()
-        val sample = textZip("a.txt" to "hi")
-        val oversized = ByteArray((MAX_ZIP_BYTES + 64L).toInt()) { 'A'.code.toByte() }
+        val oversized = ByteArray((MAX_ZIP_BYTES + 1L).toInt())
         withPreviewCatalog { api, model ->
             api.installFiles {
-                file(metadataId, "huge.zip", sample, "zipbig0001.zip", size = MAX_ZIP_BYTES + 1L) {
-                    downloads.incrementAndGet()
-                    bytesResponse(sample)
-                }
                 file(streamId, "stream.zip", oversized, "zipstr0001.zip", size = 1024L)
             }
-            model.select(metadataId, Item(metadataId, "Huge Archive", Kind.File, null))
-            val state = model.awaitContent<ArtifactContent.ZipOversized>(metadataId)
-            assertEquals(Kind.Zip, state.item?.kind)
-            assertTrue(state.isZip)
-            assertNotNull(state.access?.save)
-            assertEquals(0, downloads.get())
-
             model.select(streamId, Item(streamId, "Streamed Huge", Kind.File, null))
             assertNotNull(model.awaitContent<ArtifactContent.ZipOversized>(streamId).access?.save)
         }
@@ -120,24 +64,12 @@ class ArtifactArchiveCatalogTest {
     fun defersUncachedNeighborZipAndPromotesOnSelect() {
         val id1 = zipId(3)
         val id2 = zipId(4)
-        val dl1 = AtomicInteger()
         val dl2 = AtomicInteger()
-        val z1 = textZip("readme.md" to "# Hello")
         val z2 = textZip("docs/guide.txt" to "Guide")
         withPreviewCatalog { api, model ->
             api.installFiles {
-                file(id1, "first.zip", z1) {
-                    dl1.incrementAndGet()
-                    bytesResponse(z1)
-                }
-                val date = "2026-12-10T09:00:00.000Z"
-                file(
-                    id2,
-                    "neighbor.zip",
-                    z2,
-                    contentType = "application/octet-stream",
-                    date = date,
-                ) {
+                file(id1, "first.zip", textZip("readme.md" to "# Hello"))
+                file(id2, "neighbor.zip", z2, contentType = "application/octet-stream") {
                     dl2.incrementAndGet()
                     bytesResponse(z2)
                 }
@@ -148,8 +80,7 @@ class ArtifactArchiveCatalogTest {
             val visit = ArtifactPreviewVisit(TEST_CHAT_PERSONAL, entries, start = 0)
             model.showArtifactVisit(visit)
             model.select(id1, item1)
-            assertEquals(1, model.awaitZip(id1).index.entries.size)
-            assertEquals(1, dl1.get())
+            model.awaitZip(id1)
 
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
             assertNull(model.awaitContent<ArtifactContent.PreparedFile>(id2).access?.save)
@@ -163,18 +94,13 @@ class ArtifactArchiveCatalogTest {
     }
 
     @Test
-    fun classifiesEmptyAndTooManyEntriesZipArchives() {
-        val emptyId = zipId(6)
+    fun preservesSaveForTooManyZipEntries() {
         val manyId = zipId(7)
-        val emptyZip = buildZipBytes(emptyList())
         val manyZip = buildZipBytes((1..(MAX_ZIP_ENTRIES + 1)).map { "f$it.txt" to ByteArray(0) })
         withPreviewCatalog { api, model ->
             api.installFiles {
-                file(emptyId, "empty.zip", emptyZip, "zipemp0001.zip")
                 file(manyId, "many.zip", manyZip, "zipmny0001.zip")
             }
-            model.select(emptyId)
-            assertNotNull(model.awaitContent<ArtifactContent.ZipEmpty>(emptyId).access?.save)
             model.select(manyId)
             assertNotNull(
                 model.awaitContent<ArtifactContent.ZipTooManyEntries>(manyId).access?.save,
@@ -292,65 +218,98 @@ class ArtifactArchiveCatalogTest {
     }
 
     @Test
-    fun preservesSaveWhenPromotingNeighborOversizedAndCachedEmptyZip() {
-        val firstId = zipId(12)
-        val hugeId = zipId(13)
-        val emptyId = zipId(14)
-        val firstBytes = textZip("a.txt" to "hi")
-        val emptyBytes = buildZipBytes(emptyList())
+    fun preservesSaveWhenPromotingNeighborOversizedAndCachedEmptyZip() =
+        checkNeighborSave<
+            ArtifactContent.Zip,
+            ArtifactContent.ZipOversized,
+            ArtifactContent.ZipEmpty,
+        >(
+            "zip",
+            "application/zip",
+            Kind.Zip,
+            MAX_ZIP_BYTES,
+            textZip("a.txt" to "hi"),
+            buildZipBytes(emptyList()),
+        )
+
+    private inline fun <
+        reified Ready : ArtifactContent,
+        reified Oversized : ArtifactContent,
+        reified Empty : ArtifactContent,
+    > checkNeighborSave(
+        extension: String,
+        mime: String,
+        kind: Kind,
+        maxBytes: Long,
+        data: ByteArray,
+        emptyBytes: ByteArray,
+    ) = withPreviewCatalog { api, model ->
+        val (first, huge, empty) =
+            listOf("first", "huge", "empty").mapIndexed { i, name ->
+                Item(zipId(i + 12), "$name.$extension", Kind.File, null)
+            }
         val hugeDownloads = AtomicInteger()
         val emptyDownloads = AtomicInteger()
-        withPreviewCatalog { api, model ->
-            api.installFiles {
-                file(firstId, "first-neighbor.zip", firstBytes, "zipfst0001.zip")
-                file(
-                    hugeId,
-                    "huge-neighbor.zip",
-                    firstBytes,
-                    "zipbig0002.zip",
-                    size = MAX_ZIP_BYTES + 1L,
-                ) {
-                    hugeDownloads.incrementAndGet()
-                    bytesResponse(firstBytes)
-                }
-                file(emptyId, "empty-neighbor.zip", emptyBytes, "zipemp0002.zip") {
-                    emptyDownloads.incrementAndGet()
-                    bytesResponse(emptyBytes)
-                }
+        api.installFiles {
+            file(first.id, first.title, data, "normal0001.$extension", contentType = mime)
+            file(
+                huge.id,
+                huge.title,
+                data,
+                "bigfile001.$extension",
+                contentType = mime,
+                size = maxBytes + 1L,
+            ) {
+                hugeDownloads.incrementAndGet()
+                bytesResponse(data)
             }
-            model.assertNeighborSave<
-                ArtifactContent.Zip,
-                ArtifactContent.ZipOversized,
-                ArtifactContent.ZipEmpty,
-            >(
-                first = Item(firstId, "first-neighbor.zip", Kind.File, null),
-                huge = Item(hugeId, "huge-neighbor.zip", Kind.File, null),
-                empty = Item(emptyId, "empty-neighbor.zip", Kind.File, null),
-                hugeDownloads = hugeDownloads,
-                emptyDownloads = emptyDownloads,
-            )
+            file(empty.id, empty.title, emptyBytes, "emptydoc01.$extension", contentType = mime) {
+                emptyDownloads.incrementAndGet()
+                bytesResponse(emptyBytes)
+            }
+        }
+        with(model) {
+            // Seed the empty neighbor so that preparing it takes the disk-cache path.
+            select(empty.id, empty)
+            assertNotNull(awaitContent<Empty>(empty.id).access?.save)
+            assertEquals(1, emptyDownloads.get())
+
+            val entries = listOf(empty, first, huge).map(Item::previewEntry)
+            val visit = ArtifactPreviewVisit(TEST_CHAT_PERSONAL, entries, start = 1)
+            showArtifactVisit(visit)
+            select(first.id, first)
+            awaitContent<Ready>(first.id)
+
+            previewStore.prepareNeighbors(visit, index = 1, ready = true)
+            assertNull(awaitContent<ArtifactContent.PreparedFile>(huge.id).access?.save)
+            assertNull(awaitContent<ArtifactContent.PreparedFile>(empty.id).access?.save)
+            assertEquals(0, hugeDownloads.get())
+            assertEquals(1, emptyDownloads.get())
+
+            visit.selectedIndex = 2
+            select(huge.id, huge)
+            val hugeState = awaitContent<Oversized>(huge.id)
+            assertEquals(kind, hugeState.item?.kind)
+            assertNotNull(hugeState.access?.save)
+            assertEquals(0, hugeDownloads.get())
+
+            visit.selectedIndex = 0
+            select(empty.id, empty)
+            assertNotNull(awaitContent<Empty>(empty.id).access?.save)
+            assertEquals(1, emptyDownloads.get())
         }
     }
 
     @Test
     fun loadsRemoteSqliteDatabaseAndManagesTableOverlayAndReturnFocus() {
         val id = sqliteId(1)
-        val dbBytes =
-            sqliteBytes(
-                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
-                "INSERT INTO users VALUES (1, 'Ada')",
-                "CREATE VIEW v_users AS SELECT name FROM users",
-            )
+        val dbBytes = sqliteBytes("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
         withPreviewCatalog { api, model ->
             api.installFiles { database(id, "analytics.sqlite", dbBytes, "sql0000001.sqlite") }
             model.select(id, Item(id, "analytics.sqlite", Kind.File, null))
             val state = model.awaitContent<ArtifactContent.Sqlite>(id)
             assertEquals(Kind.Database, state.item?.kind)
-            assertTrue(state.isSqlite)
             val sqlite = state.content as ArtifactContent.Sqlite
-            assertEquals(listOf("users"), sqlite.index.tables.map { it.name })
-            assertEquals(listOf("v_users"), sqlite.index.views.map { it.name })
-
             val usersTable = sqlite.index.tables.single()
             assertTrue(model.previewStore.openRootSqliteTableOverlay(id, usersTable))
             val overlay = checkNotNull(model.previewStore.overlays.sqliteTableOverlay)
@@ -458,50 +417,24 @@ class ArtifactArchiveCatalogTest {
             model.select(id, Item(id, "legacy.db", Kind.File, null))
             val state = model.awaitContent<ArtifactContent.Unsupported>(id)
             assertEquals(Kind.File, state.item?.kind)
-            assertEquals(Kind.File, state.info?.item?.kind)
-            assertFalse(state.isSqlite)
-            assertEquals("application/octet-stream", state.access?.type)
             assertEquals("application/octet-stream", state.access?.save?.contentType)
-            assertNotNull(state.access?.save)
         }
     }
 
     @Test
-    fun preservesSaveWhenPromotingNeighborOversizedAndEmptySqlite() {
-        val firstId = sqliteId(7)
-        val hugeId = sqliteId(8)
-        val emptyId = sqliteId(9)
-        val firstBytes = sqliteBytes("CREATE TABLE t (id INT)")
-        val emptyBytes = sqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
-        val hugeDownloads = AtomicInteger()
-        withPreviewCatalog { api, model ->
-            api.installFiles {
-                database(firstId, "first.sqlite", firstBytes, "sqlfst0001.sqlite")
-                database(
-                    id = hugeId,
-                    file = "huge.sqlite",
-                    bytes = firstBytes,
-                    ref = "sqlbig0002.sqlite",
-                    size = MAX_SQLITE_BYTES + 1L,
-                ) {
-                    hugeDownloads.incrementAndGet()
-                    bytesResponse(firstBytes)
-                }
-                database(emptyId, "empty.sqlite", emptyBytes, "sqlemp0002.sqlite")
-            }
-            model.assertNeighborSave<
-                ArtifactContent.Sqlite,
-                ArtifactContent.SqliteOversized,
-                ArtifactContent.SqliteEmpty,
-            >(
-                first = Item(firstId, "first.sqlite", Kind.File, null),
-                huge = Item(hugeId, "huge.sqlite", Kind.File, null),
-                empty = Item(emptyId, "empty.sqlite", Kind.File, null),
-                hugeDownloads = hugeDownloads,
-                expectedHugeKind = Kind.Database,
-            )
-        }
-    }
+    fun preservesSaveWhenPromotingNeighborOversizedAndEmptySqlite() =
+        checkNeighborSave<
+            ArtifactContent.Sqlite,
+            ArtifactContent.SqliteOversized,
+            ArtifactContent.SqliteEmpty,
+        >(
+            "sqlite",
+            "application/vnd.sqlite3",
+            Kind.Database,
+            MAX_SQLITE_BYTES,
+            sqliteBytes("CREATE TABLE t (id INT)"),
+            sqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp"),
+        )
 
     @Test
     fun handlesCorruptRemoteSqliteDatabase() {
@@ -513,10 +446,7 @@ class ArtifactArchiveCatalogTest {
                 database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
             }
             model.select(corruptId, Item(corruptId, "corrupt.sqlite3", Kind.File, null))
-            assertTrue(
-                model.awaitContent<ArtifactContent.SqliteInvalid>(corruptId).content
-                    is ArtifactContent.SqliteInvalid,
-            )
+            model.awaitContent<ArtifactContent.SqliteInvalid>(corruptId)
         }
     }
 

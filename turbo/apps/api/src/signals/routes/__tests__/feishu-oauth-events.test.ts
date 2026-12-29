@@ -49,6 +49,7 @@ import { feishuEventsRoutes } from "../feishu-events";
 import { feishuOauthRoutes } from "../feishu-oauth";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 const memberships = setupMembershipStore();
@@ -224,7 +225,7 @@ async function installFeishuBot(
       });
     }),
   );
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
+  installWorkflowStorageHttp(context);
   await updateFeatureSwitchesForUser(context, admin, {
     [PLATFORMS[platform].featureSwitch]: true,
   });
@@ -288,8 +289,8 @@ const ORIGINS = {
   api: "https://api.okou-origin.test",
 } as const;
 
-function useSeparateOrigins(): void {
-  mockEnv("APP_URL", ORIGINS.app);
+function useSeparateOrigins(appOrigin: string): void {
+  mockEnv("APP_URL", appOrigin);
   mockEnv("OKOU_API_BACKEND_URL", ORIGINS.api);
 }
 
@@ -460,7 +461,7 @@ function messageLinkInput(link: URL) {
 }
 
 async function connectFromMessageLink(platform: Platform) {
-  useSeparateOrigins();
+  useSeparateOrigins(ORIGINS.app);
   const bot = await installFeishuBot(platform);
   await completeSetup(bot, platform);
   serveFeishuAppScopes(
@@ -607,8 +608,11 @@ function acceptFeishuAuthorizationWithWelcome(
   return { exchanges, welcomes };
 }
 
-async function installBotWithMember(platform: Platform) {
-  useSeparateOrigins();
+async function installBotWithMember(
+  platform: Platform,
+  appOrigin: string = ORIGINS.app,
+) {
+  useSeparateOrigins(appOrigin);
   const bot = await installFeishuBot(platform);
   await completeSetup(bot, platform);
   const member: Actor = {
@@ -622,7 +626,7 @@ async function installBotWithMember(platform: Platform) {
   return {
     bot,
     member,
-    appCallback: `${ORIGINS.app}${PLATFORMS[platform].callbackPath}`,
+    appCallback: `${appOrigin}${PLATFORMS[platform].callbackPath}`,
   };
 }
 
@@ -1525,7 +1529,7 @@ describe("feishu integration", () => {
   });
 
   it("feishu-oauth-events-002 keeps Feishu OAuth on the configured app and API origins", async () => {
-    useSeparateOrigins();
+    useSeparateOrigins(ORIGINS.app);
     const bot = await installFeishuBot();
     await completeSetup(bot);
     const exchanges = acceptFeishuAuthorization("feishu", `ou_${randomUUID()}`);
@@ -1623,10 +1627,11 @@ describe("feishu integration", () => {
   it.each(["web", "android"] as const)(
     "completes a managed Feishu connection only after the initiating %s client proves ownership",
     async (clientType) => {
-      const { member } = await installBotWithMember("feishu");
       const origin = "https://app.okou.ai";
-      mockEnv("APP_URL", origin);
-      const appCallback = `${origin}${PLATFORMS.feishu.callbackPath}`;
+      const { member, appCallback } = await installBotWithMember(
+        "feishu",
+        origin,
+      );
       const { exchanges } = acceptFeishuAuthorizationWithWelcome(
         "feishu",
         `ou_custom_${randomUUID()}`,

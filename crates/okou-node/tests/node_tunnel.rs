@@ -327,6 +327,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "removeRecursive",
                     "renameOverwrite",
                     "transfer",
+                    "tree",
                 ]
             );
         }

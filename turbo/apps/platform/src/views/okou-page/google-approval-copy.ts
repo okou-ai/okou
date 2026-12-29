@@ -119,6 +119,21 @@ export function gmailActionQuestion(
   }
 }
 
+// Keep the product name stable throughout a member confirmation.
+export function approvalConnectorName(
+  slug: string | undefined,
+  label: string | undefined,
+  remediation: boolean,
+) {
+  if (remediation && slug === "google-workspace-drive-mcp") {
+    return "Google Drive";
+  }
+  if (remediation && slug === "google-workspace-slides-mcp") {
+    return "Google Slides";
+  }
+  return label ?? slug;
+}
+
 export function isGmail(slug: string) {
   return slug === "google-gmail-mcp" || slug === "gmail";
 }

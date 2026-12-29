@@ -93,8 +93,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
         wallMillis: () -> Long = System::currentTimeMillis,
         onFailure: (Exception) -> Unit = {},
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-        automaticReadSubmission: (String) -> Job? = { null },
-        stopAutomaticRead: (String) -> Unit = {},
+        readCoordinator: ChatReadCoordinator = ChatReadCoordinator(),
         draftReadOrder: () -> Long = ChatDraftOrder::current,
     ): ChatListModel = store.testModel {
         listOnlyModel(
@@ -112,8 +111,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
             wallMillis = wallMillis,
             onFailure = onFailure,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
-            automaticReadSubmission = automaticReadSubmission,
-            stopAutomaticRead = stopAutomaticRead,
+            readCoordinator = readCoordinator,
             draftReadOrder = draftReadOrder,
         )
     }
@@ -125,8 +123,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
-        automaticReadSubmission: (String) -> Job? = { null },
-        stopAutomaticRead: (String) -> Unit = {},
+        readCoordinator: ChatReadCoordinator = ChatReadCoordinator(),
         draftReadOrder: () -> Long = ChatDraftOrder::current,
         exercise: suspend (ChatListModel) -> Unit,
     ) {
@@ -143,8 +140,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
                     wallMillis = wallMillis,
                     onFailure = onFailure,
                     onNotificationsMayBeRead = onNotificationsMayBeRead,
-                    automaticReadSubmission = automaticReadSubmission,
-                    stopAutomaticRead = stopAutomaticRead,
+                    readCoordinator = readCoordinator,
                     draftReadOrder = draftReadOrder,
                 )
             exercise(model)
@@ -159,8 +155,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
-        automaticReadSubmission: (String) -> Job? = { null },
-        stopAutomaticRead: (String) -> Unit = {},
+        readCoordinator: ChatReadCoordinator = ChatReadCoordinator(),
         draftReadOrder: () -> Long = ChatDraftOrder::current,
         exercise: suspend (ChatListModel) -> Unit,
     ) =
@@ -171,8 +166,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
             wallMillis = wallMillis,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             onFailure = onFailure,
-            automaticReadSubmission = automaticReadSubmission,
-            stopAutomaticRead = stopAutomaticRead,
+            readCoordinator = readCoordinator,
             draftReadOrder = draftReadOrder,
         ) { model ->
             model.refresh()

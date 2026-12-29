@@ -14,6 +14,109 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1385.0](https://github.com/okou-ai/okou/compare/app-v0.1384.2...app-v0.1385.0) (2026-12-29)
+
+
+### Features
+
+* **app:** group chat permission actions and keep cancelled requests visible ([#60907](https://github.com/okou-ai/okou/issues/60907)) ([d20650b](https://github.com/okou-ai/okou/commit/d20650bc1fca077281a24f3e739e9db34e012a59))
+
+
+### Bug Fixes
+
+* **app:** add tooltip to media quote button ([#60892](https://github.com/okou-ai/okou/issues/60892)) ([60a4cb6](https://github.com/okou-ai/okou/commit/60a4cb682dd2345e1ee97d8066de2a8e7c660adf))
+* **app:** keep mail preview errors inline with a retry action ([#60877](https://github.com/okou-ai/okou/issues/60877)) ([f0c46a4](https://github.com/okou-ai/okou/commit/f0c46a4d9ef588f3ecbdad6f49f30b8c60037de2))
+* **app:** match response feedback icons to toolbar button tone ([#60908](https://github.com/okou-ai/okou/issues/60908)) ([ccbc6fc](https://github.com/okou-ai/okou/commit/ccbc6fc00a7fee6e6fe544ebe2c5024c9217ea1f))
+* **core:** distinguish node shutdown during tunnel handshake and renewal ([#60873](https://github.com/okou-ai/okou/issues/60873)) ([8459dc5](https://github.com/okou-ai/okou/commit/8459dc5a1c428c3edbb84fd63f01795a5cadd57c))
+* **platform:** preserve the cause of interrupted node subscription reads ([#60878](https://github.com/okou-ai/okou/issues/60878)) ([4c71c70](https://github.com/okou-ai/okou/commit/4c71c70b70aed35472e1ca071ea2b43a5c6d743d))
+
+
+### Refactoring
+
+* **app:** unify workspace panel layout and controls ([#60885](https://github.com/okou-ai/okou/issues/60885)) ([9023b7d](https://github.com/okou-ai/okou/commit/9023b7d1ca409a2b579340eda35d3642a83c2860))
+* **app:** use one switch for image model guidance and native image tool copy ([#60901](https://github.com/okou-ai/okou/issues/60901)) ([065e592](https://github.com/okou-ai/okou/commit/065e592e94114ac76a74abadad04ae9166edbdfb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1054.0
+    * @okouai/ui bumped to 1.38.26
+
+## [0.1384.2](https://github.com/okou-ai/okou/compare/app-v0.1384.1...app-v0.1384.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** reuse the sidebar chat menu on right-click ([#60866](https://github.com/okou-ai/okou/issues/60866)) ([dc988c5](https://github.com/okou-ai/okou/commit/dc988c5dd577e48f19e5afed0ee342da06a419f2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.3
+    * @okouai/core bumped to 8.1053.1
+    * @okouai/ui bumped to 1.38.25
+
+## [0.1384.1](https://github.com/okou-ai/okou/compare/app-v0.1384.0...app-v0.1384.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** combine remote input mode and control in the desktop toolbar ([#60853](https://github.com/okou-ai/okou/issues/60853)) ([0ec6830](https://github.com/okou-ai/okou/commit/0ec6830ffa6c94afcef209ec3d8d3f2d55023b5f))
+* **app:** restore mac window dragging and keep ui text out of selections ([#60868](https://github.com/okou-ai/okou/issues/60868)) ([256f086](https://github.com/okou-ai/okou/commit/256f086dbd997c9b453334a55b35e39f963e04c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1053.0
+    * @okouai/ui bumped to 1.38.24
+
+## [0.1384.0](https://github.com/okou-ai/okou/compare/app-v0.1383.1...app-v0.1384.0) (2026-12-29)
+
+
+### Features
+
+* **core:** enable presentation color themes for everyone ([#60859](https://github.com/okou-ai/okou/issues/60859)) ([52b77bc](https://github.com/okou-ai/okou/commit/52b77bc06647a14944def29bd08226ef3dfa9560))
+
+
+### Bug Fixes
+
+* **app:** keep device panel tabs compact and left-aligned ([#60835](https://github.com/okou-ai/okou/issues/60835)) ([107d0b3](https://github.com/okou-ai/okou/commit/107d0b362ecfd13329849528eea351515b1b622c))
+* separate drive mcp file actions from member oauth ([#60689](https://github.com/okou-ai/okou/issues/60689)) ([bbdab9f](https://github.com/okou-ai/okou/commit/bbdab9f5b30ebc12748d33c4359167f9c7735d2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.2
+    * @okouai/core bumped to 8.1052.0
+    * @okouai/ui bumped to 1.38.23
+
+## [0.1383.1](https://github.com/okou-ai/okou/compare/app-v0.1383.0...app-v0.1383.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** enable the copy link shortcut in desktop chat ([#60832](https://github.com/okou-ai/okou/issues/60832)) ([923f50c](https://github.com/okou-ai/okou/commit/923f50c28cd84c825ba64baea70d0ac0ef773c2d))
+* **billing:** correct unpaid, late and unreadable invoices ([#60799](https://github.com/okou-ai/okou/issues/60799)) ([e48c6d3](https://github.com/okou-ai/okou/commit/e48c6d31b9de430a9980a837c4db739cea89bead))
+* keep the privacy screen active during remote desktop handoff ([#60541](https://github.com/okou-ai/okou/issues/60541)) ([c57cca3](https://github.com/okou-ai/okou/commit/c57cca3188b6d281d6c75a80a2efc3ca3f2daa03))
+* **ui:** unify loading skeletons and polish invoice and wallet rows ([#60713](https://github.com/okou-ai/okou/issues/60713)) ([025617f](https://github.com/okou-ai/okou/commit/025617f3051d72a010de9d887a9345e34dea8e85))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.119.1
+    * @okouai/core bumped to 8.1051.1
+    * @okouai/ui bumped to 1.38.22
+
 ## [0.1383.0](https://github.com/okou-ai/okou/compare/app-v0.1382.1...app-v0.1383.0) (2026-12-29)
 
 

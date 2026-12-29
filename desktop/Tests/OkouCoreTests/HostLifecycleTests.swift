@@ -1302,6 +1302,64 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(recorder.processes.count, 2)
   }
 
+  func testHostFetchesPublicTicketKeysFromItsOwnPreviewWithoutSendingClerkCredentials() async throws {
+    let online = expectation(description: "Host joined presence")
+    let transitions = StateTransitions()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let attempts = RequestCount()
+    let publicKeys: JSONValue = .object([
+      "keys": .array([.object(["kid": .string("test"), "publicKey": .string("test-public-key")])])
+    ])
+    URLProtocolFixture.boundary.set { connection in
+      let request = connection.request
+      let path = request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path == "/api/node-tunnel/keys" {
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.url?.host, "pr-123-api.omby.ai")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: ServiceOrigin.previewHeader), "preview-only")
+        XCTAssertNil(request.httpBody)
+        if attempts.next() == 1 {
+          connection.reply(.object(["error": .string("server message")]), status: 403)
+        } else {
+          connection.reply(publicKeys)
+        }
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://pr-123-api.omby.ai")!, version: "0.56.0", session: session,
+        previewCredential: "preview-only"),
+      node: NodeProcessManager(launcher: { output, exit in
+        recorder.launch(onOutputLine: output, onExit: exit)
+      }),
+      installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+      tokenProvider: { _ in "clerk-session" },
+      onChange: { state in
+        if state.status == "online" { transitions.notify("online", expectation: online) }
+      })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+    let node = try XCTUnwrap(recorder.processes.first)
+    for (id, expected) in [("first", JSONValue.null), ("second", publicKeys)] {
+      node.output(#"{"type":"v3Request","id":"\#(id)","route":"ticket-keys"}"#)
+      await waitForNode("key response") {
+        node.messages.contains { $0["type"].string == "v3Response" && $0["id"].string == id }
+      }
+      let reply = try XCTUnwrap(node.messages.first { $0["id"].string == id })
+      XCTAssertEqual(reply, .object(["type": .string("v3Response"), "id": .string(id), "body": expected]))
+    }
+    XCTAssertEqual(attempts.value, 2)
+    XCTAssertFalse(node.messageTypes.contains("accessRevoked"))
+  }
+
   func testRejectedPresenceRenewalRetiresTheHostAfterClerkRefresh() async throws {
     let online = expectation(description: "Host joined presence")
     let rejected = expectation(description: "Renewal reports a rejected session")

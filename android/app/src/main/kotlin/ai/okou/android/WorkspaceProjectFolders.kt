@@ -44,8 +44,12 @@ internal fun WorkspaceState.projectComputers(
     return ProjectComputers(
         devices,
         failed = state.directoryFailure != null && !state.directoryRefreshing,
-        denied = state.directoryFailure == RemoteDeviceReadFailure.Unavailable,
         retry = model::onExternalChange,
+        removed = { id ->
+            val current = model.uiState.value
+            current.directoryFailure == RemoteDeviceReadFailure.Unavailable ||
+                current.devices?.none { it.folderHost?.id == id } == true
+        },
     ) { host, path ->
         when (val result = model.listFolders(context, host, path)) {
             is ComputerFolderResult.Listing ->

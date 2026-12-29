@@ -59,7 +59,7 @@ export function ResizeSeam({
       aria-valuenow={valueNow ?? undefined}
       data-resizing={resizing ? "" : undefined}
       className={cn(
-        "relative shrink-0 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:delay-0 before:duration-150 after:absolute",
+        "relative shrink-0 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:delay-0 before:duration-150 after:absolute mac-window:after:[app-region:no-drag]",
         orientation === "vertical"
           ? "w-0 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2 before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2"
           : "h-0 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2",

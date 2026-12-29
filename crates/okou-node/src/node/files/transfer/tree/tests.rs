@@ -1,0 +1,713 @@
+use super::*;
+use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, duplex};
+
+fn file(name: &str) -> Value {
+    json!({"type":"file","name":name,"file":{"stamp":{"size":3,"mtime":1710000000,"mtimeNs":12},"mode":420}})
+}
+
+fn dir() -> Value {
+    json!({"type":"directory","name":"","directory":{"stamp":{"size":0,"mtime":1710000000,"mtimeNs":0},"mode":493}})
+}
+
+#[tokio::test]
+async fn download_preserves_edits_while_waiting_for_the_first_offer() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let socket = tmp.path().join("daemon.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let source = tmp.path().join("source");
+    let target = tmp.path().join("target");
+    fs::write(&source, b"download").unwrap();
+    fs::write(&target, b"original").unwrap();
+    let destination = target.clone();
+    let daemon = async {
+        let (mut io, _) = listener.accept().await.unwrap();
+        BufReader::new(&mut io)
+            .read_line(&mut String::new())
+            .await
+            .unwrap();
+        io.write_all(b"{\"ok\":true,\"protocol\":\"okou-tree/1\"}\n")
+            .await
+            .unwrap();
+        http::serve_once(io, move |mut req, upgrade| async move {
+            let on_upgrade = hyper::upgrade::on(&mut req);
+            req.into_body().collect().await.unwrap();
+            fs::write(destination, b"local edit").unwrap();
+            upgrade.arm(on_upgrade, move |io| async move {
+                send::tree(io, source)
+                    .await
+                    .map(|_| ())
+                    .map_err(io::Error::other)
+            });
+            http::upgrade_response(PROTOCOL, &[])
+        })
+        .await
+    };
+    let download = via_daemon(&socket, Direction::Download, &target, "~/source", "Copy");
+    let (result, _) = tokio::join!(download, daemon);
+    assert_eq!(fs::read(target).unwrap(), b"local edit");
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
+    );
+}
+
+#[tokio::test]
+async fn a_recreated_root_cannot_receive_children_from_the_original_transfer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("root");
+    fs::create_dir(&path).unwrap();
+    let dest = Target::pin(path.clone()).await.unwrap();
+    fs::remove_dir(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let (mut peer, io) = duplex(1024);
+    frame::write_json(&mut peer, &vec![dir(), file("new")])
+        .await
+        .unwrap();
+    peer.shutdown().await.unwrap();
+    let result = receive::tree(io, dest, None).await;
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
+    );
+    assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("target");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("old"), b"original").unwrap();
+    let caches = Caches {
+        index: Default::default(),
+        pages: Default::default(),
+    };
+    assert!(
+        caches
+            .index
+            .search(&path, "fresh", 10)
+            .await
+            .items
+            .is_empty()
+    );
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(&mut peer, &vec![dir(), file("fresh")])
+            .await
+            .unwrap();
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"decisions":["copy"]})
+        );
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &"commit").await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "committed"
+        );
+        assert_eq!(caches.index.search(&path, "fresh", 10).await.items.len(), 1);
+        frame::write_json(&mut peer, &vec![file("old"), json!({"type":"leave"})])
+            .await
+            .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        peer.write_all(b"two").await.unwrap();
+        peer.shutdown().await.unwrap();
+    };
+    let dest = Target::pin(path.clone()).await.unwrap();
+    let (result, ()) = tokio::join!(receive::tree(io, dest, Some(&caches)), send);
+    assert!(result.is_err());
+    assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
+    assert_eq!(fs::read(path.join("old")).unwrap(), b"original");
+    assert_eq!(fs::read_dir(path).unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn an_interrupted_batch_releases_temporary_directory_permissions() {
+    for closing in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("target");
+        let mut root = dir();
+        root["directory"]["mode"] = json!(0o555);
+        let mut entries = vec![root, file("fresh")];
+        if closing {
+            entries.push(json!({"type":"leave"}));
+        }
+
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.write_all(b"one").await.unwrap();
+        peer.shutdown().await.unwrap();
+        let dest = Target::pin(path.clone()).await.unwrap();
+        assert!(receive::tree(io, dest, None).await.is_err());
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"decisions":["copy"]})
+        );
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+        assert!(fs::metadata(&path).unwrap().permissions().readonly());
+    }
+}
+
+#[tokio::test]
+async fn a_new_read_only_root_cannot_replace_a_concurrent_empty_directory() {
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("root");
+    let dest = Target::pin(path.clone()).await.unwrap();
+    fs::create_dir(&path).unwrap();
+    let original = path.metadata().unwrap();
+    let mut root = dir();
+    root["directory"]["mode"] = json!(0o555);
+    let (mut peer, io) = duplex(1024);
+    frame::write_json(&mut peer, &[root, json!({"type":"leave"})])
+        .await
+        .unwrap();
+    peer.shutdown().await.unwrap();
+    assert!(receive::tree(io, dest, None).await.is_err());
+    let reply: Value = frame::read_json(&mut peer).await.unwrap();
+    assert_eq!(reply["failed"]["code"], "transfer_failed");
+    let current = path.metadata().unwrap();
+    assert_eq!(current.ino(), original.ino());
+    assert_eq!(current.mode(), original.mode());
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn directory_open_failure_leaves_no_temporary_access() {
+    use nix::sys::resource::{Resource, setrlimit};
+    use std::os::unix::fs::PermissionsExt;
+
+    // Limit descriptors in a separate process so other tests can run normally.
+    const CHILD: &str = "OKOU_TREE_LIMITED_RECEIVER";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let dest = Target::pin(root.into()).await.unwrap();
+        let mut entry = dir();
+        entry["directory"]["mode"] = json!(0o555);
+        entry["name"] = json!("child");
+        let mut entries = vec![entry; MAX_DEPTH];
+        entries[0]["name"] = json!("");
+        let (mut peer, io) = duplex(MAX_HEADER_BYTES);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.shutdown().await.unwrap();
+        setrlimit(Resource::RLIMIT_NOFILE, 32, 32).unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let error = io::Error::from_raw_os_error(libc::EMFILE).to_string();
+        assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(&error)));
+        return;
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let mut path = temp.path().join("root");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "node::files::transfer::tree::tests::directory_open_failure_leaves_no_temporary_access",
+        ])
+        .env(CHILD, &path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    loop {
+        let permissions = path.metadata().unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(permissions.readonly(), "temporary access left on {path:?}");
+        if fs::read_dir(&path).unwrap().next().is_none() {
+            break;
+        }
+        path.push("child");
+    }
+}
+
+#[tokio::test]
+async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
+    for complete in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("target");
+        let (mut peer, io) = duplex(1024);
+        let send = async move {
+            let mut entries = vec![dir(), file("fresh")];
+            if complete {
+                entries.push(json!({"type":"leave"}));
+            }
+            frame::write_json(&mut peer, &entries).await.unwrap();
+            let _: Value = frame::read_json(&mut peer).await.unwrap();
+            peer.write_all(b"one").await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            drop(peer);
+        };
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+        assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
+        assert_eq!(result.is_ok(), complete, "{result:?}");
+    }
+}
+
+fn batch_with_link() -> Value {
+    json!([
+        dir(), file("fresh"),
+        {"type":"link","name":"occupied","target":"fresh"},
+        {"type":"leave"}
+    ])
+}
+
+#[tokio::test]
+async fn known_file_conflicts_reject_the_batch_before_requesting_data() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for linked in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path();
+        let target = path.join("target");
+        fs::write(&target, b"original").unwrap();
+        let mut entries = vec![dir(), file("fresh"), file("target")];
+        let reason = if linked {
+            fs::hard_link(&target, path.join("alias")).unwrap();
+            entries.push(file("alias"));
+            "invalid_replacement"
+        } else {
+            fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+            "permission_denied"
+        };
+        entries.push(json!({"type":"leave"}));
+
+        let dest = Target::pin(path.to_owned()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let first: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
+        assert!(matches!(result, Err(TransferError::Rejected(msg)) if msg.contains(reason)));
+        assert_eq!(fs::read(target).unwrap(), b"original");
+        assert!(!path.join("fresh").exists());
+    }
+}
+
+#[tokio::test]
+async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+
+    for same in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        fs::write(&target, b"old").unwrap();
+        fs::File::open(&target)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+        let mut offer = file("target");
+        offer["file"]["stamp"]["mtime"] = json!(0);
+        offer["file"]["stamp"]["mtimeNs"] = json!(0);
+
+        let (mut peer, io) = duplex(1024);
+        let send = async move {
+            let entries = [dir(), file("fresh"), offer, json!({"type":"leave"})];
+            frame::write_json(&mut peer, &entries).await.unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"decisions":["copy","compare"]})
+            );
+            let digest = Sha256::digest(if same { b"old" } else { b"new" });
+            peer.write_all(&digest).await.unwrap();
+            let reply: Value = frame::read_json(&mut peer).await.unwrap();
+            if same {
+                assert_eq!(reply, json!({"decisions":["copy","skip"]}));
+                peer.write_all(b"one").await.unwrap();
+                frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    "committed"
+                );
+            } else {
+                assert_eq!(reply["failed"]["code"], "transfer_failed", "{reply}");
+            }
+        };
+        let dest = Target::pin(temp.path().to_owned()).await.unwrap();
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+        assert_eq!(result.is_ok(), same);
+        assert_eq!(temp.path().join("fresh").exists(), same);
+        assert_eq!(fs::read(target).unwrap(), b"old");
+    }
+}
+
+#[tokio::test]
+async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
+    for existing_link in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path();
+        let occupied = path.join("occupied");
+        if existing_link {
+            // Resolves to the same path, but the literal link text differs.
+            std::os::unix::fs::symlink("./fresh", &occupied).unwrap();
+        } else {
+            fs::write(&occupied, b"keep").unwrap();
+        }
+        let dest = Target::pin(path.to_owned()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &batch_with_link())
+            .await
+            .unwrap();
+        peer.shutdown().await.unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let first: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
+        assert!(
+            matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("already_exists"))
+        );
+        assert!(!path.join("fresh").exists());
+        if existing_link {
+            assert_eq!(fs::read_link(occupied).unwrap().as_os_str(), "./fresh");
+        } else {
+            assert_eq!(fs::read(occupied).unwrap(), b"keep");
+        }
+    }
+}
+
+#[tokio::test]
+async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let caches = Caches {
+        index: Default::default(),
+        pages: Default::default(),
+    };
+    assert!(
+        caches
+            .index
+            .search(path, "fresh", 10)
+            .await
+            .items
+            .is_empty()
+    );
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(&mut peer, &batch_with_link())
+            .await
+            .unwrap();
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"decisions":["copy"]})
+        );
+        fs::write(path.join("occupied"), b"keep").unwrap();
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["partial"], true);
+        assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
+        assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
+        assert_eq!(caches.index.search(path, "fresh", 10).await.items.len(), 1);
+    };
+    let dest = Target::pin(path.to_owned()).await.unwrap();
+    let (result, ()) = tokio::join!(receive::tree(io, dest, Some(&caches)), send);
+    assert!(result.is_err());
+}
+
+fn with_one_blocking_worker(test: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(test);
+}
+
+async fn cancel_queued(mut transfer: impl Future + Unpin) {
+    // Keep the only blocking worker busy until the receiver is dropped.
+    let (release, gate) = std::sync::mpsc::channel();
+    let worker = tokio::task::spawn_blocking(move || gate.recv());
+    assert!(futures_util::poll!(&mut transfer).is_pending());
+    drop(transfer);
+    release.send(()).unwrap();
+    worker.await.unwrap().unwrap();
+}
+
+#[test]
+fn cancelling_a_queued_publish_discards_the_stage_before_revoking_write_access() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("target");
+    with_one_blocking_worker(async {
+        let mut root = dir();
+        root["directory"]["mode"] = json!(0o555);
+        let mut empty = file("empty");
+        empty["file"]["stamp"]["size"] = json!(0);
+
+        // A commit cannot fit in the pipe until the receiver has created the stage.
+        let (mut peer, io) = duplex(8);
+        let send = async {
+            frame::write_json(&mut peer, &[root, empty, json!({"type":"leave"})])
+                .await
+                .unwrap();
+            let _: Value = frame::read_json(&mut peer).await.unwrap();
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        };
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let mut transfer = Box::pin(receive::tree(io, dest, None));
+        tokio::select! {
+            () = send => {}
+            result = &mut transfer => panic!("unexpected result: {result:?}"),
+        }
+
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+        cancel_queued(transfer).await;
+    });
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+    assert!(fs::metadata(&path).unwrap().permissions().readonly());
+}
+
+#[test]
+fn cancelling_a_queued_batch_prevents_directory_creation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("root");
+    with_one_blocking_worker(async {
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &vec![dir()]).await.unwrap();
+        let dest = Target::pin(path.clone()).await.unwrap();
+        cancel_queued(Box::pin(receive::tree(io, dest, None))).await;
+    });
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
+    use std::os::unix::fs::symlink;
+
+    for (existed, present_at_commit) in [(true, false), (false, true), (true, true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("link");
+        if existed {
+            symlink("relative", &path).unwrap();
+        }
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        let send = async {
+            frame::write_json(
+                &mut peer,
+                &json!([{"type":"link","name":"","target":"relative"}]),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"decisions":[]})
+            );
+            if present_at_commit {
+                // A replacement with identical link text must still change the version.
+                let new = tmp.path().join("new");
+                symlink("relative", &new).unwrap();
+                fs::rename(new, &path).unwrap();
+            } else {
+                fs::remove_file(&path).unwrap();
+            }
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            frame::read_json::<Value>(&mut peer).await.unwrap()
+        };
+        let (result, receipt) = tokio::join!(receive::tree(io, dest, None), send);
+        assert_eq!(path.is_symlink(), present_at_commit);
+        assert!(result.is_err());
+        assert_eq!(receipt["failed"]["code"], "transfer_failed");
+    }
+}
+
+#[tokio::test]
+async fn root_link_rejects_a_redirected_parent_at_commit() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let alias = root.join("alias");
+    for name in ["first", "second"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    symlink("first", &alias).unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(
+            &mut peer,
+            &json!([{"type":"link","name":"","target":"relative"}]),
+        )
+        .await
+        .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        symlink("second", root.join("new")).unwrap();
+        fs::rename(root.join("new"), &alias).unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["partial"], true);
+    };
+    let dest = Target::pin(alias.join("link")).await.unwrap();
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
+    );
+    for name in ["first", "second"] {
+        assert_eq!(fs::read_dir(root.join(name)).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
+    for entries in [
+        vec![dir(), file("../outside")],
+        vec![dir(), file("a/b")],
+        vec![
+            dir(),
+            file(".okou-tmp-a0000000-0000-4000-8000-000000000001"),
+        ],
+        vec![dir(), file("file"), file("file")],
+        vec![dir(), json!({"type":"leave"}), file("")],
+        vec![file("bad root")],
+        vec![dir(); MAX_ENTRIES + 1],
+        vec![],
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let (mut peer, io) = duplex(MAX_HEADER_BYTES);
+        frame::write_json(&mut peer, &entries).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let dest = Target::pin(root).await.unwrap();
+        assert!(receive::tree(io, dest, None).await.is_err());
+        let message: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(message["failed"]["code"], "transfer_failed");
+        assert!(!temp.path().join("outside").exists());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn macos_rejects_equivalent_names_across_batches() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("root");
+    let (mut peer, io) = duplex(4096);
+    let send = async {
+        frame::write_json(&mut peer, &vec![dir(), file("Café")])
+            .await
+            .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "committed"
+        );
+        frame::write_json(
+            &mut peer,
+            &vec![file("Cafe\u{301}"), json!({"type":"leave"})],
+        )
+        .await
+        .unwrap();
+        peer.shutdown().await.unwrap();
+        let failure: Value = frame::read_json(&mut peer).await.unwrap();
+        assert!(
+            failure["failed"]["message"]
+                .as_str()
+                .is_some_and(|msg| msg.contains("ambiguous_name")),
+            "{failure}"
+        );
+    };
+    let dest = Target::pin(root.clone()).await.unwrap();
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+    assert!(result.is_err());
+    assert_eq!(fs::read(root.join("Café")).unwrap(), b"one");
+}
+
+#[tokio::test]
+async fn skip_checks_the_destination_again_at_commit() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("target");
+    fs::write(&target, b"old").unwrap();
+    fs::File::open(&target)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1710000000, 12))
+        .unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(&mut peer, &vec![file("")]).await.unwrap();
+        let decisions: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(decisions, json!({"decisions":["skip"]}));
+        fs::write(&target, b"other").unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let receipt: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(receipt["failed"]["partial"], true);
+    };
+    let dest = Target::pin(target.clone()).await.unwrap();
+    let (result, ()) = tokio::join!(receive::tree(io, dest, None), send);
+    assert!(matches!(result,Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")));
+    assert_eq!(fs::read(target).unwrap(), b"other");
+}
+
+#[tokio::test]
+async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tree");
+    fs::create_dir(&path).unwrap();
+    for i in 0..MAX_ENTRIES {
+        fs::write(path.join(i.to_string()), b"").unwrap();
+    }
+    let (mut peer, io) = duplex(32);
+    let receive = async {
+        let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(entries.len(), MAX_ENTRIES);
+        let decisions = vec![Decision::Copy; MAX_ENTRIES - 1];
+        frame::write_json(&mut peer, &ResponseFrame::Decisions { decisions })
+            .await
+            .unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "commit"
+        );
+        let next: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(next.len(), 2);
+        frame::write_json(
+            &mut peer,
+            &json!({"failed":Error::InsufficientSpace.details().1}),
+        )
+        .await
+        .unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(send::tree(io, path), receive)
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(result,Err(TransferError::Rejected(msg)) if msg.contains("insufficient_space"))
+    );
+}
+
+#[tokio::test]
+async fn a_changed_source_cannot_confirm_a_tree_skip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    fs::write(&path, b"old").unwrap();
+    fs::File::open(&path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    let (mut peer, io) = duplex(1024);
+    let receive = async {
+        use tokio::io::AsyncReadExt;
+        let _: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        frame::write_json(&mut peer, &json!({"decisions":["compare"]}))
+            .await
+            .unwrap();
+        peer.read_exact(&mut [0; 32]).await.unwrap();
+        let new = dir.path().join("new");
+        fs::write(&new, b"new").unwrap();
+        fs::File::open(&new)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        fs::rename(new, &path).unwrap();
+        frame::write_json(&mut peer, &json!({"decisions":["skip"]}))
+            .await
+            .unwrap();
+        assert!(frame::read_json::<String>(&mut peer).await.is_err());
+    };
+    let (result, ()) = tokio::join!(send::tree(io, path.clone()), receive);
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch"))
+    );
+}

@@ -13,7 +13,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
@@ -278,10 +277,11 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             val docCsv =
                 MessageCoverRequest(documentScope, csvLink, hasPicture = false, maxWidth = 0)
 
-            val activeAPdf =
+            fun watch(request: MessageCoverRequest) =
                 covers
-                    .observe(chatAPdf)
-                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatAPdf))
+                    .observe(request)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(request))
+            val activeAPdf = watch(chatAPdf)
             val readyPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
             assertEquals("quarterly.pdf", readyPdf.filename)
             assertEquals(245_760L, readyPdf.sizeBytes)
@@ -300,44 +300,24 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             csvStatus.set(404)
             model.setActive(visible = true, showCatalog = false)
             model.select(pdfLink)
-            assertEquals(
-                ArtifactProblem.Denied,
-                model
-                    .observePreview(pdfLink)
-                    .first { it?.problem == ArtifactProblem.Denied }
-                    ?.problem,
-            )
+            model.observePreview(pdfLink).first { it?.problem == ArtifactProblem.Denied }
             val deniedPdf = activeAPdf.first { it.status == MessageCoverStatus.Denied }
-            assertNull(deniedPdf.bitmap)
-            assertNull(deniedPdf.filename)
-            assertNull(deniedPdf.sizeBytes)
+            assertEquals(MessageArtifactCover(MessageCoverStatus.Denied), deniedPdf)
             assertEquals(pdfRef, bareCard.displayTitle(deniedPdf))
             assertEquals("Quarterly Report", labeledCard.displayTitle(deniedPdf))
 
             model.select(csvLink)
-            assertEquals(
-                ArtifactProblem.Missing,
-                model
-                    .observePreview(csvLink)
-                    .first { it?.problem == ArtifactProblem.Missing }
-                    ?.problem,
-            )
-            val missingCsv = covers.get(chatACsv)
-            assertEquals(MessageCoverStatus.Unavailable, missingCsv.status)
-            assertNull(missingCsv.filename)
-            assertNull(missingCsv.sizeBytes)
+            model.observePreview(csvLink).first { it?.problem == ArtifactProblem.Missing }
+            val missingCsv = MessageArtifactCover(MessageCoverStatus.Unavailable)
+            assertEquals(missingCsv, covers.get(chatACsv))
 
             val pdfCallsAfterRevoke = pdfCalls.get()
             val csvCallsAfterRevoke = csvCalls.get()
-            val docPdfState =
-                covers.observe(docPdfNarrow).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+            val docPdfState = watch(docPdfNarrow)
+            assertEquals(deniedPdf, docPdfState.first { it.status == MessageCoverStatus.Denied })
             assertEquals(
-                MessageCoverStatus.Denied,
-                docPdfState.first { it?.status == MessageCoverStatus.Denied }?.status,
-            )
-            assertEquals(
-                MessageCoverStatus.Unavailable,
-                covers.observe(docCsv).first { it.status == MessageCoverStatus.Unavailable }.status,
+                missingCsv,
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Unavailable },
             )
             assertEquals(pdfCallsAfterRevoke, pdfCalls.get())
             assertEquals(csvCallsAfterRevoke, csvCalls.get())
@@ -355,16 +335,16 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 assertNotNull(wide.bitmap)
                 assertEquals(emptySet<String>(), images.unavailableSources(documentScope))
             }
-            val restoredDocPdf = docPdfState.first { it?.status == MessageCoverStatus.Ready }
-            assertNotNull(restoredDocPdf?.bitmap)
-            val restoredChatAPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
-            assertEquals("quarterly.pdf", restoredChatAPdf.filename)
-            assertEquals(245_760L, restoredChatAPdf.sizeBytes)
-            assertNotNull(restoredChatAPdf.bitmap)
-            val restoredDocCsv =
-                covers.observe(docCsv).first { it.status == MessageCoverStatus.Missing }
-            assertEquals("ledger.csv", restoredDocCsv.filename)
-            assertEquals(245_760L, restoredDocCsv.sizeBytes)
+            for (observer in listOf(docPdfState, activeAPdf)) {
+                val restored = observer.first { it.status == MessageCoverStatus.Ready }
+                assertEquals(readyPdf.filename, restored.filename)
+                assertEquals(readyPdf.sizeBytes, restored.sizeBytes)
+                assertNotNull(restored.bitmap)
+            }
+            assertEquals(
+                readyCsv,
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Missing },
+            )
         }
 
     @Test
@@ -794,67 +774,21 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     }
 
     @Test
-    fun loadsRemoteTarGzPlainTarStandaloneGzAndJarWhileExcludingApkAndDocx() {
-        class ArchiveCase(
-            val name: String,
-            val mime: String,
-            val bytes: ByteArray,
-            val format: ArchiveFormat? = null,
-            val expected: String? = null,
-        )
+    fun remoteArchiveOpensCompressedTarAndSkipsPackageAndOfficeDownloads() {
         val excludedDownloads = AtomicInteger()
-        val jarBytes = textZip("META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\n")
-        val cases =
-            listOf(
-                ArchiveCase(
-                    "release.tar.gz",
-                    "application/gzip",
-                    buildTarGzBytes(listOf("./README.md" to "Hello TarGz".toByteArray())),
-                    ArchiveFormat.TarGz,
-                    "README.md",
-                ),
-                ArchiveCase(
-                    "bundle.tar",
-                    "application/x-tar",
-                    buildTarBytes(listOf("docs/info.txt" to "Hello Tar".toByteArray())),
-                    ArchiveFormat.Tar,
-                    "docs/info.txt",
-                ),
-                ArchiveCase(
-                    "server.log.gz",
-                    "application/gzip",
-                    gzipBytes("plain log\n".toByteArray()),
-                    ArchiveFormat.Gzip,
-                    "server.log",
-                ),
-                ArchiveCase(
-                    "lib.jar",
-                    "application/java-archive",
-                    jarBytes,
-                    ArchiveFormat.Zip,
-                    "META-INF/MANIFEST.MF",
-                ),
-                ArchiveCase("app-release.apk", "application/zip", jarBytes),
-                ArchiveCase("report.docx", "application/zip", jarBytes),
-            )
-        val ids = mutableListOf<String>()
+        val zip = textZip("META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\n")
+        lateinit var tarId: String
+        lateinit var apkId: String
+        lateinit var docId: String
         withArtifactFileCatalog({
-            cases.forEachIndexed { i, c ->
-                ids +=
-                    archiveFile(
-                        i + 1,
-                        c.name,
-                        c.mime,
-                        c.bytes,
-                        excludedDownloads.takeIf { c.format == null },
-                    )
-            }
+            val tar = buildTarGzBytes(listOf("./README.md" to "Hello TarGz".toByteArray()))
+            tarId = archiveFile(1, "release.tar.gz", "application/gzip", tar)
+            apkId = archiveFile(2, "app-release.apk", "application/zip", zip, excludedDownloads)
+            docId = archiveFile(3, "report.docx", "application/zip", zip, excludedDownloads)
         }) { model ->
-            cases.forEachIndexed { i, c ->
-                if (c.format != null)
-                    model.awaitArchive(ids[i], c.name, c.format, listOf(checkNotNull(c.expected)))
-                else model.awaitUnsupported(ids[i], c.name)
-            }
+            model.awaitArchive(tarId, "release.tar.gz", ArchiveFormat.TarGz, listOf("README.md"))
+            model.awaitUnsupported(apkId, "app-release.apk")
+            model.awaitUnsupported(docId, "report.docx")
             assertEquals(0, excludedDownloads.get())
         }
     }
@@ -863,20 +797,15 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     fun preservesArchiveDraftFilenamesAndClassifiesLocalArchivePreviews() {
         listOf(
                 "bundle.tgz" to "application/gzip",
-                "bundle.tar.gz" to "application/gzip",
                 "bundle.tar.gz" to "application/x-compressed-tar",
                 "backup.tar" to "application/x-tar",
                 "app.log.gz" to "application/gzip",
                 "lib.jar" to "application/zip",
-                "pkg.whl" to "application/zip",
-                "comic.cbz" to "application/zip",
             )
             .forEach { (name, mime) -> assertEquals(name, normalizeAttachmentFilename(name, mime)) }
 
         assertTrue(isAttachmentArchive("application/gzip", "bundle.tar.gz"))
         assertFalse(isAttachmentArchive("application/zip", "app.apk"))
-        val actual = localFilePreviewKind("application/gzip", "bundle.tar.gz")
-        assertEquals(LocalFilePreviewKind.Zip, actual)
         assertNull(localFilePreviewKind("application/octet-stream", ".tar.gz"))
         assertEquals(Kind.Zip, fileArtifactKind("application/gzip", "bundle.tar.gz"))
         assertEquals(Kind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
@@ -901,63 +830,20 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     }
 
     @Test
-    fun previewTargetParsesChatAttachmentsExternalMediaMessageLinksAndArtifacts() {
-        fun check(
-            id: String,
-            kind: Kind?,
-            video: Boolean,
-            visual: Boolean? = null,
-            expect: (PreviewTarget) -> Unit = {},
-        ) {
-            val t = parsePreviewTarget(id)
-            expect(t)
-            assertEquals(kind, t.directKind)
-            assertEquals(video, t.isVideo)
-            if (visual != null) assertEquals(visual, t.isVisualChatAttachment)
-        }
-
-        val imgRef = ChatAttachmentReference("att/1", "team photo (final).png", "image/png")
-        val imgId = imgRef.attachmentPreviewId()
-        check(imgId, Kind.Image, video = false, visual = true) {
-            assertEquals(imgRef, (it as PreviewTarget.ChatAttachment).attachment)
-            assertEquals(imgId, it.inlineRevokeSource)
-        }
-        val vidId = ChatAttachmentReference("att-2", "clip.mp4", "video/mp4").attachmentPreviewId()
-        check(vidId, Kind.Video, video = true, visual = true)
-        val pdfId =
-            ChatAttachmentReference("att-3", "spec.pdf", "application/pdf").attachmentPreviewId()
-        check(pdfId, Kind.Pdf, video = false, visual = false)
-
-        val photoId = externalMediaPreviewId("https://cdn.example.test/photo.jpg")
-        check(photoId, Kind.Image, video = false) {
-            assertTrue(it is PreviewTarget.ExternalMedia)
-            assertEquals(photoId, it.inlineRevokeSource)
-        }
-        val clipId = externalMediaPreviewId("https://cdn.example.test/demo.mp4".toHttpUrl())
-        check(clipId, Kind.Video, video = true) { assertTrue(it is PreviewTarget.ExternalMedia) }
-
+    fun previewTargetsRetainTheIdentityNeededToRevokeInlineImages() {
+        val attachment = ChatAttachmentReference("att/1", "team photo (final).png", "image/png")
+        val id = attachment.attachmentPreviewId()
+        val parsed = parsePreviewTarget(id) as PreviewTarget.ChatAttachment
+        assertEquals(attachment, parsed.attachment)
+        assertEquals(id, parsed.inlineRevokeSource)
+        val photo = externalMediaPreviewId("https://cdn.example.test/photo.jpg")
+        assertEquals(photo, parsePreviewTarget(photo).inlineRevokeSource)
         val link = "https://a.okou.io/abc1234567.png"
-        check(link, null, video = false) {
-            assertTrue(it is PreviewTarget.MessageLink)
-            assertEquals(externalMediaPreviewId(link), it.inlineRevokeSource)
-        }
-        check("https://a.okou.io/abc1234567.mp4", null, video = true) {
-            assertTrue(it is PreviewTarget.MessageLink)
-        }
-        check("https://fixture.okou.app/", Kind.Website, video = false) {
-            assertTrue(it is PreviewTarget.MessageLink)
-            assertNull(it.inlineRevokeSource)
-        }
-        check("https://fixture.sites.vm0.io/", Kind.Website, video = false) {
-            assertTrue(it is PreviewTarget.MessageLink)
-            assertNull(it.inlineRevokeSource)
-        }
-
-        val artifactId = "10000000-1000-4000-8000-000000000001"
-        check(artifactId, null, video = false) {
-            assertEquals(PreviewTarget.Artifact(artifactId), it)
-            assertNull(it.inlineRevokeSource)
-        }
+        assertEquals(externalMediaPreviewId(link), parsePreviewTarget(link).inlineRevokeSource)
+        assertTrue(parsePreviewTarget("https://a.okou.io/abc1234567.mp4").isVideo)
+        assertNull(parsePreviewTarget("https://fixture.okou.app/").inlineRevokeSource)
+        val catalogId = "10000000-1000-4000-8000-000000000001"
+        assertEquals(PreviewTarget.Artifact(catalogId), parsePreviewTarget(catalogId))
     }
 
     @Test

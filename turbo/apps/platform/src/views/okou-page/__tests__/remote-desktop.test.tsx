@@ -26,6 +26,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { FitAddon } from "ghostty-web";
 import {
@@ -431,11 +432,37 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+test("the remote input toggle shows the current mode and advertises the opposite action", async () => {
+  context.mocks.browser.secureContext();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const user = userEvent.setup();
+  const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveTextContent("In control");
+  await user.hover(input);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent(
+    "Stop control",
+  );
+  await user.unhover(input);
+  click(input);
+  expect(input).toHaveTextContent("View only");
+  await user.hover(input);
+  await expect(screen.findByRole("tooltip")).resolves.toHaveTextContent(
+    "Take control",
+  );
+  click(input);
+  expect(input).toHaveTextContent("In control");
+});
+
 async function switchingDesktop(
   shared: boolean,
   renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
   privacy = false,
   reopened?: (peer: Awaited<ReturnType<typeof quicPeer>>) => void,
+  handoff?: (peer: Awaited<ReturnType<typeof quicPeer>>) => Promise<void>,
 ) {
   context.mocks.browser.secureContext();
   const connectionId = crypto.randomUUID();
@@ -460,6 +487,7 @@ async function switchingDesktop(
       "displaySwitch",
       ...(renderer ? ["videoFeedback"] : []),
       ...(privacy ? ["privacyScreen"] : []),
+      ...(handoff ? ["desktopHandoff"] : []),
     ],
   );
   if (renderer) {
@@ -469,11 +497,12 @@ async function switchingDesktop(
     context,
     path: `/connectors?scope=remote-control&desktop=${connectionId}`,
   });
-  const { send, receive } = await connection.promise;
+  const peer = await connection.promise;
+  const { send, receive } = peer;
   await send(Buffer.from("OKS2"));
-  await expect(receive()).resolves.toStrictEqual(
-    Buffer.of(renderer ? 105 : 41),
-  );
+  const flags = handoff ? Buffer.of(169, 4) : Buffer.of(renderer ? 105 : 41);
+  await expect(receive()).resolves.toStrictEqual(flags);
+  await handoff?.(peer);
   await send(Buffer.of(0, 8, 0, 8, 1, 0));
   await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
   async function catalog(
@@ -742,6 +771,33 @@ test.each([false, true])(
   },
 );
 
+test("a handoff inherits the live cover and retires the surface when another viewer takes over", async () => {
+  const { send, catalog, draw } = await switchingDesktop(
+    false,
+    undefined,
+    true,
+    undefined,
+    async ({ send: offer, receive }) => {
+      await offer(Buffer.of(2));
+      const prompt = within(await screen.findByRole("alertdialog"));
+      expect(prompt.getByText(/iPhone/)).toBeInTheDocument();
+      expect(screen.queryByRole("application")).toBeNull();
+      click(prompt.getByText("Take over"));
+      await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+      await offer(Buffer.of(4));
+    },
+  );
+  await catalog(3, 0, 1, false);
+  await draw(3);
+  await controlledCanvas();
+  expect(screen.getByLabelText("Privacy screen on")).toBeInTheDocument();
+  await send(Buffer.of(7, 0, 0, 0, 1, 3));
+  await expect(
+    screen.findByText("iPad took control of this desktop."),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("application")).toBeNull();
+});
+
 test("a Mac confirms the cover after restarting video and keeps it through a live quality change", async () => {
   const { receive, send, catalog, ready, draw, paint } = await switchingDesktop(
     false,
@@ -773,10 +829,9 @@ test("a Mac confirms the cover after restarting video and keeps it through a liv
   await expect(receive()).resolves.toStrictEqual(Buffer.of(9, 2));
   await catalog(3, 1, 1, false);
   await draw(3);
-  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  const input = screen.getByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "false");
+  expect(input).toHaveTextContent("View only");
   const resolution = screen.getByLabelText("Capture resolution");
   expect(resolution).toHaveTextContent("1440p");
   click(resolution);
@@ -1624,8 +1679,10 @@ test("switching away from the desktop shortcut releases control without discardi
   const notice = screen.getByText(
     "Anyone with access to this computer can see this desktop.",
   );
-  expect(screen.getByText("In control")).toBeVisible();
-  click(await findFastControl("button", "Desktop options"));
+  const options = await findFastControl("button", "Desktop options");
+  expect(input).toHaveTextContent("In control");
+  expect(options).toHaveTextContent("In control");
+  click(options);
   const remoteInput = await screen.findByText("Remote input");
   expect(remoteInput).toBeChecked();
   const stats = await findFastControl("menuitem", "Connection stats");
@@ -1633,7 +1690,8 @@ test("switching away from the desktop shortcut releases control without discardi
   click(stats);
   await expect(screen.findByText("Round trip")).resolves.toBeVisible();
   click(remoteInput);
-  expect(screen.getByText("View only")).toBeVisible();
+  expect(input).toHaveTextContent("View only");
+  expect(options).toHaveTextContent("View only");
   expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
@@ -1643,6 +1701,8 @@ test("switching away from the desktop shortcut releases control without discardi
   });
   click(await findFastControl("tab", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
+  expect(input).toHaveTextContent("View only");
+  expect(options).toHaveTextContent("View only");
 });
 
 test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {

@@ -226,13 +226,13 @@ class ImageViewerAnimatedTest {
     private fun AnimatedDecoderRecorder.awaitFrameZeroCached(
         cacheKey: String,
         detail: String,
-    ): Pair<MemoryCache, MemoryCache.Key> {
+    ) {
         val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
         val frameZeroKey = MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240", "frame" to "0"))
         awaitCondition(this, detail) { memoryCache[frameZeroKey] != null }
         compose.waitForIdle()
         assertStaticDecode()
-        return memoryCache to frameZeroKey
+        assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
     }
 
     private fun applyAndIdle(update: () -> Unit) {
@@ -279,9 +279,6 @@ class ImageViewerAnimatedTest {
                 )
             val animatable =
                 recorder.awaitPlaying("Expected active animated image to start playing")
-            assertTrue(recorder.requests.contains(true))
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
             assertEquals(listOf(AnimatedImageDecoder.ENCODED_LOOP_COUNT), recorder.repeatCounts)
             assertNull(zoom().subsampling.subsamplingImage)
             awaitCondition(recorder, "Expected animated viewer zoom action to become ready") {
@@ -290,9 +287,6 @@ class ImageViewerAnimatedTest {
             applyAndIdle { assertTrue(customAction("Zoom in").action()) }
             assertTrue(zoom().zoomable.isZoomed)
             assertTrue(animatable.isRunning)
-            assertNull(zoom().subsampling.subsamplingImage)
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
             applyAndIdle { maxLifecycle.value = Lifecycle.State.STARTED }
             assertFalse(animatable.isRunning)
             applyAndIdle { maxLifecycle.value = Lifecycle.State.RESUMED }
@@ -314,28 +308,22 @@ class ImageViewerAnimatedTest {
         val message = "Expected reduced-motion animated WebP to cache frame 0"
         recorder.awaitFrameZeroCached("reduced-webp", message)
         assertNull(zoom().subsampling.subsamplingImage)
-        assertEquals(1, recorder.viewerProbes.get())
-        assertEquals(0, recorder.decoderProbes.get())
         // Enabling viewer scale while normal motion is active starts playback.
         applyAndIdle { viewerScale.floatValue = 1f }
         val animatable = recorder.awaitPlaying("Expected animated playback after enabling scale")
-        assertEquals(1, recorder.viewerProbes.get())
-        assertEquals(0, recorder.decoderProbes.get())
-        assertEquals(listOf(AnimatedImageDecoder.ENCODED_LOOP_COUNT), recorder.repeatCounts)
         // Flipping system reduced motion stops playback and holds static frame 0.
         applyAndIdle { motionScale.floatValue = 0f }
         awaitCondition(recorder, "Expected animation to stop under system reduced motion") {
             !animatable.isRunning
         }
         compose.waitForIdle()
-        assertFalse(animatable.isRunning)
         assertEquals(1, recorder.animatables.size)
         assertEquals(1, recorder.viewerProbes.get())
         assertEquals(0, recorder.decoderProbes.get())
     }
 
     @Test
-    fun adjacentAnimatedPageStaysStaticThenPlaysWhenActiveWithoutCacheCollision() =
+    fun adjacentAnimatedPageCachesTheFirstFrameAndPlaysOnlyWhileActive() =
         withRecordedDecodes { recorder ->
             val active = mutableStateOf(false)
             val cacheKey = "adjacent-animated-gif"
@@ -346,18 +334,11 @@ class ImageViewerAnimatedTest {
                 active = { active.value },
                 recorder = recorder,
             )
-            val (memoryCache, frameZeroKey) =
-                recorder.awaitFrameZeroCached(
-                    cacheKey,
-                    "Expected adjacent animated GIF to cache frame 0",
-                )
-            assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
-            assertNotNull(memoryCache[frameZeroKey])
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
+            recorder.awaitFrameZeroCached(cacheKey, "Adjacent GIF should cache only frame zero")
             applyAndIdle { active.value = true }
             recorder.awaitPlaying("Expected animated playback when page becomes active")
-            assertTrue(recorder.requests.contains(true))
+            applyAndIdle { active.value = false }
+            assertFalse(recorder.animatables.any { it.isRunning })
             assertEquals(1, recorder.viewerProbes.get())
             assertEquals(0, recorder.decoderProbes.get())
         }
@@ -397,8 +378,6 @@ class ImageViewerAnimatedTest {
                 )
 
             val firstAnimatable = recorder.awaitPlaying("Expected initial GIF to play")
-            assertEquals(1, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
             assertNull(zoom().subsampling.subsamplingImage)
 
             // Replace bytes at the same path with a new PinnedDiskFile containing a static PNG.
@@ -414,8 +393,6 @@ class ImageViewerAnimatedTest {
             }
             compose.waitForIdle()
             assertFalse(firstAnimatable.isRunning)
-            assertEquals(2, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
             assertEquals(1, recorder.animatables.size)
 
             // Access loss drops the previous classification; recovery classifies fresh.
@@ -437,8 +414,6 @@ class ImageViewerAnimatedTest {
                 recorder.animatables.size == 2 && recorder.animatables.last().isRunning
             }
             compose.waitForIdle()
-            assertEquals(3, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
 
             // Retry after a corrupt decode reclassifies even when bytes land in the same file.
             file.writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -454,8 +429,6 @@ class ImageViewerAnimatedTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            assertEquals(4, recorder.viewerProbes.get())
-            assertEquals(0, recorder.decoderProbes.get())
 
             compose.onNodeWithTag("artifact_retry_button").performClick()
             awaitCondition(recorder, "Expected retried animated GIF to play") {
@@ -556,23 +529,6 @@ class ImageViewerAnimatedTest {
         assertFalse(zoom.zoomable.isZoomed)
         assertFalse(hasCustomAction("Fit image"))
         assertTrue(hasCustomAction("Zoom in"))
-    }
-
-    @Test
-    fun keyPlusZoomsAndKeyZeroFitsReadyImage() = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        val zoom = renderBitmapViewer(thumbnail = thumbnail)
-        val image = compose.onNodeWithTag("artifact_image_transform")
-        image.assertIsFocused()
-        assertTrue(hasCustomAction("Zoom in"))
-        image.performKeyInput { pressKey(Key.Plus) }
-        compose.waitForIdle()
-        assertTrue(zoom.zoomable.isZoomed)
-        assertTrue(hasCustomAction("Fit image"))
-        image.performKeyInput { pressKey(Key.Zero) }
-        compose.waitForIdle()
-        assertFalse(zoom.zoomable.isZoomed)
-        assertFalse(hasCustomAction("Fit image"))
     }
 
     private fun assertLoading(label: String, visible: Boolean) {

@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { Computed } from "ccstate";
 import { useGet, useLastLoadable } from "ccstate-react";
-import { cn } from "@okouai/ui";
+import { PanelActions, PanelControls, PanelSeparator } from "@okouai/ui";
 
 import { unresolvedArtifactPreviewAction$ } from "../../signals/artifact-preview-actions.ts";
 import {
@@ -11,7 +11,7 @@ import {
 import { getHostedSiteShareScope } from "../../signals/hosted-site-sharing.ts";
 import { isHostedSiteUrl } from "../../signals/chat-page/parse-body-blocks.ts";
 
-type ArtifactPreviewActionGroupProps = {
+type ArtifactPreviewActionGroupProps = ComponentProps<typeof PanelControls> & {
   readonly children: ReactNode;
   readonly metadataPending?: boolean;
   readonly shareAvailable: boolean;
@@ -35,6 +35,10 @@ function usePreviewActionPending(
 
 export function ArtifactPreviewActionGroup({
   children,
+  splitView,
+  fullscreen,
+  openWindow,
+  close,
   metadataPending,
   shareAvailable,
   sharePending,
@@ -62,11 +66,17 @@ export function ArtifactPreviewActionGroup({
 
   // Preview commands own requests; visibility only reflects their readiness.
   return (
-    <div
-      hidden={pending}
-      className={cn("flex items-center gap-1", pending && "hidden")}
-    >
-      {children}
-    </div>
+    <>
+      <PanelActions hidden={pending}>
+        {children}
+        <PanelSeparator />
+      </PanelActions>
+      <PanelControls
+        splitView={!pending && splitView}
+        fullscreen={!pending && fullscreen}
+        openWindow={!pending && openWindow}
+        close={close}
+      />
+    </>
   );
 }

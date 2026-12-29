@@ -317,6 +317,7 @@ export async function createImageRun(
     credits: startingCredits,
   } = await run(() => {
     return chat.api.grantProEntitlement(actor, {
+      stripeTransport: "http",
       onExternalStateReady: (restore) => {
         restoreSetupExternalState = restore;
       },
@@ -358,6 +359,7 @@ export async function createImageRun(
         credits,
         customerId,
         invoiceId: `in_image_${randomUUID()}`,
+        stripeTransport: "http",
         onExternalStateReady: (restore) => {
           restoreSetupExternalState = restore;
         },

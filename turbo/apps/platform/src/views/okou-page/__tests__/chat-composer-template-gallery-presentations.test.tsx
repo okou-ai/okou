@@ -418,7 +418,9 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(queryAction("button", deck.title, tray)).toBeNull();
   click(getAction("tab", "Color Play", tray));
   await findAction("button", deck.title, tray);
-  expect(queryAction("button", "Color Play · " + deck.title, tray)).toBeNull();
+  expect(
+    getAction("button", "Color Play · " + deck.title, tray),
+  ).toBeInTheDocument();
   expect(queryAction("button", "Tide", tray)).toBeNull();
   expect(queryAction("button", "Chalkboard", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();

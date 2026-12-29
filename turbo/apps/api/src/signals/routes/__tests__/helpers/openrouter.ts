@@ -1,4 +1,4 @@
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import {
   array,
   literal,
@@ -9,6 +9,7 @@ import {
   enum as zEnum,
   unknown as zUnknown,
 } from "zod";
+import { server } from "../../../../mocks/server";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 export const openRouterTextRequestSchema = object({
@@ -43,6 +44,22 @@ export function openRouterTextResponse(text: string, finish = "stop") {
       completion_tokens_details: { reasoning_tokens: 10 },
     },
   });
+}
+
+export function captureNotificationSummaries(onSummary?: () => Promise<void>) {
+  const summaries: string[] = [];
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
+      if (parsed.messages[0]?.content.includes("short notification sentence")) {
+        summaries.push(parsed.messages[1]?.content ?? "");
+        await onSummary?.();
+        return openRouterTextResponse("Original report ready");
+      }
+      return openRouterTextResponse("Report");
+    }),
+  );
+  return summaries;
 }
 
 export interface OpenRouterVoiceRequest {

@@ -73,29 +73,24 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         return checkNotNull(settledView)
     }
 
-    private fun waitForLock(expected: Boolean, lockStates: List<Boolean>) {
-        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == expected } }
-    }
-
-    @Test
-    fun scrollReversePinchAndViewportResizeReusePageWidthsAndUpdatePagingLock() {
+    private fun showPdf(
+        opener: PdfDocumentOpener,
+        file: () -> File,
+        dark: () -> Boolean = { false },
+        viewport: () -> Modifier = { Modifier.fillMaxSize() },
+    ): List<Boolean> {
         attachRobolectricDisplay(compose.activity)
-        val widths = listOf(612, 792, 612)
-        val (file, handle) = pdfHandle("mixed.pdf", widths)
-        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         val lockStates = mutableListOf<Boolean>()
-        var viewportWidth by mutableStateOf(1_080.dp)
-
         compose.setContent {
-            OkouTheme {
+            OkouTheme(dark = dark()) {
                 CompositionLocalProvider(
                     LocalDestinationInteractive provides true,
                     LocalPdfDocumentOpener provides opener,
                 ) {
-                    Box(Modifier.width(viewportWidth).fillMaxHeight()) {
+                    Box(viewport()) {
                         PdfViewerPage(
-                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                            description = "Mixed width PDF",
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file())),
+                            description = "Test PDF",
                             modifier = Modifier.fillMaxSize(),
                             onLockPagingChanged = { lockStates.add(it) },
                         )
@@ -103,6 +98,22 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                 }
             }
         }
+        return lockStates
+    }
+
+    private fun waitForLock(expected: Boolean, lockStates: List<Boolean>) {
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == expected } }
+    }
+
+    @Test
+    fun scrollReversePinchAndViewportResizeReusePageWidthsAndUpdatePagingLock() {
+        val widths = listOf(612, 792, 612)
+        val (file, handle) = pdfHandle("mixed.pdf", widths)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+        var viewportWidth by mutableStateOf(1_080.dp)
+
+        val lockStates =
+            showPdf(opener, { file }, viewport = { Modifier.width(viewportWidth).fillMaxHeight() })
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val pdfView = awaitInitialPdfLayout(handle, widths.size)
@@ -158,7 +169,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
 
     @Test
     fun replacingDocumentAtSamePageIndicesDiscardsPreviousWidthsAndRecomputesPagingLock() {
-        attachRobolectricDisplay(compose.activity)
         val widthsA = listOf(792, 792)
         val widthsB = listOf(612, 612)
         val (fileA, handleA) = pdfHandle("wide-a.pdf", widthsA)
@@ -167,23 +177,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             if (uri == Uri.fromFile(fileA)) handleA.document else handleB.document
         }
         var activeFile by mutableStateOf(fileA)
-        val lockStates = mutableListOf<Boolean>()
-
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                ) {
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(activeFile)),
-                        description = "Document switch PDF",
-                        modifier = Modifier.fillMaxSize(),
-                        onLockPagingChanged = { lockStates.add(it) },
-                    )
-                }
-            }
-        }
+        val lockStates = showPdf(opener, { activeFile })
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val viewA = awaitInitialPdfLayout(handleA, widthsA.size)
@@ -207,7 +201,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
 
     @Test
     fun failedPageWidthReadRecoversAndDarkModeToggleReusesCachedWidths() {
-        attachRobolectricDisplay(compose.activity)
         val widths = listOf(612, 792)
         val failPage1 = AtomicBoolean(false)
         val (file, handle) =
@@ -223,23 +216,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             }
         val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         var darkMode by mutableStateOf(false)
-        val lockStates = mutableListOf<Boolean>()
-
-        compose.setContent {
-            OkouTheme(dark = darkMode) {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                ) {
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                        description = "Recovery PDF",
-                        modifier = Modifier.fillMaxSize(),
-                        onLockPagingChanged = { lockStates.add(it) },
-                    )
-                }
-            }
-        }
+        val lockStates = showPdf(opener, { file }, { darkMode })
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val lightView = awaitInitialPdfLayout(handle, widths.size)

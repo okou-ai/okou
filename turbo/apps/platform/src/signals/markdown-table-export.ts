@@ -151,6 +151,7 @@ const saveTableFile$ = command(
             intent: "reconnect",
             connectionId: result.recovery.connectionId,
           },
+          connectorSlug: result.recovery.connectorSlug ?? "google-drive",
           retryManually: true,
         },
         connection,
@@ -187,7 +188,7 @@ export const connectMarkdownTable$ = command(
     const result = await set(
       connectBuiltinConnectorOAuthAuthCode$,
       {
-        connectorSlug: "google-drive",
+        connectorSlug: request.connector.slug,
         method: request.method,
         options: {
           account: request.account,
@@ -226,13 +227,13 @@ const offerTableConnection$ = command(
     request: Pick<
       TableGoogleConnection,
       "params" | "account" | "retryManually"
-    >,
+    > & { readonly connectorSlug: string },
     previous: TableGoogleConnection | null,
     signal: AbortSignal,
   ) => {
     const catalog = await accept(
       get(apiClient$)(connectorCatalogContract).get({
-        params: { connectorSlug: "google-drive" },
+        params: { connectorSlug: request.connectorSlug },
         fetchOptions: { signal },
       }),
       [200],
@@ -309,6 +310,7 @@ const saveTableToGoogle$ = command(
           recovery.action === "reconnect"
             ? { intent: "reconnect", connectionId: recovery.connectionId }
             : { intent: "add" },
+        connectorSlug: recovery.connectorSlug ?? "google-drive",
         retryManually: false,
       },
       null,

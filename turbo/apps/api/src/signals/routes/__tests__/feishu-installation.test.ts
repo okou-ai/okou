@@ -18,6 +18,7 @@ import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuEventsRoutes } from "../feishu-events";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 
@@ -61,17 +62,14 @@ function connectClient(platform: Platform) {
   );
 }
 
-async function enableIntegration(
+async function prepareInstallation(
   actor: Actor,
   platform: Platform,
 ): Promise<void> {
+  installWorkflowStorageHttp(context);
   await updateFeatureSwitchesForUser(context, actor, {
     [PLATFORMS[platform].featureSwitch]: true,
   });
-}
-
-function acceptStorageWrites(): void {
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
 }
 
 function tenantTokenEndpoint(platform: Platform, status: 200 | 503) {
@@ -117,9 +115,8 @@ async function disabledStatusError(platform: Platform) {
 
 async function rotatesCallbackCredentials(platform: Platform) {
   const admin = newActor();
-  await enableIntegration(admin, platform);
-  acceptStorageWrites();
   mockEnv("FEISHU_CALLBACK_BASE_URL", "https://tunnel-feishu.okou.test");
+  await prepareInstallation(admin, platform);
   server.use(tenantTokenEndpoint(platform, 200));
   const client = connectClient(platform);
   const app = appId();
@@ -243,8 +240,7 @@ function connectorsClient() {
 
 async function keepsOneAppPerOrganization(platform: Platform) {
   const admin = newActor();
-  await enableIntegration(admin, platform);
-  acceptStorageWrites();
+  await prepareInstallation(admin, platform);
   server.use(tenantTokenEndpoint(platform, 200));
   const client = connectClient(platform);
   const name = PLATFORMS[platform].name;
@@ -366,8 +362,7 @@ async function keepsOneAppPerOrganization(platform: Platform) {
 
 async function requiresOrganizationAdmins(platform: Platform) {
   const user = newActor();
-  await enableIntegration(user, platform);
-  acceptStorageWrites();
+  await prepareInstallation(user, platform);
   server.use(
     tenantTokenEndpoint(platform, 200),
     http.get(`${PLATFORMS[platform].apiOrigin}/open-apis/bot/v3/info`, () => {

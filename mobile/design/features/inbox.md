@@ -10,7 +10,8 @@ header controls visible above the scrolling list.
   pairs the logo with the one-line workspace name. Reserve the name’s place
   and disable switching until the workspace is known.
 - The trailing `list-filter` capsule opens the [list menu](#filters-and-bulk-read).
-  For any filter except `Chats`, include its [name](../shared/foundations.md#registered-typography-exceptions).
+  For any filter except `Chats`, include its name in `Callout` Medium (`16`,
+  `500`) so the scope stays legible beside the workspace name.
   Announce the active filter.
 - **Android** labels the menu `Filter`. In a single pane, add `arrow-right`
   (`Back to chat`) to the capsule. Return to the last
@@ -19,7 +20,9 @@ header controls visible above the scrolling list.
 - **iOS** labels the menu `Chat list`. Give the filter name priority over the
   workspace name in tight spaces. In two columns, include `panel-left-close`
   (`Hide sidebar`) unless a fold separates the panes. Keep the switcher clear
-  of window controls. Follow [sidebar navigation and shortcuts](../shared/layout-and-navigation.md#back-and-restoration).
+  of window controls. Follow [sidebar navigation](../shared/layout-and-navigation.md#back-and-restoration);
+  with a hardware keyboard, `⌘1`–`⌘9` jump to the first nine chats outside
+  Projects.
 
 ### Bottom bar
 
@@ -88,12 +91,21 @@ Show Projects first, then a hairline with `8` units above and below if
 ungrouped chats follow. Within each group place pinned chats first, with no
 divider. Status, unread and draft changes leave the order intact.
 
-Use the [Inbox row layout and mark priority](../shared/components.md#list-rows-and-segmented-lists),
-[working spinner](../shared/motion.md#shared-rhythmic-timings-and-clocks) and
-[live title transition](../shared/motion.md#in-place-transitions). Untitled and
-provisional rows read `New chat`. Split the [status emoji](#chat-status) from
-the title. Use `bell-off`, `pencil` and `pin` for muted, draft and pinned.
-Expose every applicable state even when only one mark fits.
+Use [standard list rows](../shared/components.md#list-rows-and-segmented-lists),
+the [working spinner](../shared/motion.md#shared-rhythmic-timings-and-clocks),
+and [live title transition](../shared/motion.md#in-place-transitions). Both
+platforms share one row layout (`10`-unit horizontal gaps): a `22`-unit status
+column (always present on Android; on iOS collapsing only when no chat in that
+section carries a status emoji and no Projects appear beside it—holding the
+chat's title status emoji, or a quiet `message-circle` glyph when none is set
+so titles share one leading edge), one `Body` (`17`) title line (medium weight
+when unread), and one trailing mark centered in a `20`-unit column showing the
+highest-priority active state (`working` > `muted` > `unread` > `draft` >
+`pinned`, using `20`-unit `QuietMark` icons and an `8`-unit `Running` unread
+dot; screen readers announce all active states in that order even when only one
+mark fits). Untitled and provisional rows read `New chat`. Split the
+[status emoji](#chat-status) from the title, and use `bell-off`, `pencil`, and
+`pin` for muted, draft, and pinned.
 
 - Tap a Project to toggle it. Keep its title regular and show a muted
   `Archived` caption when applicable. Its `folder` opens to `folder-open` as
@@ -158,9 +170,9 @@ offer `Manage chat` (`sliders-horizontal`) when actions are available. Open an
 at the top with the current chat title below `Manage chat`.
 
 - From the conversation, lead with eligible pin, read, mute and archive
-  actions. Use equal-width [tiles](../shared/foundations.md#color-exceptions)
-  with labels below icons, switching to rows if any label would wrap.
-  The list menu already has these actions.
+  actions. Use equal-width tiles (`OnSurface` icons on `SurfaceContainerHigh`,
+  `Error` for enabled Delete) with labels below icons, switching to rows if any
+  label would wrap. The list menu already has these actions.
 - Show eligible `Rename chat`, [Status](#chat-status) and
   [Move to project](projects.md#move-to-project) in order. Separate
   `Delete chat` with a divider. Preserve focus on the action when its label
@@ -196,15 +208,18 @@ Offer ✅ `Done`, 🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Ques
 
 Show available chats, Projects and unread status for the current account and
 workspace on entry. Remember disclosure and per-filter positions for that
-workspace. Start in `Chats` with Projects collapsed by default. Retain the
-list during [refresh](../shared/state-and-feedback.md#refresh-priority).
+workspace. Start in `Chats` with Projects collapsed by default. Refresh the chat
+list silently however old its rows are, never showing a top progress bar;
+report unread-indicator refresh failures only in `Unread`, which depends on its
+own confirmed snapshot.
 
-- **Android** shows one dismissible pane notice with `Retry` on repeated
-  refresh failure or immediately on terminal failure. Use `Unable to update
-  chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the last
-  loaded status.` Clear it on success, filter change or dismissal.
-- **iOS** offers `Retry` and close in floating `Unable to update chats`
-  feedback. Project errors appear directly below For you with retry or dismiss.
+- **Android** shows one dismissible pane notice with `Retry` on the third
+  consecutive refresh failure or immediately on terminal failure. Use `Unable to
+  update chats` or, in `Unread`, `Couldn’t refresh unread status. Showing the
+  last loaded status.` Clear it on success, filter change or dismissal.
+- **iOS** surfaces sync failures after `300ms` and offers `Retry` and close in
+  floating `Unable to update chats` feedback. Project errors appear directly
+  below For you with retry or dismiss.
 
 ## List writes and Undo
 
@@ -225,9 +240,12 @@ for confirmed changes.
   Report `Couldn’t mark chats as read.` and `Couldn’t delete the chat.` on
   failure.
 - **iOS** offers archive, unarchive, `Chat muted` and `Chat unmuted` Undo.
-  Reversing mute shows the opposite action with a new offer. Archive,
-  delete, mute and move failures keep a floating `Retry`. Pin, order, read
-  and status failures show the `Unable to update chats` alert.
+  Archiving an open chat returns automatically to the list (with immediate Undo
+  reopening the chat and its draft), and both Archive and Unarchive Undo
+  announce reversal with one plain `"Undone"` confirmation. Reversing mute shows
+  the opposite action with a new offer. Archive, delete, mute and move failures
+  keep a floating `Retry`. Pin, order, read and status failures show the
+  `Unable to update chats` alert.
 
 ## Verification
 

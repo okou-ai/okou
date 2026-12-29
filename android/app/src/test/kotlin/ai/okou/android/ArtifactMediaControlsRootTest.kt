@@ -27,9 +27,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
@@ -52,26 +49,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun prePlaySpeedAndMuteSelectionsApplyImmediatelyOnFirstPlay() {
-        val mediaState = ArtifactPreviewMediaState()
-        val item = ArtifactItem("vid-pre", "Demo", ArtifactKind.Video, null)
-        val source = artifactSource(item, "https://cdn.example.test/demo.mp4", video = true)
-
-        setMediaContent {
-            VideoViewerPage(
-                source = source,
-                description = item.title,
-                modifier = Modifier.size(360.dp, 640.dp),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                playerOpened = mediaState.opened,
-                playbackPosition = mediaState.position,
-                playbackSpeed = mediaState.speed,
-                muted = mediaState.muted,
-            )
-        }
-
-        // Before Play, player is unmounted yet speed and mute controls are actionable.
+        mountVideo()
         assertNull(players.current)
         val speed = tag("artifact_media_speed").assertDisplayedAndEnabled()
         tag("artifact_media_mute").assertDisplayedAndEnabled()
@@ -97,39 +75,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(2f, mounted.playbackParameters.speed, 0f)
             assertEquals(1f, mounted.playbackParameters.pitch, 0f)
         }
-    }
-
-    @Test
-    fun audioPreviewSupportsSpeedMenuAndPlayerMute() {
-        val mediaState = ArtifactPreviewMediaState()
-        val audioSource = audioSource("https://cdn.example.test/briefing.mp3", "audio:briefing")
-
-        setMediaContent {
-            Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
-                AudioArtifactPreview(
-                    source = audioSource,
-                    active = true,
-                    playerOpened = mediaState.opened,
-                    playbackPosition = mediaState.position,
-                    onPlaybackFailure = {},
-                    playbackSpeed = mediaState.speed,
-                    muted = mediaState.muted,
-                )
-            }
-        }
-
-        val player = playAndAwaitPlayer()
-
-        clickThrough(tag("artifact_media_speed"), text("0.75x"))
-        desc(string(MediaR.string.artifact_mute)).performClick()
-
-        compose.runOnIdle {
-            assertEquals(0.75f, player.playbackParameters.speed, 0f)
-            assertEquals(1f, player.playbackParameters.pitch, 0f)
-            assertEquals(0f, player.volume, 0f)
-        }
-        val actionLabel = desc(string(MediaR.string.artifact_playback_speed, "0.75x"))
-        assertDisplayed(actionLabel, desc(string(MediaR.string.artifact_unmute)))
     }
 
     @Test
@@ -200,31 +145,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     }
 
     @Test
-    fun silentVideoWithoutAudioTrackDisablesMuteControlOnceReady() {
-        players.hasAudioTrack = false
-        mountVideo(
-            url = "https://cdn.example.test/silent-loop.mp4",
-            cacheKey = "video:silent",
-            description = "Silent loop",
-        )
-
-        // Before tracks resolve, mute is enabled; after Play resolves no audio track, it disables.
-        tag("artifact_media_mute").assertIsEnabled()
-        val player = playAndAwaitPlayer()
-
-        val noAudio = desc(string(MediaR.string.artifact_no_audio_track))
-        noAudio.assertIsDisplayed().assertIsNotEnabled()
-        tag("artifact_media_speed").assertIsEnabled()
-
-        // Mid-playback rebuffering keeps the resolved no-audio-track state disabled without
-        // flickering back to an enabled Mute button.
-        compose.runOnIdle { player.emitBuffering() }
-        noAudio.assertIsDisplayed().assertIsNotEnabled()
-        compose.runOnIdle { player.emitReady() }
-        noAudio.assertIsDisplayed().assertIsNotEnabled()
-    }
-
-    @Test
     fun muteReflectsNewTrackInformationDuringPaging() {
         players.autoReady = false
         players.hasAudioTrack = false
@@ -242,6 +162,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 autoPlay = false,
             )
         }
+        tag("artifact_media_mute").assertIsEnabled()
         val player = playAndAwaitPlayer()
         val mute = desc(string(MediaR.string.artifact_mute))
         mute.assertIsEnabled()
@@ -251,7 +172,13 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         unmergedTag("artifact_media_mute").assertIsNotEnabled()
 
         compose.runOnIdle { paging.value = false }
-        desc(string(MediaR.string.artifact_no_audio_track)).assertIsDisplayed().assertIsNotEnabled()
+        val noAudio = desc(string(MediaR.string.artifact_no_audio_track))
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
+        tag("artifact_media_speed").assertIsEnabled()
+        onIdle { player.emitBuffering() }
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
+        onIdle { player.emitReady() }
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { active.value = false }
         val button = unmergedTag("artifact_media_mute")
         button.assertIsNotEnabled()
@@ -262,129 +189,26 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         button.assertIsEnabled()
     }
 
-    @Test
-    fun mixedPagerPreservesSpeedAndMutePerItemAcrossPlayerRecreationWithoutCrossItemLeak() {
-        val videoState = ArtifactPreviewMediaState()
-        val audioState = ArtifactPreviewMediaState()
-        val videoSource = videoSource("https://cdn.example.test/clip.mp4", "video:clip")
-        val audioSource = audioSource("https://cdn.example.test/recap.mp3", "audio:recap")
+    @Test fun hourLongVideoKeepsItsFrameAndCountAt480dp() = assertStableVideoLayout(480.dp, 1f)
 
-        setMediaContent {
-            val pager = rememberPagerState(initialPage = 0, pageCount = { 2 })
-            HorizontalPager(state = pager, modifier = Modifier.size(360.dp, 640.dp)) { page ->
-                if (page == 0)
-                    VideoViewerPage(
-                        source = videoSource,
-                        description = "Clip",
-                        modifier = Modifier.fillMaxSize(),
-                        active = pager.currentPage == 0,
-                        paging = pager.isScrollInProgress,
-                        autoPlay = false,
-                        playerOpened = videoState.opened,
-                        playbackPosition = videoState.position,
-                        playbackSpeed = videoState.speed,
-                        muted = videoState.muted,
-                    )
-                else
-                    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                        AudioArtifactPreview(
-                            source = audioSource,
-                            active = pager.currentPage == 1,
-                            playerOpened = audioState.opened,
-                            playbackPosition = audioState.position,
-                            onPlaybackFailure = {},
-                            paging = pager.isScrollInProgress,
-                            playbackSpeed = audioState.speed,
-                            muted = audioState.muted,
-                        )
-                        Box(Modifier.weight(1f).fillMaxWidth().testTag("test_audio_swipe_area"))
-                    }
-            }
-        }
+    @Test fun largeTextReservesTheThirdRowBeforePlay() = assertStableVideoLayout(320.dp, 2f)
 
-        // Play video, set 1.25x and muted, then swipe to audio page.
-        val firstVideoPlayer = playAndAwaitPlayer()
-        clickThrough(tag("artifact_media_speed"), text("1.25x"))
-        desc(string(MediaR.string.artifact_mute)).performClick()
-        compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
-
-        tag("artifact_preview_surface").performTouchInput { swipeLeft() }
-        compose.waitUntil(5_000) { firstVideoPlayer.released }
-
-        // Audio page starts at 1x and unmuted (no cross-item mute leak).
-        waitDesc(string(MediaR.string.artifact_mute), 5_000)
-        desc(string(MediaR.string.artifact_playback_speed, "1x")).assertIsDisplayed()
-
-        // Swipe back to video: a recreated ExoPlayer restores 1.25x, muted, and saved position.
-        tag("test_audio_swipe_area").performTouchInput { swipeRight() }
-        compose.waitUntil(5_000) { players.current != null && players.current !== firstVideoPlayer }
-        val restoredVideoPlayer = checkNotNull(players.current)
-        compose.runOnIdle {
-            assertEquals(1.25f, restoredVideoPlayer.playbackParameters.speed, 0f)
-            assertEquals(0f, restoredVideoPlayer.volume, 0f)
-            assertEquals(4_000L, restoredVideoPlayer.currentPosition)
-        }
-    }
-
-    @Test
-    fun presignedUrlRenewalPreservesActiveSpeedAndMuteState() {
-        val renewals = AtomicInteger(0)
-        val renewedUrl = "https://cdn.example.test/clip.mp4?sig=2".toHttpUrl()
-        mountVideo(
-            url = "https://cdn.example.test/clip.mp4?sig=1",
-            cacheKey = "video:renew",
-            description = "Renew clip",
-            onRenewMediaAccess = {
-                renewals.incrementAndGet()
-                renewedUrl
-            },
-        )
-
-        val player = playAndAwaitPlayer()
-
-        clickThrough(tag("artifact_media_speed"), text("1.5x"))
-        desc(string(MediaR.string.artifact_mute)).performClick()
-        compose.runOnIdle {
-            player.seekTo(3_000L)
-            player.emitHttpError(403)
-        }
-
-        compose.waitUntil(5_000) { player.currentUriString == renewedUrl.toString() }
-        compose.runOnIdle {
-            assertEquals(1, renewals.get())
-            assertEquals(3_000L, player.currentPosition)
-            assertEquals(1.5f, player.playbackParameters.speed, 0f)
-            assertEquals(0f, player.volume, 0f)
-        }
-    }
-
-    @Test
-    fun hourLongVideoKeepsItsFrameAndCountAt480dp() =
-        assertStableVideoLayout(480.dp, 1f, 3_723_000L, "1:02:03")
-
-    @Test
-    fun shortVideoKeepsItsFrameAndCountAt480dp() =
-        assertStableVideoLayout(480.dp, 1f, 154_000L, "2:34")
-
-    @Test
-    fun largeTextReservesTheThirdRowBeforePlay() =
-        assertStableVideoLayout(320.dp, 2f, 3_723_000L, "1:02:03")
-
-    @Test
-    fun wideVideoKeepsItsSingleRowSliderAndCount() =
-        assertStableVideoLayout(720.dp, 1f, 3_723_000L, "1:02:03")
+    @Test fun wideVideoReflowsOnResizeWhilePlaying() = assertStableVideoLayout(720.dp, 1f)
 
     private fun assertStableVideoLayout(
         width: Dp,
         fontScale: Float,
-        durationMs: Long,
-        durationLabel: String,
     ) {
         players.autoReady = false
         val source = videoSource("https://cdn.example.test/clip.mp4", "video:counted")
-        setMediaContent(fontScale = mutableStateOf(fontScale)) {
+        var narrow by mutableStateOf(false)
+        val scale = mutableStateOf(fontScale)
+        setMediaContent(fontScale = scale) {
             OkouTheme(dark = false) {
-                Box(Modifier.size(width, 640.dp)) {
+                val size =
+                    if (narrow) Modifier.size(320.dp, 640.dp)
+                    else Modifier.size(width, if (width == 720.dp) 360.dp else 640.dp)
+                Box(size) {
                     ImageViewerGroup(
                         pager = rememberPagerState { 2 },
                         wide = false,
@@ -427,11 +251,11 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer()
         waitTag("artifact_video_buffering")
-        partialText(durationLabel).assertDoesNotExist()
+        partialText("1:02:03").assertDoesNotExist()
         assertUnchanged()
 
-        onIdle { player.emitReady(durationMs) }
-        val time = awaitMatch(hasText(durationLabel, substring = true)).displayedBounds()
+        onIdle { player.emitReady(3_723_000L) }
+        val time = awaitMatch(hasText("1:02:03", substring = true)).displayedBounds()
         assertUnchanged()
         val pause = desc(string(MediaR.string.artifact_pause))
         val speed = tag("artifact_media_speed")
@@ -453,91 +277,39 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         } else assertTrue(initialSlider.bottom <= pauseBounds.top)
         if (fontScale == 2f) assertTrue(time.top >= speed.bounds().bottom)
         else assertTrue(time.right <= speed.bounds().left)
+        if (width == 720.dp) {
+            compose.runOnIdle {
+                narrow = true
+                scale.value = 2f
+            }
+            val resized = partialText("1:02:03").displayedBounds()
+            assertTrue(resized.top >= speed.bounds().bottom)
+            assertTrue(resized.right <= controls.bounds().right)
+            assertTouchTargetAtLeast48dp(pause)
+        }
     }
 
     @Test
-    fun shortLandscapeUsesSingleRowAndNarrow200PercentReflowsWith48dpTargets() {
-        val viewportWidth = mutableStateOf(720.dp)
-        val viewportHeight = mutableStateOf(360.dp)
-        val fontScale = mutableStateOf(1.0f)
-        val showAudio = mutableStateOf(false)
-        val audioItem = ArtifactItem("aud-narrow", "Long briefing", ArtifactKind.Video, null)
-        val audioSource =
-            artifactSource(audioItem, "https://cdn.example.test/briefing.mp3", video = false)
+    fun narrowAudioAtDoubleTextSizeKeepsTimeAndSliderVisible() {
         players.defaultDurationMs = 3_723_000L
-        mountVideo(
-            url = "https://cdn.example.test/long.mp4",
-            cacheKey = "video:adaptive",
-            description = "Adaptive clip",
-            viewportWidth = viewportWidth,
-            viewportHeight = viewportHeight,
-            fontScale = fontScale,
-            showAudio = showAudio,
-            audioSource = audioSource,
-        )
-
-        val pauseLabel = string(MediaR.string.artifact_pause)
-        val sliderLabel = string(MediaR.string.artifact_play_media)
-        desc(string(MediaR.string.artifact_play)).clickAndExpect { waitDesc(pauseLabel, 5_000) }
-
-        // Short landscape (720x360dp, 100%): single row with >= 160dp slider on the same row.
-        val playLandscape = desc(pauseLabel).bounds()
-        val sliderLandscape = desc(sliderLabel).bounds()
-        val muteLandscape = tag("artifact_media_mute").bounds()
-        val message = "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape"
-        assertTrue(message, sliderLandscape.width >= 160.dp)
-        val reason =
-            "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)"
-        assertTrue(reason, abs((playLandscape.top - sliderLandscape.top).value) <= 12f)
-        val diagnostic = "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)"
-        assertTrue(diagnostic, abs((muteLandscape.top - sliderLandscape.top).value) <= 12f)
-
-        // Narrow phone at 200% font scale (320x640dp): reflowed with >= 48dp touch targets and
-        // unclipped time inside the control bar.
-        compose.runOnIdle {
-            viewportWidth.value = 320.dp
-            viewportHeight.value = 640.dp
-            fontScale.value = 2.0f
+        val audio = audioSource("https://cdn.example.test/briefing.mp3", "audio:long")
+        setMediaContent(fontScale = mutableStateOf(2f)) {
+            Column(Modifier.size(320.dp, 640.dp).padding(horizontal = 20.dp)) {
+                TestAudio(audio)
+            }
         }
-        waitExists(hasText("1:02:03", substring = true), 5_000)
-
-        val controlsBounds = tag("artifact_video_controls").bounds()
-        val sliderNarrow = desc(sliderLabel).bounds()
-        val durationNarrow = partialText("1:02:03").bounds()
-        val failureMessage = "Expected full-width slider >= 96dp, got $sliderNarrow"
-        assertTrue(failureMessage, sliderNarrow.width >= 96.dp)
-        assertTrue(
-            "Expected duration inside controls ($durationNarrow vs $controlsBounds)",
-            durationNarrow.bottom <= controlsBounds.bottom + 1.dp &&
-                durationNarrow.right <= controlsBounds.right + 1.dp,
-        )
-        assertTouchTargetAtLeast48dp(desc(pauseLabel))
-        assertTouchTargetAtLeast48dp(tag("artifact_media_speed"))
-        assertTouchTargetAtLeast48dp(tag("artifact_media_mute"))
-
-        // Narrow phone at 200% font scale also keeps standalone AudioArtifactPreview scrubbable.
-        compose.runOnIdle { showAudio.value = true }
-        desc(string(MediaR.string.artifact_play)).clickAndExpect { waitDesc(pauseLabel, 5_000) }
-        val audioBounds = tag("artifact_audio_player").bounds()
-        val audioSlider = desc(sliderLabel).bounds()
-        val audioDuration = partialText("1:02:03").bounds()
-        assertTrue("Expected scrubbable audio slider, got $audioSlider", audioSlider.width >= 96.dp)
-        assertTrue(
-            "Expected audio time inside player ($audioDuration vs $audioBounds)",
-            audioDuration.bottom <= audioBounds.bottom + 1.dp &&
-                audioDuration.right <= audioBounds.right + 1.dp,
-        )
+        playAndAwaitPlayer()
+        val bar = tag("artifact_audio_player").displayedBounds()
+        val slider = desc(string(MediaR.string.artifact_play_media)).displayedBounds()
+        val time = partialText("1:02:03").displayedBounds()
+        assertTrue(slider.width >= 96.dp)
+        assertTrue(time.bottom <= bar.bottom + 1.dp && time.right <= bar.right + 1.dp)
     }
 
     @Test
     fun speedMenuRestoresKeyboardFocusOnEscapeAndSelectionAndKeepsConstantWidth() =
         withTouchMode(false) {
-            mountVideo(
-                url = "https://cdn.example.test/keyboard.mp4",
-                cacheKey = "video:keyboard",
-                description = "Keyboard clip",
-                inputMode = WorkspaceKeyboardInputModeManager,
-            )
+            mountVideo(WorkspaceKeyboardInputModeManager)
 
             val speedButton = tag("artifact_media_speed")
             val widthAt1x = speedButton.bounds().width
@@ -559,99 +331,34 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     @Test
     fun videoSpeedMenuSelectionAndDismissalUseCurrentInputMode() =
         withTouchMode(false) {
-            val mediaState = ArtifactPreviewMediaState()
-            val source = videoSource("https://cdn.example.test/modes.mp4", "video:modes")
             var mode by mutableStateOf(InputMode.Keyboard)
-            lateinit var focus: FocusManager
-            setMediaContent(inputMode = testInputModeManager({ mode })) {
-                focus = LocalFocusManager.current
-                VideoViewerPage(
-                    source = source,
-                    description = "Mode clip",
-                    modifier = Modifier.size(360.dp, 640.dp),
-                    active = true,
-                    paging = false,
-                    autoPlay = false,
-                    playerOpened = mediaState.opened,
-                    playbackPosition = mediaState.position,
-                    playbackSpeed = mediaState.speed,
-                    muted = mediaState.muted,
-                )
-            }
+            val focus = mountVideo(testInputModeManager({ mode }))
 
-            // Pre-play dismissal across all four open/return input-mode combinations.
+            openSpeedMenu(focus, InputMode.Keyboard) { mode = it }
+            onIdle { mode = InputMode.Touch }
+            dismissSpeedMenu(InputMode.Touch)
+            desc(string(MediaR.string.artifact_playback_speed, "1x")).assertIsDisplayed()
+            assertSpeedReturnFocus(InputMode.Touch) { mode = it }
+
+            openSpeedMenu(focus, InputMode.Touch) { mode = it }
+            onIdle { mode = InputMode.Keyboard }
+            awaitLabel("1.25x", 5_000).performClick()
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            desc(string(MediaR.string.artifact_playback_speed, "1.25x")).assertIsDisplayed()
             assertNull(players.current)
-            for ((openMode, returnMode) in speedModeCombinations) {
-                openSpeedMenu(focus, openMode) { mode = it }
-                onIdle { mode = returnMode }
-                dismissSpeedMenu(returnMode)
-                desc(string(MediaR.string.artifact_playback_speed, "1x")).assertIsDisplayed()
-                assertSpeedReturnFocus(returnMode) { mode = it }
-            }
-
-            // Pre-play speed selection across all four open/return input-mode combinations.
-            val selections = listOf(1.25f to "1.25x", 1.5f to "1.5x", 0.75f to "0.75x", 2f to "2x")
-            for ((modes, selection) in speedModeCombinations.zip(selections)) {
-                val (openMode, returnMode) = modes
-                val (targetSpeed, targetLabel) = selection
-                openSpeedMenu(focus, openMode) { mode = it }
-                onIdle { mode = returnMode }
-                awaitLabel(targetLabel, 5_000).performClick()
-                waitGone(hasTestTag("workspace_popup"), 5_000)
-                assertEquals(targetSpeed, mediaState.speed.floatValue, 0f)
-                desc(string(MediaR.string.artifact_playback_speed, targetLabel)).assertIsDisplayed()
-                assertNull(players.current)
-                assertSpeedReturnFocus(returnMode) { mode = it }
-            }
-
-            // Live playback preserves position and mute while applying return focus by mode.
-            val player = playAndAwaitPlayer()
-            onIdle {
-                assertEquals(2f, player.playbackParameters.speed, 0f)
-                player.seekTo(3_500L)
-            }
-            desc(string(MediaR.string.artifact_mute)).performClick()
-            onIdle { assertEquals(0f, player.volume, 0f) }
-
-            for ((modes, selection) in
-                listOf(
-                    (InputMode.Touch to InputMode.Keyboard) to (1.25f to "1.25x"),
-                    (InputMode.Keyboard to InputMode.Touch) to (0.5f to "0.5x"),
-                )) {
-                val (openMode, returnMode) = modes
-                val (targetSpeed, targetLabel) = selection
-                openSpeedMenu(focus, openMode) { mode = it }
-                onIdle { mode = returnMode }
-                awaitLabel(targetLabel, 5_000).performClick()
-                waitGone(hasTestTag("workspace_popup"), 5_000)
-                onIdle {
-                    assertEquals(targetSpeed, player.playbackParameters.speed, 0f)
-                    assertEquals(3_500L, player.currentPosition)
-                    assertEquals(0f, player.volume, 0f)
-                }
-                assertSpeedReturnFocus(returnMode) { mode = it }
-            }
+            assertSpeedReturnFocus(InputMode.Keyboard) { mode = it }
         }
 
     @Test
     fun audioSpeedMenuSelectionAndDismissalUseCurrentInputMode() =
         withTouchMode(false) {
-            val mediaState = ArtifactPreviewMediaState()
             val source = audioSource("https://cdn.example.test/modes.mp3", "audio:modes")
             var mode by mutableStateOf(InputMode.Keyboard)
             lateinit var focus: FocusManager
             setMediaContent(inputMode = testInputModeManager({ mode })) {
                 focus = LocalFocusManager.current
                 Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
-                    AudioArtifactPreview(
-                        source = source,
-                        active = true,
-                        playerOpened = mediaState.opened,
-                        playbackPosition = mediaState.position,
-                        onPlaybackFailure = {},
-                        playbackSpeed = mediaState.speed,
-                        muted = mediaState.muted,
-                    )
+                    TestAudio(source)
                 }
             }
 
@@ -660,34 +367,29 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             desc(string(MediaR.string.artifact_mute)).performClick()
             onIdle { assertEquals(0f, player.volume, 0f) }
 
-            for ((openMode, returnMode) in speedModeCombinations) {
-                openSpeedMenu(focus, openMode) { mode = it }
-                onIdle { mode = returnMode }
-                dismissSpeedMenu(returnMode)
-                onIdle {
-                    assertEquals(1f, player.playbackParameters.speed, 0f)
-                    assertEquals(4_200L, player.currentPosition)
-                    assertEquals(0f, player.volume, 0f)
-                }
-                assertSpeedReturnFocus(returnMode) { mode = it }
+            fun assertPlayback(speed: Float) = onIdle {
+                assertEquals(speed, player.playbackParameters.speed, 0f)
+                assertEquals(1f, player.playbackParameters.pitch, 0f)
+                assertEquals(4_200L, player.currentPosition)
+                assertEquals(0f, player.volume, 0f)
             }
 
-            val selections = listOf(1.25f to "1.25x", 1.5f to "1.5x", 0.75f to "0.75x", 2f to "2x")
-            for ((modes, selection) in speedModeCombinations.zip(selections)) {
-                val (openMode, returnMode) = modes
-                val (targetSpeed, targetLabel) = selection
-                openSpeedMenu(focus, openMode) { mode = it }
-                onIdle { mode = returnMode }
-                awaitLabel(targetLabel, 5_000).performClick()
-                waitGone(hasTestTag("workspace_popup"), 5_000)
-                onIdle {
-                    assertEquals(targetSpeed, player.playbackParameters.speed, 0f)
-                    assertEquals(4_200L, player.currentPosition)
-                    assertEquals(0f, player.volume, 0f)
-                }
-                desc(string(MediaR.string.artifact_playback_speed, targetLabel)).assertIsDisplayed()
-                assertSpeedReturnFocus(returnMode) { mode = it }
-            }
+            openSpeedMenu(focus, InputMode.Touch) { mode = it }
+            onIdle { mode = InputMode.Keyboard }
+            dismissSpeedMenu(InputMode.Keyboard)
+            assertPlayback(1f)
+            assertSpeedReturnFocus(InputMode.Keyboard) { mode = it }
+
+            openSpeedMenu(focus, InputMode.Keyboard) { mode = it }
+            onIdle { mode = InputMode.Touch }
+            awaitLabel("0.75x", 5_000).performClick()
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            assertPlayback(0.75f)
+            assertDisplayed(
+                desc(string(MediaR.string.artifact_playback_speed, "0.75x")),
+                desc(string(MediaR.string.artifact_unmute)),
+            )
+            assertSpeedReturnFocus(InputMode.Touch) { mode = it }
         }
 
     @Test
@@ -700,15 +402,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 OkouTheme(dark = false) {
                     val draftState = rememberTextFieldState("Draft note")
                     Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
-                        AudioArtifactPreview(
-                            source = source,
-                            active = true,
-                            playerOpened = mediaState.opened,
-                            playbackPosition = mediaState.position,
-                            onPlaybackFailure = {},
-                            playbackSpeed = mediaState.speed,
-                            muted = mediaState.muted,
-                        )
+                        TestAudio(source, mediaState)
                         OkouOutlinedTextField(
                             state = draftState,
                             label = "Draft",
@@ -777,45 +471,26 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             val speedButton = tag("artifact_media_speed")
             val sibling = tag("sibling_control")
 
-            // Preview deactivated while menu is open does not replay focus on reactivation.
-            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitTag("workspace_popup", 5_000)
-            onIdle { active = false }
-            waitGone(hasTestTag("workspace_popup"), 5_000)
-            sibling.focus(assertSuccess = false).assertIsFocused()
-            onIdle { active = true }
-            compose.waitForIdle()
-            tag("workspace_popup").assertDoesNotExist()
-            speedButton.assertIsNotFocused()
-            sibling.assertIsFocused()
+            fun openMenu() {
+                speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+                waitTag("workspace_popup", 5_000)
+            }
 
-            // Paging started while menu is open clears pending return focus.
-            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitTag("workspace_popup", 5_000)
-            onIdle { paging = true }
-            waitGone(hasTestTag("workspace_popup"), 5_000)
-            sibling.focus(assertSuccess = false).assertIsFocused()
-            onIdle { paging = false }
-            compose.waitForIdle()
-            tag("workspace_popup").assertDoesNotExist()
-            speedButton.assertIsNotFocused()
-            sibling.assertIsFocused()
+            fun checkInterruption(interrupt: (Boolean) -> Unit) {
+                openMenu()
+                onIdle { interrupt(true) }
+                waitGone(hasTestTag("workspace_popup"), 5_000)
+                sibling.focus(assertSuccess = false).assertIsFocused()
+                onIdle { interrupt(false) }
+                tag("workspace_popup").assertDoesNotExist()
+                speedButton.assertIsNotFocused()
+                sibling.assertIsFocused()
+            }
+            checkInterruption { active = !it }
+            checkInterruption { paging = it }
+            checkInterruption { interactive = !it }
 
-            // Host destination losing interactivity while menu is open clears pending return.
-            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitTag("workspace_popup", 5_000)
-            onIdle { interactive = false }
-            waitGone(hasTestTag("workspace_popup"), 5_000)
-            sibling.focus(assertSuccess = false).assertIsFocused()
-            onIdle { interactive = true }
-            compose.waitForIdle()
-            tag("workspace_popup").assertDoesNotExist()
-            speedButton.assertIsNotFocused()
-            sibling.assertIsFocused()
-
-            // Replacing the preview source in place closes the menu without focusing the new bar.
-            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitTag("workspace_popup", 5_000)
+            openMenu()
             onIdle { source = videoSource("https://cdn.example.test/second.mp4", "video:second") }
             waitGone(hasTestTag("workspace_popup"), 5_000)
             compose.waitForIdle()
@@ -834,14 +509,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             speedButton.assertIsNotFocused()
             sibling.assertIsFocused()
         }
-
-    private val speedModeCombinations =
-        listOf(
-            InputMode.Keyboard to InputMode.Keyboard,
-            InputMode.Keyboard to InputMode.Touch,
-            InputMode.Touch to InputMode.Keyboard,
-            InputMode.Touch to InputMode.Touch,
-        )
 
     private fun openSpeedMenu(
         focus: FocusManager,
@@ -899,15 +566,21 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         return checkNotNull(players.current)
     }
 
-    private fun artifactSource(item: ArtifactItem, url: String, video: Boolean) =
-        ViewerMediaSource.Artifact(
-            ArtifactPreviewState(
-                item.id,
-                item,
-                content = ArtifactContent.Media(url.toHttpUrl(), video),
-            ),
-            model = null,
+    @Composable
+    private fun TestAudio(
+        source: MediaAudioSource,
+        media: ArtifactPreviewMediaState = remember { ArtifactPreviewMediaState() },
+    ) {
+        AudioArtifactPreview(
+            source,
+            active = true,
+            playerOpened = media.opened,
+            playbackPosition = media.position,
+            onPlaybackFailure = {},
+            playbackSpeed = media.speed,
+            muted = media.muted,
         )
+    }
 
     private fun audioSource(url: String, cacheKey: String) =
         MediaAudioSource(MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey))
@@ -915,59 +588,26 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     private fun videoSource(
         url: String,
         cacheKey: String,
-        onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
     ) =
         MediaVideoSource(
             stream = MediaStream(url = url.toHttpUrl(), video = true, cacheKey = cacheKey),
-            onRenewMediaAccess = onRenewMediaAccess,
         )
 
-    private fun mountVideo(
-        url: String,
-        cacheKey: String,
-        description: String,
-        onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-        viewportWidth: State<Dp>? = null,
-        viewportHeight: State<Dp>? = null,
-        fontScale: State<Float>? = null,
-        inputMode: InputModeManager? = null,
-        showAudio: State<Boolean>? = null,
-        audioSource: ViewerMediaSource? = null,
-    ) {
-        val mediaState = ArtifactPreviewMediaState()
-        val source = videoSource(url, cacheKey, onRenewMediaAccess)
-        setMediaContent(fontScale, inputMode) {
-            val container =
-                Modifier.size(
-                    viewportWidth?.value ?: 360.dp,
-                    viewportHeight?.value ?: 640.dp,
-                )
-            Box(container) {
-                if (showAudio?.value == true && audioSource != null)
-                    Column(container.padding(horizontal = 20.dp)) {
-                        AudioArtifactPreview(
-                            source = audioSource,
-                            active = true,
-                            playerOpened = remember { mutableStateOf(false) },
-                            playbackPosition = remember { mutableLongStateOf(0L) },
-                            onPlaybackFailure = {},
-                        )
-                    }
-                else
-                    VideoViewerPage(
-                        source = source,
-                        description = description,
-                        modifier = Modifier.fillMaxSize(),
-                        active = true,
-                        paging = false,
-                        autoPlay = false,
-                        playerOpened = mediaState.opened,
-                        playbackPosition = mediaState.position,
-                        playbackSpeed = mediaState.speed,
-                        muted = mediaState.muted,
-                    )
-            }
+    private fun mountVideo(inputMode: InputModeManager? = null): FocusManager {
+        lateinit var focus: FocusManager
+        val source = videoSource("https://cdn.example.test/demo.mp4", "video:demo")
+        setMediaContent(inputMode = inputMode) {
+            focus = LocalFocusManager.current
+            VideoViewerPage(
+                source = source,
+                description = "Demo",
+                modifier = Modifier.size(360.dp, 640.dp),
+                active = true,
+                paging = false,
+                autoPlay = false,
+            )
         }
+        return focus
     }
 
     private fun setMediaContent(

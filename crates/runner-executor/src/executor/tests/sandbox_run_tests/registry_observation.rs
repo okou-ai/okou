@@ -1,6 +1,8 @@
 use std::os::unix::fs::PermissionsExt;
 
-use tokio::io::AsyncReadExt;
+use raw_http_test_support::clock::advance_timer_phase;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -12,6 +14,10 @@ use runner_types::types::HomeReuseResult;
 const WAIT: Duration = Duration::from_secs(2);
 
 pub(super) async fn accept_application(listener: &UnixListener) -> UnixStream {
+    read_application(listener).await.0
+}
+
+async fn read_application(listener: &UnixListener) -> (UnixStream, Value) {
     tokio::time::timeout(WAIT, async {
         let (mut stream, _) = listener.accept().await.unwrap();
         let size = stream.read_u32().await.unwrap();
@@ -19,19 +25,24 @@ pub(super) async fn accept_application(listener: &UnixListener) -> UnixStream {
         stream.read_exact(&mut bytes).await.unwrap();
         let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(request["method"], "registry.apply");
-        stream
+        (stream, request)
     })
     .await
     .expect("registry application request")
 }
 
-async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
-    let dir = tempfile::tempdir().unwrap();
+fn control_listener() -> (tempfile::TempDir, UnixListener) {
     let control_dir = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap();
     let listener = UnixListener::bind(control_dir.path().join("control.sock")).unwrap();
+    (control_dir, listener)
+}
+
+async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
+    let dir = tempfile::tempdir().unwrap();
+    let (control_dir, listener) = control_listener();
     let (mut config, _startup_api) = test_executor_config_with_startup_api(dir.path()).await;
     config
         .registry
@@ -60,7 +71,7 @@ async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
         async move {
             let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
             let mut telemetry = test_telemetry(&config, &context);
-            if let Some(kind) = kind {
+            let outcome = if let Some(kind) = kind {
                 let sandbox = create_overridden_sandbox(overrides).await;
                 execute_reused_sandbox(
                     ReusedSandboxRun {
@@ -116,7 +127,8 @@ async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
                 )
                 .await
                 .unwrap()
-            }
+            };
+            (outcome, telemetry)
         }
     }));
 
@@ -134,12 +146,124 @@ async fn assert_spawn_before_receipt(kind: Option<IdleSandboxKind>) {
     drop(registration);
     wait.release_one();
     drop(accept_application(&listener).await);
-    let outcome = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
+    let (outcome, telemetry) = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
     assert_eq!(outcome.exit_code(), 0);
+    assert_telemetry_action(
+        &telemetry,
+        "runner_host_cleanup_addon_observation",
+        false,
+        None,
+    );
+    assert_telemetry_action(&telemetry, "runner_host_cleanup", true, None);
     if kind.is_none() {
         assert_eq!(outcome.home_reuse_result, Some(HomeReuseResult::Reused));
     }
     assert_proxy_registry_empty(dir.path()).await;
+}
+
+#[tokio::test]
+async fn host_cleanup_separates_guest_log_delay_from_registry_and_addon_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let (control_dir, listener) = control_listener();
+    let (config, _startup_api) = test_executor_config_with_startup_api(dir.path()).await;
+    config
+        .registry
+        .set_control_target_for_test(control_dir.path().to_path_buf(), "generation-1".into());
+    let copies = MockLifecycleGate::new();
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    overrides.set_copy_file_lifecycle_gate(copies.clone());
+    let task = AbortOnDropHandle::new(tokio::spawn(async move {
+        let mut context = minimal_context();
+        // Only the input exceeds 64 KiB. The published registry is empty.
+        context.firewall_token = Some("private-registry-value".repeat(4096));
+        execute_job(
+            &MockSandboxFactory::with_overrides(overrides),
+            context,
+            NewSandboxDispatch {
+                id: SandboxId::new_v4(),
+                reuse_result: SandboxReuseResult::PoolMiss,
+            },
+            &config,
+            &default_params(),
+            CancellationToken::new(),
+        )
+        .await
+    }));
+    drop(accept_application(&listener).await);
+    copies.wait_entered(3, WAIT).await.unwrap();
+    advance_timer_phase(Duration::from_millis(350)).await;
+    copies.release_many(3);
+
+    let (mut peer, request) = read_application(&listener).await;
+    assert_proxy_registry_empty(dir.path()).await;
+    advance_timer_phase(Duration::from_millis(800)).await;
+    assert!(!task.is_finished(), "cleanup still awaits the addon");
+    let digest = &request["params"]["digest"];
+    let reply = serde_json::to_vec(&json!({
+        "type": "result", "generation": request["generation"], "requestId": request["requestId"],
+        "data": {
+            "expectedDigest": digest, "state": "applied",
+            "snapshot": {
+                "state": "available", "digest": digest,
+                "file": {"device": 1, "inode": 2, "mtimeNs": 3, "size": 4},
+                "catalog": {"state": "not_used"},
+                "validEntries": 0, "rejectedEntries": 0, "omittedEntries": 0,
+                "entries": [], "truncated": false
+            }
+        }
+    }))
+    .unwrap();
+    peer.write_u32(reply.len() as u32).await.unwrap();
+    peer.write_all(&reply).await.unwrap();
+    peer.shutdown().await.unwrap();
+
+    let (outcome, telemetry) = tokio::time::timeout(WAIT, task).await.unwrap().unwrap();
+    assert_eq!(outcome.exit_code(), 0);
+    let rows = telemetry.pending_rows();
+    let operations = rows.as_array().unwrap();
+    let op = |action: &str| {
+        let mut matches = operations.iter().filter(|op| op["action_type"] == action);
+        let row = matches.next().unwrap_or_else(|| panic!("missing {action}"));
+        assert!(matches.next().is_none(), "duplicate {action}");
+        assert_eq!(row["success"], true, "{action}");
+        row
+    };
+    let ms = |action: &str| op(action)["duration_ms"].as_u64().unwrap();
+    let logs = ms("runner_host_cleanup_guest_logs");
+    let addon = ms("runner_host_cleanup_addon_observation");
+    let registry = ms("runner_proxy_unregister");
+    assert!(logs >= 350 && addon >= 800);
+    assert!(ms("runner_host_cleanup") >= logs + registry + addon);
+    let publish = ms("runner_proxy_unregister_publish");
+    assert!(
+        publish
+            >= ms("runner_proxy_unregister_publish_queue")
+                + ms("runner_proxy_unregister_publish_write")
+    );
+    assert!(
+        registry
+            >= ms("runner_proxy_unregister_lock")
+                + ms("runner_proxy_unregister_read")
+                + ms("runner_proxy_unregister_parse")
+                + ms("runner_proxy_unregister_remove")
+                + ms("runner_proxy_unregister_capacity")
+                + ms("runner_proxy_unregister_serialize")
+                + ms("runner_proxy_unregister_digest")
+                + publish
+    );
+    assert_eq!(
+        op("runner_proxy_unregister_registry_bytes")["outcome"],
+        "le_1mib"
+    );
+    assert_eq!(
+        op("runner_proxy_unregister_registry_entries")["outcome"],
+        "le_1"
+    );
+    let payload = rows.to_string();
+    assert!(!payload.contains("private-registry-value"));
+    assert!(!payload.contains(digest.as_str().unwrap()));
+    assert_no_telemetry_action(&telemetry, "runner_host_cleanup_guest_rpc_shutdown");
+    assert_no_telemetry_action(&telemetry, "runner_host_cleanup_connector_runtime");
 }
 
 #[tokio::test]

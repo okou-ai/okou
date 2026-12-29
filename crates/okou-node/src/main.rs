@@ -21,6 +21,7 @@ use okou_node::config::{
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
+use okou_node::node::files::transfer::tree;
 use okou_node::node::iroh::cli::IrohCommand;
 use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
@@ -40,6 +41,16 @@ struct Cli {
 enum Command {
     #[command(flatten)]
     Dialer(dialer::Command),
+    #[command(name = "__fs", hide = true)]
+    FileTransfer {
+        socket: PathBuf,
+        direction: tree::Direction,
+        local: PathBuf,
+        remote: String,
+        reason: String,
+        #[arg(long)]
+        stats: bool,
+    },
     #[cfg(all(target_os = "macos", bundled_node_app))]
     #[command(hide = true)]
     PrepareApp,
@@ -117,6 +128,9 @@ enum Command {
         /// Optional Desktop installation ID for Tunnel v3 registration proofs
         #[arg(long)]
         installation_id: Option<String>,
+        /// Ask the Desktop host to fetch ticket public keys for a protected preview.
+        #[arg(long, conflicts_with_all = ["api_url", "dev_ticket_keys"])]
+        host_ticket_keys: bool,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -236,6 +250,34 @@ fn init_tracing(quiet: bool) {
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Dialer(remote) => return dialer::run(remote).await,
+        Command::FileTransfer {
+            socket,
+            direction,
+            local,
+            remote,
+            reason,
+            stats,
+        } => {
+            let start = Instant::now();
+            // Drop private download stages on SIGINT/SIGTERM just as on an I/O error.
+            let result = tokio::select! {
+                () = wait_for_shutdown_signal() => return Err("Transfer cancelled. The destination may be partial.".into()),
+                result = tree::via_daemon(&socket, direction, &local, &remote, &reason) => result
+                    .map_err(|err| format!("Transfer failed. The destination may be partial. {err}"))?,
+            };
+            if stats {
+                let elapsed = start.elapsed();
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "elapsedMs": elapsed.as_millis(), "bytes": result.bytes,
+                        "files":result.files, "skipped":result.skipped,"batches":result.batches,
+                        "bytesPerSecond":result.bytes as f64 / elapsed.as_secs_f64(),
+                    })
+                );
+            }
+            Ok(())
+        }
         Command::ApplyUpdate { generation } => okou_node::update::apply(Some(generation))
             .await
             .map_err(|e| e.to_string()),
@@ -282,6 +324,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             installation_id,
             dev_node_id,
             dev_ticket_keys,
+            host_ticket_keys,
         } => {
             okou_node::node::control::run_desktop_node(
                 okou_node::node::control::NodeCommandOptions {
@@ -291,6 +334,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     installation_id,
                     dev_node_id,
                     dev_ticket_keys,
+                    host_ticket_keys,
                 },
             )
             .await

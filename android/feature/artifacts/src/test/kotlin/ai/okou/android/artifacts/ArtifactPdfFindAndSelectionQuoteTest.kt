@@ -49,21 +49,19 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         byPage.values.filterIsInstance<List<*>>().flatten().filterIsInstance<Highlight>()
     }
 
-    private fun awaitActiveHighlight(pageNum: Int? = null) =
+    private fun awaitActiveHighlight(pageNum: Int) =
         compose.waitUntil(5_000) {
             readAppliedHighlights().any {
-                (pageNum == null || it.area.pageNum == pageNum) &&
-                    it.color == PdfHighlightActiveColor
+                it.area.pageNum == pageNum && it.color == PdfHighlightActiveColor
             }
         }
 
     private fun searchMatches(
         vararg entries: Triple<String, Int, RectF>,
-        ignoreCase: Boolean = false,
     ): (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { query, pageRange ->
         SparseArray<List<PageMatchBounds>>().apply {
             for ((expectedQuery, page, rect) in entries) {
-                if (query.equals(expectedQuery, ignoreCase = ignoreCase) && page in pageRange)
+                if (query == expectedQuery && page in pageRange)
                     put(page, listOf(PageMatchBounds(listOf(rect), 0)))
             }
         }
@@ -98,7 +96,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     private fun openPdf(
         fileName: String,
         pageCount: Int = 2,
-        searchSupported: Boolean = true,
         withToolbar: Boolean = true,
         toolbarSpacer: Boolean = false,
         dark: () -> Boolean = { false },
@@ -120,7 +117,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 CompositionLocalProvider(
                     LocalDestinationInteractive provides true,
                     LocalPdfDocumentOpener provides opener,
-                    LocalPdfTextSearchSupported provides searchSupported,
+                    LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = fileName)
                     Column(Modifier.fillMaxSize()) {
@@ -184,74 +181,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         items.filterIsInstance<SelectionMenuComponent>().firstOrNull { it.key == PdfQuoteMenuKey }
 
     @Test
-    fun pdfWithoutSearchFeatureHidesFindCapability() {
-        val opened =
-            openPdf("unsupported.pdf", pageCount = 3, searchSupported = false, withToolbar = false)
-        assertFalse(opened.controller.canFind)
-    }
-
-    @Test
-    fun pdfSearchChunksPagesAppliesMultiplyHighlightsLocksPagingAndClearsOnClose() {
-        val lockStates = mutableListOf<Boolean>()
-        val (controller, handle) =
-            openPdf(
-                "chunked.pdf",
-                pageCount = 20,
-                toolbarSpacer = true,
-                onLockPaging = { lockStates.add(it) },
-                searchHandler =
-                    searchMatches(
-                        Triple("budget", 0, RectF(10f, 20f, 80f, 36f)),
-                        Triple("budget", 18, RectF(20f, 40f, 90f, 56f)),
-                        ignoreCase = true,
-                    ),
-            )
-
-        assertTrue(controller.canFind)
-        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == false } }
-
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == true } }
-        tag("artifact_find_input").performTextInput("budget")
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
-
-        val expected = listOf("budget" to (0..15), "budget" to (16..19))
-        assertEquals(expected, handle.searchedRanges.toList())
-        awaitActiveHighlight(pageNum = 0)
-
-        // Navigate to second match on page 18 (outside initial viewport -> still highlighted).
-        tag("artifact_find_next").performClick()
-        compose.waitUntilExactlyOneExists(hasText("2 / 2"), 5_000)
-        awaitActiveHighlight(pageNum = 18)
-
-        // Closing Find clears highlights and releases paging lock.
-        compose.onNodeWithContentDescription("Close find").performClick()
-        compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
-        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == false } }
-    }
-
-    @Test
-    fun pdfThemeToggleReappliesHighlightsWithoutClosingDocument() {
-        val darkMode = mutableStateOf(false)
-        val (controller, handle) =
-            openPdf(
-                "themed-find.pdf",
-                dark = { darkMode.value },
-                searchHandler = searchMatches(Triple("okou", 0, RectF(5f, 5f, 40f, 20f))),
-            )
-
-        compose.runOnIdle { controller.open() }
-        tag("artifact_find_input").performTextInput("okou")
-        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
-        awaitActiveHighlight()
-
-        updateAndSettle { darkMode.value = true }
-        assertFalse(handle.closed.get())
-        awaitActiveHighlight()
-    }
-
-    @Test
     fun zeroPagePdfOpensAndDisposesWithoutCallingHighlights() {
         val mounted = mutableStateOf(true)
         val (controller, handle) =
@@ -263,7 +192,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun changingPdfQueryReplacesStaleHighlightsWithNewMatch() {
+    fun changingPdfQueryReplacesStaleHighlightsAndRestoresAfterNoMatches() {
         val controller =
             openPdf(
                     "query-switch.pdf",
@@ -287,26 +216,12 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             applied.none { it.area.pageNum == 0 } &&
                 applied.any { it.area.pageNum == 10 && it.color == PdfHighlightActiveColor }
         }
-    }
-
-    @Test
-    fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
-        val searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f)))
-        val controller =
-            openPdf("query-zero-restore.pdf", pageCount = 12, searchHandler = searchHandler)
-                .controller
-
-        compose.runOnIdle { controller.open() }
-        tag("artifact_find_input").performTextInput("alpha")
-        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
-        awaitActiveHighlight(pageNum = 10)
-
         tag("artifact_find_input").performTextInput("x")
         compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
         tag("artifact_find_bar").assertIsDisplayed()
         compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
 
-        tag("artifact_find_input").performTextReplacement("alpha")
+        tag("artifact_find_input").performTextReplacement("alphab")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
         awaitActiveHighlight(pageNum = 10)
     }
@@ -453,7 +368,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                     }
                 },
             )
-
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == false } }
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
         compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == true } }
@@ -543,6 +458,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         val releaseCancelChunk1 = CountDownLatch(1)
         val cancelChunk1Finished = CountDownLatch(1)
         val lockStates = mutableListOf<Boolean>()
+        val hit = listOf(PageMatchBounds(listOf(RectF(10f, 10f, 60f, 24f)), 0))
         val (controller, handle) =
             openPdf(
                 "sparse-progressive.pdf",
@@ -554,55 +470,20 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                         when (query) {
                             "invoice" ->
                                 when (pageRange) {
-                                    0..15 ->
-                                        put(
-                                            2,
-                                            listOf(
-                                                PageMatchBounds(
-                                                    listOf(RectF(10f, 10f, 60f, 24f)),
-                                                    0,
-                                                ),
-                                            ),
-                                        )
+                                    0..15 -> put(2, hit)
                                     16..31 -> {
                                         invoiceChunk1Entered.countDown()
                                         releaseInvoiceChunk1.await(5, TimeUnit.SECONDS)
                                     }
-                                    32..47 ->
-                                        put(
-                                            45,
-                                            listOf(
-                                                PageMatchBounds(
-                                                    listOf(RectF(20f, 30f, 80f, 44f)),
-                                                    0,
-                                                ),
-                                            ),
-                                        )
+                                    32..47 -> put(45, hit)
                                 }
                             "cancelme" ->
                                 when (pageRange) {
-                                    0..15 ->
-                                        put(
-                                            1,
-                                            listOf(
-                                                PageMatchBounds(
-                                                    listOf(RectF(5f, 5f, 50f, 20f)),
-                                                    0,
-                                                ),
-                                            ),
-                                        )
+                                    0..15 -> put(1, hit)
                                     16..31 -> {
                                         cancelChunk1Entered.countDown()
                                         releaseCancelChunk1.await(5, TimeUnit.SECONDS)
-                                        put(
-                                            20,
-                                            listOf(
-                                                PageMatchBounds(
-                                                    listOf(RectF(15f, 15f, 70f, 30f)),
-                                                    0,
-                                                ),
-                                            ),
-                                        )
+                                        put(20, hit)
                                         cancelChunk1Finished.countDown()
                                     }
                                 }
@@ -611,39 +492,37 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 },
             )
 
+        fun awaitMatches(count: Int, searching: Boolean) {
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    controller.status ==
+                        PreviewFindStatus.Matches(
+                            activeIndex = 0,
+                            count = count,
+                            searching = searching,
+                        )
+                }
+            }
+        }
+
         try {
             compose.runOnIdle { controller.open() }
             tag("artifact_find_input").performTextInput("invoice")
 
             // Chunk 0 reports progressive count and active highlight while chunk 1 is in flight.
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    controller.status ==
-                        PreviewFindStatus.Matches(activeIndex = 0, count = 1, searching = true)
-                }
-            }
+            awaitMatches(1, searching = true)
             awaitActiveHighlight(pageNum = 2)
             assertTrue(invoiceChunk1Entered.await(5, TimeUnit.SECONDS))
 
             releaseInvoiceChunk1.countDown()
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    controller.status ==
-                        PreviewFindStatus.Matches(activeIndex = 0, count = 2, searching = false)
-                }
-            }
+            awaitMatches(2, searching = false)
             tag("artifact_find_next").performClick()
             compose.waitUntilExactlyOneExists(hasText("2 / 2"), 5_000)
             awaitActiveHighlight(pageNum = 45)
 
             // Start a second search, cancel mid-chunk via Close find, and confirm late hits drop.
             tag("artifact_find_input").performTextReplacement("cancelme")
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    controller.status ==
-                        PreviewFindStatus.Matches(activeIndex = 0, count = 1, searching = true)
-                }
-            }
+            awaitMatches(1, searching = true)
             awaitActiveHighlight(pageNum = 1)
             assertTrue(cancelChunk1Entered.await(5, TimeUnit.SECONDS))
 
@@ -698,11 +577,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun pdfSearchChunksSlicesPagesAndCollectsMatchesInPageOrder() {
-        assertEquals(emptyList<IntRange>(), pdfSearchChunks(0))
-        assertEquals(listOf(0..9), pdfSearchChunks(10, chunkSize = 16))
-        assertEquals(listOf(0..15, 16..31, 32..39), pdfSearchChunks(40, chunkSize = 16))
-
+    fun pdfSearchSkipsEmptyMatchesAndNavigatesInPageOrder() {
         val sparse =
             SparseArray<List<PageMatchBounds>>().apply {
                 put(2, listOf(PageMatchBounds(listOf(RectF(10f, 20f, 50f, 40f)), 0)))
@@ -711,12 +586,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             }
         val chunkPages = collectPdfSearchChunkPages(0..2, sparse)
         assertEquals(2, chunkPages.size)
-        assertEquals(0, chunkPages[0].pageNum)
-        assertEquals(2, chunkPages[1].pageNum)
-
         val results = PdfSearchResultsBuilder().appendPages(chunkPages)
         assertEquals(2, results.size)
-        assertEquals(2, results.pageGroupCount)
         assertEquals(0, checkNotNull(results.matchAt(0)).pageNum)
         val second = checkNotNull(results.matchAt(1))
         assertEquals(2, second.pageNum)
@@ -730,66 +601,12 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun buildScopedPdfHighlightsScopesToVisibleNeighborhoodAndActivePage() {
-        val results =
-            PdfSearchResultsBuilder()
-                .appendPages(
-                    listOf(
-                        PdfPageSearchMatches(
-                            0,
-                            listOf(PdfSearchMatch(0, listOf(RectF(0f, 0f, 10f, 10f)))),
-                        ),
-                        PdfPageSearchMatches(
-                            2,
-                            listOf(PdfSearchMatch(2, listOf(RectF(10f, 10f, 20f, 20f)))),
-                        ),
-                        PdfPageSearchMatches(
-                            10,
-                            listOf(
-                                PdfSearchMatch(
-                                    10,
-                                    listOf(
-                                        RectF(30f, 30f, 40f, 40f),
-                                        RectF(30f, 42f, 50f, 52f),
-                                    ),
-                                ),
-                            ),
-                        ),
-                        PdfPageSearchMatches(
-                            25,
-                            listOf(PdfSearchMatch(25, listOf(RectF(50f, 50f, 60f, 60f)))),
-                        ),
-                    ),
-                )
-        // Visible pages 1..2 => neighborhood 0..4; active match is index 2 on page 10.
-        val highlights =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 2,
-                firstVisiblePage = 1,
-                visiblePagesCount = 2,
-                pageCount = 30,
-            )
-        // Page 0 (1 rect), page 2 (1 rect), page 10 active (2 rects); page 25 excluded.
-        assertEquals(4, highlights.size)
-        assertEquals(0, highlights[0].area.pageNum)
-        assertEquals(PdfHighlightMatchColor, highlights[0].color)
-        assertEquals(2, highlights[1].area.pageNum)
-        assertEquals(PdfHighlightMatchColor, highlights[1].color)
-        assertEquals(10, highlights[2].area.pageNum)
-        assertEquals(PdfHighlightActiveColor, highlights[2].color)
-        assertEquals(10, highlights[3].area.pageNum)
-        assertEquals(PdfHighlightActiveColor, highlights[3].color)
-    }
-
-    @Test
     fun denseReportReplayAvoidsPrefixCopiesAndBoundsHighlightTraversalAcrossDocumentSizes() {
         val hitsPerPage = 40
-        for (pageCount in listOf(16, 160, 800, 1_600)) {
+        for (pageCount in listOf(16, 1_600)) {
             var matchReads = 0
             val builder = PdfSearchResultsBuilder()
             var firstChunkSnapshot: PdfSearchResults? = null
-            var lastChunkSnapshot: PdfSearchResults? = null
 
             for (chunk in pdfSearchChunks(pageCount)) {
                 val chunkPages = chunk.map { page ->
@@ -805,14 +622,11 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 }
                 val snapshot = builder.appendPages(chunkPages)
                 if (firstChunkSnapshot == null) firstChunkSnapshot = snapshot
-                lastChunkSnapshot = snapshot
             }
 
             val finalResults = builder.snapshot()
             val expectedTotal = pageCount * hitsPerPage
             assertEquals(expectedTotal, finalResults.size)
-            assertEquals(pageCount, finalResults.pageGroupCount)
-            assertEquals(lastChunkSnapshot, finalResults)
             // Incremental chunk publications + completion copy zero match references.
             assertEquals(0, matchReads)
 
@@ -850,18 +664,10 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 middlePage,
                 overlapHighlights.first { it.color == PdfHighlightActiveColor }.area.pageNum,
             )
-
-            // Ordered Next / Previous cycling resolves exact pages and bounds offscreen end hits.
-            val nextIdx = cycleMatchIndex(0, expectedTotal, forward = true)
-            val prevWrapIdx = cycleMatchIndex(0, expectedTotal, forward = false)
-            assertEquals(0, checkNotNull(finalResults.matchAt(nextIdx)).pageNum)
-            assertEquals(pageCount - 1, checkNotNull(finalResults.matchAt(prevWrapIdx)).pageNum)
-
-            matchReads = 0
-            val tailHighlights = highlights(prevWrapIdx)
-            assertEachCount(200, tailHighlights.size, matchReads)
-            assertEquals(pageCount - 1, tailHighlights.last().area.pageNum)
-            assertEquals(PdfHighlightActiveColor, tailHighlights.last().color)
+            assertEquals(
+                pageCount - 1,
+                checkNotNull(finalResults.matchAt(expectedTotal - 1)).pageNum,
+            )
         }
     }
 

@@ -5,6 +5,7 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ChatReadCoordinator
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationHistoryService
 import ai.okou.android.chat.ConversationRunUsageService
@@ -41,7 +42,8 @@ internal fun ViewModelStore.workspaceChats(
     onNotificationsMayBeRead: ((Long) -> Unit)? = null,
     runUsageService: ConversationRunUsageService? = null,
 ): WorkspaceChatModels {
-    // These actions run on explicit list requests, after both models have been installed.
+    val readCoordinator = ChatReadCoordinator()
+    // Only detail readback and deletion need the installed history model.
     lateinit var history: ConversationHistoryModel
     val chats = workspaceModel {
         ChatListModel(
@@ -58,8 +60,7 @@ internal fun ViewModelStore.workspaceChats(
             remoteAccessVerified = remoteAccessVerified,
             initiallyInForeground = initiallyInForeground,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
-            automaticReadSubmission = { history.automaticReadSubmission(it) },
-            stopAutomaticRead = { history.stopAutomaticRead(it) },
+            readCoordinator = readCoordinator,
             readDetail = { history.readBackgroundDetail(it) },
             onDeleted = { history.forgetDeletedHistory(it) },
         )
@@ -72,7 +73,7 @@ internal fun ViewModelStore.workspaceChats(
             onFailure = onFailure,
             onRead = { chats.requestIndicators(immediate = true) },
             dispatcher = dispatcher,
-            precedingReadWrite = chats::precedingReadWrite,
+            readCoordinator = readCoordinator,
             wallMillis = wallMillis,
             markRead = { id, displayed ->
                 chats.acknowledgeDisplayedRead(id, displayed.readBoundary)

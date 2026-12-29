@@ -29,9 +29,13 @@ import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
 import { requestIO, runInvocation } from "./signals/context/request-io";
 import { setRootSignal$ } from "./signals/context/root";
-import { CHAT_LAUNCH_CHANNEL } from "./signals/external/chat-launch";
+import {
+  CHAT_LAUNCH_CHANNEL,
+  COMPLETION_PUSH_CHANNEL,
+} from "./signals/external/chat-launch";
 import { VIDEO_POSTER_CHANNEL } from "./signals/external/video-poster";
 import { consumeVideoUpload$ } from "./signals/services/video-poster.service";
+import { consumeCompletionPush$ } from "./signals/services/completion-push.service";
 import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
@@ -231,6 +235,12 @@ async function tail(
 ): Promise<void> {
   const runIds = new Set<string>();
   const videoIds = new Set<string>();
+  const pushIds = new Set<string>();
+  const channels = new Map([
+    [CHAT_LAUNCH_CHANNEL, runIds],
+    [VIDEO_POSTER_CHANNEL, videoIds],
+    [COMPLETION_PUSH_CHANNEL, pushIds],
+  ]);
   for (const item of traces) {
     if (
       !bindings.CHAT_LAUNCH_PRODUCER ||
@@ -239,20 +249,17 @@ async function tail(
       continue;
     }
     for (const event of item.diagnosticsChannelEvents) {
-      if (
-        event.channel !== CHAT_LAUNCH_CHANNEL &&
-        event.channel !== VIDEO_POSTER_CHANNEL
-      ) {
+      const ids = channels.get(event.channel);
+      if (!ids) {
         continue;
       }
       const id = uuid().safeParse(event.message);
       if (id.success) {
-        const ids = event.channel === CHAT_LAUNCH_CHANNEL ? runIds : videoIds;
         ids.add(id.data);
       }
     }
   }
-  if (!runIds.size && !videoIds.size) {
+  if (!runIds.size && !videoIds.size && !pushIds.size) {
     return;
   }
   await tracing.enterSpan("api.chat_launch_tail", async (span) => {
@@ -260,6 +267,7 @@ async function tail(
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
       "okou.chat.launch_count": runIds.size,
       "okou.video.poster_count": videoIds.size,
+      "okou.chat.completion_push_count": pushIds.size,
     });
     const signal = new AbortController().signal;
     const runtime = workerRuntime(bindings, span, signal);
@@ -270,21 +278,19 @@ async function tail(
           // One tail batch can mix actors. Keep memoized reads local to each
           // event and drain all work before the invocation releases its pool.
           const io = requestIO();
-          for (const { channel, ids } of [
-            { channel: CHAT_LAUNCH_CHANNEL, ids: runIds },
-            { channel: VIDEO_POSTER_CHANNEL, ids: videoIds },
-          ]) {
+          for (const [channel, ids] of channels) {
             for (const id of ids) {
               const store = createStore();
               store.set(setRootSignal$, signal);
-              io.join(
-                channel === CHAT_LAUNCH_CHANNEL
-                  ? store.set(consumeChatLaunch$, id, signal)
-                  : consumePoster(
-                      store.set(consumeVideoUpload$, id, signal),
-                      id,
-                    ),
-              );
+              if (channel === COMPLETION_PUSH_CHANNEL) {
+                io.join(store.set(consumeCompletionPush$, id, signal));
+              } else if (channel === CHAT_LAUNCH_CHANNEL) {
+                io.join(store.set(consumeChatLaunch$, id, signal));
+              } else {
+                io.join(
+                  consumePoster(store.set(consumeVideoUpload$, id, signal), id),
+                );
+              }
             }
           }
           await io.finishRequired();
@@ -296,6 +302,7 @@ async function tail(
       type: "chat_launch_tail",
       launch_count: runIds.size,
       poster_count: videoIds.size,
+      completion_push_count: pushIds.size,
       api_commit_sha: env("GIT_COMMIT_SHA"),
       duration_ms: performance.now() - started,
       outcome: result.ok ? "completed" : "failed",

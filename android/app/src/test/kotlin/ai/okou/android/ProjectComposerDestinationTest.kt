@@ -277,6 +277,59 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun clearingTheFolderCannotTurnAnEarlierConfirmationIntoANameOnlyDestination() {
+        app.fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            mentionDevices("Studio")
+        }
+        startComposer()
+        val composer = checkNotNull(editor)
+        val folder = ProjectFolder("host", "/home/notes", "/home", "Studio")
+        val saved = DraftSendDestination(projectName = "Interviews", folder = folder)
+        onIdle { composer.selectDestination(Target(), saved) }
+        openNewProjectEditor()
+        awaitLabel("Studio").assertIsDisplayed()
+        projectNameInput.performTextReplacement("  Field notes ")
+        clickBeforeNextFrame(desc("Clear folder"), text("Use this project"))
+        useThisName.assertIsEnabled()
+        onIdle { assertEquals(saved, composer.uiState.value.entry(Target()).sendDestination) }
+        projectNameInput.performImeAction()
+        assertDestination("Field notes")
+        onIdle {
+            assertEquals(
+                DraftSendDestination(projectName = "Field notes"),
+                composer.uiState.value.entry(Target()).sendDestination,
+            )
+        }
+        assertTrue(app.fixture.inputs.isEmpty())
+        assertTrue(
+            app.fixture.requests.none {
+                it.method == "POST" && it.requestUrl?.encodedPath == "/api/projects"
+            },
+        )
+    }
+
+    @Test
+    fun aDiscardedProjectEditorCannotReplaceTheSavedDestination() {
+        startComposer()
+        chooseNewProjectName("Interviews")
+        openNewProjectEditor()
+        projectNameInput.performTextReplacement("Discarded")
+        val submit = useThisName.clickAction()
+        text("Cancel").performClick()
+        val discard = text("Discard").clickAction()
+        onIdle {
+            assertTrue(discard())
+            assertTrue(submit())
+        }
+        assertDestination("Interviews")
+        openNewProjectEditor()
+        projectNameInput.assertTextContains("Interviews")
+        projectNameInput.performTextReplacement("Confirmed")
+        useThisName.assertEnabledAndClick()
+        assertDestination("Confirmed")
+    }
+
+    @Test
     fun cancellingAfterComputerRemovalKeepsSendBlockedUntilTheFolderIsCleared() {
         app.fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
             """{"devices":[]}""".toJsonResponse()

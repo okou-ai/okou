@@ -556,6 +556,13 @@ public actor HostRuntime {
     case "workspacesChanged":
       requestWorkspaceSync(generation: current, connection: connection)
       return
+    case "ticket-keys":
+      // Let the existing preview client scope its header. This public route needs no Clerk token.
+      let response = try? await api.request(ApiRoutes.nodeTunnelKeys, timeout: 8)
+      guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+      let keys = response?.status == 200 ? response?.body["keys"].array : nil
+      await node.respondToNode(id, body: keys.map { .object(["keys": .array($0)]) } ?? .null)
+      return
     case "realtime-token":
       route = ApiRoutes.nodeV3RealtimeToken
     case "v3-access":

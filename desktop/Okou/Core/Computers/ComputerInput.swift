@@ -52,7 +52,7 @@ public final class ComputerInput {
 
   init(
     format: DesktopFormat, control: Bool, clipboard: ViewerClipboard? = nil,
-    quality: DesktopQuality = .fullHD, privacyHost: String? = nil,
+    quality: DesktopQuality = .fullHD, privacyHost: String? = nil, inherited: PrivacyScreen? = nil,
     defaults: UserDefaults = .standard,
     write: @escaping @Sendable (Data) async throws -> Void,
     disconnected: @escaping @MainActor @Sendable () -> Void
@@ -62,12 +62,12 @@ public final class ComputerInput {
     self.quality = quality
     self.defaults = defaults
     privacyKey = privacyHost.map { "viewer.privacyScreen.\($0)" }
-    wantsControl = control
+    wantsControl = control || inherited != nil
     self.write = write
     self.disconnected = disconnected
     if let privacyKey {
-      privacyScreen = .off
-      if let value = UInt8(exactly: defaults.integer(forKey: privacyKey)),
+      privacyScreen = inherited ?? .off
+      if inherited == nil, let value = UInt8(exactly: defaults.integer(forKey: privacyKey)),
         let saved = PrivacyScreen(rawValue: value), saved.enabled
       {
         setPrivacyScreen(saved)

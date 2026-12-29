@@ -210,3 +210,60 @@ it("preserves the missing skill error when only an MCP display name matches", as
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("404: Skill unavailable");
 });
+
+it.each([
+  [
+    "slides",
+    ["read_presentation", "update_presentation"],
+    "writeControl.requiredRevisionId",
+    "create_file",
+  ],
+  [
+    "drive",
+    ["search_files", "create_file"],
+    "application/vnd.google-apps.presentation",
+    "update_presentation",
+  ],
+  ["slides", ["read_presentation"], "slides.objectId", "update_presentation"],
+] as const)(
+  "guides %s tasks using only its listed tools %j",
+  async (server, names, included, excluded) => {
+    vi.stubEnv("TMPDIR", await cli.directory());
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    const slug = "google-workspace-" + server + "-mcp";
+    const connector = runMcpConnector({
+      slug,
+      target: { kind: "builtin", connectorSlug: slug },
+      server,
+      endpoint: "https://" + server + "mcp.googleapis.com/mcp/v1",
+      toolPermissions: { allowed: [names[0]], presets: [] },
+    });
+    cli.use(
+      missingSkill(),
+      stubRunMcpConnectors([connector], "https://api.okou.ai"),
+      http.post(connector.endpoint, async ({ request }) => {
+        const rpc: unknown = await request.json();
+        if (!isJSONRPCRequest(rpc)) return HttpResponse.error();
+        const result =
+          rpc.method === "server/discover"
+            ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+            : {
+                resultType: "complete",
+                ttlMs: 0,
+                cacheScope: "private",
+                tools: names.map((name) => {
+                  return { name, inputSchema: { type: "object" } };
+                }),
+              };
+        return HttpResponse.json({ jsonrpc: "2.0", id: rpc.id, result });
+      }),
+    );
+    const result = await cli.runCli(["connector", "skill", slug]);
+    expect(result.code, result.stderr).toBe(0);
+    const text = await readFile(result.stdout.trim(), "utf8");
+    expect(text).toContain(included);
+    expect(text).not.toContain(excluded);
+    expect(text).toContain("--elicitation-id");
+    if (names[1]) expect(text).toContain('"' + names[1] + '" [requestable]');
+  },
+);

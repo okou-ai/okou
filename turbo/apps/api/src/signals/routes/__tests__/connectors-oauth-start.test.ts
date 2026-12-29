@@ -447,7 +447,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         _googleSlidesOAuthRemediation: false,
         [key]: true,
       });
+      configureClient("GOOGLE_USER", "user");
       const { url, state } = await start(slug);
+      expect(url.searchParams.get("client_id")).toBe("google-client-id");
       expect(url.origin).toBe("https://accounts.google.com");
       expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
@@ -577,6 +579,61 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(requests[0]?.body.get("client_secret")).toBe(`${client}-secret`);
     },
   );
+
+  it.each([true, false])(
+    "pins the Drive client through callback when the Drive switch starts %s",
+    async (enabled) => {
+      configureClient("GOOGLE", "agent");
+      configureClient("GOOGLE_USER", "user");
+      mockEnv("ENV", "production");
+      const member = signIn();
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: !enabled,
+        _googleSlidesOAuthRemediation: !enabled,
+        _googleDriveOAuthRemediation: enabled,
+      });
+      const requests = mockTokenEndpoint(
+        "https://oauth2.googleapis.com/token",
+        {
+          ...tokens,
+          scope:
+            "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email",
+        },
+      );
+      mockJson("get", "https://www.googleapis.com/oauth2/v2/userinfo", {
+        id: "drive-member",
+        email: "member@example.test",
+        name: "Member",
+      });
+      const { url, state } = await start("google-drive");
+      const client = enabled ? "user" : "agent";
+      expect(url.searchParams.get("client_id")).toBe(client);
+      expect(url.searchParams.get("redirect_uri")).toBe(
+        appCallback("google-drive"),
+      );
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleDriveOAuthRemediation: !enabled,
+      });
+      const result = await callback("google-drive", {
+        code: "authorized",
+        state,
+      });
+      expect(result.status).toBe("success");
+      expect(requests[0]?.body.get("client_id")).toBe(client);
+      expect(requests[0]?.body.get("client_secret")).toBe(`${client}-secret`);
+    },
+  );
+
+  it("requires a separate Drive user client for new consent", async () => {
+    configureClient("GOOGLE", "agent");
+    configureClient("GOOGLE_USER", "agent");
+    await signInWithSwitch(FeatureSwitchKey.GoogleDriveOAuthRemediation);
+    const same = await requestStart("google-drive", {}, [403]);
+    expect(same.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", undefined);
+    const missing = await requestStart("google-drive", {}, [403]);
+    expect(missing.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
 
   it("does not start Gmail with the agent client when user credentials are incomplete", async () => {
     configureClient("GOOGLE", "agent");

@@ -1,5 +1,6 @@
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
+import type { DriveUploadAnswer } from "@okouai/api-contracts/contracts/artifact-google-drive";
 import { googleDrivePickerContract } from "@okouai/api-contracts/client/google-drive-picker";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state, type Command } from "ccstate";
@@ -10,6 +11,7 @@ import {
   authorizeGoogleDrive,
   downloadGoogleDriveAttachment,
   googleDriveAttachmentMetadata,
+  googleWorkspaceExport,
   openGoogleDriveFilePicker,
   readGoogleDriveAccountEmail,
   readGoogleSdkBootstrap,
@@ -20,6 +22,9 @@ import {
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
+import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { requestDriveReview$ } from "../chat-page/drive-review.ts";
 import { locale$ } from "../locale.ts";
 import { isAbortError, resetSignal } from "../utils.ts";
 import type { DraftSignals } from "./chat-draft.ts";
@@ -90,12 +95,99 @@ async function loadPickerAccounts(client: ApiClientFactory) {
   );
 }
 
+// Bound base64 expansion for binary Picker downloads. Larger files use
+// the existing streaming transfer with the explicitly selected OAuth account.
+const PICKER_INLINE_MAX_BYTES = 4 * 1024 * 1024;
+
+interface PickerAccess {
+  readonly accessToken: string;
+  readonly connectionId?: string;
+}
+
+// The SDK and resource-key downloads require the regular Picker grant. An
+// MCP refusal or failed read never authorizes a second download via REST.
+const loadPickedFile$ = command(
+  async (
+    { get, set },
+    file: PickedGoogleDriveFile,
+    access: PickerAccess,
+    threadId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<File | null> => {
+    const { connectionId, accessToken } = access;
+    const format = googleWorkspaceExport(file.mimeType);
+    if (
+      !connectionId ||
+      !threadId ||
+      file.resourceKey ||
+      (!format &&
+        (file.sizeBytes === undefined ||
+          file.sizeBytes > PICKER_INLINE_MAX_BYTES))
+    ) {
+      return loadDriveFile(file, accessToken, signal);
+    }
+    const client = get(apiClient$)(googleDrivePickerContract);
+    const { name, type } = googleDriveAttachmentMetadata(file);
+    const send = (answer?: DriveUploadAnswer) => {
+      return accept(
+        client.download({
+          body: {
+            chatThreadId: threadId,
+            connectionId,
+            fileId: file.id,
+            exportMimeType: format?.mimeType,
+            answer,
+          },
+          fetchOptions: { signal },
+        }),
+        [200, 403],
+        signal,
+        { showErrorToast: false },
+      );
+    };
+    let response = await send();
+    signal.throwIfAborted();
+    while (response.status === 403) {
+      const approval = response.body.approval;
+      if (!approval || approval.toolName !== "download_file_content") {
+        throw new Error("Drive download refused");
+      }
+      const choice = await set(
+        requestDriveReview$,
+        { approval, filename: name },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!choice) {
+        return null;
+      }
+      response = await send({ requestId: approval.requestId, choice });
+      signal.throwIfAborted();
+      if (choice === "DENY_ONCE") {
+        return null;
+      }
+      if (response.status === 200 && response.body.kind === "picker") {
+        throw new Error("Drive account changed");
+      }
+    }
+    if (response.body.kind === "picker") {
+      return loadDriveFile(file, accessToken, signal);
+    }
+    const binary = atob(response.body.content);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], name, { type });
+  },
+);
+
 function createUploadPickedDriveFiles(options: PickerOptions) {
   return command(
     async (
       { set },
       files: readonly PickedGoogleDriveFile[],
-      accessToken: string,
+      access: PickerAccess,
       uploadSignal: AbortSignal,
       signal: AbortSignal,
     ) => {
@@ -109,9 +201,11 @@ function createUploadPickedDriveFiles(options: PickerOptions) {
               ...googleDriveAttachmentMetadata(file),
               loadFile: async (fileSignal) => {
                 downloading.add(index);
-                const bytes = await loadDriveFile(
+                const bytes = await set(
+                  loadPickedFile$,
                   file,
-                  accessToken,
+                  access,
+                  options.threadId,
                   fileSignal,
                 );
                 downloading.delete(index);
@@ -185,6 +279,128 @@ type PickerChoice =
   | { readonly kind: "temporary"; readonly account: TemporaryPickerAccount }
   | { readonly kind: "other" };
 
+const connectorRequired$ = computed(async (get) => {
+  return (await get(featureSwitches$))[googleRemediationSwitch("google-drive")];
+});
+const pickerSession$ = command(
+  async (
+    { get },
+    options: PickerOptions,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => {
+    const response = await accept(
+      get(apiClient$)(googleDrivePickerContract).getSession({
+        body: {
+          connectionId,
+          ...(options.threadId ? { chatThreadId: options.threadId } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    return response.body;
+  },
+);
+
+const pickConnectedFiles$ = command(
+  async (
+    { get, set },
+    options: PickerOptions,
+    choice: PickerChoice,
+    config: GoogleDrivePickerConfig,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(authenticatedSessionKey$);
+    if (!owner) {
+      return null;
+    }
+    const locale = get(locale$);
+    const connectorRequired = await get(connectorRequired$);
+    signal.throwIfAborted();
+
+    if (choice.kind === "temporary") {
+      return null;
+    }
+    const connectionId =
+      choice.kind === "saved"
+        ? choice.account.connectionId
+        : await set(
+            requestDriveReview$,
+            { oauth: { action: "connect", email: "" } },
+            signal,
+          );
+    signal.throwIfAborted();
+    if (!connectionId || owner !== get(authenticatedSessionKey$)) {
+      return null;
+    }
+    let session = await set(pickerSession$, options, connectionId, signal);
+    if (
+      connectorRequired &&
+      choice.kind === "saved" &&
+      session.kind === "authorize" &&
+      session.connectionId === connectionId
+    ) {
+      const reconnected = await set(
+        requestDriveReview$,
+        {
+          oauth: {
+            action: "reconnect",
+            email: choice.account.externalEmail,
+            connectionId,
+          },
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (
+        reconnected !== connectionId ||
+        owner !== get(authenticatedSessionKey$)
+      ) {
+        return null;
+      }
+      session = await set(pickerSession$, options, connectionId, signal);
+    }
+    const token =
+      session.kind === "ready" && session.connectionId === connectionId
+        ? session.accessToken
+        : null;
+    if (!token) {
+      throw new Error("The saved Google Drive authorization is unavailable");
+    }
+    const preference = await get(pickerPreference$);
+    signal.throwIfAborted();
+    if (owner !== get(authenticatedSessionKey$)) {
+      return null;
+    }
+    const files = await openGoogleDriveFilePicker(
+      config,
+      locale,
+      token,
+      () => {
+        if (preference) {
+          set(preference.set$, connectionId);
+        }
+        const temporary = get(temporaryDriveAccounts$);
+        if (temporary) {
+          set(temporaryDriveSelection$, { ...temporary, selectedId: null });
+        }
+      },
+      signal,
+    );
+    return files
+      ? {
+          files,
+          accessToken: token,
+          ...(connectorRequired ? { connectionId } : {}),
+        }
+      : null;
+  },
+);
+
 const pickDriveFiles$ = command(
   async (
     { get, set },
@@ -198,50 +414,10 @@ const pickDriveFiles$ = command(
       return null;
     }
     const locale = get(locale$);
-    if (choice.kind === "saved") {
-      const response = await accept(
-        get(apiClient$)(googleDrivePickerContract).getSession({
-          body: {
-            connectionId: choice.account.connectionId,
-            ...(options.threadId ? { chatThreadId: options.threadId } : {}),
-          },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      );
-      signal.throwIfAborted();
-      const session = response.body;
-      const token =
-        session.kind === "ready" &&
-        session.connectionId === choice.account.connectionId
-          ? session.accessToken
-          : null;
-      if (!token) {
-        throw new Error("The saved Google Drive authorization is unavailable");
-      }
-      const preference = await get(pickerPreference$);
-      signal.throwIfAborted();
-      if (owner !== get(authenticatedSessionKey$)) {
-        return null;
-      }
-      const files = await openGoogleDriveFilePicker(
-        config,
-        locale,
-        token,
-        () => {
-          if (preference) {
-            set(preference.set$, choice.account.connectionId);
-          }
-          const temporary = get(temporaryDriveAccounts$);
-          if (temporary) {
-            set(temporaryDriveSelection$, { ...temporary, selectedId: null });
-          }
-        },
-        signal,
-      );
-      return files ? { files, accessToken: token } : null;
+    const connectorRequired = await get(connectorRequired$);
+    signal.throwIfAborted();
+    if (choice.kind === "saved" || connectorRequired) {
+      return set(pickConnectedFiles$, options, choice, config, signal);
     }
     const authorization =
       choice.kind === "temporary"
@@ -350,7 +526,9 @@ function createPickerData() {
   });
   const accountChoice$ = computed(
     async (get): Promise<PickerAccountSelection> => {
-      const temporary = get(temporaryDriveAccounts$);
+      const temporary = (await get(connectorRequired$))
+        ? null
+        : get(temporaryDriveAccounts$);
       const [accounts, preference] = await Promise.all([
         get(accounts$),
         get(pickerPreference$),
@@ -476,7 +654,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       ) {
         return null;
       }
-      if (choice.kind === "other") {
+      if (choice.kind === "other" && !(await get(connectorRequired$))) {
         const identity = await get(data.identitySdk$);
         signal.throwIfAborted();
         if (!identity || navigator.userActivation?.isActive === false) {
@@ -524,13 +702,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         set(selection$, null);
       }
       if (picked) {
-        await set(
-          uploadFiles$,
-          picked.files,
-          picked.accessToken,
-          uploadSignal,
-          signal,
-        );
+        await set(uploadFiles$, picked.files, picked, uploadSignal, signal);
       }
     },
   );

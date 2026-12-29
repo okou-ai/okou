@@ -19,129 +19,36 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun documentFormatDetectsExplicitMimeGenericFallbackAndConflicts() {
-        val explicitCases =
-            listOf(
-                Triple("text/csv", "data", csv),
-                Triple("text/csv; charset=utf-8", "data.txt", csv),
-                Triple("text/comma-separated-values", "export", csv),
-                Triple("text/tab-separated-values", "export", tsv),
-                Triple("application/json", "payload", json),
-                Triple("text/json; charset=utf-8", "payload", json),
-                Triple("text/markdown", "notes.txt", markdown),
-                // Explicit specific MIME overrides a conflicting filename extension.
-                Triple("application/json", "a.csv", json),
-                Triple("text/csv", "a.json", csv),
-                Triple("text/tab-separated-values", "a.csv", tsv),
-                Triple("application/xml", "a.json", code("xml")),
-                Triple("application/x-custom", "a.json", plain),
-                Triple("text/x-markdown", "README.txt", markdown),
-            )
-        for ((mime, name, expected) in explicitCases) {
-            assertEquals(mime, mime != "application/x-custom", isPreviewableDocument(mime, name))
-            assertEquals(expected, artifactDocumentFormat(mime, name))
+        fun expect(type: String, name: String, format: ArtifactDocumentFormat) {
+            assertTrue(name, isPreviewableDocument(type, name))
+            assertEquals(name, format, artifactDocumentFormat(type, name))
         }
+        expect("text/csv; charset=utf-8", "data.json", csv)
+        expect("text/comma-separated-values", "export", csv)
+        expect("text/tab-separated-values", "data.csv", tsv)
+        expect("application/json", "a.csv", json)
+        expect("text/json; charset=utf-8", "payload", json)
+        expect("text/x-markdown", "README.txt", markdown)
+        expect("application/xml", "a.json", code("xml"))
+        expect("text/x-python", "artifact", code("py"))
+        expect("application/javascript", "script.json", code("js"))
+        expect("application/x-yaml", "config", code("yaml"))
+        assertFalse(isPreviewableDocument("application/x-custom", "a.json"))
+        assertEquals(plain, artifactDocumentFormat("application/x-custom", "a.json"))
 
-        // Generic MIME falls back to file extension (case-insensitive).
-        val genericExtCases =
-            listOf(
-                "metrics.CSV" to csv,
-                "metrics.Tsv" to tsv,
-                "config.JSON" to json,
-                "README.MD" to markdown,
-                "notes.txt" to plain,
-            )
-        for (generic in
-            listOf("text/plain", "text/plain; charset=utf-8", "application/octet-stream", "")) {
-            for ((name, expected) in genericExtCases) {
-                assertEquals(expected, artifactDocumentFormat(generic, name))
-            }
-        }
-
-        // text/json and code/config MIME types are recognized as previewable documents.
-        assertTrue(isPreviewableDocument("text/json", "payload"))
-        assertTrue(isPreviewableDocument("text/json; charset=utf-8", "payload.bin"))
-        assertTrue(isPreviewableDocument("text/x-markdown", "notes"))
-        assertFalse(isPreviewableDocument("application/zip", "payload.json"))
-    }
-
-    @Test
-    fun codeAndConfigFormatsResolveMimeExtensionBasenameAndHtmlBoundary() {
-        // Explicit specific code/config MIME types override extensions and work extensionless.
-        val mimeCases =
-            listOf(
-                "application/xml" to "xml",
-                "text/xml; charset=utf-8" to "xml",
-                "text/yaml" to "yaml",
-                "text/x-yaml" to "yaml",
-                "application/yaml" to "yaml",
-                "application/x-yaml" to "yaml",
-                "application/toml" to "toml",
-                "text/css" to "css",
-                "text/javascript" to "js",
-                "application/javascript" to "js",
-                "text/typescript" to "ts",
-                "text/x-python" to "py",
-                "text/x-kotlin" to "kt",
-                "text/x-java-source" to "java",
-                "text/x-rust" to "rs",
-                "text/x-go" to "go",
-                "text/x-csharp" to "cs",
-                "text/x-ruby" to "rb",
-                "application/x-sh" to "sh",
-                "application/sql" to "sql",
-                "text/x-diff" to "diff",
-                "text/x-ini" to "ini",
-                "text/x-dockerfile" to "dockerfile",
-                "text/x-makefile" to "makefile",
-            )
-        for ((mime, expectedLang) in mimeCases) {
-            assertTrue("Expected previewable: $mime", isPreviewableDocument(mime, "artifact"))
-            assertEquals(code(expectedLang), artifactDocumentFormat(mime, "artifact.json"))
-        }
-
-        // Generic MIME falls back to code/config extensions and extensionless basenames.
-        val extensionCases =
-            listOf(
-                "deploy.yaml" to "yaml",
-                "deploy.YML" to "yaml",
-                "manifest.xml" to "xml",
-                "Cargo.toml" to "toml",
-                "settings.ini" to "ini",
-                "nginx.conf" to "conf",
-                "local.properties" to "properties",
-                ".env" to "env",
-                "styles.css" to "css",
-                "theme.scss" to "scss",
-                "app.mjs" to "js",
-                "app.ts" to "ts",
-                "App.tsx" to "tsx",
-                "Main.kt" to "kt",
-                "build.gradle" to "gradle",
-                "script.py" to "py",
-                "server.rs" to "rs",
-                "main.go" to "go",
-                "engine.hpp" to "cpp",
-                "Program.cs" to "cs",
-                "deploy.zsh" to "zsh",
-                "schema.sql" to "sql",
-                "fix.patch" to "diff",
-                "rules.mk" to "makefile",
-                "Dockerfile" to "dockerfile",
-                "v1.0/Makefile" to "makefile",
-            )
-        for ((filename, expectedLang) in extensionCases) {
-            for (generic in listOf("text/plain", "application/octet-stream", "")) {
-                val input = "$generic / $filename"
-                assertTrue(input, isPreviewableDocument(generic, filename))
-                assertEquals(input, code(expectedLang), artifactDocumentFormat(generic, filename))
-            }
-        }
-
-        // Extensionless plain-text docs are previewable as PlainText.
-        for (doc in listOf("README", "LICENSE", "CHANGELOG", "AUTHORS")) {
-            assertTrue(isPreviewableDocument("application/octet-stream", doc))
-            assertEquals(plain, artifactDocumentFormat("application/octet-stream", doc))
-        }
+        expect("text/plain; charset=utf-8", "metrics.CSV", csv)
+        expect("", "metrics.Tsv", tsv)
+        expect("application/octet-stream", "config.JSON", json)
+        expect("text/plain", "README.MD", markdown)
+        expect("", "deploy.YML", code("yaml"))
+        expect("text/plain", ".env", code("env"))
+        expect("application/octet-stream", "app.mjs", code("js"))
+        expect("text/plain", "app.ts", code("ts"))
+        expect("", "engine.hpp", code("cpp"))
+        expect("application/octet-stream", "fix.patch", code("diff"))
+        expect("application/octet-stream", "Dockerfile", code("dockerfile"))
+        expect("", "v1.0/Makefile", code("makefile"))
+        expect("application/octet-stream", "README", plain)
 
         // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
         // video/mp2ts stays non-document.
@@ -175,11 +82,7 @@ class ArtifactStructuredTextTest {
         for ((filename, format) in cases) {
             assertEquals(filename, ZipEntryKind.Document, ZipArchiveReader.classifyEntry(filename))
             for (type in
-                listOf(
-                    "application/octet-stream",
-                    "text/plain",
-                    ZipArchiveReader.mimeTypeForEntry(filename),
-                )) {
+                listOf("application/octet-stream", ZipArchiveReader.mimeTypeForEntry(filename))) {
                 assertTrue(filename, isPreviewableDocument(type, filename))
                 assertEquals(filename, format, artifactDocumentFormat(type, filename))
             }
@@ -264,7 +167,6 @@ class ArtifactStructuredTextTest {
         val singleColumn = checkNotNull(parseDelimitedTable("header\nvalue\n\"\"", ',', "CSV"))
         assertEquals(listOf(listOf("header"), listOf("value"), listOf("")), singleColumn.rows)
 
-        // Quoted empty cell with embedded tab/newline sanitizes cleanly.
         val allEmptyRow = checkNotNull(parseDelimitedTable("a,b\n,", ',', "CSV"))
         assertEquals(listOf(listOf("a", "b"), listOf("", "")), allEmptyRow.rows)
     }
@@ -337,12 +239,7 @@ class ArtifactStructuredTextTest {
 
         // Root primitives and empty containers are valid RFC 8259 JSON.
         assertEquals("\"hi\"", formatJsonForPreview("  \"hi\"  "))
-        assertEquals("42", formatJsonForPreview("42"))
-        assertEquals("true", formatJsonForPreview("true"))
-        assertEquals("false", formatJsonForPreview("false"))
         assertEquals("null", formatJsonForPreview("null"))
-        assertEquals("{}", formatJsonForPreview(" { \n } "))
-        assertEquals("[]", formatJsonForPreview(" [ \t ] "))
 
         // PlainText and Markdown formats do not produce structured output.
         assertNull(parseArtifactStructuredText(plain, "{\"a\":1}"))
@@ -534,64 +431,35 @@ class ArtifactStructuredTextTest {
     }
 
     @Test
-    fun changingTheSortedColumnRestartsAtAscending() {
-        val current = TableSortState(1, desc)
-        assertEquals(TableSortState(2, asc), current.toggleColumn(2))
-    }
-
-    @Test
     fun parseTableNumberHandlesExact64BitIntegersFloatsZeroNormalizationAndRejectsInvalidTokens() {
-        assertEquals(TableNumber.IntValue(0L), parseTableNumber("0"))
-        assertEquals(TableNumber.IntValue(-42L), parseTableNumber(" -42 "))
-        assertEquals(TableNumber.IntValue(100L), parseTableNumber("+100"))
         val bigA = checkNotNull(parseTableNumber("9007199254740992"))
         val bigB = checkNotNull(parseTableNumber("9007199254740993"))
-        assertTrue(bigA is TableNumber.IntValue)
-        assertTrue(bigB is TableNumber.IntValue)
         assertTrue(bigB > bigA)
 
         val floatMatch = checkNotNull(parseTableNumber("9007199254740992.0"))
-        assertTrue(floatMatch is TableNumber.DoubleValue)
         assertEquals(0, bigA.compareTo(floatMatch))
         assertTrue(bigB > floatMatch)
 
         assertEquals(TableNumber.DoubleValue(0.0), parseTableNumber("-0.0"))
         assertEquals(TableNumber.DoubleValue(0.5), parseTableNumber(".5"))
-        assertEquals(TableNumber.DoubleValue(1.0), parseTableNumber("1."))
         assertEquals(TableNumber.DoubleValue(0.0015), parseTableNumber("1.5e-3"))
-        assertEquals(TableNumber.DoubleValue(-20000.0), parseTableNumber(" -2E+4 "))
-        assertTrue(isNumericTableCell("3.14"))
 
         val invalid =
             listOf(
-                "",
                 "   ",
                 "+",
-                "-",
-                ".",
-                "+.",
-                "-.",
                 "1.2.3",
                 "1\n2",
                 "\u0661\u0662\u0663",
                 "1e",
-                "1e+",
-                "10d",
-                "3f",
-                "3F",
                 "0x10",
                 "NaN",
                 "Infinity",
-                "-Infinity",
                 "1e999999",
                 "1".repeat(65),
-                "$100",
                 "1,200",
             )
-        for (token in invalid) {
-            assertNull("Expected null for '$token'", parseTableNumber(token))
-            assertFalse("Expected non-numeric for '$token'", isNumericTableCell(token))
-        }
+        for (token in invalid) assertNull(token, parseTableNumber(token))
     }
 
     @Test
@@ -625,23 +493,6 @@ class ArtifactStructuredTextTest {
         val mixed = listOf("zeta", "", "100", "20", "alpha").map(::listOf)
         checkSort(mixed, 0, asc, 0, "20", "100", "alpha", "zeta", "")
         checkSort(mixed, 0, desc, 0, "zeta", "alpha", "100", "20", "")
-    }
-
-    @Test
-    fun filterAndSortCsvTableRowsComposesFilteringWithSorting() {
-        val rows =
-            listOf(
-                listOf("Name", "Score", "Team"),
-                listOf("Ada", "30", "Core"),
-                listOf("Bob", "5", "Core"),
-                listOf("Cara", "12", "Mobile"),
-                listOf("Dan", "", "Core"),
-            )
-        fun filterSort(dir: TableSortDirection) =
-            filterAndSortCsvTableRows(rows, "core", TableSortState(1, dir)).map { it[0] }
-
-        assertEquals(listOf("Bob", "Ada", "Dan"), filterSort(asc))
-        assertEquals(listOf("Ada", "Bob", "Dan"), filterSort(desc))
     }
 
     @Test

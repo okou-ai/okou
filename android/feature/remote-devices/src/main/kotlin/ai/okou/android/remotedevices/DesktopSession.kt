@@ -37,6 +37,23 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
     private val mac = MutableStateFlow(false)
     val isMac = mac.asStateFlow()
 
+    class Handoff(val owner: DesktopController) {
+        val confirmed = CompletableDeferred<Unit>()
+    }
+
+    private val pendingHandoff = MutableStateFlow<Handoff?>(null)
+    val handoff = pendingHandoff.asStateFlow()
+
+    private suspend fun confirm(owner: DesktopController) {
+        val request = Handoff(owner)
+        pendingHandoff.value = request
+        try {
+            request.confirmed.await()
+        } finally {
+            pendingHandoff.value = null
+        }
+    }
+
     fun setControl(enabled: Boolean) = targets.setControl(enabled)
 
     private val surface = CompletableDeferred<Surface>()
@@ -59,7 +76,14 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
             CaptureLimit.entries.associateWith { choice ->
                 decoders.codecs(choice.width, choice.height)
             }
-        val initial = stream.negotiateDesktop(codecs.getValue(limit), limit, welcome.displaySwitch)
+        val (initial, inherited) =
+            stream.negotiateDesktop(
+                codecs.getValue(limit),
+                limit,
+                welcome.displaySwitch,
+                confirm = if (welcome.desktopHandoff) ::confirm else null,
+            )
+        if (inherited != null) preferences.control = true
         limits.value = codecs.filterValues { it and initial.codec != 0 }.keys.toList()
         spec.value = initial
         val output = handshake { surface.await() }
@@ -100,7 +124,7 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
                     meter.readDesktopPacket(welcome.displaySwitch, privacy, acknowledge)
                 suspend fun nextCatalog() = nextPacket() as DisplayCatalog
                 if (welcome.displaySwitch) targets.configure(handshake { nextCatalog() }, sender)
-                if (welcome.privacyScreen) targets.enablePrivacy()
+                if (welcome.privacyScreen) targets.enablePrivacy(inherited)
                 while (isActive) {
                     val target = targets.state.value
                     if (target.waitingForHost) {

@@ -688,7 +688,7 @@ function ConnectorCatalogHeader() {
           return $.connectors.catalog.myOkouDescription;
         });
   return (
-    <header className="shrink-0 bg-transparent px-4 sm:px-6 pt-0 md:pt-10 pb-0">
+    <header className="shrink-0 bg-transparent px-4 sm:px-6 pt-0 md:pt-10 pb-0 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
       <div className="mx-auto w-full max-w-[900px]">
         <div className="min-w-0 hidden md:block">
           <h1 className="text-lg font-semibold tracking-tight text-foreground">

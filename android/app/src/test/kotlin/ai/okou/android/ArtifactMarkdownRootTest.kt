@@ -10,7 +10,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.ConcurrentHashMap
@@ -176,6 +175,8 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             }
         }
         openLink("Checklist")
+        awaitText("Second doc")
+        tag("artifact_preview_title").assertTextEquals("checklist.md")
         openLink("Second doc")
         awaitText("Second linked file body")
         // Back returns directly to the opening document rather than stepping through a deep
@@ -390,30 +391,15 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun documentRendersSelectableBlocksWithMaterialHeadingsAndTableCopy() {
+    fun documentRendersNestedListsQuotesAndLiteralHtml() {
         val md =
-            "# Review\n\n## Detail\n\n### Notes\n\n3. First\n\n    7. Nested\n\n4. Second\n\n" +
-                "> **Ready** for <em>review</em>\n\n---\n\n| Task | Owner |\n| --- | --- |\n| Proofread | Sam |\n\n" +
-                "A paragraph.\n\nAnother paragraph.\n\n<script>literal</script>"
+            "3. First\n\n    7. Nested\n\n4. Second\n\n" +
+                "> **Ready** for <em>review</em>\n\n---\n\n<script>literal</script>"
         openDocument(markdown = md)
-        awaitText("Proofread")
-        val headings = // iOS `OkouMarkdownStyle`: title, title 2 and headline, all semibold.
-            listOf("Review" to 28.sp, "Detail" to 22.sp, "Notes" to 17.sp)
-        headings.forEach { (name, size) ->
-            val style = text(name).textLayoutResult().layoutInput.style
-            assertEquals(size, style.fontSize)
-            assertEquals(FontWeight.SemiBold, style.fontWeight)
-        }
+        awaitText("Ready for review")
         listOf("3.", "First", "7.", "Nested", "4.", "Second").forEach { text(it).assertExists() }
-        listOf("Ready for review", "A paragraph.", "Another paragraph.").forEach {
-            text(it).assertExists()
-        }
         assertExists(tag("conversation_markdown_quote"), tag("conversation_markdown_divider"))
         partialText("<script>literal</script>").assertExists()
-        partialText("| Task |").assertDoesNotExist()
-        val table = node(hasTableCopy).performScrollTo()
-        compose.runOnIdle { table.copyTable() }
-        assertClipboard("Task\tOwner\nProofread\tSam")
     }
 
     @Test

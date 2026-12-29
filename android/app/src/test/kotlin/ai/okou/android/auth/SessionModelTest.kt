@@ -143,7 +143,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 }
             },
             composerService = failingComposerService(onSend = { submissions += it }),
-        ) { model, _ ->
+        ) { model, resources ->
             runCurrent()
             val cached = model.state.opening as OpeningWorkspace.Cached
             val draft = checkNotNull(model.state.workspaceModels()?.composer)
@@ -162,7 +162,10 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 model.retry()
                 model.retry()
             }
-            val composer = model.readyWorkspace().composer
+            val ready = model.readyWorkspace()
+            assertSame(opened.chats, ready.chats)
+            assertSame(opened.history, ready.history)
+            val composer = ready.composer
             assertSame(opened.composer, composer)
             assertEquals("Before verification", composer.uiState.value.entry(target).text)
             assertEquals(1, organizations)
@@ -173,6 +176,8 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 submissions.single().clientEventId,
                 composer.uiState.value.entry(target).pending?.eventId,
             )
+            step { ready.updates.foreground(true) }
+            assertEquals(1, resources.single().realtime.opened.get())
         }
     }
 
@@ -674,7 +679,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val original = model.readyWorkspace()
             val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
             step { actions.activate(remoteDeviceRequest) }
-            step { actions.allow(remoteDeviceRequest) }
+            step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
             val actualStatus = actions.currentState(remoteDeviceRequest).status
             assertEquals(ActionModel.Status.Approving, actualStatus)
 
@@ -723,7 +728,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val ready = model.readyWorkspace()
         val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
         step { actions.activate(remoteDeviceRequest) }
-        step { actions.allow(remoteDeviceRequest) }
+        step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
         assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
         return ready
     }
@@ -746,7 +751,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
+            requireCurrent: () -> Unit,
         ): ApprovedRemoteDevice {
+            requireCurrent()
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
@@ -759,6 +766,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             threadId: String,
             duration: RemoteDeviceDuration,
             batch: RemoteDeviceRequest?,
+            requireCurrent: () -> Unit,
         ) {
             error("Unexpected service grant")
         }

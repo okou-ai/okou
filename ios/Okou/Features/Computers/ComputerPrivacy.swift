@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The cover belongs to one desktop stream. Only a confirmed choice survives a reconnect.
+/// A handoff inherits the live cover. Only confirmed local changes are remembered.
 @MainActor
 struct ComputerPrivacy {
-  enum Style: UInt8, CaseIterable {
+  enum Style: UInt8, CaseIterable, Sendable {
     case off, work, cloud, peek, black
 
     var name: String {
@@ -28,8 +28,12 @@ struct ComputerPrivacy {
   private let remember: (Style) -> Void
   let locked: () -> Void
 
-  init(saved: Style?, remember: @escaping (Style) -> Void, locked: @escaping () -> Void) {
-    last = saved ?? .work
+  init(
+    saved: Style?, inherited: Style? = nil, remember: @escaping (Style) -> Void,
+    locked: @escaping () -> Void
+  ) {
+    current = inherited ?? .off
+    last = current == .off ? saved ?? .work : current
     self.remember = remember
     self.locked = locked
   }

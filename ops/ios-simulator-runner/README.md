@@ -29,11 +29,11 @@ before activation. The labels alone do not enforce access control.
    cancellation of the child only and selects GitHub. Late pickup cannot
    authorize checkout even if cancellation fails.
 3. Before checkout the installed hook only accepts a first-attempt worker
-   dispatched by GitHub Actions on main. It verifies the worker pin and
-   the running parent through public GitHub reads, repeats the queue,
-   actor, PR, files and workflow checks with local policy, and rejects on
-   lookup errors. The worker then requires the grant for its own run ID
-   and verifies the parent commit. It has read access to Actions and contents.
+   dispatched by GitHub Actions on main. Native mode uses four public REST
+   reads regardless of queue depth. It checks both workflow pins, the
+   running parent and live main. It rejects lookup errors. The worker then
+   requires the matching grant before checkout. It has read access to
+   Actions and contents.
 4. The Mac boots the reserved simulator and checks out the exact queue SHA.
    By default it verifies the hosted package job's products before running
    the App suite. Full native mode builds those products and runs SwiftLint locally.
@@ -57,13 +57,13 @@ before activation. The labels alone do not enforce access control.
 
 Simulator-only mode still requires a single PR directly on live main with
 fewer than 100 files and exact matching file records. Full native mode can
-include up to two earlier squashes between main and the target. Each earlier
+include up to five earlier squashes between main and the target. Each earlier
 squash must match a unique iOS merge group run for that SHA and stay outside
 `ios/`. The team, review and protected path checks apply to every PR,
 including both sides of renames.
 
-Only an earlier PR can use the release-please author exception. Both checks
-verify the GitHub Actions bot identity, the same-repository
+Only an earlier PR can use the release-please author exception. Linux
+verifies the GitHub Actions bot identity, the same-repository
 `release-please--branches--main` branch, a single GitHub-verified bot commit
 and the [release security check](../../.github/scripts/release/pass-release-pr-ci-gates.sh)
 on that exact commit. The update must modify `.release-please-manifest.json`
@@ -79,18 +79,28 @@ the Xcode project, build scripts and the runner itself. Keep the policy in
 sync with new iOS workflow dependencies and archive inputs. Both checks run
 before checkout and cannot trust a policy supplied by the queued commit.
 
-Linux and the installed Mac guard independently page through each PR's files
-(up to GitHub's 3,000-file limit) and verify the chain in a temporary bare
-repository. They fetch public objects without credentials or a checkout,
-check each sole parent and both path sets, and require a clean
+Linux checks identities, reviews and queue runs and pages through each PR's
+files (up to GitHub's 3,000-file limit). The native dispatch carries the
+ordered queue refs, actors, authors, PR tips and SHA-256 digests of the
+sorted path sets. The installed guard checks the chain against the parent,
+the local team list and main. It applies the path rules to Git's own diffs,
+including the modification-only rule for release metadata.
+
+Both sides independently verify the chain in a temporary bare repository.
+They fetch public objects without credentials or a checkout, check each
+sole parent and both path digests, and require a clean
 `git merge-tree --write-tree` result identical to the queued tree. This
 allows upstream edits to different lines of the same file. Both sides
 recheck live main, queue refs and PR tips. Missing history within the
 128-commit fetch, a Git timeout, or stale refs prevent authorization.
 
 The 20-second pickup window starts at dispatch after Linux verification.
-The worker job runs on the verified main revision. The grant, checkout and
-published results remain bound to the exact queue SHA.
+The worker job runs on the verified main revision. Only after pickup does
+the parent publish the native grant. Its name includes the child run ID and
+a SHA-256 digest of main, parent run ID, queue SHA and the exact dispatch
+record. The first worker step uses its read token to check the grant on that
+parent run, including its origin, commit and expiration. Dispatch inputs
+alone cannot authorize checkout. Published results stay bound to the queue SHA.
 
 ## Full native mode
 

@@ -475,8 +475,7 @@ class ChatListModel(
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    automaticReadSubmission: (String) -> Job?,
-    stopAutomaticRead: (String) -> Unit,
+    private val readCoordinator: ChatReadCoordinator,
     private val readDetail: suspend (String) -> ThreadDetail?,
     private val onDeleted: (String) -> Unit,
     private val draftReadOrder: () -> Long = ChatDraftOrder::current,
@@ -505,12 +504,9 @@ class ChatListModel(
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
-            automaticReadSubmission = automaticReadSubmission,
-            stopAutomaticRead = stopAutomaticRead,
+            readCoordinator = readCoordinator,
             readDetail = readDetail,
         )
-
-    fun precedingReadWrite(threadId: String): Job? = readMutations.precedingWrite(threadId)
 
     fun projectAutomaticRead(threadId: String, boundary: HistoryReadBoundary?): (() -> Unit)? =
         readMutations.projectAutomaticRead(threadId, boundary)
@@ -916,7 +912,7 @@ class ChatListModel(
                 readMutations.nextUndo(threadId, action, fromConversation)
             else null
         val write =
-            if (action == ChatRowAction.Unmute) readMutations.beginReadBarrier(threadId) else null
+            if (action == ChatRowAction.Unmute) readCoordinator.beginManualWrite(threadId) else null
         val pinOrderLock =
             when (action) {
                 ChatRowAction.Pin ->
@@ -1011,7 +1007,7 @@ class ChatListModel(
                             readMutations.markReadWithReceipt(threadId)
                         }
                     } finally {
-                        if (write != null) readMutations.finishReadBarrier(threadId, write)
+                        write?.close()
                     }
                 requireCurrent()
                 if (submission.renameAcknowledged) {

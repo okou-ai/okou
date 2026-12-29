@@ -76,6 +76,9 @@ export const imagePreviewModeEnabled$ = computed((get) => {
 export const presentationColorThemes$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
 });
+export const unifiedBuildHome$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
+});
 export const presentationTemplatePage$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];
 });

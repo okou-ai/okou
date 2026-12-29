@@ -572,10 +572,8 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
   const upgrading = useGet(upgrade.open$);
   const features = useLastResolved(featureSwitches$);
   const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
-  const showNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
   const nativeFallback = composer?.nativeFallback === true;
-  const offCopy = useImageModelOffCopy(showNativeCopy, nativeFallback);
+  const offCopy = useImageModelOffCopy(showGuidance, nativeFallback);
   const options = useImageModelOptions(current, showGuidance);
   return (
     <>
@@ -602,7 +600,7 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           current={current}
           unavailable={unavailable}
           upgrading={upgrading}
-          wideMenu={showGuidance || (Boolean(composer) && showNativeCopy)}
+          wideMenu={showGuidance}
           isRestricted={isRestricted}
           onSelect={handleChange}
         />

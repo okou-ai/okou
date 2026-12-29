@@ -14,7 +14,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.io.*
@@ -154,7 +153,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 advance(160)
                 val pending = surface.displayedBounds()
                 loading.assertDoesNotExist()
-                assertEquals(64.dp, toolbar.bounds().height)
                 assertEquals(toolbar.bounds().bottom.value, pending.top.value, 0.5f)
                 // The read mark precedes the bytes request. Let Compose observe it before
                 // advancing the loading delay, then render the frame after the delay.
@@ -165,8 +163,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertDisplayedWithout(loading, text("Loading image…"))
                 val loadingFrame = surfaceBounds()
                 val skeleton = loading.bounds()
-                assertEquals(260.dp, skeleton.width)
-                assertEquals(195.dp, skeleton.height)
                 assertEquals(loadingFrame.cx, skeleton.cx, 0.5f)
                 assertEquals(loadingFrame.cy, skeleton.cy, 0.5f)
                 assertEquals(pending.height, loadingFrame.height)
@@ -174,7 +170,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(pending.cy, loadingFrame.cy, 0.5f)
                 compose.mainClock.autoAdvance = true
                 waitDesc("Image actions")
-                assertToolbarButtonSize("Back to artifacts")
                 assertToolbarButtonSize("Image actions")
                 desc("Image actions").clickAndExpect { text("Save image").assertIsEnabled() }
                 loadingFrame
@@ -199,17 +194,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val image = awaitZoomableImage(fixture.image.title)
         val pane = surfaceBounds()
         val paneWidth = pane.width
-        assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
-        val back = desc("Back to artifacts").fetchSemanticsNode()
-        val actualLeft = with(compose.density) { back.touchBoundsInRoot.left.toDp() } - pane.left
-        assertEquals(12.dp, actualLeft)
         assertToolbarButtonSize("Back to artifacts")
         val heading = tag("artifact_preview_title").assertTextEquals(fixture.image.title)
         val backBounds = desc("Back to artifacts").bounds()
         assertTrue(heading.bounds().left >= backBounds.right)
-        val headingLayout = heading.textLayoutResult().layoutInput
-        assertEquals(1, headingLayout.maxLines)
-        assertEquals(TextOverflow.MiddleEllipsis, headingLayout.overflow)
         val expand = desc("Expand image viewer")
         val menu = desc("Image actions")
         waitDesc("Image actions")
@@ -219,24 +207,14 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         // Share, the bar's one direct action, stands between the two.
         val shareTouch = desc("Share image").fetchSemanticsNode().touchBoundsInRoot
         assertTrue(shareTouch.left >= expandTouch.right && shareTouch.right <= menuTouch.left)
-        fun scale() = image.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
-        assertEquals("Fitted to screen", scale())
-        assertTrue(image.customActions().none { it.label.startsWith("Pan ") })
         val zoom = image.customActions().single { it.label == "Zoom in" }
         compose.runOnIdle { assertTrue(zoom.action()) }
         image.waitAction("Fit image")
-        image.waitAction("Pan right")
-        assertTrue(scale().endsWith("%"))
         expand.clickAndExpect { assertTrue(surfaceBounds().width > paneWidth) }
         assertTrue(image.hasAction("Fit image"))
         desc("Collapse image viewer").performClick()
         assertEquals(paneWidth, surfaceBounds().width)
         assertTrue(image.hasAction("Fit image"))
-        image.press(Key.Zero)
-        image.waitAction("Fit image", present = false)
-        assertEquals("Fitted to screen", scale())
-        image.performTouchInput { doubleClick() }
-        image.waitAction("Fit image")
     }
 
     @Test

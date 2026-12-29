@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.isActive
 
 const val ComposerProjectNameInputLimit = 256
 
@@ -50,17 +52,23 @@ fun ProjectDestinationDialog(
     computers: ProjectComputers?,
     selectedName: String?,
     selectedFolder: ProjectFolder?,
+    isActive: () -> Boolean,
     onFolderAccessLost: (ProjectFolder) -> Unit,
     select: (String, ProjectFolder?) -> Unit,
     dismiss: () -> Unit,
 ) {
     // The saved computer can disappear while the member is editing a different folder.
-    if (selectedFolder != null && computers?.removed(selectedFolder.connectionId) == true) {
+    if (
+        selectedFolder != null &&
+            computers != null &&
+            computers.removed(selectedFolder.connectionId)
+    ) {
         LaunchedEffect(selectedFolder) { onFolderAccessLost(selectedFolder) }
     }
     CreateProjectDialog(
         editor,
         phase = null,
+        isActive = isActive,
         computers = computers,
         draftOnly = true,
         onComputerAccessLost = { id ->
@@ -69,7 +77,7 @@ fun ProjectDestinationDialog(
         changed =
             !editor.folder.matchesBinding(selectedFolder?.connectionId, selectedFolder?.path) ||
                 editor.field.input.text.toString() != selectedName.orEmpty(),
-        create = { select(it, editor.folder) },
+        create = select,
         dismiss = dismiss,
     )
 }
@@ -79,18 +87,20 @@ internal fun CreateProjectDialog(
     editor: ProjectCreationEditor,
     phase: ProjectCreatePhase?,
     canSubmit: Boolean = true,
+    isActive: () -> Boolean = { true },
     computers: ProjectComputers? = null,
     sourceTitle: String? = null,
     draftOnly: Boolean = false,
     onComputerAccessLost: (String) -> Unit = {},
     changed: Boolean = editor.folder != null || editor.field.normalizedName.isNotEmpty(),
-    create: (String) -> Unit,
+    create: (String, ProjectFolder?) -> Unit,
     dismiss: () -> Unit,
 ) {
     val browser = editor.browser
     val page = browser?.page
     val folder = editor.folder
-    val missing = folder != null && computers?.removed(folder.connectionId) == true
+    // A restored editor can appear before the workspace has a computer directory.
+    val missing = folder != null && computers != null && computers.removed(folder.connectionId)
     if (missing) LaunchedEffect(editor, folder) { editor.revoked = true }
     val denied = missing || editor.revoked
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
@@ -118,13 +128,17 @@ internal fun CreateProjectDialog(
                     editor,
                     phase,
                     busy,
-                    canSubmit && !denied,
+                    canSubmit && !denied && (folder == null || computers != null),
                     denied,
                     computers,
                     sourceTitle,
                     draftOnly,
-                    create,
-                    ::close,
+                    confirm = { name, selection ->
+                        if (!discarding && isActive()) {
+                            editor.submit(name, selection, computers, onComputerAccessLost, create)
+                        }
+                    },
+                    dismiss = ::close,
                 )
             page == null -> computerPage(browser, computers)
             else -> directoryPage(editor, page, computers, onComputerAccessLost, ::back)
@@ -161,15 +175,17 @@ private fun projectForm(
     computers: ProjectComputers?,
     sourceTitle: String?,
     draftOnly: Boolean,
-    create: (String) -> Unit,
+    confirm: (String, ProjectFolder?) -> Unit,
     dismiss: () -> Unit,
 ): EditorPage {
     val field = editor.field
-    val confirmEnabled = canSubmit && !busy && field.normalizedName.isNotEmpty()
+    val name = field.normalizedName
+    val selection = editor.folder
+    val confirmEnabled = canSubmit && !busy && name.isNotEmpty()
     val idle =
         stringResource(
             when {
-                draftOnly && editor.folder != null -> R.string.composer_use_project
+                draftOnly && selection != null -> R.string.composer_use_project
                 draftOnly -> R.string.composer_use_project_name
                 editor.fromThreadId != null -> R.string.chat_project_create_and_move
                 else -> UiR.string.okou_action_create
@@ -177,8 +193,11 @@ private fun projectForm(
         )
     val creating = stringResource(UiR.string.okou_action_creating)
     val checking = stringResource(UiR.string.chat_project_checking)
-    val submit: () -> Unit = { if (confirmEnabled) field.submitProjectName()?.let(create) }
-    val selection = editor.folder
+    val scope = rememberCoroutineScope()
+    // A click or IME action can arrive after an edit, before the controls are redrawn.
+    val submit: () -> Unit = {
+        if (confirmEnabled && scope.isActive) confirm(name, selection)
+    }
     val selected = computers?.devices?.firstOrNull { it.connectionId == selection?.connectionId }
     val keyboard = LocalSoftwareKeyboardController.current
     return EditorPage(

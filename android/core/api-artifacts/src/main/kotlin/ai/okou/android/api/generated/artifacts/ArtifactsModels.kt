@@ -336,8 +336,16 @@ enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant1GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -346,9 +354,17 @@ enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant1GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -650,8 +666,16 @@ enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant2GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -660,9 +684,17 @@ enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant2GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -966,8 +998,16 @@ enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant3GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -976,9 +1016,17 @@ enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant3GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1282,8 +1330,16 @@ enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant4GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1292,9 +1348,17 @@ enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant4GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1597,8 +1661,16 @@ enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant5GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1607,9 +1679,17 @@ enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant5GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1912,8 +1992,16 @@ enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant6GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1922,9 +2010,17 @@ enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant6GoogleDriveSyncVariant3Recovery
 
 @Serializable
