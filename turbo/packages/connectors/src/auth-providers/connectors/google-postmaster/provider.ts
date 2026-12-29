@@ -9,6 +9,14 @@ import { oauthRefreshResultToProviderResult } from "../../oauth/types";
 const POSTMASTER_TRAFFIC_SCOPE =
   "https://www.googleapis.com/auth/postmaster.traffic.readonly";
 
+function requireTrafficAccess(scopes: readonly string[]) {
+  if (!scopes.includes(POSTMASTER_TRAFFIC_SCOPE)) {
+    throw new Error(
+      "Grant read-only access to Google Postmaster Tools traffic statistics to connect this account.",
+    );
+  }
+}
+
 export const googlePostmasterProvider: AuthCodeConnectorAuthProvider<"google-postmaster"> =
   {
     grant: {
@@ -34,9 +42,10 @@ export const googlePostmasterProvider: AuthCodeConnectorAuthProvider<"google-pos
           args.redirectUri,
           args.codeVerifier,
         );
-        if (!result.scopes.includes(POSTMASTER_TRAFFIC_SCOPE)) {
+        requireTrafficAccess(result.scopes);
+        if (!result.refreshToken) {
           throw new Error(
-            "Grant read-only access to Google Postmaster Tools traffic statistics to connect this account.",
+            "Sign in again to grant offline Google Postmaster Tools access.",
           );
         }
         return {
@@ -58,15 +67,15 @@ export const googlePostmasterProvider: AuthCodeConnectorAuthProvider<"google-pos
       kind: "refresh-token",
       refresh: async (args, signal: AbortSignal) => {
         const { clientId, clientSecret } = args.authClient;
-        return oauthRefreshResultToProviderResult(
-          await refreshGoogleToken(
-            "google-postmaster",
-            clientId,
-            clientSecret,
-            args.inputs.refreshToken,
-            signal,
-          ),
+        const result = await refreshGoogleToken(
+          "google-postmaster",
+          clientId,
+          clientSecret,
+          args.inputs.refreshToken,
+          signal,
         );
+        if (result.scopes) requireTrafficAccess(result.scopes);
+        return oauthRefreshResultToProviderResult(result);
       },
     },
     revoke: { kind: "none" },

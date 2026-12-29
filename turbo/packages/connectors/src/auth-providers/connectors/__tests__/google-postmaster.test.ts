@@ -5,9 +5,10 @@ import { server } from "../../__tests__/test-server";
 import { googlePostmasterProvider } from "../google-postmaster/provider";
 import { authCodeGrantFixture } from "./auth-code-grant-fixture";
 
+const emailScope = "https://www.googleapis.com/auth/userinfo.email";
 const scopes = [
   "https://www.googleapis.com/auth/postmaster.traffic.readonly",
-  "https://www.googleapis.com/auth/userinfo.email",
+  emailScope,
 ];
 const authCodeGrant = authCodeGrantFixture(scopes);
 const authClient = {
@@ -86,29 +87,60 @@ it("authorizes read-only Postmaster traffic, identifies the account and refreshe
   });
 });
 
-it("rejects consent that identifies the account without granting Postmaster traffic access", async () => {
+it.each([
+  {
+    scope: emailScope,
+    refreshToken: "test-refresh",
+    error: "Grant read-only access to Google Postmaster Tools",
+  },
+  {
+    scope: scopes.join(" "),
+    refreshToken: undefined,
+    error: "offline Google Postmaster Tools access",
+  },
+])(
+  "rejects incomplete consent with scope $scope",
+  async ({ scope, refreshToken, error }) => {
+    server.use(
+      http.post("https://oauth2.googleapis.com/token", () => {
+        return HttpResponse.json({
+          access_token: "test-access",
+          refresh_token: refreshToken,
+          scope,
+        });
+      }),
+      http.get("https://www.googleapis.com/oauth2/v2/userinfo", () => {
+        return HttpResponse.json({
+          id: "postmaster-account",
+          email: "sender@example.com",
+        });
+      }),
+    );
+
+    await expect(
+      googlePostmasterProvider.grant.exchangeCode({
+        authCodeGrant,
+        authClient,
+        redirectUri,
+        code: "test-code",
+      }),
+    ).rejects.toThrow(error);
+  },
+);
+
+it("rejects a refresh that explicitly drops Postmaster traffic access", async () => {
   server.use(
     http.post("https://oauth2.googleapis.com/token", () => {
       return HttpResponse.json({
-        access_token: "test-access",
-        refresh_token: "test-refresh",
-        scope: "https://www.googleapis.com/auth/userinfo.email",
-      });
-    }),
-    http.get("https://www.googleapis.com/oauth2/v2/userinfo", () => {
-      return HttpResponse.json({
-        id: "postmaster-account",
-        email: "sender@example.com",
+        access_token: "test-limited",
+        scope: emailScope,
       });
     }),
   );
-
   await expect(
-    googlePostmasterProvider.grant.exchangeCode({
-      authCodeGrant,
-      authClient,
-      redirectUri,
-      code: "test-code",
-    }),
+    googlePostmasterProvider.access.refresh(
+      { authClient, inputs: { refreshToken: "test-refresh" } },
+      new AbortController().signal,
+    ),
   ).rejects.toThrow("Grant read-only access to Google Postmaster Tools");
 });
