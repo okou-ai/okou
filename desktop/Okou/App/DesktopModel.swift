@@ -93,10 +93,7 @@ final class DesktopModel: ObservableObject {
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
   @Published private(set) var onboarding: DesktopOnboarding?
-  @Published var antigravityAvailable = false
-  @Published var subscriptionSyncing = false
-  @Published var subscriptionSyncMessage: String?
-  @Published var subscriptionSyncError: String?
+  private var antigravityAvailable = false
   @Published var canCheckForUpdates = false
   var availableUpdateVersion: String?
   @Published var showDiagnostics = false
@@ -147,8 +144,7 @@ final class DesktopModel: ObservableObject {
         keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,
         screenRecording: permissions["screenRecording"].bool == true, accessUpdating: accessUpdating,
         accessError: accessError, profiles: chromeProfiles, chromeNotice: chromeNotice,
-        email: email, workspace: organization ?? "", antigravity: antigravityAvailable,
-        syncing: subscriptionSyncing, syncMessage: subscriptionSyncMessage, syncError: subscriptionSyncError))
+        email: email, workspace: organization ?? ""))
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
@@ -158,7 +154,6 @@ final class DesktopModel: ObservableObject {
   private var authTask: Task<Void, Never>?
   private var permissionEvents: PermissionEvents?
   private var permissionRevision = 0
-  private var subscriptionSyncTask: Task<Void, Never>?
   private(set) var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
@@ -297,13 +292,6 @@ final class DesktopModel: ObservableObject {
         self.antigravityAvailable = state.antigravityAvailable
         self.configureChrome(available: state.chromeAvailable && state.signedIn)
         self.error = state.error
-        if identityChanged || !state.antigravityAvailable {
-          self.subscriptionSyncTask?.cancel()
-          self.subscriptionSyncTask = nil
-          self.subscriptionSyncing = false
-          self.subscriptionSyncMessage = nil
-          self.subscriptionSyncError = nil
-        }
         if state.updateRequired {
           self.compatibilityRevision += 1
           self.compatibility.reject(minimum: state.minimumSupportedVersion)
@@ -727,53 +715,6 @@ final class DesktopModel: ObservableObject {
     Task { await chromeNode.manageChrome(profile: profile.id, name: name) }
   }
 
-  func syncAntigravitySubscription() {
-    guard !subscriptionSyncing, !busy, antigravityAvailable, signedIn, organizationID != nil else {
-      return
-    }
-    let expectedIdentity = sessionCoordinator.state.identity
-    subscriptionSyncing = true
-    subscriptionSyncMessage = nil
-    subscriptionSyncError = nil
-    didChange?()
-    subscriptionSyncTask?.cancel()
-    subscriptionSyncTask = Task { [weak self] in
-      guard let self else { return }
-      let syncer = AntigravitySubscriptionSyncer(api: self.api) { [weak self] forceRefresh in
-        guard let self else { throw CancellationError() }
-        return try await self.sessionToken(forceRefresh: forceRefresh)
-      }
-      do {
-        let outcome = try await syncer.sync()
-        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
-          return
-        }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        if let email = outcome.accountEmail, !email.isEmpty {
-          self.subscriptionSyncMessage =
-            outcome.created ? "Added \(email)" : "Updated \(email)"
-        } else {
-          self.subscriptionSyncMessage =
-            outcome.created ? "Antigravity subscription added" : "Antigravity subscription updated"
-        }
-        self.didChange?()
-      } catch is CancellationError {
-        guard self.sessionCoordinator.state.identity == expectedIdentity else { return }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        self.didChange?()
-      } catch {
-        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
-          return
-        }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        self.subscriptionSyncError = error.localizedDescription
-        self.didChange?()
-      }
-    }
-  }
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
@@ -846,8 +787,6 @@ final class DesktopModel: ObservableObject {
     permissionRevision += 1
     permissionEvents?.stop()
     permissionEvents = nil
-    subscriptionSyncTask?.cancel()
-    subscriptionSyncTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityWatcher.stop()

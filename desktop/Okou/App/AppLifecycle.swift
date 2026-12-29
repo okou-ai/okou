@@ -1084,12 +1084,6 @@ extension AppDelegate {
       if confirm("Sign out of Okou?", "This disconnects this Mac and closes the chat window.", "Sign out") {
         model.signOut()
       }
-    case .confirmSync:
-      if model.antigravityAvailable, !model.subscriptionSyncing,
-        confirm("Sync Antigravity subscription?", "Use your local agy sign-in to sync your subscription to Okou.", "Sync")
-      {
-        model.syncAntigravitySubscription()
-      }
     case .updates:
       if model.canCheckForUpdates { checkForUpdates() }
     case .online, .offline:

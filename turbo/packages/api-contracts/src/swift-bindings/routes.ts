@@ -120,6 +120,8 @@ export const swiftRouteBindings = [
     swiftName: "remoteDeviceSetServiceAccess",
     route: remoteDevicesContract.setServiceAccess,
   },
+  // Keep this route in the compatibility inventory until the Desktop floor
+  // excludes builds that sync local Antigravity subscriptions.
   {
     swiftName: "personalModelProviderUpsert",
     route: personalModelProvidersMainContract.upsert,

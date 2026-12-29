@@ -16,10 +16,6 @@ export interface MacSettings {
   readonly chromeNotice?: string;
   readonly email: string;
   readonly workspace: string;
-  readonly antigravity: boolean;
-  readonly syncing: boolean;
-  readonly syncMessage?: string;
-  readonly syncError?: string;
 }
 
 export interface DesktopComputer {
@@ -59,8 +55,7 @@ export type MacPanel =
   | "installChrome"
   | "stopAllProfiles"
   | "confirmWorkspace"
-  | "confirmSignOut"
-  | "confirmSync";
+  | "confirmSignOut";
 
 export interface DesktopComputerBridge {
   readonly subscribe: (

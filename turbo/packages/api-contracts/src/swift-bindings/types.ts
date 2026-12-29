@@ -1,4 +1,4 @@
-import { array, boolean, object, type ZodType } from "zod";
+import { array, object, type ZodType } from "zod";
 import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { authContract } from "../contracts/auth";
 import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
@@ -136,19 +136,6 @@ export const swiftTypeBindings = [
     schema: remoteDevicesContract.list.responses[200],
     swiftTypeName: "RemoteDeviceDirectory",
     doc: ["`GET /api/remote-devices/directory` success body."],
-  },
-  {
-    schema: object({
-      provider: modelProviderResponseSchema.pick({
-        id: true,
-        type: true,
-        accountEmail: true,
-        planType: true,
-      }),
-      created: boolean(),
-    }),
-    swiftTypeName: "PersonalModelProviderUpsertResult",
-    doc: ["`POST /api/me/model-providers` success body."],
   },
   {
     schema: object({

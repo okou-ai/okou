@@ -1302,38 +1302,6 @@ struct DesktopView: View {
       if model.chromeAvailable && model.chatIdentity == nil {
         ChromeSettingsSection(model: model)
       }
-      if model.antigravityAvailable {
-        Section {
-          LabeledContent("Antigravity") {
-            HStack(spacing: 8) {
-              if model.subscriptionSyncing {
-                ProgressView().controlSize(.small)
-              }
-              Button(model.subscriptionSyncing ? "Syncing..." : "Sync Subscription") {
-                model.syncAntigravitySubscription()
-              }
-              .disabled(model.subscriptionSyncing || model.busy)
-            }
-          }
-          if let message = model.subscriptionSyncMessage {
-            Label {
-              Text(message)
-            } icon: {
-              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            }
-            .font(.caption)
-          }
-          if let error = model.subscriptionSyncError {
-            Text(error)
-              .font(.caption)
-              .foregroundStyle(.red)
-          }
-        } header: {
-          Text("Subscriptions")
-        } footer: {
-          settingsFootnote("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
-        }
-      }
       Section("Account") {
         LabeledContent("Email", value: model.email)
         LabeledContent("Workspace") {

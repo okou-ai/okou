@@ -326,14 +326,12 @@ function macSettings() {
     profiles: [],
     email: "alex@example.test",
     workspace: "Acme",
-    antigravity: false,
-    syncing: false,
   };
 }
 
 test("Mac Settings opens General after Personal, and the account menu resumes the same page", async () => {
   const { open, showSettings } = computerWindow({
-    settings: { ...macSettings(), antigravity: true },
+    settings: macSettings(),
     permissionsReady: true,
     status: "online",
     access: "3h left",
@@ -362,7 +360,6 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   for (const label of [
     "Go offline",
     "Open logs",
-    "Sync subscription",
     "Switch workspace",
     "Sign out",
     "Check for updates…",
@@ -373,7 +370,6 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     ["keepAwake"],
     ["offline"],
     ["logs"],
-    ["confirmSync"],
     ["confirmWorkspace"],
     ["confirmSignOut"],
     ["updates"],
@@ -403,11 +399,7 @@ test("a legacy This Mac link opens General and walks through the missing permiss
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   const view = within(settings);
   await view.findByRole("heading", { name: "General" });
-  for (const label of [
-    "Chrome extension",
-    "Sync subscription",
-    "Check for updates…",
-  ]) {
+  for (const label of ["Chrome extension", "Check for updates…"]) {
     expect(queryFastControl("button", label, settings)).toBeNull();
   }
   click(await findFastControl("button", "Set up computer use", settings));
