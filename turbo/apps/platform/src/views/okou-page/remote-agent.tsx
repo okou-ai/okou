@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
   TabsTrigger,
+  TooltipHint,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
@@ -133,13 +134,18 @@ export function AgentTab({ active }: { readonly active: boolean }) {
       <Bot size={15} className="hidden @xl:block" />
       <span className="truncate">{name}</span>
       {active && view.name && (
-        <span
-          title={view.name}
-          className="hidden max-w-24 truncate font-normal text-muted-foreground @2xl:inline @3xl:max-w-36"
+        <TooltipHint
+          delay={300}
+          className="wrap-anywhere"
+          render={
+            <span className="hidden max-w-24 truncate font-normal text-muted-foreground @2xl:inline @3xl:max-w-36">
+              {" "}
+              · {view.name}
+            </span>
+          }
         >
-          {" "}
-          · {view.name}
-        </span>
+          {view.name}
+        </TooltipHint>
       )}
       {pending && (
         <span

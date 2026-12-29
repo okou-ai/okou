@@ -22,6 +22,7 @@ import {
   TabsList,
   TabsTrigger,
   TabsContent,
+  TooltipHint,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
@@ -89,9 +90,18 @@ function TerminalTab({
       className="min-w-16 max-w-24 shrink gap-1 data-active:hover:bg-state-hover @sm:max-w-56 @xl:min-w-24"
     >
       <SquareTerminal size={15} className={iconClass} />
-      <span className="truncate" dir="auto" title={label}>
-        {label}
-      </span>
+      <TooltipHint
+        disabled={!current}
+        delay={300}
+        className="wrap-anywhere"
+        render={
+          <span className="truncate" dir="auto">
+            {label}
+          </span>
+        }
+      >
+        <span dir="auto">{label}</span>
+      </TooltipHint>
       <ChevronDown size={14} className={cn("-mr-1", !active && "invisible")} />
     </TabsTrigger>
   );
