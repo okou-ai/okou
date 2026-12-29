@@ -6,6 +6,7 @@ import { folderBasename, projectDevice } from "./composer-project.tsx";
 import {
   Button,
   DropdownChevron,
+  type ButtonProps,
   Input,
   Popover,
   PopoverClose,
@@ -255,9 +256,11 @@ function ProjectPicker({
   picker,
   withDevice,
   compact,
+  shape,
 }: {
   compact?: boolean;
   withDevice?: boolean;
+  shape: ButtonProps["shape"];
   project: Project | null;
   picker: ComposerProjectSignals;
 }) {
@@ -279,8 +282,10 @@ function ProjectPicker({
           <Button
             size="sm"
             variant="quiet"
+            shape={shape}
             className={cn(
               "min-w-0 max-w-48 justify-start gap-1.5 px-2 font-normal data-[popup-open]:bg-state-hover data-[popup-open]:text-foreground",
+              shape === "round" && "px-2.5",
               project && "text-foreground",
             )}
           />
@@ -325,8 +330,10 @@ export function ComposerProjectRow({
   project,
   signals,
   compact,
+  shape,
 }: {
   compact: boolean;
+  shape: ButtonProps["shape"];
   project: Project | null;
   signals: ComposerSignals;
 }) {
@@ -341,7 +348,12 @@ export function ComposerProjectRow({
           signals={signals}
         />
         {picker ? (
-          <ProjectPicker picker={picker} project={project} withDevice />
+          <ProjectPicker
+            picker={picker}
+            project={project}
+            withDevice
+            shape={shape}
+          />
         ) : (
           <ProjectName project={project} />
         )}
@@ -350,7 +362,12 @@ export function ComposerProjectRow({
   }
   if (picker) {
     return (
-      <ProjectPicker picker={picker} project={project} compact={compact} />
+      <ProjectPicker
+        picker={picker}
+        project={project}
+        compact={compact}
+        shape={shape}
+      />
     );
   }
   return project ? (
