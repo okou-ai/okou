@@ -501,7 +501,7 @@ function ApiAuthenticationFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.connectors.custom.create.apiAuthenticationDescription;
         })}
@@ -524,7 +524,7 @@ function ApiAuthenticationFields({
               );
             })}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground mac-window:select-text">
             {t(
               ($) => {
                 return $.connectors.custom.create.injectionSecretHint;
@@ -712,7 +712,7 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
                 return $.connectors.custom.create.authorizationParameters;
               })}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground mac-window:select-text">
               {t(($) => {
                 return $.connectors.custom.create
                   .authorizationParametersDescription;
@@ -798,7 +798,7 @@ function OAuth2AuthenticationFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.connectors.custom.create.oauthDescription;
         })}
@@ -854,7 +854,7 @@ function OAuth2AuthenticationFields({
       <OAuth2RedirectUrlField />
       <OAuth2AdvancedFields form={form} setField={setField} />
       {editing && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.custom.create.oauthChangesDisconnect;
           })}

@@ -276,7 +276,7 @@ function ManualGrantConnectMethodContent({
         <ConnectorHelpText text={method.description} />
       )}
       {accessToken && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.connectDialog.methods.pasteToken;
           })}
@@ -368,7 +368,7 @@ function OAuthAuthCodeConnectMethodContent({
   return (
     <>
       {tabbed && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.connectDialog.methods.signIn;
           })}
@@ -439,7 +439,7 @@ function OAuthDeviceAuthCodePanel({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.connectors.connectDialog.device.description;
         })}
@@ -453,7 +453,7 @@ function OAuthDeviceAuthCodePanel({
               })}
             </p>
             <p
-              className="mt-1 break-all font-mono text-2xl font-semibold tracking-normal"
+              className="mt-1 break-all font-mono text-2xl font-semibold tracking-normal mac-window:select-all"
               data-testid="connector-oauth-device-code"
             >
               {state.approval.userCode}
@@ -649,7 +649,7 @@ function OAuthDeviceAuthConnectMethodContent(props: ConnectMethodContentProps) {
   return (
     <div className="flex flex-col gap-3">
       {!message && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.connectDialog.device.intro;
           })}
@@ -714,7 +714,7 @@ function ExternalCodePendingContent({
       {method.description ? (
         <ConnectorHelpText text={method.description} />
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(
             ($) => {
               return $.connectors.connectDialog.external.description;
@@ -1063,7 +1063,7 @@ function ConnectMethodsContent({
             return $.connectors.connectDialog.unavailable.title;
           })}
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.connectors.connectDialog.unavailable.description;
           })}
@@ -1267,7 +1267,7 @@ export function ConnectModal({
         )}
 
         {item.connectNotice === "google-security-warning" && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground mac-window:select-text">
             {t(($) => {
               return $.connectors.accounts.googleWarning;
             })}

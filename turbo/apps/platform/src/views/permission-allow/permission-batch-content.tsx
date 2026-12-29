@@ -238,7 +238,7 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
           })}
         />
       )}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground mac-window:select-text">
         {t(($) => {
           return $.authorization.permissionBatch.myOkouSharedScopeNote;
         })}
@@ -287,7 +287,7 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
                         </span>
                       )}
                     {permission?.description && (
-                      <p className="text-sm text-foreground">
+                      <p className="text-sm text-foreground mac-window:select-text">
                         {permission.description}
                       </p>
                     )}
@@ -396,7 +396,7 @@ function BatchFeedback({ batch }: BatchViewProps) {
         </div>
       )}
       {!allowed && expiresIn === "always" && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground mac-window:select-text">
           {t(($) => {
             return $.authorization.permissionBatch.alwaysNote;
           })}

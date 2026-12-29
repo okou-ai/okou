@@ -26,6 +26,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { mountMacSelectionStyles } from "../../css/__tests__/mac-selection-fixture.ts";
 import { now } from "../../../lib/time.ts";
 import {
   findFastControl,
@@ -522,6 +523,27 @@ test("workflow-instructions-006 a discarded notes edit cannot be restored by und
   await expect(
     screen.findByText("You have unsaved changes"),
   ).resolves.toBeVisible();
+});
+
+test("Mac users can copy part of a read-only workflow instruction without editing it", async () => {
+  const work = salesWorkflow(context, { canManage: false, canPublish: false });
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  await setupPage({ context, path: `/workflows/${work.id}/instructions` });
+  const instruction = await screen.findByText("Review the pipeline");
+  mountMacSelectionStyles(context.signal);
+  const user = userEvent.setup({ delay: null });
+  await user.pointer([
+    { target: instruction, offset: 7, keys: "[MouseLeft>]" },
+    { target: instruction, offset: 19 },
+    "[/MouseLeft]",
+  ]);
+  const copied = await user.copy();
+  expect(copied?.getData("text/plain")).toBe("the pipeline");
+  await user.keyboard("x");
+  expect(instruction).toHaveTextContent("Review the pipeline");
+  expect(screen.queryByText("You have unsaved changes")).toBeNull();
 });
 
 test("opens a retired snapshot file from its original URL with read-only content", async () => {
