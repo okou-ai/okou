@@ -54,7 +54,6 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { strFromU8, unzipSync } from "fflate";
@@ -171,7 +170,6 @@ import {
   mockDiscordMemberships,
 } from "./helpers/discord";
 import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -5523,10 +5521,8 @@ describe("Nightly Learning", () => {
       };
       const actor = bdd.user(owner);
 
-      async function enable(member: Member) {
-        await updateFeatureSwitchesForUser(context, member, {
-          [FeatureSwitchKey.ForYouReflection]: true,
-        });
+      async function enableSuggestions(member: Member) {
+        createRouteMocks(context).clerk.session(member.userId, member.orgId);
         await accept(
           app(proactiveSuggestionsContract).update({
             headers,
@@ -5550,7 +5546,7 @@ describe("Nightly Learning", () => {
 
       mockNow(Date.UTC(2025, 0, 1, 1, 59, 55));
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
-      await enable(owner);
+      await enableSuggestions(owner);
 
       mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
@@ -5662,13 +5658,9 @@ describe("Nightly Learning", () => {
         { ...owner, orgId: `org_${randomUUID()}` },
         { ...owner, userId: `user_${randomUUID()}` },
       ]) {
-        await enable(other);
+        await enableSuggestions(other);
         await expect(readNote()).resolves.toBeNull();
       }
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.ForYouReflection]: false,
-      });
-      await expect(readNote()).resolves.toBeNull();
     },
   );
 });

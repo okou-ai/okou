@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -72,7 +71,6 @@ test("The last For You card reveals the full letter in place of the completion m
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
   });
   const card = await activeCard(item);
   expect(screen.queryByText("How Okou sees you")).toBeNull();
@@ -84,13 +82,9 @@ test("The last For You card reveals the full letter in place of the completion m
 
 test("An empty feed without a reflection keeps the completion message", async () => {
   feed([]);
-  context.mocks.api(feedContract.reflection, ({ respond }) => {
-    return respond(200, null);
-  });
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
   });
   await screen.findByText("All caught up");
   expect(screen.queryByText("How Okou sees you")).toBeNull();

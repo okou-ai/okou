@@ -1,6 +1,4 @@
 import { command, computed, state, type State } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type {
   Suggestion,
@@ -469,10 +467,7 @@ export const suggestionSession$ = computed((get) => {
   return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
 });
 export const forYouReflection$ = computed(async (get) => {
-  if (
-    !get(suggestionSession$) ||
-    !(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]
-  ) {
+  if (!get(suggestionSession$)) {
     return null;
   }
   const client = get(apiClient$)(feedContract);
