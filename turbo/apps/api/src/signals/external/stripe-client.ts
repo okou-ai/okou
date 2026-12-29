@@ -814,12 +814,15 @@ export interface StripeClient {
   readonly billingPortal: StripeBillingPortalApi;
 }
 
-interface StripeListedInvoice {
+export interface StripeListedInvoice {
   readonly id: string;
   readonly number: string | null;
   readonly created: number;
+  readonly amount_due: number;
   readonly amount_paid: number;
   readonly status: string | null;
+  readonly attempted: boolean;
+  readonly due_date: number | null;
   readonly hosted_invoice_url: string | null;
 }
 
@@ -852,8 +855,11 @@ export async function listStripeInvoices(
       id: inv.id,
       number: inv.number ?? null,
       created: inv.created,
+      amount_due: inv.amount_due,
       amount_paid: inv.amount_paid,
       status: inv.status ?? null,
+      attempted: inv.attempted,
+      due_date: inv.due_date ?? null,
       hosted_invoice_url: inv.hosted_invoice_url ?? null,
     };
   });

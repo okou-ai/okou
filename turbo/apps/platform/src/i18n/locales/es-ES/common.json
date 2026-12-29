@@ -944,8 +944,17 @@
       "date": "Fecha",
       "empty": "Todavía no hay facturas.",
       "invoice": "Factura",
+      "loadError": "No se pudieron cargar tus facturas.",
       "loading": "Cargando facturas",
-      "openInvoice": "Abrir factura de {{month}}"
+      "openInvoice": "Abrir factura de {{month}}",
+      "status": {
+        "draft": "Borrador",
+        "open": "Pendiente",
+        "paid": "Pagada",
+        "past_due": "Vencida",
+        "uncollectible": "Incobrable",
+        "void": "Anulada"
+      }
     },
     "paymentMethods": {
       "description": "Administra los métodos de pago utilizados para la facturación en Stripe.",

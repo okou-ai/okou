@@ -936,8 +936,17 @@
       "date": "Date",
       "empty": "No invoices yet.",
       "invoice": "Invoice",
+      "loadError": "Couldn’t load your invoices.",
       "loading": "Loading invoices",
-      "openInvoice": "Open {{month}} invoice"
+      "openInvoice": "Open {{month}} invoice",
+      "status": {
+        "draft": "Draft",
+        "open": "Open",
+        "paid": "Paid",
+        "past_due": "Past due",
+        "uncollectible": "Uncollectible",
+        "void": "Void"
+      }
     },
     "paymentMethods": {
       "description": "Manage the payment methods used for billing in Stripe.",

@@ -944,8 +944,17 @@
       "date": "Data",
       "empty": "Ancora nessuna fattura.",
       "invoice": "Fattura",
+      "loadError": "Impossibile caricare le fatture.",
       "loading": "Caricamento fatture",
-      "openInvoice": "Apri la fattura {{month}}"
+      "openInvoice": "Apri la fattura {{month}}",
+      "status": {
+        "draft": "Bozza",
+        "open": "Da pagare",
+        "paid": "Pagata",
+        "past_due": "Scaduta",
+        "uncollectible": "Inesigibile",
+        "void": "Annullata"
+      }
     },
     "paymentMethods": {
       "description": "Gestisci i metodi di pagamento utilizzati per la fatturazione in Stripe.",

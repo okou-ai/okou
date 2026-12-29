@@ -933,8 +933,17 @@
       "date": "日期",
       "empty": "還沒有帳單。",
       "invoice": "帳單",
+      "loadError": "無法載入帳單。",
       "loading": "正在載入帳單",
-      "openInvoice": "開啟{{month}}的帳單"
+      "openInvoice": "開啟{{month}}的帳單",
+      "status": {
+        "draft": "草稿",
+        "open": "待付款",
+        "paid": "已付款",
+        "past_due": "已逾期",
+        "uncollectible": "無法收款",
+        "void": "已作廢"
+      }
     },
     "paymentMethods": {
       "description": "在 Stripe 中管理用於扣款的支付方式。",
