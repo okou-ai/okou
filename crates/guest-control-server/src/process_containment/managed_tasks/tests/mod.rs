@@ -102,15 +102,14 @@ fn rejected_launch_and_stop_requests_close_after_a_complete_reply() {
     ] {
         let endpoint = format!("task-rejection-{}", TaskHandle::generate().as_str());
         let listener = process_control_ipc::bind_abstract_listener(&endpoint).unwrap();
-        let tasks = Arc::new(ManagedTasks::new(
+        let tasks = ManagedTasks::new(
             unsafe { libc::geteuid() } + 1,
             PathBuf::from("/runtime"),
             PathBuf::from("/tools"),
-        ));
-        let active = Arc::new(ActiveToolPlacement {
-            stream: Mutex::new(None),
-        });
+        );
+        let active = Arc::new(ActiveToolPlacement::default());
         let cancel = Arc::new(AtomicBool::new(false));
+        let (cancel_reader, cancel_writer) = placement_cancel_pipe().unwrap();
         let mut client = process_control_ipc::connect_abstract_with_timeout(
             &endpoint,
             TOOL_PLACEMENT_IO_TIMEOUT,
@@ -125,11 +124,14 @@ fn rejected_launch_and_stop_requests_close_after_a_complete_reply() {
         let worker = {
             let active = Arc::clone(&active);
             let cancel = Arc::clone(&cancel);
-            thread::spawn(move || tasks.serve(listener, active, cancel))
+            thread::spawn(move || {
+                tasks.serve(listener, &active, &cancel, cancel_reader.as_raw_fd())
+            })
         };
         let reply = ipc::read_reply_with_timeout(&client, TOOL_PLACEMENT_IO_TIMEOUT);
         let closed = client.read(&mut [0]);
         cancel.store(true, Ordering::Release);
+        drop(cancel_writer);
         active.shutdown().unwrap();
         worker.join().unwrap();
 

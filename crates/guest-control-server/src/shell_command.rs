@@ -43,9 +43,9 @@
 //! termination bypasses destructors, a script can remain until a later launch
 //! removes it after the stale threshold.
 //!
-//! `SpawnedCommand` also returns exec process-containment ownership
-//! only after a successful spawn. Setup failures clean that containment before
-//! returning the original spawn error.
+//! `SpawnedCommand` transfers containment and placement workers together.
+//! A failed spawn stops the workers before cleaning containment and returning
+//! the original spawn error.
 
 use crate::contained_command::{
     CommandStdio, ContainedChild as Child, ContainedCommand as Command, ContainedCommandExt,
@@ -59,7 +59,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 
 use shell_quote::quote_shell_arg;
 
-use crate::process_containment::{ExecProcessContainment, ProcessContainmentCleanupMode};
+use crate::process_containment::{
+    ExecProcessContainment, ProcessContainmentCleanupMode, WorkloadPlacementBootstrap,
+};
 
 /// Maximum length for command preview in logs
 const COMMAND_PREVIEW_MAX_LEN: usize = 100;
@@ -179,6 +181,7 @@ pub(crate) struct SpawnedCommand {
     pub(crate) child: Child,
     pub(crate) env_script: Option<EnvScriptGuard>,
     pub(crate) process_containment: ExecProcessContainment,
+    pub(crate) placement_bootstrap: Option<WorkloadPlacementBootstrap>,
 }
 
 impl SpawnedCommand {
@@ -186,14 +189,17 @@ impl SpawnedCommand {
     pub(crate) fn from_spawn_result(
         spawn_result: io::Result<(Child, Option<EnvScriptGuard>)>,
         process_containment: ExecProcessContainment,
+        placement_bootstrap: Option<WorkloadPlacementBootstrap>,
     ) -> io::Result<Self> {
         match spawn_result {
             Ok((child, env_script)) => Ok(Self {
                 child,
                 env_script,
                 process_containment,
+                placement_bootstrap,
             }),
             Err(error) => {
+                drop(placement_bootstrap);
                 let _ = process_containment.cleanup(ProcessContainmentCleanupMode::Forced);
                 Err(error)
             }
@@ -606,7 +612,7 @@ pub(crate) fn spawn_shell_command_with_pipes(
         Ok((child, env_script))
     })();
 
-    SpawnedCommand::from_spawn_result(spawn_result, process_containment)
+    SpawnedCommand::from_spawn_result(spawn_result, process_containment, None)
 }
 
 #[cfg(test)]
