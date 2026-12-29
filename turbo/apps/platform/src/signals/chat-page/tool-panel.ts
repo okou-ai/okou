@@ -70,6 +70,7 @@ export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
       type: "artifact",
       artifactId,
       threadId: owner?.threadId || undefined,
+      artifactSource: owner?.threadId ? undefined : "panel",
     }),
   );
 });

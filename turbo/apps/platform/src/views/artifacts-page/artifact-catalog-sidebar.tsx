@@ -3,13 +3,15 @@ import {
   useTogglePanelFullscreen,
 } from "../okou-page/use-panel-actions.ts";
 import type { ReactNode } from "react";
-import { useGet, useLoadable } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { Panel, PanelBody } from "@okouai/ui";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
+import { fromArtifactsPanel$ } from "../../signals/artifacts-page/artifact-location.ts";
+import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { ArtifactSidebarContent } from "../okou-page/artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
@@ -40,6 +42,12 @@ export function ArtifactCatalogSidebar() {
     artifactCatalogSidebar.toggleFullscreen$,
   );
   const close = useClosePanel(closeArtifactCatalogPreview$);
+  const openArtifacts = useSet(openThreadArtifacts$);
+  const onBack = useGet(fromArtifactsPanel$)
+    ? () => {
+        openArtifacts(null);
+      }
+    : undefined;
   if (!open) {
     return null;
   }
@@ -63,6 +71,7 @@ export function ArtifactCatalogSidebar() {
               return $.artifacts.actions.closeArtifact;
             })}
             onClose={close}
+            onBack={onBack}
           />
           <PanelBody
             scrollable={false}
@@ -109,6 +118,7 @@ export function ArtifactCatalogSidebar() {
         text$={artifactCatalogSidebar.preview.text$}
         markdownTree$={artifactCatalogSidebar.preview.markdownTree$}
         onClose={close}
+        onBack={onBack}
       />
       <ArtifactDiagramLightbox signals={artifactCatalogSidebar.diagram} />
     </ArtifactCatalogSidebarEntry>

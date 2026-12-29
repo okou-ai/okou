@@ -3,6 +3,7 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
 import { selectedProjectId$ } from "./project-navigation.ts";
 import { projects$ } from "./projects.ts";
+import { currentChatThreadId$ } from "../chat-thread-list.ts";
 
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { threeColumnSidebarChatThreadScrollSignals } from "../chat-page/sidebar-chat-thread-scroll.ts";
@@ -14,11 +15,6 @@ const projectsById$ = computed((get) => {
       return [p.id, p];
     }),
   );
-});
-export const localProjectPageId$ = computed((get) => {
-  const id = get(selectedProjectId$);
-  const project = id && get(projectsById$).get(id);
-  return project && project.connectionId && project.path ? project.id : null;
 });
 
 const hasLocalProjects$ = computed((get) => {
@@ -38,6 +34,16 @@ export const threadProjects$ = computed((get) => {
     }
   }
   return result;
+});
+
+export const currentLocalProjectId$ = computed((get) => {
+  const threadId = get(currentChatThreadId$);
+  if (threadId) {
+    return get(threadProjects$).get(threadId)?.id ?? null;
+  }
+  const id = get(selectedProjectId$);
+  const project = id && get(projectsById$).get(id);
+  return project && project.connectionId && project.path ? project.id : null;
 });
 
 const visibleGitFolders$ = computed(async (get) => {

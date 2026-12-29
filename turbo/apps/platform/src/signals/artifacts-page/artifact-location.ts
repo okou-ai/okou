@@ -16,6 +16,9 @@ export function artifactIdFromCatalogSearchParams(params: URLSearchParams) {
 export const favoritePreview$ = computed((get) => {
   return get(panelSearchParams$).get("pnl_artifactSource") === "favorite";
 });
+export const fromArtifactsPanel$ = computed((get) => {
+  return get(panelSearchParams$).get("pnl_artifactSource") === "panel";
+});
 export const libraryArtifactId$ = computed((get) => {
   return !get(panelSearchParams$).has("pnl_threadId")
     ? artifactIdFromCatalogSearchParams(get(panelSearchParams$))

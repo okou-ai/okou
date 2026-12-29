@@ -23,7 +23,7 @@ import {
   openThreadComputers$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
-import { localProjectPageId$ } from "../../signals/projects/project-git-workspace.ts";
+import { currentLocalProjectId$ } from "../../signals/projects/project-git-workspace.ts";
 import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 
 const MODIFIER_SLOT = "\u{E000}";
@@ -55,7 +55,7 @@ function GuideAction({
 function GuideActions() {
   const { t } = useTranslation();
   const threadId = useGet(currentChatThreadId$);
-  const projectId = useGet(localProjectPageId$);
+  const projectId = useGet(currentLocalProjectId$);
   const openArtifacts = useSet(openThreadArtifacts$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openGit = useSet(openProjectGit$);
