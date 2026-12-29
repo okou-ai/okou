@@ -4630,21 +4630,6 @@
     },
     "prefillSendFailed": "草稿发送失败。请检查所选附件并重试。",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "用 Okou 查资料、找人、生成图片。这些工具默认开启，你可以现在调整，也可以稍后再改。",
-        "items": {
-          "image-generation": {
-            "description": "为社交帖子、营销活动和演示文稿创作原创图片。",
-            "name": "图像生成"
-          },
-          "web-search": {
-            "description": "查找最新资讯和事实，并提供可核查的来源。",
-            "name": "网页搜索"
-          }
-        },
-        "listLabel": "内置能力",
-        "title": "把更多工作交给 Okou"
-      },
       "chatChannels": {
         "connectedTitle": "聊天渠道已连接",
         "copy": "在常用聊天工具中使用 Okou，自己用或与团队一起用都可以。你也可以继续在这里工作，稍后再连接。",

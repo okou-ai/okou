@@ -4703,21 +4703,6 @@
     },
     "prefillSendFailed": "Não foi possível enviar o rascunho. Verifique os arquivos selecionados e tente novamente.",
     "sourcesFirst": {
-      "capabilities": {
-        "copy": "Pesquise na web, encontre pessoas e crie imagens com o Okou. Essas ferramentas vêm ativadas; você pode ajustá-las agora ou depois.",
-        "items": {
-          "image-generation": {
-            "description": "Crie imagens originais para publicações, campanhas e apresentações.",
-            "name": "Geração de imagens"
-          },
-          "web-search": {
-            "description": "Encontre notícias e fatos atuais com fontes verificáveis.",
-            "name": "Busca na web"
-          }
-        },
-        "listLabel": "Recursos integrados",
-        "title": "Mais formas de concluir seu trabalho"
-      },
       "chatChannels": {
         "connectedTitle": "Seu chat está conectado",
         "copy": "Use o Okou nos seus chats do dia a dia, sozinho ou com sua equipe. Você pode continuar trabalhando aqui e conectar um app de mensagens depois.",

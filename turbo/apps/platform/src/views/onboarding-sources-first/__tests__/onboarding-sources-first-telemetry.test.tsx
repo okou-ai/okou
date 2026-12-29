@@ -56,7 +56,7 @@ test("onboarding-sources-first-telemetry-002 reports the owner's three page view
           is_owner: true,
           step_key: step,
           step_index: index,
-          step_count: 6,
+          step_count: 5,
         }),
       }),
     );
