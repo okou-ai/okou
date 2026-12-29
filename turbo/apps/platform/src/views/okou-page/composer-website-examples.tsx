@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import {
   WEBSITE_CARD_PREVIEW_SIZE,
@@ -187,7 +188,7 @@ type WebsiteExampleMatch =
  * category label.
  */
 function useWebsiteExampleMatches(
-  websites: readonly BuiltinWebsiteTemplateItem[],
+  websites: BuiltinTemplateCatalog["websites"],
   category: WebsiteExampleCategory,
   query: string,
 ): readonly WebsiteExampleMatch[] {
@@ -216,13 +217,16 @@ function useWebsiteExampleMatches(
           if (category !== "all" && category !== purpose) {
             return [];
           }
-          return matchesTemplateQuery(query, example.title, [
-            item.title,
-            item.slug,
-            item.description,
-            example.prompt,
-            copy.categories[purpose],
-          ])
+          return matchesTemplateQuery(
+            query,
+            [example.title, item.englishTitle],
+            [
+              item.slug,
+              item.description,
+              example.prompt,
+              copy.categories[purpose],
+            ],
+          )
             ? [
                 {
                   kind: "catalog" as const,

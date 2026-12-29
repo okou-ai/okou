@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE } from "../../i18n/resources.ts";
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -395,11 +396,16 @@ export function ComposerTemplateRail({
   );
 }
 
-function socialImagePreviews() {
+function useSocialImagePreviews() {
+  const { t } = useTranslation();
   return SOCIAL_DESIGNS.map((design) => {
     const selection = socialImageSelection(design);
     return illustrationPreview({
       ...design,
+      title: t(($) => {
+        return $.chat.templates.socialTitles[design.slug];
+      }),
+      englishTitle: design.title,
       illustrationStyleId: selection.id,
       previewImage: selection.url,
     });
@@ -416,6 +422,12 @@ function useBrandGuidePreviews() {
       ...illustrationPreview({
         slug: guide.id,
         title,
+        englishTitle: t(
+          ($) => {
+            return $.chat.templates.brandGuides[guide.slug];
+          },
+          { lng: DEFAULT_LOCALE },
+        ),
         illustrationStyleId: guide.id,
         previewImage: guide.cover,
       }),
@@ -460,7 +472,7 @@ function useImageTemplatePanels(signals: ComposerSignals) {
   const owned = templates.filter((template) => {
     return template.canManage;
   });
-  const social = socialImagePreviews();
+  const social = useSocialImagePreviews();
   const posters =
     catalog?.posters.map((item) => {
       return illustrationPreview(item, POSTER_CARD_PREVIEW_SIZE);
@@ -527,7 +539,11 @@ function filterImagePanel<
       return matchesTemplateQuery(query, template.title);
     }),
     previews: panel.previews.filter((preview) => {
-      return matchesTemplateQuery(query, preview.title, [preview.slug]);
+      return matchesTemplateQuery(
+        query,
+        [preview.title, preview.englishTitle],
+        [preview.slug],
+      );
     }),
   };
 }
@@ -829,9 +845,11 @@ export function ComposerDocumentTemplateCategories({
       return matchesTemplateQuery(query, template.title);
     }),
     items: activePanel.items.filter((item) => {
-      return matchesTemplateQuery(query, item.title, [
-        categoryLabels[item.category],
-      ]);
+      return matchesTemplateQuery(
+        query,
+        [item.title, item.englishTitle],
+        [categoryLabels[item.category]],
+      );
     }),
   };
   return (
