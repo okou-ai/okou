@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.feature.browser.R as BrowserR
@@ -56,7 +57,7 @@ fun BrowserAuthorizationCard(
             ApprovalState.Authorized ->
                 followupStatusCopy(
                     entry.followup,
-                    failedRes = UiR.string.conversation_action_access_followup_failed,
+                    failedRes = CardsR.string.conversation_action_access_followup_failed,
                 )
                     ?: ActionStatusNote(
                         BrowserR.string.conversation_browser_allowed,
@@ -66,7 +67,7 @@ fun BrowserAuthorizationCard(
                 ActionStatusNote(BrowserR.string.conversation_browser_read_failed)
             ApprovalState.ApplyFailed ->
                 ActionStatusNote(BrowserR.string.conversation_browser_allow_failed, error = true)
-            ApprovalState.Canceled -> ActionStatusNote(UiR.string.conversation_action_cancelled)
+            ApprovalState.Canceled -> ActionStatusNote(CardsR.string.conversation_action_cancelled)
             else -> null
         }
     val applying = entry.approval == ApprovalState.Applying
@@ -74,11 +75,11 @@ fun BrowserAuthorizationCard(
     val summary =
         when {
             entry.approval == ApprovalState.Reading ->
-                stringResource(UiR.string.conversation_approval_loading)
+                stringResource(CardsR.string.conversation_approval_loading)
             applying -> stringResource(BrowserR.string.conversation_browser_approving)
             sending -> stringResource(UiR.string.composer_sending)
             status != null -> stringResource(status.labelRes)
-            else -> stringResource(UiR.string.conversation_approval_waiting)
+            else -> stringResource(CardsR.string.conversation_approval_waiting)
         }
     ConversationApprovalCard(
         title = stringResource(BrowserR.string.conversation_browser_session_title),
@@ -90,7 +91,7 @@ fun BrowserAuthorizationCard(
     ) { close ->
         val allowLabel = stringResource(BrowserR.string.conversation_browser_allow)
         val approvingLabel = stringResource(BrowserR.string.conversation_browser_approving)
-        val continueLabel = stringResource(UiR.string.conversation_action_continue)
+        val continueLabel = stringResource(CardsR.string.conversation_action_continue)
         val sendingLabel = stringResource(UiR.string.composer_sending)
         ConversationApprovalSheet(
             title = stringResource(BrowserR.string.conversation_browser_title),
@@ -103,7 +104,8 @@ fun BrowserAuthorizationCard(
                 ConversationApprovalActions {
                     if (showAllowActions) {
                         OkouActionButton(
-                            label = stringResource(UiR.string.conversation_action_cancel_request),
+                            label =
+                                stringResource(CardsR.string.conversation_action_cancel_request),
                             onClick = { model.cancel(request) },
                             enabled = readyToAllow,
                             treatment = OkouActionTreatment.Outline,

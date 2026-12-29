@@ -14,6 +14,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:action-cards"))
     api(project(":core:api"))
     api(project(":core:auth"))
     api(project(":core:chat"))

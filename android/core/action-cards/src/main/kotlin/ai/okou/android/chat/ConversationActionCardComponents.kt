@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.ProvideDetailsCardWidth
+import ai.okou.android.core.actioncards.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
@@ -27,8 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.HorizontalAlignmentLine
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,26 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-
-private val ConversationFrameBottom = HorizontalAlignmentLine(::maxOf)
-
-fun Modifier.conversationFrame() = layout { measurable, constraints ->
-    val frame = measurable.measure(constraints)
-    layout(frame.width, frame.height, mapOf(ConversationFrameBottom to frame.height)) {
-        frame.placeRelative(0, 0)
-    }
-}
-
-/** An outlined frame ends at its layout bounds. Text already has lower leading. */
-fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
-    val message = measurable.measure(constraints)
-    val extra = if (message[ConversationFrameBottom] == message.height) 4.dp.roundToPx() else 0
-    layout(message.width, constraints.constrainHeight(message.height + extra)) {
-        message.placeRelative(0, 0)
-    }
-}
 
 val LocalConversationCardModelsPending = compositionLocalOf { false }
 
@@ -86,9 +66,9 @@ fun followupStatusCopy(
     when (followup) {
         FollowupState.Sending -> null
         FollowupState.Failed -> failedRes?.let { ActionStatusNote(it, error = true) }
-        FollowupState.Sent -> ActionStatusNote(UiR.string.conversation_action_followup_sent)
-        FollowupState.Rejected -> ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
-        FollowupState.Revoked -> ActionStatusNote(UiR.string.chat_followup_revoked, error = true)
+        FollowupState.Sent -> ActionStatusNote(R.string.conversation_action_followup_sent)
+        FollowupState.Rejected -> ActionStatusNote(R.string.chat_followup_rejected, error = true)
+        FollowupState.Revoked -> ActionStatusNote(R.string.chat_followup_revoked, error = true)
         FollowupState.Idle -> null
     }
 
@@ -153,11 +133,11 @@ fun ConversationUnavailableActionCard(
     retiredRemoteAccess: Boolean = false,
 ) {
     ConversationActionCard(
-        title = UiR.string.conversation_action_unavailable_title,
+        title = R.string.conversation_action_unavailable_title,
         modifier = modifier,
         description =
-            if (retiredRemoteAccess) UiR.string.chat_remote_authorization_unavailable
-            else UiR.string.conversation_action_unavailable_description,
+            if (retiredRemoteAccess) R.string.chat_remote_authorization_unavailable
+            else R.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
         icon = UiR.drawable.okou_ic_circle_alert,
     )
@@ -240,7 +220,7 @@ fun ConversationActionButtons(content: @Composable () -> Unit) {
 fun ConversationActionSkeleton(
     readScope: Any?,
     testTag: String,
-    @StringRes loadingLabel: Int = UiR.string.conversation_action_checking,
+    @StringRes loadingLabel: Int = R.string.conversation_action_checking,
     topPadding: Dp = 4.dp,
     lineStyle: TextStyle = ChatCardDefaults.detailStyle(),
 ) {

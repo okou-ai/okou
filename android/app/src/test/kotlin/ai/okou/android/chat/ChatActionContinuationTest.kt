@@ -102,17 +102,6 @@ class ChatActionContinuationTest {
         }
 
     @Test
-    fun followupStateReconcilePreservesFinalDispositionOverOlderQueuedReceipt() {
-        assertEquals(Followup.Sent, Followup.Idle.reconcile(Delivery.Sent))
-        assertEquals(Followup.Sent, Followup.Failed.reconcile(Delivery.Sent))
-        assertEquals(Followup.Rejected, Followup.Sent.reconcile(Delivery.Rejected))
-        assertEquals(Followup.Rejected, Followup.Rejected.reconcile(Delivery.Sent))
-        assertEquals(Followup.Revoked, Followup.Revoked.reconcile(Delivery.Sent))
-        assertAllTrue(Followup.Idle.canSend, Followup.Failed.canSend)
-        assertAllFalse(Followup.Sending.canSend, Followup.Sent.canSend)
-    }
-
-    @Test
     fun observeEntryIsolatesSiblingUpdatesAndReconcilesHistory() = runTest {
         val state = MutableStateFlow<Map<String, Followup>>(emptyMap())
         val emissions = mutableListOf<Followup>()

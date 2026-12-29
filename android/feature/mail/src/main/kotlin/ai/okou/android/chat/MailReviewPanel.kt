@@ -18,6 +18,7 @@ import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalLinkRow
@@ -1306,7 +1307,7 @@ fun MailReviewPanel(
                     }
             } else if (batchEntry?.failed == true) {
                 MailReviewNotice(
-                    if (batchEntry.unavailable) UiR.string.conversation_action_unavailable_title
+                    if (batchEntry.unavailable) CardsR.string.conversation_action_unavailable_title
                     else MailR.string.mail_review_batch_read_failed,
                 )
             } else {
@@ -1692,7 +1693,7 @@ private fun MailDraftDetails(
         MailReviewNotice(MailR.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
-        val checkLabel = stringResource(UiR.string.conversation_action_check_status)
+        val checkLabel = stringResource(CardsR.string.conversation_action_check_status)
         val checkingLabel = stringResource(UiR.string.chat_project_checking)
         OkouActionButton(
             label = if (checking) checkingLabel else checkLabel,

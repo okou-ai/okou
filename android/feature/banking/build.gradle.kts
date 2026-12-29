@@ -12,6 +12,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:action-cards"))
     api(project(":core:network"))
     api(project(":core:realtime"))
     api(project(":core:ui"))
