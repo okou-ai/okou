@@ -136,11 +136,11 @@ function matchesShortcutKey(parsed: ParsedShortcut, e: KeyboardEventLike) {
     return eventDigit(e) === parsed.key;
   }
   const eventKey = e.key.toLowerCase();
-  // Command+Option may produce a symbol (Option+S → ß). Keep Ctrl+Alt
+  // Option may produce a symbol (Option+S → ß). Keep Ctrl+Alt
   // character-based so AltGr input on other platforms stays native.
   if (
-    e.metaKey &&
     parsed.alt &&
+    isMacKeyboard() &&
     /^[a-z]$/.test(parsed.key) &&
     !/^[a-z]$/.test(eventKey)
   ) {

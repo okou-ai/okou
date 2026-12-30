@@ -6712,6 +6712,27 @@
       "saveChanges": "변경 사항 저장",
       "saving": "저장 중..."
     },
+    "shortcuts": {
+      "archive": "채팅 보관 또는 보관 취소",
+      "conflict": "‘{{action}}’에서 이미 사용 중입니다. 다른 단축키를 선택하세요.",
+      "description": "단축키를 선택해 {{system}} 설정을 변경하세요. 웹에서는 항상 기본값을 사용합니다.",
+      "invalid": "예약되었거나 지원되지 않는 키입니다. 다른 조합을 선택하세요.",
+      "modified": "변경됨",
+      "navigation": "탐색",
+      "record": "새 단축키를 누르세요",
+      "remove": "단축키 삭제",
+      "rename": "채팅 또는 프로젝트 이름 변경",
+      "reset": "{{action}} 단축키를 {{binding}}로 초기화",
+      "resetAll": "모두 초기화",
+      "resetBody": "모든 {{system}} 기기에서 기본 단축키로 돌아갑니다.",
+      "resetTitle": "{{system}} 단축키를 모두 초기화할까요?",
+      "search": "단축키 검색",
+      "sidebar": "사이드바 검색",
+      "title": "단축키",
+      "unassigned": "미지정",
+      "unread": "읽지 않은 채팅만 표시",
+      "web": "웹에서는 항상 기본 단축키를 사용합니다. 컴퓨터에 Okou를 설치하면 단축키를 변경할 수 있습니다."
+    },
     "wallet": {
       "actionError": "작업을 완료하지 못했습니다. 연결을 확인하고 팝업을 허용한 후 다시 시도하세요.",
       "cards": {

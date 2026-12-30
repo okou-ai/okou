@@ -1,3 +1,5 @@
+import { isShortcutAction } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import type { Shortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
@@ -16,7 +18,7 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { ShortcutHelpDialog } from "../components/shortcut-help-dialog.tsx";
 import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 type ShortcutLabelId =
   | "blurComposer"
@@ -60,45 +62,43 @@ type ShortcutSectionTitleId = "composer" | "global" | "messages" | "pinned";
 
 const GLOBAL_NAVIGATION_SHORTCUTS = [
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.showShortcuts.binding,
+    key: "showShortcuts",
     labelId: "showShortcuts",
   },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding,
+    key: "toggleChatList",
     labelId: "toggleSidebar",
   },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding,
+    key: "toggleWorkspacePanel",
     labelId: "togglePanel",
   },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.togglePanelPin.binding,
+    key: "togglePanelPin",
     labelId: "togglePanelPin",
   },
   {
-    get key() {
-      return GLOBAL_KEYBOARD_SHORTCUTS.newChat.binding;
-    },
+    key: "newChat",
     labelId: "newChat",
   },
-  { key: GLOBAL_KEYBOARD_SHORTCUTS.newProject.binding, labelId: "newProject" },
+  { key: "newProject", labelId: "newProject" },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
+    key: "searchWorkspace",
     labelId: "searchWorkspace",
   },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding,
+    key: "toggleUnreadOnly",
     labelId: "unreadOnly",
   },
 ] as const satisfies readonly ShortcutDefinition[];
 
 const PROJECT_FOLD_SHORTCUTS = [
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.collapseProject.binding,
+    key: "collapseProject",
     labelId: "collapseProject",
   },
   {
-    key: GLOBAL_KEYBOARD_SHORTCUTS.expandProject.binding,
+    key: "expandProject",
     labelId: "expandProject",
   },
 ] as const satisfies readonly ShortcutDefinition[];
@@ -116,11 +116,11 @@ const PINNED_SHORTCUT_SECTION = {
   titleId: "pinned",
   shortcuts: [
     {
-      key: GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp.binding,
+      key: "moveChatPinUp",
       labelId: "movePinUp",
     },
     {
-      key: GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown.binding,
+      key: "moveChatPinDown",
       labelId: "movePinDown",
     },
   ],
@@ -131,13 +131,13 @@ const CHAT_THREAD_SHORTCUT_SECTIONS = [
     titleId: "global",
     shortcuts: [
       ...GLOBAL_NAVIGATION_SHORTCUTS,
-      { key: GLOBAL_KEYBOARD_SHORTCUTS.copyLink.binding, labelId: "copyLink" },
+      { key: "copyLink", labelId: "copyLink" },
       {
-        key: GLOBAL_KEYBOARD_SHORTCUTS.rename.binding,
+        key: "rename",
         labelId: "renameChat",
       },
       {
-        key: GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.binding,
+        key: "toggleChatPin",
         labelId: "togglePin",
       },
       { key: "shift+f2", labelId: "changeIcon" },
@@ -311,6 +311,7 @@ interface ShortcutContext {
 
 function localizeShortcutSections(
   sections: readonly ShortcutSectionDefinition[],
+  bindings: Shortcuts,
   context: ShortcutContext,
 ) {
   const sectionTitles = translatedSectionTitles();
@@ -321,12 +322,11 @@ function localizeShortcutSections(
       shortcuts: section.shortcuts
         .filter((shortcut) => {
           if (shortcut.labelId === "newProject") {
-            return GLOBAL_KEYBOARD_SHORTCUTS.newProject.isEnabled();
+            return bindings.newProject.binding !== "";
           }
           if (shortcut.labelId === "copyLink") {
             return (
-              context.hasCurrentChatLink &&
-              GLOBAL_KEYBOARD_SHORTCUTS.copyLink.isEnabled()
+              context.hasCurrentChatLink && bindings.copyLink.binding !== ""
             );
           }
           if (shortcut.labelId === "togglePanel") {
@@ -340,13 +340,17 @@ function localizeShortcutSections(
           );
         })
         .map((shortcut) => {
+          const key =
+            shortcut.labelId === "searchWorkspace" && context.workspaceMode
+              ? "searchSidebar"
+              : shortcut.key;
           return {
-            key:
-              shortcut.labelId === "searchWorkspace" && context.workspaceMode
-                ? GLOBAL_KEYBOARD_SHORTCUTS.searchSidebar.binding
-                : shortcut.key,
+            key: isShortcutAction(key) ? bindings[key].binding : key,
             label: shortcutLabels[shortcut.labelId],
           };
+        })
+        .filter((shortcut) => {
+          return shortcut.key !== "";
         }),
     };
   });
@@ -355,6 +359,7 @@ function localizeShortcutSections(
 export function ChatShortcutHelpDialog() {
   const { t } = useTranslation();
 
+  const bindings = useGet(shortcuts$);
   const shortcutHelpOpen = useGet(chatShortcutHelpOpen$);
   const setShortcutHelpOpen = useSet(setChatShortcutHelpOpen$);
   const activeRoute = useGet(activeRoute$);
@@ -364,13 +369,17 @@ export function ChatShortcutHelpDialog() {
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
   const shortcutSections = () => {
-    return localizeShortcutSections(shortcutSectionsForRoute(activeRoute), {
-      desktopChatList,
-      workspaceMode,
-      canTogglePanel,
-      canTogglePanelPin,
-      hasCurrentChatLink,
-    });
+    return localizeShortcutSections(
+      shortcutSectionsForRoute(activeRoute),
+      bindings,
+      {
+        desktopChatList,
+        workspaceMode,
+        canTogglePanel,
+        canTogglePanelPin,
+        hasCurrentChatLink,
+      },
+    );
   };
 
   return (
