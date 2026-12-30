@@ -71,7 +71,7 @@ export function OAuthConsentPage({
           className={cn(
             "relative w-[var(--okou-auth-card-page-width)] shrink-0",
             request
-              ? "max-w-lg min-[52rem]:max-w-[56rem]"
+              ? "max-w-lg min-[52rem]:max-w-[64rem]"
               : "max-w-[var(--okou-auth-card-max-width)]",
           )}
           data-testid="app-oauth-consent"
@@ -80,7 +80,7 @@ export function OAuthConsentPage({
           <div
             className={
               request
-                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,25.5rem)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-8 min-[52rem]:gap-y-0 lg:gap-x-10"
+                ? "grid grid-cols-1 gap-y-5 min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,25.5rem)] min-[52rem]:grid-rows-[1fr_auto_auto_1fr] min-[52rem]:gap-x-10 min-[52rem]:gap-y-0 lg:gap-x-12"
                 : undefined
             }
           >
@@ -112,7 +112,7 @@ export function OAuthConsentPage({
               )}
             </div>
             {request && (
-              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-3">
+              <div className="flex min-w-0 justify-center min-[52rem]:col-start-1 min-[52rem]:row-start-3 min-[52rem]:justify-start min-[52rem]:pt-4">
                 <ContinueOnWeb />
               </div>
             )}
