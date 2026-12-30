@@ -223,6 +223,7 @@ export function AgentPhoneConnectionCodeContent({
           }
         >
           <a
+            data-mac-app-link=""
             href={messageHref}
             onClick={onOpenMessages}
             className={cn(

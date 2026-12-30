@@ -36,6 +36,13 @@ if (
     "click",
     (event) => {
       if (!event.isTrusted) return;
+      // Only the isolated preload can send this IPC. Capture the original
+      // destination before page handlers run, including clicks on child icons.
+      const link = event.target.closest?.("a[data-mac-app-link]");
+      if (link && event.button === 0 && !event.defaultPrevented) {
+        event.preventDefault();
+        ipcRenderer.send("chat:app-link", link.getAttribute("href"));
+      }
       // Pin the action and profile before page handlers run. Consume this
       // click once, while it is still being dispatched.
       const control = event.target.closest?.("button[data-mac-setting]");

@@ -12,6 +12,7 @@ const {
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
+  installAppLinks,
   secure,
   internal,
   trustedFrame,
@@ -212,6 +213,7 @@ async function openChat(config, lines) {
     show();
   };
   installContextMenu(win, origin, isReady, require("electron"));
+  installAppLinks(win, origin, isReady, require("electron"));
 
   // The host starts us as an agent and grants the Dock and menu together.
   // Reopening from the Dock must reuse the verified, possibly hidden window.
