@@ -1,3 +1,4 @@
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   Button,
   type ButtonProps,
@@ -23,8 +24,7 @@ import { ChevronRight, Cpu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   connectSubscriptionLinkingProvider$,
-  SUBSCRIPTION_PROVIDERS,
-  type LinkableSubscriptionProvider,
+  linkableSubscriptions$,
   subscriptionLinkingUnlinked$,
   trackSubscriptionLinkingOpened$,
   type SubscriptionLinkingSource,
@@ -46,7 +46,13 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
   const connect = useSet(connectSubscriptionLinkingProvider$);
   const pageSignal = useGet(pageSignal$);
   return {
-    title: (type: LinkableSubscriptionProvider) => {
+    providers: useLastResolved(linkableSubscriptions$) ?? [],
+    title: (type: PersonalSubscriptionProviderType) => {
+      if (type === "antigravity") {
+        return t(($) => {
+          return $.settings.models.antigravity.title;
+        });
+      }
       return type === "codex-oauth-token"
         ? t(($) => {
             return $.settings.models.personal.codexTitle;
@@ -56,7 +62,12 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
           });
     },
     /** The plans that include the subscription, so members know before signing in. */
-    plans: (type: LinkableSubscriptionProvider) => {
+    plans: (type: PersonalSubscriptionProviderType) => {
+      if (type === "antigravity") {
+        return t(($) => {
+          return $.settings.models.personal.antigravityPlans;
+        });
+      }
       return type === "codex-oauth-token"
         ? t(($) => {
             return $.settings.models.personal.codexPlans;
@@ -65,7 +76,7 @@ export function useConnectProvider(source: SubscriptionLinkingSource) {
             return $.settings.models.personal.claudePlans;
           });
     },
-    connect: (type: LinkableSubscriptionProvider) => {
+    connect: (type: PersonalSubscriptionProviderType) => {
       detach(connect(source, type, pageSignal), Reason.DomCallback);
     },
   };
@@ -96,13 +107,17 @@ export function SubscriptionPlanRowText({
  * slot reads as one more quiet control; hover and the open menu restore the
  * brand colours.
  */
-function SubscriptionProviderMarks() {
+function SubscriptionProviderMarks({
+  providers,
+}: {
+  readonly providers: readonly PersonalSubscriptionProviderType[];
+}) {
   return (
     <span
       aria-hidden="true"
       className="flex items-center gap-1 @max-[24rem]/composer:gap-0 opacity-70 brightness-0 transition-[filter] group-hover:opacity-100 group-hover:brightness-100 group-data-popup-open:opacity-100 group-data-popup-open:brightness-100 dark:invert dark:group-hover:invert-0 dark:group-data-popup-open:invert-0"
     >
-      {SUBSCRIPTION_PROVIDERS.map((type) => {
+      {providers.map((type) => {
         return <ProviderIcon key={type} type={type} size={16} />;
       })}
     </span>
@@ -122,7 +137,9 @@ export function SubscriptionLinkingComposerMenu({
 }) {
   const { t } = useTranslation();
   const trackOpened = useSet(trackSubscriptionLinkingOpened$);
-  const { title, plans, connect } = useConnectProvider("composer_model_slot");
+  const { providers, title, plans, connect } = useConnectProvider(
+    "composer_model_slot",
+  );
   const label = t(($) => {
     return $.settings.models.personal.autoTitle;
   });
@@ -155,7 +172,7 @@ export function SubscriptionLinkingComposerMenu({
               />
             }
           >
-            <SubscriptionProviderMarks />
+            <SubscriptionProviderMarks providers={providers} />
           </DropdownMenuTrigger>
           <TooltipContent side="top" className="text-xs">
             {label}
@@ -200,7 +217,7 @@ export function SubscriptionLinkingComposerMenu({
               return $.settings.models.personal.ownPlan;
             })}
           </DropdownMenuLabel>
-          {SUBSCRIPTION_PROVIDERS.map((type) => {
+          {providers.map((type) => {
             const detailId = `subscription-linking-${type}-plans`;
             return (
               <DropdownMenuItem
@@ -239,10 +256,10 @@ export function SubscriptionLinkingProviderItems({
 }: {
   source: "account_menu" | "me_page";
 }) {
-  const { title, connect } = useConnectProvider(source);
+  const { providers, title, connect } = useConnectProvider(source);
   return (
     <>
-      {SUBSCRIPTION_PROVIDERS.map((type) => {
+      {providers.map((type) => {
         return (
           <DropdownMenuItem
             key={type}
@@ -290,7 +307,7 @@ export function SubscriptionLinkingMenuItem() {
   );
 }
 
-/** Me lists the same two subscriptions as the account menu, in its own menu. */
+/** Me and the account menu offer the same subscriptions. */
 export function useSubscriptionLinkingEntry() {
   const { t } = useTranslation();
   const available = useSubscriptionLinkingAvailable();

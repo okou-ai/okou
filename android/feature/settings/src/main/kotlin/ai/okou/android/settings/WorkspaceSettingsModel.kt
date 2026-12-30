@@ -93,7 +93,7 @@ private val conversationSwitchKeys =
     setOf(
         "_debug",
         "usageSubscriptionTokens",
-        "_geminiAntigravity",
+        "geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
         "composerVoiceOnly",
@@ -104,7 +104,7 @@ private fun conversationSwitches(enabled: Set<String>) =
     ConversationSwitches(
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
-        googleAi = "_geminiAntigravity" in enabled,
+        googleAi = "geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
         composerVoiceOnly = "composerVoiceOnly" in enabled,
@@ -503,7 +503,7 @@ class WorkspaceSettingsModel(
                             ConversationSwitches(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                                googleAi = switches["_geminiAntigravity"] ?: base.googleAi,
+                                googleAi = switches["geminiAntigravity"] ?: base.googleAi,
                                 chatForms = switches["chatForms"] ?: base.chatForms,
                                 chatMediaGallery =
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
