@@ -134,10 +134,12 @@ available during ordinary refresh; when access changes or the chat resyncs,
 disable `Continue` and `Revoke access` (while keeping `Cancel` available) until
 the grant is re-verified, closing any open confirmation if the grant changed and
 requiring a new tap if unchanged. While verifying access, disable
-`Allow selected accounts` if any checks still come from the grant. On revocation
-or expiry, return to selection and clear those checks even after `Change`.
-Keep healthy accounts the user checked manually, including ones they unchecked
-and selected again. Check for expiry again when the user saves.
+`Allow selected accounts` if any checks still come from the grant. If access
+expires or is revoked elsewhere, return to selection and clear those checks
+even after `Change`. Keep healthy accounts the user checked manually, including
+ones they unchecked and selected again. If the user chooses `Revoke access` in
+this sheet, clear all selections only after revocation succeeds. Check for
+expiry again when the user saves.
 
 **iOS** offers the card on App Store builds. Show `Purpose`, `Needs repair` with
 `Repair`, `Accounts` and `View on Web`. When access matches, make the list

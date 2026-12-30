@@ -361,17 +361,23 @@ class BankingActionModelTest {
             assertFailedWrite(Save)
 
             api.status = granted()
-            refresh { it.activeGrant != null }
+            api.addSecondAccount("Savings")
+            refresh { it.status == api.status }
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
             api.mutationStatus = 502
             revoke()
             assertFailedWrite(Revoke)
             assertTrue(st().writeFailed)
             assertEquals(api.status.grant, st().activeGrant)
+            assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
 
             api.mutationStatus = 200
             revoke()
             assertNull(st().activeGrant)
             assertFalse(st().writeFailed)
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
         }
 
     @Test
