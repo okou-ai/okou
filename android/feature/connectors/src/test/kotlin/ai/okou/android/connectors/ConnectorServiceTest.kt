@@ -25,7 +25,16 @@ class ConnectorServiceTest {
             val visual =
                 service.confirmationVisual(Target.Builtin("google-drive")) as ConnectorVisual.Brand
             assertEquals("drive-v2.svg", visual.icon?.url?.pathSegments?.last())
-            assertNull(service.confirmationVisual(Target.Builtin("github")))
+            val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+            val target = Target.Custom(id)
+            assertNull(service.confirmationVisual(target))
+            fixture.addCustomConnector(
+                FixtureCustomConnector(id, "_acme", "Acme", authMode = "oauth"),
+            )
+            assertEquals(
+                ConnectorVisual.Custom(id, "Acme", null),
+                service.confirmationVisual(target),
+            )
             assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
         }
 

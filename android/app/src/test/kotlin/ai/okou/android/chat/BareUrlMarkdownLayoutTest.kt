@@ -94,6 +94,38 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun accountConfirmationOpensOnlyTheSelectedOriginalAction() {
+        val first = "/actions/75000000-0000-4000-8000-000000000001"
+        val second = "/actions/75000000-0000-4000-8000-000000000002"
+        val expired = "/actions/75000000-0000-4000-8000-000000000003"
+        val links = recordLinks()
+        compose.setOkouContent(false) {
+            Column {
+                for (path in listOf(first, second, expired)) {
+                    val action =
+                        classifyConversationActionUrl(path, actionContext)
+                            as ExternalConversationActionBlock.Approval
+                    ApprovalSummary(
+                        action,
+                        links,
+                        action.id,
+                        visual = null,
+                        status = if (path == expired) "Expired" else null,
+                    )
+                }
+            }
+        }
+        val cards = compose.onAllNodes(clickableText("Connect account")).assertCountEquals(2)
+        assertTrue(openedLinks.isEmpty())
+        cards[1].assert(hasText("Connect")).performClick()
+        cards[0].assert(hasText("Connect")).performClick()
+        assertEquals(
+            listOf(second, first).map { BuildConfig.WEB_ORIGIN.trimEnd('/') + it },
+            openedLinks.map { (it as ConversationLink.Web).url.toString() },
+        )
+    }
+
+    @Test
     fun streamingBareUrlStaysPlainUntilTerminatedAndReevaluatesOnDurablePersistence() {
         val url = "https://a.okou.io/j0cekeay38.png"
         var draft by mutableStateOf("Result: https://a.okou.io/j0cekeay")

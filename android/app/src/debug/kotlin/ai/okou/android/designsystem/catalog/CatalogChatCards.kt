@@ -5,14 +5,22 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.ApprovalSummary
 import ai.okou.android.chat.ConversationActionButtons
 import ai.okou.android.chat.ConversationActionCard
+import ai.okou.android.chat.ConversationActionContext
 import ai.okou.android.chat.ConversationActionNote
 import ai.okou.android.chat.ConversationActionSkeleton
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationNoteTone
 import ai.okou.android.chat.ConversationResourceCard
 import ai.okou.android.chat.ConversationResourceCardHeader
 import ai.okou.android.chat.ConversationResourceCardTitle
 import ai.okou.android.chat.ConversationResourceCardTrailingIcon
+import ai.okou.android.chat.ExternalConversationActionBlock
+import ai.okou.android.chat.MarkdownBlock
 import ai.okou.android.chat.MarkdownBlocks
+import ai.okou.android.chat.MarkdownParseHooks
+import ai.okou.android.chat.classifyConversationActionUrl
+import ai.okou.android.chat.classifyStandaloneConversationAction
 import ai.okou.android.chat.markdownBlocks
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorVisual
@@ -64,15 +72,59 @@ internal fun CatalogChatCards() {
                     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgUlEQVR4nO3WMQ7AIAwDQN7Q13bh7XTqUhUSm0CIFEuMOIdAastV7+a5SgISEBrwxgXwzVZAL1sAUpYCtFkCQGMKkIbMIESAtpxFDAFoKYPoAtgTofvOBbhfwRGPUFvODlcDRkNmhkMABIF0xvoYWdy5CeAPwfbE/SWzWglIgDvgAU1leYC8S7EDAAAAAElFTkSuQmCC",
                 )
             }
-            Text("Use the second GitHub account")
-            ApprovalSummary(github) { opened = "GitHub" }
-            Text("Custom connector")
-            ApprovalSummary(custom) { opened = "Acme" }
-            Text("Missing logo")
-            ApprovalSummary(null) { opened = "Review" }
-            ApprovalSummary(null, status = "Expired", enabled = false) {}
-            ApprovalSummary(null, status = "Completed", enabled = false) {}
-            opened?.let { Text("Local preview · $it · No authorization sent") }
+            val links =
+                ConversationLinkActions(
+                    open = { link, _ -> opened = (link as ConversationLink.Web).url.encodedPath },
+                    restoreKey = null,
+                    restored = {},
+                )
+            opened?.let { Text("Local preview · $it") }
+            val samples = remember {
+                val context = ConversationActionContext("75000000-0000-4000-8000-000000000000")
+                val base = "/actions/75000000-0000-4000-8000-00000000000"
+                val hooks =
+                    MarkdownParseHooks(
+                        classifyAction = { url, _, _ ->
+                            classifyConversationActionUrl(url, context)
+                        },
+                        standaloneParagraphAction = ::classifyStandaloneConversationAction,
+                    )
+                markdownBlocks(
+                        listOf(
+                                "[Use the **second** GitHub account](${base}1)",
+                                "${base}2",
+                                "[Missing logo](${base}3)",
+                                "${base}4",
+                                "${base}5",
+                            )
+                            .joinToString("\n\n"),
+                        interactiveLinks = true,
+                        parseHooks = hooks,
+                    )
+                    .filterIsInstance<MarkdownBlock.Paragraph>()
+            }
+            for (sample in samples) {
+                val slot = sample.content.actions.singleOrNull() ?: continue
+                val action = slot.payload as? ExternalConversationActionBlock.Approval ?: continue
+                if (slot.retainsLabel) Text(sample.content.text.subSequence(0, slot.start))
+                ApprovalSummary(
+                    action,
+                    links,
+                    action.id,
+                    visual =
+                        when (action.id.last()) {
+                            '1' -> github
+                            '2' -> custom
+                            else -> null
+                        },
+                    status =
+                        when (action.id.last()) {
+                            '4' -> "Expired"
+                            '5' -> "Completed"
+                            else -> null
+                        },
+                )
+            }
         }
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(

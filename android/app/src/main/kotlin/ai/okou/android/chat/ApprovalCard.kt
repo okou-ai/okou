@@ -178,23 +178,13 @@ internal fun ApprovalCard(
                     source.collectAsStateWithLifecycle(initialValue = null).value
                 }
             } else null
-        val focus = remember { FocusRequester() }
-        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-        val link = ConversationLink.Web(action.originalUrl.toHttpUrl())
-        val enabled = pending && links?.canOpen(link) == true
-        LaunchedWhenInteractive(links?.restoreKey, enabled) {
-            if (links?.restoreKey == focusKey) {
-                if (enabled && keyboard) focus.requestFocus()
-                links.restored()
-            }
-        }
         ApprovalSummary(
             modifier = modifier,
             visual = visual,
             status = if (pending) null else description,
-            focus = focus,
-            enabled = enabled,
-            onOpen = { links?.open(link, focusKey) },
+            action = action,
+            links = links,
+            focusKey = focusKey,
         )
         return
     }
@@ -281,13 +271,23 @@ internal fun ApprovalCard(
 
 @Composable
 internal fun ApprovalSummary(
+    action: ExternalConversationActionBlock.Approval,
+    links: ConversationLinkActions?,
+    focusKey: String,
     visual: ConnectorVisual?,
     modifier: Modifier = Modifier,
     status: String? = null,
-    focus: FocusRequester? = null,
-    enabled: Boolean = true,
-    onOpen: () -> Unit,
 ) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val link = ConversationLink.Web(action.originalUrl.toHttpUrl())
+    val enabled = status == null && links?.canOpen(link) == true
+    LaunchedWhenInteractive(links?.restoreKey, enabled) {
+        if (links?.restoreKey == focusKey) {
+            if (enabled && keyboard) focus.requestFocus()
+            links.restored()
+        }
+    }
     ConversationApprovalCard(
         title = stringResource(ConnectorsR.string.connector_connect),
         icon = UiR.drawable.okou_ic_link,
@@ -301,7 +301,7 @@ internal fun ApprovalSummary(
         modifier = modifier,
         focusRequester = focus,
         enabled = enabled,
-        onOpen = onOpen,
+        onOpen = { links?.open(link, focusKey) },
     )
 }
 
