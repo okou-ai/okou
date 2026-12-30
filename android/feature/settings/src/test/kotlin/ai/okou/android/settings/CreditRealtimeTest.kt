@@ -289,9 +289,10 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         val balance = model.creditBalance.state
         showAndRun(model, Dest.MemberCreditBalances)
         assertTrue(balance.value.showMemberCreditBalances)
-        resyncDuringLastDirectoryRead(service) {
+        duringLastDirectoryRead(service) {
             admin = keepAccess
             service.awaitPack = { throw httpError(503) }
+            invalidate(resync)
         }
         advanceUntilIdle()
 
@@ -319,7 +320,10 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
             }
         showAndRun(model, Dest.MemberCreditBalances)
         completeOnExit(role.release) {
-            resyncDuringLastDirectoryRead(service) { awaitRole = { role.hold() } }
+            duringLastDirectoryRead(service) {
+                awaitRole = { role.hold() }
+                invalidate(resync)
+            }
             assertTrue(role.started.isCompleted)
             awaitRole = {}
             service.profile = member.copy(firstName = "Alexandra")
@@ -331,9 +335,55 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         assertEquals(service.profile, model.creditBalance.state.value.orgMembers.value?.first())
     }
 
-    private suspend fun TestScope.resyncDuringLastDirectoryRead(
+    @Test
+    fun aFailedRoleRecheckKeepsTheMemberNoticeDismissed() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        var roleUnavailable = false
+        val model =
+            creditModel(api, service) {
+                if (roleUnavailable) throw httpError(503)
+                true
+            }
+        val balance = model.creditBalance
+        showAndRun(model, Dest.MemberCreditBalances)
+        duringLastDirectoryRead(service) {
+            roleUnavailable = true
+            service.awaitPack = { throw httpError(400) }
+            invalidate(resync)
+            balance.dismissRefreshFailure(checkNotNull(balance.state.value.refreshFailure))
+        }
+        advanceUntilIdle()
+
+        assertTrue(balance.state.value.showMemberCreditBalances)
+        assertTrue(balance.state.value.orgMembers.unavailable)
+        assertNull(balance.state.value.refreshFailure)
+        invalidate(usage)
+        assertNotNull(balance.state.value.refreshFailure)
+    }
+
+    @Test
+    fun aResyncAfterDismissalGetsTheFinalDirectoryFailure() = withSettingsApi { api, _ ->
+        val service = CreditService(api.service)
+        val model = creditModel(api, service)
+        val balance = model.creditBalance
+        showAndRun(model, Dest.MemberCreditBalances)
+        service.awaitPack = { throw httpError(400) }
+        duringLastDirectoryRead(service) {
+            balance.dismissRefreshFailure(checkNotNull(balance.state.value.refreshFailure))
+            service.awaitPack = {}
+            invalidate(resync)
+        }
+        advanceUntilIdle()
+
+        assertEquals(4, service.directoryReads)
+        assertFalse(balance.state.value.memberCredits.unavailable)
+        assertTrue(balance.state.value.orgMembers.unavailable)
+        assertNotNull(balance.state.value.refreshFailure)
+    }
+
+    private suspend fun TestScope.duringLastDirectoryRead(
         service: CreditService,
-        beforeResync: () -> Unit,
+        action: suspend () -> Unit,
     ) {
         val last = SuspendGate()
         service.awaitDirectory = {
@@ -343,8 +393,7 @@ internal class CreditRealtimeTest : SettingsModelTestFixture() {
         completeOnExit(last.release) {
             invalidate(billing)
             last.started.await()
-            beforeResync()
-            invalidate(resync)
+            action()
             runStep { last.release.complete(Unit) }
         }
     }
