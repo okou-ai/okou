@@ -105,7 +105,7 @@ export function createThreadContext(
     dispatchTiming$,
   );
   const templates$ = createRunTemplates(
-    { orgId, userId: bootstrap.userId },
+    bootstrap,
     pickedEvent$,
     sourceSettings.disabledPaidTools$,
   );
