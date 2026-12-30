@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.129.1](https://github.com/okou-ai/okou/compare/api-v3.129.0...api-v3.129.1) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** require endpoint registration for device hosts ([#61197](https://github.com/okou-ai/okou/issues/61197)) ([707a651](https://github.com/okou-ai/okou/commit/707a6511cbe4a1032c5220d7a9fe38b73e7fa6b5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.124.0
+    * @okouai/core bumped to 8.1060.0
+    * @okouai/db bumped to 3.57.1
+    * @okouai/pi-agent-runtime bumped to 1.59.96
+
 ## [3.129.0](https://github.com/okou-ai/okou/compare/api-v3.128.0...api-v3.129.0) (2026-12-29)
 
 

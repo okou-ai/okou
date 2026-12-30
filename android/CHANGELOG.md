@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.229.3](https://github.com/okou-ai/okou/compare/android-v0.229.2...android-v0.229.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** keep withdrawn chat origins hidden until related access recovers ([#61233](https://github.com/okou-ai/okou/issues/61233)) ([0526b6f](https://github.com/okou-ai/okou/commit/0526b6f661628cd2edff41cfa003e52b76d612cc))
+* **android:** match chromium precision for cloud browser range inputs ([#61231](https://github.com/okou-ai/okou/issues/61231)) ([5c405e8](https://github.com/okou-ai/okou/commit/5c405e84e84f51707eebd5e84dd5d66f11e9eb60))
+* **android:** preserve browser card retry budgets across resume and resync ([#61240](https://github.com/okou-ai/okou/issues/61240)) ([6a35804](https://github.com/okou-ai/okou/commit/6a358048f0ff2fd9a7aefba1ad1d3386ba2cd8c2))
+* **android:** preserve connector card retry limits across pause and resync ([#61243](https://github.com/okou-ai/okou/issues/61243)) ([d331a14](https://github.com/okou-ai/okou/commit/d331a14897a3b5aeeadc052f375b540141052727))
+
+
+### Refactoring
+
+* **node:** require endpoint registration for device hosts ([#61197](https://github.com/okou-ai/okou/issues/61197)) ([707a651](https://github.com/okou-ai/okou/commit/707a6511cbe4a1032c5220d7a9fe38b73e7fa6b5))
+
+
+### Performance Improvements
+
+* **android:** avoid a second full write when caching preview downloads ([#61246](https://github.com/okou-ai/okou/issues/61246)) ([b0b6b2b](https://github.com/okou-ai/okou/commit/b0b6b2b96ab6214f2fdebec44342611a359d47dd))
+* **android:** prioritize visible replies when retrying credit usage ([#61242](https://github.com/okou-ai/okou/issues/61242)) ([5d1db03](https://github.com/okou-ai/okou/commit/5d1db0370a5056d9535ca61fa2a4191027aad530))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.229.2](https://github.com/okou-ai/okou/compare/android-v0.229.1...android-v0.229.2) (2026-12-30)
 
 
