@@ -273,6 +273,9 @@ test.each([
         interval: 5,
       });
     });
+    context.mocks.api(codexDeviceAuthContract.complete, ({ respond }) => {
+      return respond(200, { status: "pending", errorMessage: null });
+    });
     await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     if (switchAccount) {
