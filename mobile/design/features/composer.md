@@ -120,13 +120,12 @@ Keep draft removal separate. See
 Keep the display awake during recording. After granting permission, start
 a fresh hold. Stop on interruption or leaving the foreground.
 
-At start, reserve the remaining whole seconds in this message. Count all
-voice clips, including pending and failed uploads. Subtract their known
-sizes and the new 44-byte WAV header from 25 MiB, then allow 32,000 bytes
-per second of mono PCM16 at 16 kHz. An empty message allows `13:39`. An
-existing five-minute WAV leaves `8:39`. At 32 clips or under one second
-remaining, ask the user to send or remove a clip. Keep this limit fixed
-through the gesture. For You dictation uses the empty-message duration.
+At start, use the remaining whole seconds in this message. Count all
+voice clips and their known sizes, including pending and failed uploads.
+An empty message allows `13:39`. A five-minute local recording leaves
+`8:39`. At 32 clips or under one second remaining, ask the user to send
+or remove a clip. Keep this limit fixed through the gesture. For You
+dictation uses the empty-message duration.
 
 Show tabular elapsed time such as `1:08` beside the tap waveform and above
 the hold waveform. Switch to time left at one minute, including shorter

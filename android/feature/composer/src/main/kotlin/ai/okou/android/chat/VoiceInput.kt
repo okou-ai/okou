@@ -211,56 +211,57 @@ internal class VoiceInput(
         val session = VoiceCapture(holding, mode, limit, voiceOnly)
         capture = session
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            model.draftInput(draftKey, target.key).use { draft ->
-                val file = model.newVoiceFile()
+            val draft = model.draftInput(draftKey, target.key)
+            var file: File? = null
+            var result: VoiceResult? = null
+            try {
+                file = model.newVoiceFile()
                 if (!dictationOnly && voiceService is CanonicalVoiceService) {
                     session.upload = VoiceOpusUpload(model.viewModelScope, voiceService::patchVoice)
                 }
-                var result: VoiceResult? = null
-                try {
-                    result = captureAudio(session, file)
-                    if (session.discarded || !model.isVoiceAuthorized()) return@launch
-                    if (result == null) {
-                        if (!session.interrupted) error = R.string.voice_record_failed
-                        return@launch
+                result = captureAudio(session, file)
+                if (session.discarded || !model.isVoiceAuthorized()) return@launch
+                if (result == null) {
+                    if (!session.interrupted) error = R.string.voice_record_failed
+                    return@launch
+                }
+                val action =
+                    when {
+                        session.interrupted ||
+                            draft.editorTarget(model.uiState.value, target) == null ->
+                            VoiceAction.Draft
+                        result.action == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
+                        result.action == VoiceAction.Send && mode != VoiceMode.Message ->
+                            VoiceAction.Draft
+                        else -> result.action
                     }
-                    val action =
-                        when {
-                            session.interrupted ||
-                                draft.editorTarget(model.uiState.value, target) == null ->
-                                VoiceAction.Draft
-                            result.action == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
-                            result.action == VoiceAction.Send && mode != VoiceMode.Message ->
-                                VoiceAction.Draft
-                            else -> result.action
+                if (action == VoiceAction.Text) {
+                    session.upload?.discard()
+                    if (session.holding) editor.editor.keyboardRequested = true
+                    dictate(input, draft, result, null)
+                    return@launch
+                }
+                if (dictationOnly) {
+                    if (result.end == VoiceEnd.Interrupted) error = R.string.voice_record_failed
+                    return@launch
+                }
+                val key = save(draft, result, session.upload) ?: return@launch
+                if (session.interrupted) return@launch
+                when (result.end) {
+                    VoiceEnd.Limit -> savedAtLimit = key
+                    VoiceEnd.Interrupted -> error = R.string.voice_partial_saved
+                    VoiceEnd.Released ->
+                        if (action == VoiceAction.Send && input != null) {
+                            sendAfterUpload(key, input, content)
                         }
-                    if (action == VoiceAction.Text) {
-                        session.upload?.discard()
-                        if (session.holding) editor.editor.keyboardRequested = true
-                        dictate(input, draft, result, null)
-                        return@launch
-                    }
-                    if (dictationOnly) {
-                        if (result.end == VoiceEnd.Interrupted) error = R.string.voice_record_failed
-                        return@launch
-                    }
-                    val key = save(draft, result, session.upload) ?: return@launch
-                    if (session.interrupted) return@launch
-                    when (result.end) {
-                        VoiceEnd.Limit -> savedAtLimit = key
-                        VoiceEnd.Interrupted -> error = R.string.voice_partial_saved
-                        VoiceEnd.Released ->
-                            if (action == VoiceAction.Send && input != null) {
-                                sendAfterUpload(key, input, content)
-                            }
-                    }
-                } finally {
-                    // The draft owns a completed file. Clean up even when cancellation wins the
-                    // dispatch back from the audio thread and no result reaches the composer.
-                    if (result?.staged != true) {
-                        session.upload?.discard()
-                        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
-                    }
+                }
+            } finally {
+                // A first-send receipt may move the follow-up draft as soon as we suspend.
+                draft.close()
+                if (result?.staged != true) {
+                    session.upload?.discard()
+                    // Cancellation can win dispatch back from the audio worker.
+                    withContext(NonCancellable + Dispatchers.IO) { file?.delete() }
                 }
             }
         }

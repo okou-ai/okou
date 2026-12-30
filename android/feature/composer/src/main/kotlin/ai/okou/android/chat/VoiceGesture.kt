@@ -530,9 +530,6 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
     }
 }
 
-private fun clockTime(seconds: Int): String =
-    "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-
 @Composable
 internal fun VoiceTimer(seconds: Int, limitSeconds: Int, large: Boolean = false) {
     val remaining = (limitSeconds - seconds).coerceAtLeast(0)
@@ -542,8 +539,8 @@ internal fun VoiceTimer(seconds: Int, limitSeconds: Int, large: Boolean = false)
         (if (large) typography.headlineMedium else typography.bodyMedium).copy(
             fontFeatureSettings = "tnum",
         )
-    val elapsed = clockTime(seconds)
-    val left = stringResource(R.string.voice_time_left, clockTime(remaining))
+    val elapsed = voiceClipTime(seconds)
+    val left = stringResource(R.string.voice_time_left, voiceClipTime(remaining))
     val recorded = stringResource(R.string.voice_time_recorded, elapsed)
     val sample = stringResource(R.string.voice_time_left, "0:00")
     val measurer = rememberTextMeasurer()
