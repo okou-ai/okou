@@ -6729,7 +6729,7 @@
     "shortcuts": {
       "archive": "Archive or unarchive chat",
       "conflict": "Already used by “{{action}}”. Try another shortcut.",
-      "description": "Select a shortcut to change it for {{system}}. Web always uses defaults.",
+      "description": "Choose how to send messages. Custom shortcuts apply only to the {{system}} app.",
       "invalid": "This shortcut is reserved or unsupported. Try another combination.",
       "modified": "Modified",
       "navigation": "Navigation",
@@ -6742,10 +6742,10 @@
       "resetTitle": "Reset all shortcuts for {{system}}?",
       "search": "Search shortcuts",
       "sidebar": "Search sidebar",
-      "title": "Shortcuts",
+      "title": "Keyboard",
       "unassigned": "Unassigned",
       "unread": "Show only unread chats",
-      "web": "Web always uses default shortcuts. Install Okou on your computer to customize them."
+      "web": "Choose how to send messages. Install Okou on your computer to customize other shortcuts."
     },
     "wallet": {
       "actionError": "Couldn’t complete the action. Check your connection, allow pop-ups, and try again.",

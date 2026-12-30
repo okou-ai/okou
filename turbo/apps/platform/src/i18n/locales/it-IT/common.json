@@ -6785,7 +6785,7 @@
     "shortcuts": {
       "archive": "Archivia o ripristina chat",
       "conflict": "Già in uso per “{{action}}”. Prova un’altra scorciatoia.",
-      "description": "Seleziona una scorciatoia per cambiarla su {{system}}. Sul web si usano sempre i valori predefiniti.",
+      "description": "Scegli come inviare i messaggi. Le scorciatoie personalizzate sono attive solo nell’app per {{system}}.",
       "invalid": "Scorciatoia riservata o non supportata. Prova un’altra combinazione.",
       "modified": "Modificate",
       "navigation": "Navigazione",
@@ -6798,10 +6798,10 @@
       "resetTitle": "Ripristinare tutte le scorciatoie per {{system}}?",
       "search": "Cerca scorciatoie",
       "sidebar": "Cerca nella barra laterale",
-      "title": "Scorciatoie",
+      "title": "Tastiera",
       "unassigned": "Non assegnata",
       "unread": "Mostra solo chat non lette",
-      "web": "Sul web si usano le scorciatoie predefinite. Installa Okou sul computer per personalizzarle."
+      "web": "Scegli come inviare i messaggi. Installa Okou sul computer per personalizzare le altre scorciatoie."
     },
     "wallet": {
       "actionError": "Impossibile completare l’azione. Controlla la connessione, consenti i popup e riprova.",

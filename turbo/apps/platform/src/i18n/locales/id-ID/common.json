@@ -6700,7 +6700,7 @@
     "shortcuts": {
       "archive": "Arsipkan atau pulihkan obrolan",
       "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
-      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "description": "Pilih cara mengirim pesan. Pintasan khusus hanya berlaku di aplikasi untuk {{system}}.",
       "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
       "modified": "Diubah",
       "navigation": "Navigasi",
@@ -6713,10 +6713,10 @@
       "resetTitle": "Atur ulang semua pintasan {{system}}?",
       "search": "Cari pintasan",
       "sidebar": "Cari di bilah sisi",
-      "title": "Pintasan",
+      "title": "Keyboard",
       "unassigned": "Belum diatur",
       "unread": "Hanya tampilkan obrolan yang belum dibaca",
-      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
+      "web": "Pilih cara mengirim pesan. Instal Okou di komputer untuk menyesuaikan pintasan lainnya."
     },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",
