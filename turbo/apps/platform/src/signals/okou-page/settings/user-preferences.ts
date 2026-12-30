@@ -10,6 +10,7 @@ import { command, computed, state } from "ccstate";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
 import type {
+  ImagePreviewMode,
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
@@ -23,6 +24,12 @@ import { installedApp$ } from "../shortcut-display-mode.ts";
 import { customShortcutsEnabled$ } from "../../external/feature-switch.ts";
 
 const preferenceReload$ = state(0);
+
+// The panel needs the mode synchronously, including on the first render of a deep link.
+const confirmedImageMode$ = state<ImagePreviewMode>("dialog");
+export const savedImagePreviewMode$ = computed((get) => {
+  return get(confirmedImageMode$);
+});
 
 // Keyboard handlers need synchronous bindings. Keep confirmed preferences
 // across display mode changes so installing an open tab needs no reload.
@@ -89,6 +96,7 @@ export const initializeUserPreferences$ = command(
     const preferences = await get(readPreferences$);
     signal.throwIfAborted();
     if (preferences) {
+      set(confirmedImageMode$, preferences.imagePreviewMode ?? "dialog");
       set(savedShortcuts$, preferences.shortcuts);
       return;
     }
@@ -102,6 +110,7 @@ export const initializeUserPreferences$ = command(
       signal,
     );
     signal.throwIfAborted();
+    set(confirmedImageMode$, initialized.body.imagePreviewMode ?? "dialog");
     set(savedShortcuts$, initialized.body.shortcuts);
     set(initialized$, workspacePreferences(initialized.body));
   },
@@ -124,6 +133,7 @@ export const updateUserPreference$ = command(
     const format = update.presentationFormat;
     const guardSession =
       update.shortcuts !== undefined ||
+      update.imagePreviewMode !== undefined ||
       format !== undefined ||
       update.threadRecentsCollapsed !== undefined ||
       update.threadRecentsExpandedRows !== undefined;
@@ -153,6 +163,12 @@ export const updateUserPreference$ = command(
     }
     if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
       throw new Error("Debug logging deadline was not confirmed");
+    }
+    if (update.imagePreviewMode !== undefined) {
+      if (saved.body.imagePreviewMode !== update.imagePreviewMode) {
+        throw new Error("Image preview mode write was not confirmed");
+      }
+      set(confirmedImageMode$, update.imagePreviewMode);
     }
     if (update.shortcuts) {
       const confirmed = saved.body.shortcuts?.[update.shortcuts.platform];

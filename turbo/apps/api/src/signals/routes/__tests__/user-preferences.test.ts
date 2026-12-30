@@ -202,6 +202,7 @@ describe("/api/user-preferences", () => {
       locale: "ja-JP",
       supportedLocales: SUPPORTED_USER_LOCALES,
       sendMode: "enter",
+      imagePreviewMode: "dialog",
       cloudBrowserEnabledByDefault: true,
       theme: null,
       colorTheme: null,
@@ -266,6 +267,48 @@ describe("/api/user-preferences", () => {
       forYouCoverId: null,
       theme: "dark",
     });
+  });
+
+  it("remembers the image preview mode only for this workspace member", async () => {
+    const member = { orgId: newOrg(), userId: newUser() };
+    signIn(member.userId, member.orgId, "org:member");
+    await initialize({ locale: "en-US" });
+    expect((await save({ imagePreviewMode: "sidebar" })).imagePreviewMode).toBe(
+      "sidebar",
+    );
+    await save({ theme: "dark" });
+    expect((await read()).imagePreviewMode).toBe("sidebar");
+
+    signIn(newUser(), member.orgId);
+    expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
+      "dialog",
+    );
+    signIn(member.userId, newOrg());
+    expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
+      "dialog",
+    );
+
+    signIn(member.userId, member.orgId, "org:member");
+    expect((await read()).imagePreviewMode).toBe("sidebar");
+    await save({ imagePreviewMode: "dialog" });
+    await expect(read()).resolves.toMatchObject({
+      imagePreviewMode: "dialog",
+      theme: "dark",
+    });
+  });
+
+  it("keeps the saved image mode when the preview switch is disabled", async () => {
+    const member = { orgId: newOrg(), userId: newUser() };
+    signIn(member.userId, member.orgId);
+    await initialize({ locale: "en-US" });
+    await save({ imagePreviewMode: "sidebar" });
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.ImagePreviewMode]: false,
+    });
+    await expect(rejectSave({ imagePreviewMode: "dialog" })).resolves.toContain(
+      "Image preview mode",
+    );
+    expect((await read()).imagePreviewMode).toBe("sidebar");
   });
 
   it("keeps the Recents height when a workspace member folds the panel", async () => {

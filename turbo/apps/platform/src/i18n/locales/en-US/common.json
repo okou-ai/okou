@@ -777,8 +777,6 @@
         "target": "Remote agent",
         "title": "Check on a remote agent"
       },
-      "approveApp": "You’ll approve Vercel separately.",
-      "approveComputer": "You’ll approve the connection on your Mac mini.",
       "apps": {
         "prompt": "Use Okou to connect Vercel and check whether my latest production deployment succeeded.",
         "tab": "6,000+ apps",
@@ -6086,9 +6084,16 @@
     "taskHint": "What should I do on this device?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
+    "updateCount_one": "{{count}} update",
+    "updateCount_other": "{{count}} updates",
     "updateDesktopManually": "On this Mac, open Okou and choose Okou → Check for Updates…",
+    "updateDevices": "Update devices",
+    "updateLimit": "Select up to {{limit}} devices at a time.",
     "updateNodeManually": "Run okou-node update on this device. If the command is unavailable, reinstall the latest version.",
     "updateOffline": "Reconnect this device before updating.",
+    "updateSent_one": "Update command sent to {{count}} device",
+    "updateSent_other": "Update command sent to {{count}} devices",
+    "updatesUnconfirmed": "Couldn’t confirm delivery to {{names}}. Check the device version before trying again.",
     "updateTitle": "Update {{name}}?",
     "updateUnconfirmed": "Update not confirmed. Check the version on the device.",
     "updateWarning": "The app will restart. Remote sessions may disconnect briefly.",
@@ -6362,7 +6367,6 @@
           "signIn": "Sign in with Google",
           "submit": "Connect Gemini",
           "unreachable": "This site can’t be reached",
-          "usageNotice": "Google may restrict accounts that are used through third-party clients.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "This URL belongs to another sign-in. Open Google again from this window and copy the new URL."
         },
@@ -6378,8 +6382,7 @@
           "reconnectAction": "Reconnect Claude",
           "reconnectTitle": "Reconnect Claude",
           "signIn": "Sign in with Claude",
-          "submit": "Connect",
-          "usageNotice": "Sign in with your Claude subscription to use Claude models with Claude Code-backed agents."
+          "submit": "Connect"
         },
         "codex": {
           "connectedToast": "ChatGPT connected",
@@ -6396,6 +6399,7 @@
           "signIn": "Sign in with ChatGPT"
         },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits.",
+        "subscriptionScopeNotice": "Your subscription is used only to run your tasks on your Okou cloud computer.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
@@ -6591,6 +6595,12 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
+        "imagePreview": {
+          "description": "Changing the view in the image toolbar also updates this setting.",
+          "dialog": "Dialog",
+          "sidebar": "Sidebar",
+          "title": "Image preview"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6731,7 +6741,7 @@
     "shortcuts": {
       "archive": "Archive or unarchive chat",
       "conflict": "Already used by “{{action}}”. Try another shortcut.",
-      "description": "Select a shortcut to change it for {{system}}. Web always uses defaults.",
+      "description": "Choose how to send messages. Custom shortcuts apply only to the {{system}} app.",
       "invalid": "This shortcut is reserved or unsupported. Try another combination.",
       "modified": "Modified",
       "navigation": "Navigation",
@@ -6744,10 +6754,10 @@
       "resetTitle": "Reset all shortcuts for {{system}}?",
       "search": "Search shortcuts",
       "sidebar": "Search sidebar",
-      "title": "Shortcuts",
+      "title": "Keyboard",
       "unassigned": "Unassigned",
       "unread": "Show only unread chats",
-      "web": "Web always uses default shortcuts. Install Okou on your computer to customize them."
+      "web": "Choose how to send messages. Install Okou on your computer to customize other shortcuts."
     },
     "wallet": {
       "actionError": "Couldn’t complete the action. Check your connection, allow pop-ups, and try again.",

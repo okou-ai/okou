@@ -17,6 +17,51 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1070.0](https://github.com/okou-ai/okou/compare/core-v8.1069.0...core-v8.1070.0) (2026-12-30)
+
+
+### Features
+
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Bug Fixes
+
+* **platform:** retire withdrawn run diagnostics through session handoff ([#61479](https://github.com/okou-ai/okou/issues/61479)) ([6c4ed24](https://github.com/okou-ai/okou/commit/6c4ed242f151e7fce9f9304b675a69d212d1b123))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.131.0
+
+## [8.1069.0](https://github.com/okou-ai/okou/compare/core-v8.1068.1...core-v8.1069.0) (2026-12-30)
+
+
+### Features
+
+* **core:** enable skill terminology for staff workspaces ([#61516](https://github.com/okou-ai/okou/issues/61516)) ([4cbaa6a](https://github.com/okou-ai/okou/commit/4cbaa6a836fc3456facef7bc9f7dfee4c88cce27))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.130.0
+
+## [8.1068.1](https://github.com/okou-ai/okou/compare/core-v8.1068.0...core-v8.1068.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **platform:** classify failures while opening live run diagnostics ([#61413](https://github.com/okou-ai/okou/issues/61413)) ([244242b](https://github.com/okou-ai/okou/commit/244242b834c937f133a4f908bf728e09a658b8f4))
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
 ## [8.1068.0](https://github.com/okou-ai/okou/compare/core-v8.1067.0...core-v8.1068.0) (2026-12-30)
 
 

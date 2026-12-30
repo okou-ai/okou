@@ -1,5 +1,49 @@
 # Changelog
 
+## [11.73.0](https://github.com/okou-ai/okou/compare/cli-v11.72.3...cli-v11.73.0) (2026-12-30)
+
+
+### Features
+
+* **browser:** fill multiple single-character inputs from one field ([#61500](https://github.com/okou-ai/okou/issues/61500)) ([ea4bfc6](https://github.com/okou-ai/okou/commit/ea4bfc6bf55d34036bbb80f1aa661384fe062a9f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.131.0
+    * @okouai/core bumped to 8.1070.0
+    * @okouai/pi-agent-runtime bumped to 1.59.110
+
+## [11.72.3](https://github.com/okou-ai/okou/compare/cli-v11.72.2...cli-v11.72.3) (2026-12-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.130.0
+    * @okouai/core bumped to 8.1069.0
+    * @okouai/pi-agent-runtime bumped to 1.59.109
+
+## [11.72.2](https://github.com/okou-ai/okou/compare/cli-v11.72.1...cli-v11.72.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** use Skill terminology when workflowAsSkills is enabled ([#61506](https://github.com/okou-ai/okou/issues/61506)) ([5d1ad4f](https://github.com/okou-ai/okou/commit/5d1ad4f940551395fa66de2ac1771fa5e93fe9e3))
+
+## [11.72.1](https://github.com/okou-ai/okou/compare/cli-v11.72.0...cli-v11.72.1) (2026-12-30)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1068.1
+    * @okouai/pi-agent-runtime bumped to 1.59.108
+
 ## [11.72.0](https://github.com/okou-ai/okou/compare/cli-v11.71.15...cli-v11.72.0) (2026-12-30)
 
 

@@ -1,6 +1,11 @@
 import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
-import { panelRouteParams$ } from "../../signals/route.ts";
+import {
+  isNodeTab,
+  type NodeTab,
+  panelRouteParams$,
+} from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import {
@@ -58,12 +63,7 @@ import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
-import {
-  nodePanel,
-  isNodeTab,
-  remotePanel$,
-  type NodeTab,
-} from "../../signals/remote-node.ts";
+import { nodePanel, remotePanel$ } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
 import {
   DesktopMenu,
@@ -230,6 +230,7 @@ function Dashboard({
 }
 
 function useNode(connectionId: string) {
+  const unified = useGet(workspaceModeEnabled$);
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
   const { device, connection, agent } = terminalDevice(devices, connectionId);
@@ -247,6 +248,7 @@ function useNode(connectionId: string) {
     });
   return {
     title,
+    unified,
     terminal,
     desktop,
     agent,
@@ -330,18 +332,38 @@ interface Navigation {
   readonly desktopMenu: ReactNode;
 }
 function NodeTabs({
+  currentId,
   title,
   Device,
   dashboard,
   tab,
   others,
   desktopMenu,
-}: Navigation) {
+}: Navigation & { readonly currentId?: string }) {
   const { t } = useTranslation();
   const desktop = t(($) => {
     return $.remoteDesktop.title;
   });
   const connected = !!desktopMenu;
+  const dashboardTab = (
+    <TabsTrigger
+      value="dashboard"
+      aria-label={title + " · " + dashboard}
+      className={cn(
+        "min-w-0 shrink",
+        tab !== "dashboard" && "max-w-[42%] shrink-2 @lg:max-w-[34%]",
+      )}
+    >
+      <Device
+        aria-hidden
+        className={cn(tab !== "dashboard" && "hidden @md:block")}
+      />
+      <span dir="auto" className="truncate">
+        {title}
+      </span>
+      {currentId && tab === "dashboard" && <ChevronDown aria-hidden />}
+    </TabsTrigger>
+  );
   const desktopTab = (
     <TabsTrigger
       value="desktop"
@@ -359,30 +381,29 @@ function NodeTabs({
       variant="plain"
       className="h-8 min-w-0 flex-1 justify-start [&>[role=tab]]:px-2 [&>[role=tab]]:text-[13px] [&>[role=tab][data-active]]:bg-transparent [&>[role=tab][data-active]:hover]:bg-state-hover @max-md:[&>[role=tab]]:gap-1 @max-md:[&>[role=tab]]:px-1"
     >
-      <TooltipHint
-        delay={300}
-        side="bottom"
-        render={
-          <TabsTrigger
-            value="dashboard"
-            aria-label={title + " · " + dashboard}
-            className={cn(
-              "min-w-0 shrink",
-              tab !== "dashboard" && "max-w-[42%] shrink-2 @lg:max-w-[34%]",
-            )}
-          >
-            <Device
-              aria-hidden
-              className={cn(tab !== "dashboard" && "hidden @md:block")}
-            />
-            <span dir="auto" className="truncate">
-              {title}
-            </span>
-          </TabsTrigger>
-        }
-      >
-        {title} · {dashboard}
-      </TooltipHint>
+      {currentId && tab === "dashboard" ? (
+        <RemoteDeviceSwitcher currentId={currentId} trigger={dashboardTab} />
+      ) : (
+        <TooltipHint delay={300} side="bottom" render={dashboardTab}>
+          {title} · {dashboard}
+        </TooltipHint>
+      )}
+      {currentId && tab !== "dashboard" && (
+        <RemoteDeviceSwitcher
+          currentId={currentId}
+          trigger={
+            <Button
+              variant="quiet"
+              size="icon-xs"
+              aria-label={t(($) => {
+                return $.remoteDevices.find;
+              })}
+            >
+              <ChevronDown aria-hidden />
+            </Button>
+          }
+        />
+      )}
       {tab !== "dashboard" && <span aria-hidden>/</span>}
       {tab === "terminal" && <TerminalTab />}
       {tab === "agent" && <AgentTab />}
@@ -635,7 +656,12 @@ function NodeControls({
           "absolute end-3 top-3 rounded-xl border bg-background/95 px-1 shadow-md",
       )}
     >
-      {!fullscreen && <NodeTabs {...navigation} />}
+      {!fullscreen && (
+        <NodeTabs
+          {...navigation}
+          currentId={node.unified ? node.device?.id : undefined}
+        />
+      )}
       {connected && (
         <SidebarDesktopControls
           signals={nodePanel.desktop}
@@ -667,7 +693,6 @@ function NodeControls({
 }
 
 function NodePanel({ connectionId, onClose }: SidebarProps) {
-  const unified = useGet(workspaceModeEnabled$);
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, native } = node;
   const requested = useGet(nodePanel.tab$);
@@ -731,7 +756,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           onClose={onClose}
         />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
-          {unified && device && (
+          {node.unified && device && (
             <div className="px-4 pt-4">
               <WorkspaceDeviceControls
                 device={device}

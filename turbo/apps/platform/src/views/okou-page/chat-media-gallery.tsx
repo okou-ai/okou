@@ -25,6 +25,7 @@ import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chip
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import type { ImagePreviewMode } from "../../signals/image-preview-mode.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
@@ -309,6 +310,7 @@ function ImagePreviewActions({
 function useGalleryPreview() {
   const open = useSet(openMarkdownArtifact$);
   const openImage = useSet(openAttachmentLightbox$);
+  const rootSignal = useGet(rootSignal$);
   const signal = useGet(pageSignal$);
   const menu = useDesktopFileMenu();
   const preview = async (
@@ -316,9 +318,13 @@ function useGalleryPreview() {
     imagePreviewMode?: ImagePreviewMode,
   ) => {
     if (item.card) {
-      await open({ ...item.card, imagePreviewMode }, signal);
+      await open({ ...item.card, imagePreviewMode }, rootSignal, signal);
     } else if (item.kind === "image") {
-      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+      await openImage(
+        { ...galleryImageInput(item), imagePreviewMode },
+        rootSignal,
+        signal,
+      );
     }
   };
   return {

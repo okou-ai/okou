@@ -1157,6 +1157,12 @@ enum class UserPreferencesSendMode {
 }
 
 @Serializable
+enum class UserPreferencesImagePreviewMode {
+    @SerialName("dialog") DIALOG,
+    @SerialName("sidebar") SIDEBAR,
+}
+
+@Serializable
 enum class UserPreferencesTheme {
     @SerialName("light") LIGHT,
     @SerialName("dark") DARK,
@@ -1188,6 +1194,7 @@ data class UserPreferences(
     val `supportedLocales`: List<UserPreferencesSupportedLocalesItem>,
     val `shortcuts`: Map<String, Map<String, String?>>? = null,
     val `sendMode`: UserPreferencesSendMode,
+    val `imagePreviewMode`: UserPreferencesImagePreviewMode? = null,
     val `cloudBrowserEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
     val `colorTheme`: UserPreferencesColorTheme?,
@@ -1257,6 +1264,12 @@ enum class UpdatePreferencesRequestSendMode {
 }
 
 @Serializable
+enum class UpdatePreferencesRequestImagePreviewMode {
+    @SerialName("dialog") DIALOG,
+    @SerialName("sidebar") SIDEBAR,
+}
+
+@Serializable
 enum class UpdatePreferencesRequestTheme {
     @SerialName("light") LIGHT,
     @SerialName("dark") DARK,
@@ -1296,6 +1309,7 @@ data class UpdatePreferencesRequest(
     val `locale`: UpdatePreferencesRequestLocale? = null,
     val `shortcuts`: UpdatePreferencesRequestShortcuts? = null,
     val `sendMode`: UpdatePreferencesRequestSendMode? = null,
+    val `imagePreviewMode`: UpdatePreferencesRequestImagePreviewMode? = null,
     val `cloudBrowserEnabledByDefault`: Boolean? = null,
     val `theme`: UpdatePreferencesRequestTheme? = null,
     val `colorTheme`: UpdatePreferencesRequestColorTheme? = null,

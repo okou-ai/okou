@@ -10,7 +10,14 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  computerUseHostsContract,
+  computerUseHostSchema,
+} from "@okouai/api-contracts/contracts/computer-use";
+import {
+  remoteDevicesContract,
+  type RemoteDeviceWireItem,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
   act,
@@ -35,6 +42,10 @@ import {
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { workflowOptions } from "./workflow-composer-boundary.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import {
+  createRemoteDeviceApprovalHelpers,
+  deviceId as offlineConnectionId,
+} from "./remote-device-approval-test-helpers.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
@@ -65,7 +76,11 @@ const share = artifact({
 });
 const documentId = "a0000000-0000-4000-a000-000000000003";
 
-function workspacePage(path: string, enabled = true) {
+function workspacePage(
+  path: string,
+  enabled = true,
+  extraDevices: RemoteDeviceWireItem[] = [],
+) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -156,6 +171,7 @@ function workspacePage(path: string, enabled = true) {
           accessExpiresAt: null,
           connections: [],
         },
+        ...extraDevices,
       ],
     });
   });
@@ -414,6 +430,25 @@ test("The sidebar owns the directories while the pinned guide follows the curren
   expect(query().get("pnl_threadId")).toBe(first.id);
 });
 
+test("Connector search stays usable while the directory loads and filters the arriving rows", async () => {
+  const page = workspacePage(threadPath);
+  const pending = context.mocks.deferred<void>();
+  context.mocks.api(customConnectorsContract.list, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, { connectors: [customConnector()] });
+  });
+  await setupPage(page);
+  click(await button("Connector"));
+  const loading = await screen.findByRole("status", {
+    name: "Loading connectors…",
+  });
+  await fill(screen.getByPlaceholderText("Search connectors"), "acme");
+  pending.resolve();
+  await expect(button("Acme Search")).resolves.toBeEnabled();
+  expect(loading).not.toBeInTheDocument();
+  expect(queryFastControl("button", "GitHub")).toBeNull();
+});
+
 test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
   await openWorkspace(
     threadPath +
@@ -645,6 +680,197 @@ test("A device panel survives sidebar changes, then yields to a file without nav
   );
 });
 
+async function openDeviceUpdates() {
+  const page = workspacePage(threadPath + "?sb_type=devices");
+  const devices = [
+    "Build Mac",
+    "Linux",
+    "Spare",
+    "Offline",
+    "Manual",
+    "Current",
+    "Shared",
+  ].map((displayName, index) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      sharedWithMe: displayName === "Shared",
+      software: {
+        product:
+          displayName === "Linux" ? ("node" as const) : ("desktop" as const),
+        version: displayName === "Current" ? "1.10.0" : "1.9." + index,
+        supportsRemoteUpdate: displayName !== "Manual",
+      },
+      connections: [
+        { id, displayName, kind: "desktop" as const, lastSeenAt: null },
+      ],
+    };
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
+    return respond(200, { desktop: "1.10.0", node: "1.11.0" });
+  });
+  const offline = new Set(["Offline"]);
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    const host = devices.find(({ id }) => {
+      return id === params.hostId;
+    });
+    const lastSeenAt = "2026-12-14T12:00:00Z";
+    return respond(
+      200,
+      computerUseHostSchema.parse({
+        id: params.hostId,
+        displayName: host?.displayName,
+        status: host && offline.has(host.displayName) ? "offline" : "online",
+        lastSeenAt,
+        createdAt: lastSeenAt,
+        appVersion: host?.software.version,
+        osVersion: "macOS 15",
+        supportedCapabilities: [],
+        permissions: { accessibility: true, screenRecording: true },
+      }),
+    );
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.updateMany, ({ body, respond }) => {
+    requests.push(body);
+    return respond(200, {
+      sent: body.devices.flatMap(({ deviceId }) => {
+        return deviceId === devices[2]?.id ? [] : [deviceId];
+      }),
+    });
+  });
+  await setupPage(page);
+  click(await button("5 updates"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Update devices" }),
+  );
+  return {
+    dialog,
+    devices,
+    requests,
+    disconnect(name: string) {
+      offline.add(name);
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+    reconnect(name: string) {
+      offline.delete(name);
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+  };
+}
+
+test("device updates send only the selected versions in a single request", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, requests } = await openDeviceUpdates();
+  const confirm = await button("Update now");
+  expect(confirm).toBeDisabled();
+  expect(dialog.queryByText("Shared")).toBeNull();
+  expect(dialog.queryByText("Current")).toBeNull();
+  expect(dialog.getByText("v1.9.1 → v1.11.0")).toBeInTheDocument();
+  for (const name of ["Offline", "Manual"]) {
+    expect(dialog.getByRole("checkbox", { name })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  }
+  await user.click(dialog.getByRole("checkbox", { name: "Select all" }));
+  expect(dialog.getByRole("checkbox", { name: "Spare" })).toBeChecked();
+  await user.click(dialog.getByRole("checkbox", { name: "Spare" }));
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).toBeChecked();
+  expect(confirm).toBeEnabled();
+  await user.click(confirm);
+  await screen.findByText("Update command sent to 2 devices");
+  expect(requests).toStrictEqual([
+    {
+      devices: [
+        { deviceId: devices[0]?.id, currentVersion: "1.9.0" },
+        { deviceId: devices[1]?.id, currentVersion: "1.9.1" },
+      ],
+    },
+  ]);
+  expect(screen.queryByRole("dialog", { name: "Update devices" })).toBeNull();
+});
+
+test("device updates clear canceled choices and identify unconfirmed devices", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, requests } = await openDeviceUpdates();
+  await user.click(dialog.getByRole("checkbox", { name: "Linux" }));
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).toBeChecked();
+  await user.click(await button("Cancel"));
+  await user.click(await button("5 updates"));
+  const reopened = within(
+    await screen.findByRole("dialog", { name: "Update devices" }),
+  );
+  expect(reopened.getByRole("checkbox", { name: "Linux" })).not.toBeChecked();
+  await user.click(reopened.getByRole("checkbox", { name: "Build Mac" }));
+  await user.click(reopened.getByRole("checkbox", { name: "Spare" }));
+  await user.click(await button("Update now"));
+  await screen.findByText("Update command sent to 1 device");
+  await screen.findByText(/Couldn’t confirm delivery to Spare/);
+  expect(requests).toStrictEqual([
+    {
+      devices: [
+        { deviceId: devices[0]?.id, currentVersion: "1.9.0" },
+        { deviceId: devices[2]?.id, currentVersion: "1.9.2" },
+      ],
+    },
+  ]);
+});
+
+test("editing the batch while a device is offline keeps it out when it reconnects", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, devices, disconnect, reconnect, requests } =
+    await openDeviceUpdates();
+  const linux = () => {
+    return dialog.getByRole("checkbox", { name: "Linux" });
+  };
+  await user.click(linux());
+  expect(linux()).toBeChecked();
+  disconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).toHaveAttribute("aria-disabled", "true");
+  });
+  await user.click(dialog.getByRole("checkbox", { name: "Build Mac" }));
+  reconnect("Linux");
+  await waitFor(() => {
+    expect(linux()).not.toHaveAttribute("aria-disabled", "true");
+  });
+  expect(linux()).not.toBeChecked();
+  await user.click(await button("Update now"));
+  await screen.findByText("Update command sent to 1 device");
+  expect(requests).toStrictEqual([
+    { devices: [{ deviceId: devices[0]?.id, currentVersion: "1.9.0" }] },
+  ]);
+});
+
+test("device updates keep the dialog open across presence changes and skip disconnected devices", async () => {
+  const user = userEvent.setup({ delay: null });
+  const { dialog, disconnect, devices, requests } = await openDeviceUpdates();
+  await user.click(dialog.getByRole("checkbox", { name: "Linux" }));
+  await user.click(dialog.getByRole("checkbox", { name: "Spare" }));
+  disconnect("Linux");
+  await waitFor(() => {
+    expect(dialog.getByRole("checkbox", { name: "Linux" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+  expect(dialog.getByRole("checkbox", { name: "Linux" })).not.toBeChecked();
+  expect(dialog.getByRole("checkbox", { name: "Spare" })).toBeChecked();
+  await user.click(await button("Update now"));
+  await screen.findByText(/Couldn’t confirm delivery to Spare/);
+  expect(screen.queryByText(/Update command sent/)).toBeNull();
+  expect(requests).toStrictEqual([
+    { devices: [{ deviceId: devices[2]?.id, currentVersion: "1.9.2" }] },
+  ]);
+});
+
 test("Devices open the paired dashboard by connection ID and leave an unpaired device read-only", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   await fill(await findComposerEditor(), "Review the release draft");
@@ -653,13 +879,126 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
   ).resolves.toBeInTheDocument();
   expect(query().get("pnl_type")).toBe("device");
+  click(await button("Pin panel"));
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
   expect(query().get("pnl_type")).toBe("dashboard");
+  expect(query().get("pnl_pinned")).toBe("1");
+  click(await button("Spare Mac"));
+  expect(query().get("pnl_type")).toBe("device");
+  expect(query().get("pnl_pinned")).toBe("1");
   expect(location.pathname).toBe(threadPath);
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "Review the release draft",
   );
+});
+
+function pairedDevice(displayName: string, id: string): RemoteDeviceWireItem {
+  return {
+    id: crypto.randomUUID(),
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [{ id, kind: "desktop", displayName, lastSeenAt: null }],
+  };
+}
+
+test("Device tabs keep the latest pin choice in both directions", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Build Mac"));
+  const pin = await button("Pin panel");
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  click(await findFastControl("tab", "Projects"));
+  expect(query().get("pnl_type")).toBe("project");
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+
+  click(pin);
+  click(await findFastControl("tab", "Build Mac · Dashboard"));
+  expect(query().get("pnl_type")).toBe("dashboard");
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  expect(query().get("pnl_pinned")).toBe("1");
+});
+
+test("Searching from a pinned dashboard switches computers without changing the chat or directory search", async () => {
+  const user = userEvent.setup();
+  const otherConnection = crypto.randomUUID();
+  const page = workspacePage(
+    threadPath +
+      "?sb_type=devices&sb_search=Build&pnl_type=dashboard&pnl_pinned=1&pnl_connectionId=" +
+      connectionId,
+    true,
+    [pairedDevice("Studio Mac", otherConnection)],
+  );
+  await setupPage(page);
+  const title = await findFastControl("tab", "Build Mac · Dashboard");
+  click(title);
+  const search = await screen.findByRole("combobox", {
+    name: "Search devices",
+  });
+  expect(search).toHaveFocus();
+  expect(screen.getByRole("option", { name: /Build Mac/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await fill(search, "spare");
+  await expect(
+    screen.findByText("No matching devices"),
+  ).resolves.toBeInTheDocument();
+  await fill(search, "MAC");
+  // Filtering can move the shorter list away from a stationary pointer.
+  const match = screen.getByRole("option", { name: /Studio Mac/ });
+  await user.hover(match);
+  await user.unhover(match);
+  await user.keyboard("{Enter}");
+  await expect(
+    findFastControl("tab", "Studio Mac · Dashboard"),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  expect(query().get("pnl_connectionId")).toBe(otherConnection);
+  expect(query().get("pnl_pinned")).toBe("1");
+  expect(query().get("sb_search")).toBe("Build");
+  expect(location.pathname).toBe(threadPath);
+  click(await button("Build Mac"));
+  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_pinned")).toBe("1");
+});
+
+test("The device arrow switches from Projects to a different dashboard and skips offline devices", async () => {
+  const user = userEvent.setup();
+  const page = workspacePage(
+    threadPath +
+      "?pnl_type=project&pnl_connectionId=" +
+      connectionId +
+      "&pnl_projectId=" +
+      crypto.randomUUID(),
+    true,
+    [
+      pairedDevice("Office laptop", offlineConnectionId),
+      pairedDevice("Studio laptop", crypto.randomUUID()),
+    ],
+  );
+  const disconnect =
+    createRemoteDeviceApprovalHelpers(context).mockResourceHost();
+  disconnect();
+  await setupPage(page);
+  click(await button("Search devices"));
+  const search = await screen.findByRole("combobox", {
+    name: "Search devices",
+  });
+  await fill(search, "office");
+  await expect(
+    screen.findByRole("option", { name: /Office laptop/ }),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Enter}");
+  expect(query().get("pnl_type")).toBe("project");
+  await user.keyboard("{Escape}");
+  click(await button("Search devices"));
+  click(await screen.findByRole("option", { name: /Studio laptop/ }));
+  await expect(
+    findFastControl("tab", "Studio laptop · Dashboard"),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+  expect(query().get("pnl_type")).toBe("dashboard");
+  expect(query().has("pnl_projectId")).toBeFalsy();
+  expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
 test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {

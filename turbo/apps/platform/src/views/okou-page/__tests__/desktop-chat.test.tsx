@@ -110,8 +110,12 @@ test("the Mac workspace sidebar keeps the window buttons in place and switches w
     },
     { workspaceMode: true },
   );
-  click(await findFastControl("button", "Hide sidebar"));
-  click(await findFastControl("button", "Show sidebar"));
+  const toggle = await findFastControl("button", "Hide sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(toggle);
+  const reveal = await findFastControl("button", "Show sidebar");
+  expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
+  click(reveal);
   const account = await findFastControl("button", "Taylor");
   expect(bridge.setWorkspaceTitlebar).toHaveBeenLastCalledWith(true);
   expect(screen.queryByLabelText("Switch workspace")).toBeNull();
@@ -486,6 +490,7 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
     }),
   ).toStrictEqual(["Personal", "App", "Workspace"]);
   const app = view.getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
   await expect(
     findFastControl("button", "General", app),
   ).resolves.toHaveAttribute("aria-current", "page");
@@ -806,7 +811,9 @@ test("a browser opening a local Mac settings link stays in personal preferences"
   await setupPage({ context, path: "/?settings=this-mac" });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");
-  expect(within(settings).queryByRole("group", { name: "App" })).toBeNull();
+  const app = within(settings).getByRole("group", { name: "App" });
+  expect(queryFastControl("button", "Keyboard", app)).toBeInTheDocument();
+  expect(queryFastControl("button", "General", app)).toBeNull();
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
 });
 

@@ -1,5 +1,5 @@
 {
-  "id": "aab54e12-cfa4-44e9-8cf0-af917fe1dcec",
+  "id": "9ff569d8-f2ce-42f3-b93e-b5ecdfe7f9b6",
   "prevId": "3ca10683-c05b-4cdc-b57f-7afff2d37443",
   "version": "7",
   "dialect": "postgresql",
@@ -1412,187 +1412,6 @@
           "value": "\"android_push_registrations\".\"application_id\" IN ('ai.okou.android', 'ai.okou.android.debug')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.artifact_event_sequences": {
-      "name": "artifact_event_sequences",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_seq_id": {
-          "name": "last_seq_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "artifact_event_sequences_user_id_org_id_pk": {
-          "name": "artifact_event_sequences_user_id_org_id_pk",
-          "columns": [
-            "user_id",
-            "org_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.artifact_events": {
-      "name": "artifact_events",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq_id": {
-          "name": "seq_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "artifact_id": {
-          "name": "artifact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "artifact_events_expiry": {
-          "name": "artifact_events_expiry",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "artifact_events_user_id_org_id_seq_id_pk": {
-          "name": "artifact_events_user_id_org_id_seq_id_pk",
-          "columns": [
-            "user_id",
-            "org_id",
-            "seq_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.artifact_snapshots": {
-      "name": "artifact_snapshots",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "through_seq": {
-          "name": "through_seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "object_key": {
-          "name": "object_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_digest": {
-          "name": "content_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "artifact_snapshots_object": {
-          "name": "artifact_snapshots_object",
-          "columns": [
-            {
-              "expression": "object_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "artifact_snapshots_user_id_org_id_pk": {
-          "name": "artifact_snapshots_user_id_org_id_pk",
-          "columns": [
-            "user_id",
-            "org_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.artifact_favorites": {
@@ -8462,7 +8281,7 @@
       "checkConstraints": {
         "chat_thread_snapshot_gc_prefix_check": {
           "name": "chat_thread_snapshot_gc_prefix_check",
-          "value": "\"chat_thread_snapshot_gc_state\".\"prefix\" ~ '^(chat-thread|project|artifact)-snapshots/v1/[0-9a-f]{2}$'"
+          "value": "\"chat_thread_snapshot_gc_state\".\"prefix\" ~ '^(chat-thread|project)-snapshots/v1/[0-9a-f]{2}$'"
         },
         "chat_thread_snapshot_gc_cursor_check": {
           "name": "chat_thread_snapshot_gc_cursor_check",
@@ -24860,6 +24679,13 @@
           "notNull": true,
           "default": "'enter'"
         },
+        "image_preview_mode": {
+          "name": "image_preview_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'dialog'"
+        },
         "theme": {
           "name": "theme",
           "type": "text",
@@ -24995,6 +24821,10 @@
         "chk_org_members_metadata_thread_recents_expanded_rows": {
           "name": "chk_org_members_metadata_thread_recents_expanded_rows",
           "value": "\"org_members_metadata\".\"thread_recents_expanded_rows\" BETWEEN 1 AND 6"
+        },
+        "chk_org_members_metadata_image_preview_mode": {
+          "name": "chk_org_members_metadata_image_preview_mode",
+          "value": "\"org_members_metadata\".\"image_preview_mode\" IN ('dialog', 'sidebar')"
         },
         "chk_org_members_metadata_presentation_format": {
           "name": "chk_org_members_metadata_presentation_format",

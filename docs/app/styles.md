@@ -986,16 +986,21 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
 - A row with a leading icon reserves 32px. Center the glyph at 28px and start
   the label at 44px. Give a 24px avatar or thumbnail 4px on each side in the
   same space. Plain thread titles keep their text inset when no icon is present.
+- Use [SidebarList and SidebarSection](../../turbo/apps/platform/src/views/okou-page/sidebar-list.tsx)
+  for chat navigation. Leave 4px between adjacent rows, including between an
+  expanded heading and its first row. Use SidebarRow for links. The virtual
+  list already reserves 36px per 32px row, so keep the gap out of its contents.
 - Share the search icon slot, text inset and shortcut alignment between the
   dialog trigger and the directory input. A focus ring must leave the text in place.
 - Align the collapse control and first switch on the icon column where the
   window controls allow. Keep the last action against the right inset.
-  The active button owns its label and fill.
+  The active button owns its label and fill. Keep its 32px icon slot and
+  10px trailing padding even when the label needs an ellipsis.
   Use the quiet button's hover and press states for the other switches.
-- On desktop, use the toolbar **content** width. Below `@2xs` compact the
-  interior icon slots. Below `@3xs` keep the filter visible and use the
-  header creation menu for devices and connectors. Mobile directories keep
-  separate 44px actions next to the search input.
+- On desktop, use the toolbar **content** width. Below `@2xs` compact only
+  inactive slots after the first switch. Below `@3xs` keep the filter visible
+  and use the header creation menu for devices and connectors. Mobile
+  directories keep separate 44px actions next to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 

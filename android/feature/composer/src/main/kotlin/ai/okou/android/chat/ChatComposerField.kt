@@ -368,17 +368,16 @@ private class ComposerCardControls(
     val onChatOptionsDismissed: () -> Unit,
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
-    val hasText: Boolean,
+    val hasText: () -> Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
-    val suggestion: String?,
+    val suggestion: ComposerFollowup?,
     val editorDescription: String,
     val voice: VoiceControls?,
     val voiceBusy: Boolean,
     val micEnabled: Boolean,
     val primaryRole: ComposerPrimaryRole,
     val sendEnabled: Boolean,
-    val onAcceptFollowup: (() -> Unit)?,
     val stopping: Boolean,
     val interactive: Boolean,
     val imeVisible: Boolean,
@@ -388,6 +387,9 @@ private class ComposerCardControls(
     val profileVisit: MutableState<ChromeProfileRequest?>,
     val editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
 )
+
+private val ComposerConversationHost.runActive: Boolean
+    get() = stopping || canStop
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -838,12 +840,12 @@ fun ChatComposerField(
     val draftEmpty =
         !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
     // iOS keeps Stop where the thumb already is, until the reader has something to send.
-    val stopping = conversationHost?.stopping == true
-    val runActive = stopping || conversationHost?.canStop == true
+    val runActive = conversationHost?.runActive == true
     val suggestion =
         conversationHost?.followup?.takeIf {
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
         }
+    var followupFocused by remember(editorKey, suggestion) { mutableStateOf(false) }
     val primaryRole =
         if (runActive && draftEmpty) ComposerPrimaryRole.Stop else ComposerPrimaryRole.Send
     fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
@@ -871,6 +873,18 @@ fun ChatComposerField(
         if (!latestActiveControllerState.value.insertFollowup(prompt)) return false
         latestActiveFocusState.value.requestFocus()
         return true
+    }
+    fun acceptSuggestion(prompt: String) {
+        val host = conversationHost ?: return
+        if (host.followup != prompt || host.runActive) return
+        if (!editingEnabled || activeEditor() == null || voiceInput?.busy == true) return
+        if (input.composition != null || input.text.isNotEmpty()) return
+        // The draft can refresh before the field redraws. Use requires the same empty text in both.
+        val current = controller.snapshot() ?: return
+        if (model.uiState.value.attachments(target).isNotEmpty()) return
+        controller.applyEdit(current.content.insertConversationFollowup(prompt))
+        editorFocus.requestFocus()
+        haptics(OkouHaptic.Selection)
     }
     ComposerFocusEffects(
         model = model,
@@ -931,7 +945,7 @@ fun ChatComposerField(
             hasText = hasText,
             hasFeedback = state.hasFeedback,
             anyEditorFocused = anyEditorFocused,
-            keepEditorOpen = keepEditorOpen,
+            keepEditorOpen = keepEditorOpen || followupFocused,
             hasSuggestionTarget = target.suggestionId != null,
             tray = voice?.input?.tray(),
             sendMotion = sendMotion,
@@ -1011,30 +1025,22 @@ fun ChatComposerField(
                 }
                 inputBeforeOptions = null
             },
-            hasText = hasText,
+            hasText = { hasText },
             draftEmpty = draftEmpty,
             placeholder = placeholder,
-            suggestion = suggestion,
             editorDescription = editorDescription,
             voice = voice,
             voiceBusy = voiceBusy,
             micEnabled = micEnabled,
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
-            onAcceptFollowup =
+            suggestion =
                 suggestion?.let { prompt ->
-                    {
-                        val editor = latestActiveInputState.value
-                        if (
-                            editor.text.isEmpty() &&
-                                editor.composition == null &&
-                                insertFollowup(prompt)
-                        ) {
-                            haptics(OkouHaptic.Selection)
-                        }
+                    ComposerFollowup(prompt, onFocusChanged = { followupFocused = it }) {
+                        acceptSuggestion(prompt)
                     }
                 },
-            stopping = stopping,
+            stopping = conversationHost?.stopping == true,
             interactive = interactive,
             imeVisible = imeVisible,
             onPrimaryClick = {
@@ -1573,9 +1579,9 @@ private fun ComposerInputCard(
                 )
             }
         } else {
-            val accept = controls.onAcceptFollowup.takeIf { metrics.surfaceOpen }
+            val followup = controls.suggestion.takeIf { metrics.canOpen }
             val bottom =
-                if (accept != null) {
+                if (followup != null) {
                     // The last line includes the button's touch target down to the toolbar gap.
                     OkouComposerSurfaceDefaults.openToolbarInset +
                         OkouControl.minimumTarget +
@@ -1591,12 +1597,29 @@ private fun ComposerInputCard(
                 openBottom = bottom - metrics.textPadding,
                 compactContentHeight = metrics.compactTextHeight,
                 openContentHeight = metrics.openTextHeight,
+                draftLineHeight = { if (controls.hasText()) metrics.lineHeight else null },
                 leading = leadingActions,
                 trailing = trailingActions,
                 trailingOpen = modelButton.takeUnless { modelInCapsule },
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
-                hidesContent = !metrics.surfaceOpen || !controls.hasText,
+                hidesContent = !metrics.surfaceOpen || !controls.hasText(),
+                followup =
+                    followup?.let { suggestion ->
+                        { presentation ->
+                            ComposerFollowupHint(
+                                suggestion = suggestion,
+                                style = metrics.textStyle,
+                                presentation = presentation,
+                                expansion = metrics.surfaceMotion.expansion,
+                                modifier =
+                                    Modifier.heightIn(
+                                            max = availableTextHeight - metrics.textPadding * 2,
+                                        )
+                                        .sendHint(wiring.sendMotion),
+                            )
+                        }
+                    },
             ) {
                 // Scroll state saved by Compose belongs to this orientation.
                 key(metrics.shortWindow) {
@@ -1604,7 +1627,9 @@ private fun ComposerInputCard(
                         editorKey = wiring.editorKey,
                         controller = wiring.controller,
                         mentions = wiring.mentions,
-                        placeholder = controls.suggestion ?: controls.placeholder,
+                        placeholder =
+                            if (followup != null) null
+                            else controls.suggestion?.prompt ?: controls.placeholder,
                         textPadding = metrics.textPadding,
                         modifier =
                             Modifier.fillMaxWidth()
@@ -1642,7 +1667,6 @@ private fun ComposerInputCard(
                         endPadding = 0.dp,
                         alignment = metrics.textAlignment,
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
-                        onAcceptFollowup = accept,
                         editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,

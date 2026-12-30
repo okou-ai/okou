@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.70.3](https://github.com/okou-ai/okou/compare/desktop-v1.70.2...desktop-v1.70.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop:** remove the extra frame and tighten the mac workspace title bar ([#61509](https://github.com/okou-ai/okou/issues/61509)) ([c88e1f4](https://github.com/okou-ai/okou/commit/c88e1f433d5b8fdeb80ca1ce3c0a0f55050b5751))
+
+## [1.70.2](https://github.com/okou-ai/okou/compare/desktop-v1.70.1...desktop-v1.70.2) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop:** extract native services into a swift library ([#61454](https://github.com/okou-ai/okou/issues/61454)) ([0312b85](https://github.com/okou-ai/okou/commit/0312b8587e5bb6862862b692e746807a7772befa))
+
+## [1.70.1](https://github.com/okou-ai/okou/compare/desktop-v1.70.0...desktop-v1.70.1) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.70.0](https://github.com/okou-ai/okou/compare/desktop-v1.69.1...desktop-v1.70.0) (2026-12-30)
 
 

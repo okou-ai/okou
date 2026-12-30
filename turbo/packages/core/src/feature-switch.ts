@@ -49,6 +49,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show workflows as Skills in the app. Existing workflows and automations keep working.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.UnifiedBuildHome]: {
     maintainer: "ming@okou.ai",
@@ -270,6 +271,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.BrowserInputTargets]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Enter a code once to fill multiple single-character inputs in Cloud Browser.",
     enabled: false,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {

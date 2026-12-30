@@ -780,8 +780,6 @@
         "target": "Agent distant",
         "title": "Suivez un agent à distance"
       },
-      "approveApp": "Vous devrez autoriser Vercel séparément.",
-      "approveComputer": "Vous devrez confirmer la connexion sur votre Mac mini.",
       "apps": {
         "prompt": "Utilise Okou pour connecter Vercel et vérifie si mon dernier déploiement en production a réussi.",
         "tab": "6 000+ apps",
@@ -6139,9 +6137,18 @@
     "taskHint": "Que dois-je faire sur cet appareil ?",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
+    "updateCount_one": "{{count}} mise à jour",
+    "updateCount_many": "{{count}} mises à jour",
+    "updateCount_other": "{{count}} mises à jour",
     "updateDesktopManually": "Sur ce Mac, ouvrez Okou et choisissez Okou → Check for Updates…",
+    "updateDevices": "Mettre à jour les appareils",
+    "updateLimit": "Sélectionnez jusqu’à {{limit}} appareils à la fois.",
     "updateNodeManually": "Exécutez okou-node update sur cet appareil. Si cette commande est indisponible, réinstallez la dernière version.",
     "updateOffline": "Attendez que cet appareil soit en ligne pour le mettre à jour.",
+    "updateSent_one": "Commande de mise à jour envoyée à {{count}} appareil",
+    "updateSent_many": "Commande de mise à jour envoyée à {{count}} appareils",
+    "updateSent_other": "Commande de mise à jour envoyée à {{count}} appareils",
+    "updatesUnconfirmed": "Envoi non confirmé pour {{names}}. Vérifiez la version avant de réessayer.",
     "updateTitle": "Mettre à jour {{name}} ?",
     "updateUnconfirmed": "Mise à jour non confirmée. Vérifiez la version sur l’appareil.",
     "updateWarning": "L’application va redémarrer. Les connexions à distance peuvent être brièvement interrompues.",
@@ -6416,7 +6423,6 @@
           "signIn": "Se connecter avec Google",
           "submit": "Connecter Gemini",
           "unreachable": "Ce site est inaccessible",
-          "usageNotice": "Google peut restreindre les comptes utilisés via des clients tiers.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "Cette URL correspond à une autre connexion. Rouvrez Google depuis cette fenêtre et copiez la nouvelle URL."
         },
@@ -6432,8 +6438,7 @@
           "reconnectAction": "Reconnecter Claude",
           "reconnectTitle": "Reconnecter Claude",
           "signIn": "Se connecter avec Claude",
-          "submit": "Connecter",
-          "usageNotice": "Connectez-vous avec votre abonnement Claude pour utiliser les modèles Claude avec des agents basés sur Claude Code."
+          "submit": "Connecter"
         },
         "codex": {
           "connectedToast": "ChatGPT connecté",
@@ -6450,6 +6455,7 @@
           "signIn": "Se connecter avec ChatGPT"
         },
         "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou.",
+        "subscriptionScopeNotice": "Votre abonnement sert uniquement à exécuter vos tâches sur votre ordinateur cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
@@ -6647,6 +6653,12 @@
           "title": "Modèle par défaut"
         },
         "description": "Choisissez les paramètres par défaut des nouvelles discussions et le mode d’envoi des messages.",
+        "imagePreview": {
+          "description": "Changer de vue dans la barre d’outils de l’image met aussi à jour ce réglage.",
+          "dialog": "Boîte de dialogue",
+          "sidebar": "Barre latérale",
+          "title": "Aperçu des images"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6787,7 +6799,7 @@
     "shortcuts": {
       "archive": "Archiver ou désarchiver une discussion",
       "conflict": "Déjà utilisé pour « {{action}} ». Choisissez un autre raccourci.",
-      "description": "Sélectionnez un raccourci pour le modifier sous {{system}}. Le Web utilise toujours les valeurs par défaut.",
+      "description": "Choisissez comment envoyer vos messages. Les raccourcis personnalisés s’appliquent uniquement à l’application pour {{system}}.",
       "invalid": "Ce raccourci est réservé ou incompatible. Essayez une autre combinaison.",
       "modified": "Modifiés",
       "navigation": "Navigation",
@@ -6800,10 +6812,10 @@
       "resetTitle": "Réinitialiser tous les raccourcis sous {{system}} ?",
       "search": "Rechercher un raccourci",
       "sidebar": "Rechercher dans la barre latérale",
-      "title": "Raccourcis",
+      "title": "Clavier",
       "unassigned": "Non attribué",
       "unread": "Afficher les discussions non lues uniquement",
-      "web": "Le Web utilise les raccourcis par défaut. Installez Okou sur votre ordinateur pour les personnaliser."
+      "web": "Choisissez comment envoyer vos messages. Installez Okou sur votre ordinateur pour personnaliser les autres raccourcis."
     },
     "wallet": {
       "actionError": "Impossible de terminer cette action. Vérifie ta connexion, autorise les fenêtres pop-up et réessaie.",

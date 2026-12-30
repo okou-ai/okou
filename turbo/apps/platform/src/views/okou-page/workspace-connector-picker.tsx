@@ -10,7 +10,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { Plus, Search } from "lucide-react";
@@ -43,6 +42,7 @@ import {
   useDirectoryCategories,
 } from "./connectors-page.tsx";
 import { SearchField } from "./search-field.tsx";
+import { DirectorySkeleton } from "./workspace-directory-row.tsx";
 
 function PickerResults() {
   const { t } = useTranslation();
@@ -67,7 +67,7 @@ function PickerResults() {
     );
   }
   if (catalog.state !== "hasData" || accounts.state !== "hasData") {
-    return <Skeleton className="h-14 rounded-lg" />;
+    return <DirectorySkeleton variant="picker" />;
   }
   const matches = catalog.data.connectors.filter((item) => {
     return (

@@ -268,20 +268,43 @@ function pinPanel(params: URLSearchParams) {
   return result;
 }
 
-// Apply defaults only when opening new content. A copied URL, history entry
-// or in-panel edit must respect an explicit unpin (the flag is absent).
+export type NodeTab =
+  "dashboard" | "terminal" | "desktop" | "agent" | "project";
+
+export function isNodeTab(value: unknown): value is NodeTab {
+  return (
+    value === "dashboard" ||
+    value === "terminal" ||
+    value === "desktop" ||
+    value === "agent" ||
+    value === "project"
+  );
+}
+
+function isDevicePanel(type: string | null) {
+  return type === "device" || isNodeTab(type);
+}
+
+// Switching tabs or devices keeps the panel's current pin. Only opening
+// a device from outside that panel uses the destination's default.
+const devicePanelPin$ = computed((get) => {
+  const type = get(panelRouteParams$).get("pnl_type");
+  return isDevicePanel(type) ? get(panelPinned$) : undefined;
+});
+
 export const withDefaultPanelPin$ = computed((get) => {
   const enabled = get(desktopWorkspaceMode$);
+  const devicePin = get(devicePanelPin$);
   return (params: URLSearchParams) => {
+    if (!enabled) {
+      return params;
+    }
     const type = params.get("pnl_type");
-    return enabled &&
-      (type === "chat" ||
-        type === "project" ||
-        type === "terminal" ||
-        type === "desktop" ||
-        type === "agent")
-      ? pinPanel(params)
-      : params;
+    if (devicePin !== undefined && isDevicePanel(type)) {
+      return devicePin ? pinPanel(params) : params;
+    }
+    const pinned = type === "chat" || (isNodeTab(type) && type !== "dashboard");
+    return pinned ? pinPanel(params) : params;
   };
 });
 

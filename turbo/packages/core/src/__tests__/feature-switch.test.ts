@@ -63,6 +63,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.WorkspaceMode,
     FeatureSwitchKey.ThreadRecents,
     FeatureSwitchKey.RealtimeDrafts,
@@ -120,7 +121,6 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
-    FeatureSwitchKey.WorkflowAsSkills,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.ChallengeTemplates,
   ])("keeps %s opt-in for all workspaces", (key) => {
@@ -358,6 +358,9 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.DesktopWebChat].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.WorkflowAsSkills].rolloutStage).toBe(
+      "beta",
+    );
   });
 });
 

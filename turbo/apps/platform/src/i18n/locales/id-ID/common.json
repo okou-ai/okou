@@ -777,8 +777,6 @@
         "target": "Agen jarak jauh",
         "title": "Pantau agen dari jarak jauh"
       },
-      "approveApp": "Anda perlu memberi izin terpisah untuk Vercel.",
-      "approveComputer": "Anda perlu menyetujui koneksi di Mac mini Anda.",
       "apps": {
         "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
         "tab": "6.000+ aplikasi",
@@ -6058,9 +6056,14 @@
     "taskHint": "Apa yang perlu saya lakukan di perangkat ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
+    "updateCount_other": "{{count}} pembaruan",
     "updateDesktopManually": "Di Mac ini, buka Okou dan pilih Okou → Check for Updates…",
+    "updateDevices": "Perbarui perangkat",
+    "updateLimit": "Pilih hingga {{limit}} perangkat sekaligus.",
     "updateNodeManually": "Jalankan okou-node update di perangkat ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
     "updateOffline": "Tunggu hingga perangkat ini online sebelum memperbarui.",
+    "updateSent_other": "Perintah pembaruan dikirim ke {{count}} perangkat",
+    "updatesUnconfirmed": "Pengiriman ke {{names}} belum dikonfirmasi. Periksa versi perangkat sebelum mencoba lagi.",
     "updateTitle": "Perbarui {{name}}?",
     "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di perangkat.",
     "updateWarning": "Aplikasi akan dimulai ulang. Koneksi jarak jauh mungkin terputus sebentar.",
@@ -6334,7 +6337,6 @@
           "signIn": "Masuk dengan Google",
           "submit": "Hubungkan Gemini",
           "unreachable": "Situs ini tidak dapat dijangkau",
-          "usageNotice": "Google dapat membatasi akun yang digunakan melalui klien pihak ketiga.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "URL ini untuk sesi masuk lain. Buka lagi Google dari jendela ini dan salin URL baru."
         },
@@ -6350,8 +6352,7 @@
           "reconnectAction": "Hubungkan ulang Claude",
           "reconnectTitle": "Hubungkan ulang Claude",
           "signIn": "Masuk dengan Claude",
-          "submit": "Hubungkan",
-          "usageNotice": "Masuk dengan langganan Claude Anda untuk menggunakan model Claude dengan agen berbasis Claude Code."
+          "submit": "Hubungkan"
         },
         "codex": {
           "connectedToast": "ChatGPT terhubung",
@@ -6368,6 +6369,7 @@
           "signIn": "Masuk dengan ChatGPT"
         },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
+        "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
@@ -6562,6 +6564,12 @@
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
+        "imagePreview": {
+          "description": "Mengubah tampilan di bilah alat gambar juga akan memperbarui pengaturan ini.",
+          "dialog": "Kotak dialog",
+          "sidebar": "Bilah sisi",
+          "title": "Pratinjau gambar"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6702,7 +6710,7 @@
     "shortcuts": {
       "archive": "Arsipkan atau pulihkan obrolan",
       "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
-      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "description": "Pilih cara mengirim pesan. Pintasan khusus hanya berlaku di aplikasi untuk {{system}}.",
       "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
       "modified": "Diubah",
       "navigation": "Navigasi",
@@ -6715,10 +6723,10 @@
       "resetTitle": "Atur ulang semua pintasan {{system}}?",
       "search": "Cari pintasan",
       "sidebar": "Cari di bilah sisi",
-      "title": "Pintasan",
+      "title": "Keyboard",
       "unassigned": "Belum diatur",
       "unread": "Hanya tampilkan obrolan yang belum dibaca",
-      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
+      "web": "Pilih cara mengirim pesan. Instal Okou di komputer untuk menyesuaikan pintasan lainnya."
     },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",

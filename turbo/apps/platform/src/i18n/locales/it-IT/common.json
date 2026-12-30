@@ -780,8 +780,6 @@
         "target": "Agente remoto",
         "title": "Verifica i progressi di un agente remoto"
       },
-      "approveApp": "Dovrai autorizzare Vercel separatamente.",
-      "approveComputer": "Dovrai confermare la connessione sul tuo Mac mini.",
       "apps": {
         "prompt": "Usa Okou per collegare Vercel e verifica se il mio ultimo deployment in produzione è riuscito.",
         "tab": "6.000+ app",
@@ -6139,9 +6137,18 @@
     "taskHint": "Cosa devo fare su questo dispositivo?",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",
+    "updateCount_one": "{{count}} aggiornamento",
+    "updateCount_many": "{{count}} aggiornamenti",
+    "updateCount_other": "{{count}} aggiornamenti",
     "updateDesktopManually": "Su questo Mac, apri Okou e scegli Okou → Check for Updates…",
+    "updateDevices": "Aggiorna dispositivi",
+    "updateLimit": "Seleziona fino a {{limit}} dispositivi alla volta.",
     "updateNodeManually": "Esegui okou-node update sul dispositivo. Se il comando non è disponibile, reinstalla la versione più recente.",
     "updateOffline": "Attendi che il dispositivo sia online prima di aggiornarlo.",
+    "updateSent_one": "Comando di aggiornamento inviato a {{count}} dispositivo",
+    "updateSent_many": "Comando di aggiornamento inviato a {{count}} dispositivi",
+    "updateSent_other": "Comando di aggiornamento inviato a {{count}} dispositivi",
+    "updatesUnconfirmed": "Invio a {{names}} non confermato. Controlla la versione del dispositivo prima di riprovare.",
     "updateTitle": "Aggiornare {{name}}?",
     "updateUnconfirmed": "Aggiornamento non confermato. Controlla la versione sul dispositivo.",
     "updateWarning": "L’app verrà riavviata. Le connessioni remote potrebbero interrompersi brevemente.",
@@ -6416,7 +6423,6 @@
           "signIn": "Accedi con Google",
           "submit": "Collega Gemini",
           "unreachable": "Impossibile raggiungere il sito",
-          "usageNotice": "Google può limitare gli account usati tramite client di terze parti.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "L’URL appartiene a un altro accesso. Riapri Google da questa finestra e copia il nuovo URL."
         },
@@ -6432,8 +6438,7 @@
           "reconnectAction": "Riconnetti Claude",
           "reconnectTitle": "Riconnetti Claude",
           "signIn": "Accedi con Claude",
-          "submit": "Connettiti",
-          "usageNotice": "Accedi con il tuo abbonamento Claude per usare i modelli Claude con agenti basati su Claude Code."
+          "submit": "Connettiti"
         },
         "codex": {
           "connectedToast": "ChatGPT connesso",
@@ -6450,6 +6455,7 @@
           "signIn": "Accedi con ChatGPT"
         },
         "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou.",
+        "subscriptionScopeNotice": "Il tuo abbonamento viene usato solo per eseguire le tue attività sul tuo computer cloud Okou.",
         "terminalStarting": "starting cloud sandbox",
         "terminalTitle": "signin to okou cloud sandbox"
       },
@@ -6647,6 +6653,12 @@
           "title": "Modello predefinito"
         },
         "description": "Scegli le impostazioni predefinite per le nuove chat e come inviare i messaggi.",
+        "imagePreview": {
+          "description": "Se cambi la vista nella barra degli strumenti dell’immagine, si aggiorna anche questa impostazione.",
+          "dialog": "Finestra di dialogo",
+          "sidebar": "Barra laterale",
+          "title": "Anteprima immagini"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6787,7 +6799,7 @@
     "shortcuts": {
       "archive": "Archivia o ripristina chat",
       "conflict": "Già in uso per “{{action}}”. Prova un’altra scorciatoia.",
-      "description": "Seleziona una scorciatoia per cambiarla su {{system}}. Sul web si usano sempre i valori predefiniti.",
+      "description": "Scegli come inviare i messaggi. Le scorciatoie personalizzate sono attive solo nell’app per {{system}}.",
       "invalid": "Scorciatoia riservata o non supportata. Prova un’altra combinazione.",
       "modified": "Modificate",
       "navigation": "Navigazione",
@@ -6800,10 +6812,10 @@
       "resetTitle": "Ripristinare tutte le scorciatoie per {{system}}?",
       "search": "Cerca scorciatoie",
       "sidebar": "Cerca nella barra laterale",
-      "title": "Scorciatoie",
+      "title": "Tastiera",
       "unassigned": "Non assegnata",
       "unread": "Mostra solo chat non lette",
-      "web": "Sul web si usano le scorciatoie predefinite. Installa Okou sul computer per personalizzarle."
+      "web": "Scegli come inviare i messaggi. Installa Okou sul computer per personalizzare le altre scorciatoie."
     },
     "wallet": {
       "actionError": "Impossibile completare l’azione. Controlla la connessione, consenti i popup e riprova.",
