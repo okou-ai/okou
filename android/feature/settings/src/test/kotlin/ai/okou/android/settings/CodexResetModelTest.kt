@@ -15,6 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -27,6 +28,67 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CodexResetModelTest {
+    @Test fun pauseDuringFirstSubscriptionWaitKeepsBothRetries() = checkSubscriptionPause(1_000L)
+
+    @Test
+    fun pauseDuringSecondSubscriptionWaitKeepsOnlyTheLastRetry() = checkSubscriptionPause(10_000L)
+
+    private fun checkSubscriptionPause(pauseAt: Long) = runTest {
+        val request = CodexResetRequest("account", "operation")
+        val times = mutableListOf<Long>()
+        val service =
+            fakeService(
+                onSubscription = {
+                    times += testScheduler.currentTime
+                    throw httpError(429, retryAfter = 9)
+                },
+            )
+        withModel(service) { model ->
+            model.activate(request)
+            advanceTimeBy(pauseAt)
+            model.deactivate(request)
+            advanceTimeBy(1_000L)
+            model.activate(request)
+            advanceUntilIdle()
+
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(Phase.ReadFailed, model.currentEntry(request).phase)
+        }
+    }
+
+    @Test
+    fun subscriptionWaitFollowsOnlyVisibleObserversOfTheSameRequest() = runTest {
+        val request = CodexResetRequest("account", "operation")
+        val other = request.copy(idempotencyKey = "other")
+        val times = mutableListOf<Long>()
+        val service =
+            fakeService(
+                onSubscription = { id ->
+                    times += testScheduler.currentTime
+                    if (times.size <= 2) throw httpError(429, retryAfter = 9)
+                    resettableCodexSubscription(id)
+                },
+            )
+        withModel(service) { model ->
+            model.activate(request)
+            model.activate(request)
+            advanceTimeBy(1_000L)
+            model.deactivate(request)
+            advanceTimeBy(9_000L)
+            model.deactivate(request)
+            model.activate(other)
+            advanceTimeBy(10_000L)
+
+            assertEquals(listOf(0L, 9_000L, 10_000L), times)
+            assertEquals(Phase.Ready, model.currentEntry(other).phase)
+            assertNull(model.state.value[request])
+
+            runStep { model.activate(request) }
+            assertEquals(listOf(0L, 9_000L, 10_000L, 20_000L), times)
+            assertEquals(Phase.Ready, model.currentEntry(request).phase)
+        }
+    }
+
     @Test
     fun ordinaryDeniedReadClearsAccountCancelsQueuedReadAndRecoversOnExplicitTriggers() = runTest {
         val request = CodexResetRequest("denied-account", "denied-op")

@@ -6,7 +6,10 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
 import ai.okou.android.completeOnExit
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,6 +27,7 @@ internal class BankingStatusReadTest {
     private val sessions = mutableListOf<ApiFailure>()
 
     private fun TestScope.model(
+        scope: CoroutineScope = this,
         saveGrant: suspend () -> BankingWorkspaceSnapshot = { error("Unexpected save") },
         read: suspend () -> BankingWorkspaceSnapshot,
     ): BankingActionModel {
@@ -47,7 +51,7 @@ internal class BankingStatusReadTest {
 
                 override suspend fun revoke() = error("Unexpected revoke")
             }
-        return BankingActionModel(service, continuation, {}, { sessions += it }, this)
+        return BankingActionModel(service, continuation, {}, { sessions += it }, scope)
     }
 
     private fun TestScope.openReview(
@@ -208,6 +212,94 @@ internal class BankingStatusReadTest {
         assertEquals(listOf(0L, 9_000L, 18_000L), times)
         assertTrue(model.state.value.failed)
         assertFalse(model.state.value.reading)
+    }
+
+    @Test fun pauseDuringFirstStatusWaitKeepsBothRetries() = checkStatusPause(1_000L)
+
+    @Test fun pauseDuringSecondStatusWaitKeepsOnlyTheLastRetry() = checkStatusPause(10_000L)
+
+    private fun checkStatusPause(pauseAt: Long) = runTest {
+        val model = model { throw httpError(429, retryAfter = 9) }
+        model.activate(key)
+        advanceTimeBy(pauseAt)
+        model.deactivate(key)
+        advanceTimeBy(1_000L)
+        model.activate(key)
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertTrue(model.state.value.failed)
+        assertFalse(model.state.value.reading)
+    }
+
+    @Test
+    fun statusRetriesWhileOneObserverRemainsAndRecoversAfterAHiddenDeadline() = runTest {
+        val model = model {
+            if (times.size <= 2) throw httpError(429, retryAfter = 9)
+            active
+        }
+        model.activate(key)
+        model.activate(key)
+        advanceTimeBy(1_000L)
+        model.deactivate(key)
+        advanceTimeBy(9_000L)
+        model.deactivate(key)
+        advanceTimeBy(10_000L)
+        assertEquals(listOf(0L, 9_000L), times)
+
+        model.activate(key)
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 20_000L), times)
+        assertEquals(active, model.state.value.status)
+    }
+
+    @Test
+    fun lastObserverCancelsADispatchedRetryWithoutRestoringAnInvalidGrant() = runTest {
+        var cancelled = false
+        val model = model {
+            when (times.size) {
+                1 -> active
+                2 -> throw httpError(429, retryAfter = 9)
+                3 ->
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled = true
+                    }
+                else -> revoked
+            }
+        }
+        model.activate(key)
+        runCurrent()
+        model.onChatChanges(accessChanged)
+        advanceTimeBy(10_000L)
+        model.deactivate(key)
+        runCurrent()
+        assertTrue(cancelled)
+        assertTrue(model.state.value.grantInvalidated)
+
+        model.activate(key)
+        runCurrent()
+        assertEquals(revoked, model.state.value.status)
+        assertFalse(model.state.value.grantInvalidated)
+    }
+
+    @Test
+    fun statusWaitBelongsToTheWorkspaceAcrossCardChanges() = runTest {
+        val first = model(scope = backgroundScope) { throw httpError(429, retryAfter = 9) }
+        first.activate(key)
+        advanceTimeBy(1_000L)
+        first.deactivate(key)
+        first.activate(BankingCardKey.forCard(bankingRequest, "other", bankingUrl))
+        advanceTimeBy(9_000L)
+        assertEquals(listOf(0L, 9_000L), times)
+
+        backgroundScope.cancel()
+        val next = model { active }
+        next.activate(key)
+        advanceTimeBy(10_000L)
+        assertEquals(listOf(0L, 9_000L, 10_000L), times)
+        assertEquals(active, next.state.value.status)
     }
 
     @Test
