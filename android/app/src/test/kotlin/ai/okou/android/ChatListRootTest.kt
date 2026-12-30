@@ -47,7 +47,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         scrollListTo(hasText("Personal chat"))
         text("Personal chat").assertExists()
         compose.openChatListSettings()
-        text("Appearance").assertExists()
+        text("Credit balance").assertIsDisplayed()
     }
 
     @Test
@@ -83,6 +83,6 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         assertTrue(descriptors.get() >= 2)
         clickBack()
         compose.openChatListSettings()
-        text("Appearance").assertExists()
+        text("Credit balance").assertIsDisplayed()
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
@@ -150,6 +151,11 @@ fun WorkspaceSettingsContent(
     // Back can reactivate the same settings page before its exit finishes.
     LaunchedWhileInteractive(destination, focusAction) {
         if (focusAction == null) return@LaunchedWhileInteractive
+        if (
+            destination == SettingsDestination.Overview && inputMode.inputMode == InputMode.Keyboard
+        ) {
+            overview.revealForFocus(focusAction, pages)
+        }
         returnFocus.consume(destination)
         when (focusAction) {
             SettingsFocusAction.Discard -> Unit
@@ -160,6 +166,47 @@ fun WorkspaceSettingsContent(
                     .getValue(focusAction.page)
                     .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
         }
+    }
+    if (destination.screen == SettingsDestination.Overview) {
+        SettingsOverview(
+            modifier = Modifier.onFocusChanged { pageHasFocus = it.hasFocus },
+            progress = progress,
+            slots = overview,
+            pages = pages,
+            defaultModel = defaultModel,
+            preferences = preferences,
+            cachedPreferences = cachedPreferences,
+            snackbar = snackbar,
+            onFeedbackInOverlay = onFeedbackInOverlay,
+            modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
+            focusFor = ::focusFor,
+            openPage = ::openPage,
+            emailUpdates = {
+                EmailSubscriptionSetting(
+                    settings?.emailSubscription,
+                    modifier =
+                        Modifier.focusRequester(emailFocus).onFocusChanged {
+                            emailFocused = it.isFocused
+                        },
+                    actionsEnabled = actionsEnabled,
+                    startupReadFailed = startupReadFailed,
+                    openAccount = {
+                        if (emailFocused) focusManager.clearFocus()
+                        returnFocus.openedAccountFromEmail()
+                        open(SettingsDestination.Account)
+                    },
+                )
+            },
+        )
+        if (destination == SettingsDestination.Instructions) {
+            PersonalInstructionsSettings(
+                instructions,
+                close,
+                actionsEnabled = actionsEnabled,
+                startupReadFailed = startupReadFailed,
+            )
+        }
+        return
     }
     val readFailure = pages.showReadFailure(destination)
     if (destination == SettingsDestination.CreditUsage && !readFailure) {
@@ -209,6 +256,8 @@ fun WorkspaceSettingsContent(
             return@SettingsPage
         }
         when (destination) {
+            SettingsDestination.Overview,
+            SettingsDestination.Instructions,
             SettingsDestination.Account,
             SettingsDestination.OpenSourceLicenses,
             SettingsDestination.OpenSourceLicenseDetail,
@@ -299,47 +348,6 @@ fun WorkspaceSettingsContent(
                     actionsEnabled,
                     startupReadFailed,
                 )
-            SettingsDestination.Overview,
-            SettingsDestination.Instructions -> {
-                SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                    SettingsOverview(
-                        slots = overview,
-                        pages = pages,
-                        defaultModel = defaultModel,
-                        preferences = preferences,
-                        cachedPreferences = cachedPreferences,
-                        snackbar = snackbar,
-                        onFeedbackInOverlay = onFeedbackInOverlay,
-                        modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
-                        focusFor = ::focusFor,
-                        openPage = ::openPage,
-                        emailUpdates = {
-                            EmailSubscriptionSetting(
-                                settings?.emailSubscription,
-                                modifier =
-                                    Modifier.focusRequester(emailFocus).onFocusChanged {
-                                        emailFocused = it.isFocused
-                                    },
-                                actionsEnabled = actionsEnabled,
-                                startupReadFailed = startupReadFailed,
-                                openAccount = {
-                                    if (emailFocused) focusManager.clearFocus()
-                                    returnFocus.openedAccountFromEmail()
-                                    open(SettingsDestination.Account)
-                                },
-                            )
-                        },
-                    )
-                }
-                if (destination == SettingsDestination.Instructions) {
-                    PersonalInstructionsSettings(
-                        instructions,
-                        close,
-                        actionsEnabled = actionsEnabled,
-                        startupReadFailed = startupReadFailed,
-                    )
-                }
-            }
         }
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -62,6 +63,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -594,6 +596,14 @@ fun SettingsMenuTrigger(
                 }
             }
         }
+    // A resize can scroll the trigger offscreen while its sheet still owns the window.
+    if (showContent || restoreFocus) {
+        val container = LocalPinnableContainer.current
+        DisposableEffect(container) {
+            val pin = container?.pin()
+            onDispose { pin?.release() }
+        }
+    }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
     val canReturnFocus = !holdFocusReturn && LocalWindowInfo.current.isWindowFocused
