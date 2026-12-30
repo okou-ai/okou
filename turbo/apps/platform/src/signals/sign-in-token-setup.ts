@@ -1,10 +1,39 @@
+import { isClerkAPIResponseError } from "@clerk/shared/error";
 import { managedByDesktop } from "../lib/desktop-chat.ts";
 import { command } from "ccstate";
-import { buildSignInRedirectUrl, clerk$, resolveAppAuthUrl } from "./auth.ts";
+import {
+  buildSignInRedirectUrl,
+  clerk$,
+  resolveAppAuthUrl,
+  resolveAppUrl,
+} from "./auth.ts";
 import { searchParams$, detachedNavigateTo$ } from "./route.ts";
+import { ROUTES } from "./route-paths.ts";
 import { logger } from "./log.ts";
 
 const L = logger("SignInToken");
+
+function canRecoverTicket(error: unknown): boolean {
+  return (
+    isClerkAPIResponseError(error) &&
+    error.status === 400 &&
+    error.errors.some(({ code }) => {
+      return (
+        code === "ticket_expired_code" ||
+        code === "ticket_invalid_code" ||
+        code === "session_exists" ||
+        code === "identifier_already_signed_in"
+      );
+    })
+  );
+}
+
+function ticketDestination(): string {
+  const target = buildSignInRedirectUrl(location.search, location.hash);
+  const path = new URL(target).pathname.toLowerCase().replace(/\/+$/, "");
+  // A second handoff would replay a one-time credential on return from sign-in.
+  return path === ROUTES.signInToken ? resolveAppUrl() : target;
+}
 
 /**
  * Setup command for /sign-in-token route.
@@ -20,10 +49,7 @@ export const setupSignInTokenPage$ = command(
     if (managedByDesktop()) {
       return;
     }
-    const completionRedirectUrl = buildSignInRedirectUrl(
-      location.search,
-      location.hash,
-    );
+    const completionRedirectUrl = ticketDestination();
     const params = get(searchParams$);
     const token = params.get("token");
 
@@ -42,27 +68,45 @@ export const setupSignInTokenPage$ = command(
       return;
     }
 
-    const result = await clerk.client.signIn.create({
-      strategy: "ticket",
-      ticket: token,
-    });
+    // Use the pinned Clerk SDK's ticket operation (also used by useSignIn).
+    // It returns the provider error separately from the sign-in resource.
+    const signIn = clerk.client.signIn.__internal_future;
+    const { error } = await signIn.ticket({ ticket: token });
     signal.throwIfAborted();
+    if (error) {
+      if (!canRecoverTicket(error)) {
+        throw error;
+      }
+      const active =
+        clerk.user &&
+        clerk.session?.status === "active" &&
+        !clerk.session.currentTask;
+      window.location.replace(
+        active
+          ? completionRedirectUrl
+          : resolveAppAuthUrl(ROUTES.signIn, {
+              redirectUrl: completionRedirectUrl,
+            }),
+      );
+      return;
+    }
 
-    if (result.status !== "complete" || !result.createdSessionId) {
-      L.error("Unexpected sign-in status:", result.status);
+    if (signIn.status !== "complete" || !signIn.createdSessionId) {
+      L.error("Unexpected sign-in status:", signIn.status);
       set(detachedNavigateTo$, "/", { replace: true });
       return;
     }
 
     await clerk.setActive({
-      session: result.createdSessionId,
+      session: signIn.createdSessionId,
       navigate: ({ session, decorateUrl }) => {
         const destination = session.currentTask
           ? resolveAppAuthUrl(`/sign-in/tasks/${session.currentTask.key}`, {
               redirectUrl: completionRedirectUrl,
             })
           : completionRedirectUrl;
-        window.location.href = decorateUrl(destination);
+        signal.throwIfAborted();
+        window.location.replace(decorateUrl(destination));
       },
     });
     signal.throwIfAborted();

@@ -2,7 +2,7 @@ import type {
   BrowserClerk,
   CreateOrganizationParams,
 } from "@clerk/react/types";
-import type { ClerkOptions } from "@clerk/shared/types";
+import type { ClerkOptions, SignInFutureResource } from "@clerk/shared/types";
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import { vi } from "vitest";
 import { replaceState } from "../signals/location.ts";
@@ -251,10 +251,7 @@ function clearMockedAuth() {
   mockedClerk.load = mockedClerkLoad;
   mockedClerkLoad.mockReset();
   mockedClerkLoad.mockImplementation(defaultLoadImpl);
-  mockedClerk.clientSignInCreate.mockReset();
-  mockedClerk.clientSignInCreate.mockImplementation(
-    defaultClientSignInCreateImpl,
-  );
+  ticket.mockReset();
   mockedClerk.buildUrlWithAuth.mockReset();
   mockedClerk.buildUrlWithAuth.mockImplementation(defaultBuildUrlWithAuthImpl);
   mockedClerk.buildSignInUrl.mockReset();
@@ -319,19 +316,9 @@ const defaultSessionTouchImpl: SessionTouchImpl = () => {
 };
 const sessionTouch = vi.fn<SessionTouchImpl>(defaultSessionTouchImpl);
 
-function defaultClientSignInCreateImpl(_params: {
-  strategy: "ticket";
-  ticket: string;
-}) {
-  return Promise.resolve({
-    status: "complete",
-    createdSessionId: "test-created-session-id",
-  });
-}
-
-const clientSignInCreate = vi.fn<typeof defaultClientSignInCreateImpl>(
-  defaultClientSignInCreateImpl,
-);
+const ticket = vi.fn<SignInFutureResource["ticket"]>(() => {
+  return Promise.resolve({ error: null });
+});
 
 const defaultBuildUrlWithAuthImpl = (to: string) => {
   return to;
@@ -530,7 +517,6 @@ export const mockedClerk = {
   },
   sessionGetToken,
   sessionTouch,
-  clientSignInCreate,
   client: {
     reload: vi.fn<
       () => Promise<{
@@ -547,7 +533,11 @@ export const mockedClerk = {
       return internalMockedClientSessions;
     },
     signIn: {
-      create: clientSignInCreate,
+      __internal_future: {
+        ticket,
+        status: "complete",
+        createdSessionId: "test-created-session-id",
+      },
     },
   },
   openUserProfile: vi.fn<BrowserClerk["openUserProfile"]>(),
