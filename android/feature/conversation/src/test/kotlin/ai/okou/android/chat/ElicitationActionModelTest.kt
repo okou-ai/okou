@@ -244,7 +244,7 @@ class ElicitationActionModelTest {
     @Test
     fun invalidFormStaysEditableAndRejectedSendPreservesTheDraft() = runElicitationModel {
         openForm()
-        model.submit(form)
+        submit()
         assertTrue(editor()?.showValidation == true)
         assertTrue(continuation.writes.isEmpty())
         editName()
@@ -285,7 +285,7 @@ class ElicitationActionModelTest {
     fun recordedTranscriptAnswerClosesTheEditorAndPreventsAnotherWrite() = runElicitationModel {
         openForm()
         recordReceipt(form)
-        model.decline(form)
+        decline(form)
         assertTrue(continuation.writes.isEmpty())
         assertEditorClosed()
     }

@@ -14,21 +14,17 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatActionContinuationTest {
-    @Test
-    fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() =
-        runComposerApiTest { api ->
-            val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
-            val history =
-                MutableStateFlow(
-                    historyWithInput(CHAT_PERSONAL.uppercase(), mixedActionId.lowercase()),
-                )
-            val continuation = ChatActionContinuation(api.service, history)
-            assertEquals(Delivery.Sent, continuation.recorded(CHAT_PERSONAL, mixedActionId))
-        }
-
     private val composer = RecordingChatComposerService()
     private val history = MutableStateFlow(ConversationUiState())
     private val continuation = ChatActionContinuation(composer, history)
+
+    @Test
+    fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() {
+        val threadId = "abcd1234-1111-4111-8111-111111111111"
+        val actionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+        history.value = historyWithInput(threadId.uppercase(), actionId.lowercase())
+        assertEquals(Delivery.Sent, continuation.recorded(threadId, actionId))
+    }
 
     @Test
     fun structuredSendKeepsTheDocumentAndSeparateSortIdAndSkipsRecordedInputs() = runTest {
