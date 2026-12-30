@@ -44,7 +44,9 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
                                 entry,
                                 findHighlight = highlight,
                                 links = links,
-                                measureFromEnd = { position.replyHeightFromEnd(1, height) },
+                                measureFromEnd = {
+                                    position.replyHeightFromEnd(1, entry.key, height)
+                                },
                             )
                         }
                     }
@@ -149,6 +151,25 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
 
         text("First[1]").assertIsDisplayed()
         text("Again[1]").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun restoringAnOlderMessageAboveANewLongReplyKeepsItsSavedOffset() {
+        val body = (1..36).joinToString("\n\n") { "Paragraph $it" }
+        val entry = ConversationMessage(testReply(body))
+        val position = LazyListState()
+        compose.setOkouContent { Timeline(entry, position, olderRowHeight = 320.dp) }
+        text("Paragraph 1").assertDoesNotExist()
+
+        // A status row occupied the space below the saved message before the reply arrived.
+        val gap = onIdle { position.layoutInfo.viewportSize.height / 2 }
+        onIdle { position.requestScrollToItem(2, -gap) }
+
+        text("Paragraph 1").assertIsDisplayed()
+        onIdle {
+            val older = position.layoutInfo.visibleItemsInfo.single { it.index == 2 }
+            assertEquals(gap, older.offset)
+        }
     }
 
     @Test

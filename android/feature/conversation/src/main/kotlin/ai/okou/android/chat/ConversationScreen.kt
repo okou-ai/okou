@@ -1766,6 +1766,7 @@ fun ConversationRoute(
                                                             measureFromEnd = {
                                                                 position.replyHeightFromEnd(
                                                                     index + 1,
+                                                                    entryKey,
                                                                     viewportHeight,
                                                                 )
                                                             },
@@ -2135,13 +2136,16 @@ private fun LazyListState.restoreSharePosition(
 /** Read at measure time so a first-frame scroll request includes the saved offset. */
 internal fun LazyListState.replyHeightFromEnd(
     itemIndex: Int,
+    itemKey: String,
     viewportHeight: Int,
 ): Int {
     val first = firstVisibleItemIndex
-    // keepReplyTop temporarily anchors the next item at a negative offset. Request only
-    // one pixel so the mounted suffix stays intact. Adding a group during this measure
-    // would move the pinned text. Refill the buffer once the bottom offset is restored.
-    if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) return 1
+    // A negative offset can also restore a saved message above a new reply. Only
+    // a pin of this row's measured top needs to keep its current suffix unchanged.
+    if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) {
+        val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        if (row?.topAnchorOffset == firstVisibleItemScrollOffset) return 1
+    }
     // Coming from an older message exposes the top first.
     if (first > itemIndex) return Int.MAX_VALUE
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
@@ -2150,10 +2154,13 @@ internal fun LazyListState.replyHeightFromEnd(
     return viewportHeight * 2 + offset / step * step
 }
 
+// The next item in reverse order starts at the reply's top edge.
+private val LazyListItemInfo.topAnchorOffset: Int
+    get() = -(offset + size)
+
 private fun LazyListState.keepReplyTop(key: String) {
     val reply = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
-    // The next item in reverse order starts at the reply's top edge.
-    requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
+    requestScrollToItem(reply.index + 1, reply.topAnchorOffset)
 }
 
 private fun LazyListItemInfo.readingAnchor(
@@ -2235,7 +2242,7 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     if (newIndex == 0) return
     if (finishChanged) {
         // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
-        requestScrollToItem(newIndex + 1, -(message.offset + message.size))
+        requestScrollToItem(newIndex + 1, message.topAnchorOffset)
     } else if (newIndex != message.index) {
         requestScrollToItem(newIndex, -message.offset)
     }
