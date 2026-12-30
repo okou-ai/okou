@@ -1178,3 +1178,28 @@ test("connector-account-proxy-023 keeps business headers and gives configured he
     [200],
   );
 });
+
+test.each([
+  ["HoSt", "provider.example.test"],
+  ["X-Forwarded-Host", "provider.example.test"],
+  ["Content-Length", "0"],
+  ["X-Http-Method-Override", "GET"],
+])(
+  "connector-account-proxy-024 rejects a connector template that sets %s before dispatch",
+  async (name, valueTemplate) => {
+    const base = "https://provider.example.test";
+    const send = await connectVersionedApi(base, [
+      { name: "Authorization", valueTemplate: "Bearer {{secrets.secret}}" },
+      { name, valueTemplate },
+    ]);
+    let calls = 0;
+    server.use(
+      http.get(base + "/v1/items", () => {
+        calls++;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    await accept(send("GET", "/v1/items"), [400]);
+    expect(calls).toBe(0);
+  },
+);

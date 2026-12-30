@@ -8,19 +8,15 @@ import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fe
 
 type ResolvedAuth = ReturnType<typeof resolveTemplates>;
 
-// The proxy owns the destination, wire method, framing and credentials.
-// Only consider the caller's explicit provider headers, never the Okou request.
-const RESERVED_HEADERS = Object.freeze([
+const PROXY_CONTROLLED_HEADERS = Object.freeze([
   "accept-encoding",
   "connection",
   "content-encoding",
   "content-length",
-  "cookie",
   "expect",
   "forwarded",
   "host",
   "keep-alive",
-  "origin",
   "set-cookie",
   "te",
   "trailer",
@@ -36,17 +32,34 @@ const RESERVED_HEADERS = Object.freeze([
   "x-rewrite-url",
 ]);
 
+function isProxyControlledHeader(name: string): boolean {
+  return (
+    PROXY_CONTROLLED_HEADERS.includes(name) ||
+    /^(?:proxy|x-forwarded)-/u.test(name)
+  );
+}
+
 export function connectorRequestHeaders(
   api: FirewallApi,
   { headers, body }: ConnectorAccountProxyBody,
 ): Headers | null {
+  // Templates may supply credentials and fixed business headers, but cannot
+  // change the authorized destination, method or framing after the check.
+  for (const key of Object.keys(api.auth.headers ?? {})) {
+    if (isProxyControlledHeader(key.toLowerCase())) {
+      return null;
+    }
+  }
+
   const outbound = new Headers();
   for (const [key, value] of Object.entries(headers ?? {})) {
     const name = key.toLowerCase();
     if (
       outbound.has(name) ||
-      RESERVED_HEADERS.includes(name) ||
-      /^(?:cf|proxy|sec|x-forwarded|x-okou)-/u.test(name) ||
+      isProxyControlledHeader(name) ||
+      name === "cookie" ||
+      name === "origin" ||
+      /^(?:cf|sec|x-okou)-/u.test(name) ||
       /(?:^|-)(?:authorization|api-key|apikey|token|credential|signature)$/u.test(
         name,
       ) ||
