@@ -560,8 +560,8 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 sessionState().opening is OpeningWorkspace.Cached
         }
         tag("chat_$CHAT_PERSONAL").performClick()
-        waitExists(hasText("Checklist", substring = true))
-        partialText("Checklist").performFirstLinkClick()
+        waitExists(hasText("Checklist") and hasClickAction())
+        node(hasText("Checklist") and hasClickAction()).assertEnabledAndClick()
         waitExists(hasText(str(UiR.string.okou_retry)))
         val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
         complete(auth = true, org = true, prefs = true, list = true)
