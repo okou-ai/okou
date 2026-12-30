@@ -42,6 +42,7 @@ import {
   chatListWidth$,
   storedChatListHidden$,
 } from "../../signals/okou-page/unified-chat-workspace.ts";
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 
 import {
@@ -182,7 +183,7 @@ function LeftResizeSeam() {
       // It then spans only that edge's straight run: inset by the sheet's
       // corner radius at both ends, its line and target stop where the
       // corners begin to curve.
-      className="z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
+      className="hidden md:block z-1 border-l border-border group-data-[chat-list=collapsed]/workspace-sheet:my-(--radius-2xl) group-data-[chat-list=collapsed]/workspace-sheet:cursor-e-resize group-data-[chat-list=collapsed]/workspace-sheet:border-l-0"
     />
   );
 }
@@ -196,15 +197,18 @@ const LEFT_RESIZE_EDGE =
 function Sidebar({
   children,
   split,
+  directory,
 }: {
   readonly children: ReactNode;
   readonly split: boolean;
+  readonly directory: boolean;
 }) {
   const { t } = useTranslation();
   const unified = useGet(workspaceSidebar$);
   const open = useGet(sidebarDrawerOpen$);
   const setOpen = useSet(setSidebarDrawerOpen$);
-  const hidden = useGet(storedChatListHidden$);
+  const mobile = useGet(mobileChatViewport$);
+  const hidden = useGet(storedChatListHidden$) && !mobile;
   const width = useGet(chatListWidth$);
   const resizing = useGet(workspaceResizing$);
   if (open) {
@@ -229,7 +233,8 @@ function Sidebar({
     <Collapsible.Root
       open={!hidden}
       className={cn(
-        "hidden shrink-0",
+        "min-h-0 shrink-0",
+        directory ? "flex max-md:flex-1" : "hidden",
         unified && split ? "workspace-wide:flex" : "md:flex",
       )}
     >
@@ -248,7 +253,7 @@ function Sidebar({
         }}
         inert={hidden}
         className={cn(
-          "flex overflow-hidden w-[var(--chat-list-width)] data-[starting-style]:w-0 data-[ending-style]:w-0",
+          "flex overflow-hidden w-full md:w-[var(--chat-list-width)] md:data-[starting-style]:w-0 md:data-[ending-style]:w-0",
           resizing
             ? "transition-none"
             : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
@@ -282,9 +287,10 @@ interface FrameProps {
   readonly children: ReactNode;
   readonly header: ReactNode;
   readonly footer: ReactNode;
+  readonly directoryRoot: boolean;
   readonly pwaNavigation: boolean;
   readonly sidebar?: ReactNode;
-  readonly panel?: WorkspacePanel;
+  readonly panel: WorkspacePanel;
 }
 
 // CSS owns layout, including the first paint. Keep the two breakpoints
@@ -316,11 +322,10 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
 function SplitPane({
   children,
   header,
-  footer,
   pwaNavigation,
   sidebar,
   panel,
-}: FrameProps & { readonly panel: WorkspacePanel }) {
+}: FrameProps) {
   const unified = useGet(workspaceSidebar$);
   const titlebar = useGet(macWorkspaceTitlebar$);
   const session = useGet(panelSession$);
@@ -344,7 +349,7 @@ function SplitPane({
   return (
     <div
       // Keep both canvas paints outside cn() so neither displaces the other.
-      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
+      className={`flex max-md:group-data-[directory]/workspace-sheet:hidden min-h-0 min-w-0 flex-1 flex-col bg-workspace-canvas bg-workspace-canvas-image bg-[length:100%_100%] ${SHEET_PANE_CORNERS} ${unified && open ? "md:max-workspace-wide:rounded-l-2xl" : ""}`}
       style={style}
     >
       {header}
@@ -394,7 +399,6 @@ function SplitPane({
         )}
         {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
-      {footer}
     </div>
   );
 }
@@ -402,18 +406,20 @@ function SplitPane({
 // Keep the same main slot across viewport changes so rotation preserves the
 // transcript's scroll anchor. Fixed panels must still compete inside #root.
 export function PageFrame(props: FrameProps) {
-  const { sidebar, panel, pwaNavigation, header, children, footer } = props;
+  const { sidebar, panel, pwaNavigation, header, footer } = props;
   const hidden = useGet(storedChatListHidden$);
   const unified = useGet(workspaceSidebar$);
   const panelHidden = useGet(panelCollapsed$);
-  const split = !!panel?.open && !panel.overlay && !panelHidden;
   const titlebar = useGet(macWorkspaceTitlebar$);
   const drawerOpen = useGet(sidebarDrawerOpen$);
   const collapsed = hidden || drawerOpen;
-  const hasLeft = !pwaNavigation && Boolean(sidebar);
+  const hasLeft = (!pwaNavigation || props.directoryRoot) && Boolean(sidebar);
+  const split = panel.open && !panel.overlay && !panelHidden;
+  const directory = props.directoryRoot && !split;
   return (
     <div
       data-slot="workspace-sheet"
+      data-directory={directory || undefined}
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className={cn(
         unified && "md:ml-2",
@@ -425,19 +431,17 @@ export function PageFrame(props: FrameProps) {
         titlebar &&
           split &&
           "max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
-        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
+        "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
       )}
     >
-      {hasLeft && <Sidebar split={split}>{sidebar}</Sidebar>}
-      {panel ? (
-        <SplitPane {...props} panel={panel} />
-      ) : (
-        <WorkspaceInset className={hasLeft ? LEFT_RESIZE_EDGE : undefined}>
-          {header}
-          {children}
-          {footer}
-        </WorkspaceInset>
+      {pwaNavigation && header}
+      {hasLeft && (
+        <Sidebar split={split} directory={directory}>
+          {sidebar}
+        </Sidebar>
       )}
+      <SplitPane {...props} header={!pwaNavigation && header} />
+      {footer}
     </div>
   );
 }

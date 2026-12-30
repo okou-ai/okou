@@ -1,8 +1,8 @@
 import { command, computed } from "ccstate";
 import { uuid } from "zod";
 import { refreshWorkspaceLayout$ } from "../chat-page/workspace-layout.ts";
-import { apiClient$ } from "../api-client.ts";
-import { readCatalogDetail } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import { favoritePreview$ } from "../artifacts-page/artifact-location.ts";
+import { createCatalogSelectionSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { connectorCatalogItemForSlug } from "../external/connectors.ts";
 import {
   panelSearchParams$,
@@ -13,12 +13,18 @@ import { panelConnectorSlug$ } from "./settings/connector-access-management.ts";
 
 export const panelConnector$ = connectorCatalogItemForSlug(panelConnectorSlug$);
 
+const sharedThread = createCatalogSelectionSignals(
+  computed((get) => {
+    return (
+      uuid().safeParse(get(panelSearchParams$).get("pnl_artifactId")).data ??
+      null
+    );
+  }),
+  { favoritePreview$ },
+);
+
 export const sharedThreadPreview$ = computed(async (get) => {
-  const id = uuid().safeParse(get(panelSearchParams$).get("pnl_artifactId"));
-  if (!id.success) {
-    return null;
-  }
-  const detail = await readCatalogDetail(get(apiClient$), id.data);
+  const detail = await get(sharedThread.selectedArtifactDetail$);
   return detail?.kind === "shared-thread" ? detail : null;
 });
 

@@ -17,6 +17,7 @@ import {
   finishChatGreetingEntrance$,
 } from "../../signals/okou-page/chat-page.ts";
 import { workspaceChatComposerSignals$ } from "../../signals/okou-page/workspace-composer-signals.ts";
+import { workspaceSidebar$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pwaChatListVisible$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
@@ -392,9 +393,9 @@ export function WorkspaceComposerPage() {
 
 export function HomeChatPage({ project = false }: { project?: boolean }) {
   const showChatList = useGet(pwaChatListVisible$);
-  return showChatList && !project ? (
-    <PwaChatListPage />
-  ) : (
-    <WorkspaceComposerPage />
-  );
+  const unified = useGet(workspaceSidebar$);
+  if (showChatList && !project) {
+    return unified ? null : <PwaChatListPage />;
+  }
+  return <WorkspaceComposerPage />;
 }

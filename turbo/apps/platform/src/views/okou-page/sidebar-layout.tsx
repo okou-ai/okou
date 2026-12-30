@@ -114,7 +114,7 @@ import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import {
-  pwaChatListVisible$,
+  homeDirectory$,
   mobileChatViewport$,
 } from "../../signals/okou-page/pwa-navigation.ts";
 import {
@@ -527,7 +527,7 @@ function usePanelImageFilename(dialog: boolean) {
   return ref?.kind === "image" ? ref.filename : undefined;
 }
 
-function useImageDialogPanel(panel: WorkspacePanel | undefined) {
+function useImageDialogPanel(panel: WorkspacePanel) {
   const dialog = useGet(imagePreviewMode$) === "dialog";
   const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
@@ -547,7 +547,7 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
   if (gallery) {
     return gallery;
   }
-  if (!dialog || !panel?.open || !filename) {
+  if (!dialog || !panel.open || !filename) {
     return panel;
   }
   return imageDialogPanel(
@@ -662,14 +662,15 @@ function PageLayout({
 }: {
   readonly children: ReactNode;
   readonly sidebar?: ReactNode;
-  readonly panel?: WorkspacePanel;
+  readonly panel: WorkspacePanel;
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
-  const chatListVisible = useGet(pwaChatListVisible$);
+  const homeDirectory = useGet(homeDirectory$);
   const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
+  const unified = useGet(workspaceSidebar$);
 
   const workspaceHeader = (
     <>
@@ -685,7 +686,7 @@ function PageLayout({
       <IosInstallModal />
       {pwaNavigation &&
         activeRoute !== "me" &&
-        !(agentChatPage && chatListVisible) && <MobileTopBar />}
+        !(agentChatPage && homeDirectory) && <MobileTopBar />}
     </>
   );
   // Keep the transcript mounted when rotation crosses the mobile breakpoint.
@@ -706,6 +707,7 @@ function PageLayout({
       sidebar={sidebar}
       panel={workspacePanel}
       header={workspaceHeader}
+      directoryRoot={unified && agentChatPage && homeDirectory}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
     >

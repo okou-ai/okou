@@ -10,7 +10,7 @@ export const panelOwnerKeys = {
   start: [],
   connector: ["connectorSlug", "customConnectorId"],
   device: ["deviceId"],
-  sharedThread: ["artifactId"],
+  sharedThread: ["artifactId", "artifactSource"],
   image: ["threadId", "groupId"],
   chat: ["threadId"],
   local: ["projectId"],

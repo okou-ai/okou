@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, ScrollArea, ScrollBar, Skeleton } from "@okouai/ui";
+import { Button, cn, Skeleton } from "@okouai/ui";
+import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
+import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
+import { ArtifactFavoriteButton } from "./artifact-favorite-menu-item.tsx";
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
+import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -17,6 +23,7 @@ import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector
 import { matchesConnectorSearch } from "../../signals/okou-page/settings/connectors.ts";
 import {
   directoryFilter$,
+  directoryCategory$,
   directorySearch$,
   showMoreConnectors$,
   openDirectoryResource$,
@@ -37,11 +44,15 @@ import {
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
+  DeviceActions,
+  RemoteAccessDialogs,
+  DeviceMenu,
   matchesRemoteDevice,
   useDeviceHost,
 } from "./remote-device-directory.tsx";
 
 function DirectoryRow({
+  id,
   icon,
   title,
   subtitle,
@@ -49,6 +60,7 @@ function DirectoryRow({
   onClick,
   connected,
 }: {
+  readonly id?: string;
   readonly icon: ReactNode;
   readonly title: string;
   readonly subtitle: string;
@@ -59,12 +71,13 @@ function DirectoryRow({
   return (
     <Button
       type="button"
+      id={id}
       data-directory-item=""
       variant="quiet"
       aria-label={title}
       aria-current={selected ? "true" : undefined}
       className={cn(
-        "h-auto w-full justify-start gap-2.5 rounded-lg px-2 py-2 text-left font-normal",
+        "h-auto w-full min-w-0 justify-start gap-2.5 rounded-lg px-2 py-2 text-left font-normal",
         selected && "bg-state-selected",
       )}
       onClick={onClick}
@@ -94,25 +107,19 @@ function DirectoryRow({
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea.Root className="min-h-0 flex-1">
-      <ScrollArea.Viewport
-        focusable={false}
-        className="h-full overscroll-contain"
-      >
-        <ScrollArea.Content className="flex min-w-0 flex-col px-2 pb-2 [&>button]:shrink-0">
-          {children}
-          <p
-            role="status"
-            className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
-          >
-            {t(($) => {
-              return $.sidebar.noResults;
-            })}
-          </p>
-        </ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollBar />
-    </ScrollArea.Root>
+    <PageScrollArea className="overscroll-contain px-2 pb-2">
+      <div className="flex min-w-0 flex-col [&>button]:shrink-0">
+        {children}
+        <p
+          role="status"
+          className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+        >
+          {t(($) => {
+            return $.sidebar.noResults;
+          })}
+        </p>
+      </div>
+    </PageScrollArea>
   );
 }
 
@@ -158,6 +165,22 @@ function MoreConnectors() {
   );
 }
 
+function SavedConnectorHeading() {
+  const { t } = useTranslation();
+  const filter = useGet(directoryFilter$);
+  return (
+    <GroupLabel>
+      {filter === "attention"
+        ? t(($) => {
+            return $.appShell.sidebar.workspace.attention;
+          })
+        : t(($) => {
+            return $.connectors.accounts.connected;
+          })}
+    </GroupLabel>
+  );
+}
+
 function ConnectorRows() {
   const { t } = useTranslation();
   const custom = useLoadable(sidebarCustomConnectors$);
@@ -170,6 +193,7 @@ function ConnectorRows() {
   const search = useGet(directorySearch$).trim().toLowerCase();
   const filter = useGet(directoryFilter$);
   const limit = useGet(connectorLimit$);
+  const category = useGet(directoryCategory$);
   if (
     catalog.state === "loading" ||
     accounts.state === "loading" ||
@@ -179,9 +203,12 @@ function ConnectorRows() {
   }
   const targets = accounts.state === "hasData" ? accounts.data : null;
   const all = [
-    ...(catalog.state === "hasData" ? catalog.data : [])
+    ...(catalog.state === "hasData" && filter !== "custom" ? catalog.data : [])
       .filter((item) => {
-        return matchesConnectorSearch(search, item);
+        return (
+          (!category || item.category === category) &&
+          matchesConnectorSearch(search, item)
+        );
       })
       .map((item) => {
         return {
@@ -195,7 +222,10 @@ function ConnectorRows() {
           },
         };
       }),
-    ...(custom.state === "hasData" && filter !== "attention" ? custom.data : [])
+    ...(custom.state === "hasData" && !category && filter !== "attention"
+      ? custom.data
+      : []
+    )
       .filter((item) => {
         return item.displayName.toLowerCase().includes(search);
       })
@@ -221,15 +251,6 @@ function ConnectorRows() {
         };
       }),
   ];
-  const saved = all.filter((row) => {
-    return targets?.has(row.key) && filter !== "available";
-  });
-  const available = all.filter((row) => {
-    return (
-      (filter === "all" || (filter === "available" && targets)) &&
-      !targets?.has(row.key)
-    );
-  });
   const rows = (items: typeof all, connected: boolean) => {
     return items.map((row) => {
       return (
@@ -251,22 +272,23 @@ function ConnectorRows() {
       );
     });
   };
+  const saved = all.filter((row) => {
+    return targets?.has(row.key) && filter !== "available";
+  });
+  const available = all.filter((row) => {
+    return (
+      (filter === "all" ||
+        filter === "custom" ||
+        (filter === "available" && targets)) &&
+      !targets?.has(row.key)
+    );
+  });
   return (
     <DirectoryScroll>
       {(!targets ||
         catalog.state === "hasError" ||
         custom.state === "hasError") && <DirectoryStatus failed />}
-      {saved.length > 0 && (
-        <GroupLabel>
-          {filter === "attention"
-            ? t(($) => {
-                return $.appShell.sidebar.workspace.attention;
-              })
-            : t(($) => {
-                return $.connectors.accounts.connected;
-              })}
-        </GroupLabel>
-      )}
+      {saved.length > 0 && <SavedConnectorHeading />}
       {rows(saved, true)}
       {available.length > 0 && (
         <GroupLabel>
@@ -311,24 +333,28 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
           })
         : paired.displayName;
   return (
-    <DirectoryRow
-      icon={<Monitor size={19} />}
-      title={device.displayName}
-      connected={online || offline ? online : undefined}
-      subtitle={label}
-      selected={
-        !collapsed &&
-        (params.get("pnl_deviceId") === device.id ||
-          params.get("pnl_connectionId") === paired?.id)
-      }
-      onClick={() => {
-        if (offline) {
-          showDetails({ type: "device", deviceId: device.id });
-        } else {
-          showDetails({ type: "dashboard", connectionId: paired.id });
+    <div className="flex min-w-0 items-center">
+      <DirectoryRow
+        id={"remote-device-" + device.id}
+        icon={<Monitor size={19} />}
+        title={device.displayName}
+        connected={online || offline ? online : undefined}
+        subtitle={label}
+        selected={
+          !collapsed &&
+          (params.get("pnl_deviceId") === device.id ||
+            params.get("pnl_connectionId") === paired?.id)
         }
-      }}
-    />
+        onClick={() => {
+          if (offline) {
+            showDetails({ type: "device", deviceId: device.id });
+          } else {
+            showDetails({ type: "dashboard", connectionId: paired.id });
+          }
+        }}
+      />
+      <DeviceMenu device={device} />
+    </div>
   );
 }
 
@@ -351,6 +377,13 @@ function DeviceRows() {
   );
 }
 
+function artifactPeriod(day: number, today: number) {
+  if (day === today) {
+    return "today";
+  }
+  return day === today - 86_400_000 ? "yesterday" : "earlier";
+}
+
 function ArtifactRows() {
   const { t } = useTranslation();
   const list = useLoadable(sidebarCatalog.list$);
@@ -365,21 +398,19 @@ function ArtifactRows() {
   if (list.state !== "hasData" || !calendar || !formatter) {
     return <DirectoryStatus failed={list.state === "hasError"} />;
   }
+  const favorites = filter === "favorites";
   const today = calendarDay(new Date(now()), calendar);
   const groups = new Map<string, ReactNode[]>();
-  for (const { artifact } of list.data.artifacts) {
-    if (!artifact) {
+  for (const entry of list.data.artifacts) {
+    const { artifact, favoritedAt, id } = entry;
+    const timestamp = favoritedAt ?? artifact?.createdAt;
+    if (!timestamp) {
       continue;
     }
-    const date = new Date(artifact.createdAt);
+    const date = new Date(timestamp);
     const day = calendarDay(date, calendar);
-    const period =
-      day === today
-        ? "today"
-        : day === today - 86_400_000
-          ? "yesterday"
-          : "earlier";
-    if (filter !== "all" && period !== filter) {
+    const period = artifactPeriod(day, today);
+    if (!favorites && filter !== "all" && period !== filter) {
       continue;
     }
     const label =
@@ -396,20 +427,39 @@ function ArtifactRows() {
             });
     const rows = groups.get(label) ?? [];
     rows.push(
-      <DirectoryRow
-        key={artifact.id}
-        icon={artifactKindIcon(artifactGalleryKind(artifact), 18)}
-        title={artifact.title}
-        subtitle={artifact.sourceChatThread?.title ?? formatter.format(date)}
-        selected={!collapsed && artifact.id === selected}
-        onClick={() => {
-          return open({
-            type:
-              artifact.kind === "shared-thread" ? "sharedThread" : "artifact",
-            artifactId: artifact.id,
-          });
-        }}
-      />,
+      artifact ? (
+        <div className="group/artifact flex min-w-0 items-center" key={id}>
+          <DirectoryRow
+            icon={artifactKindIcon(artifactGalleryKind(artifact), 18)}
+            title={artifact.title}
+            subtitle={
+              artifact.sourceChatThread?.title ?? formatter.format(date)
+            }
+            selected={!collapsed && artifact.id === selected}
+            onClick={() => {
+              return open({
+                type:
+                  artifact.kind === "shared-thread"
+                    ? "sharedThread"
+                    : "artifact",
+                artifactId: artifact.id,
+                ...(favorites ? { artifactSource: "favorite" as const } : {}),
+              });
+            }}
+          />
+          <ArtifactCatalogRowActions artifact={artifact} entry={entry} />
+        </div>
+      ) : (
+        <div
+          key={id}
+          className="flex items-center justify-between gap-2 px-2 text-sm text-muted-foreground"
+        >
+          {t(($) => {
+            return $.artifacts.favorites.unavailable;
+          })}
+          <ArtifactFavoriteButton artifactId={id} favorited />
+        </div>
+      ),
     );
     groups.set(label, rows);
   }
@@ -457,9 +507,20 @@ export function WorkspaceDirectory({
       {section === "connectors" ? (
         <ConnectorRows />
       ) : section === "devices" ? (
-        <DeviceRows />
+        <>
+          <DeviceRows />
+          <div className="flex flex-wrap justify-end px-2 py-2">
+            <DeviceActions />
+          </div>
+          <RemoteSharingDialog />
+          <RemoteAccessDialogs />
+          <AgentPairingDialog />
+        </>
       ) : (
-        <ArtifactRows />
+        <>
+          <ArtifactRows />
+          <ArtifactDeleteDialog origin="row" />
+        </>
       )}
       {section === "connectors" && (
         <Button

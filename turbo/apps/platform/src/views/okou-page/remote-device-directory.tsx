@@ -1,3 +1,4 @@
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { AgentSessionMenu } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
@@ -52,6 +53,7 @@ import {
   Button,
   Dialog,
   DialogBody,
+  DialogFlow,
   DialogClose,
   DialogContent,
   DialogStep,
@@ -136,6 +138,7 @@ import {
 } from "../../signals/remote-devices.ts";
 import {
   closeRemoteResource$,
+  remoteResource$,
   remoteResourceSearchParams,
 } from "../../signals/remote-resource-detail.ts";
 import {
@@ -679,7 +682,24 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   );
 }
 
-function DeviceOptions({ device, row }: DeviceOptionsProps) {
+export function DeviceMenu({
+  device,
+}: {
+  readonly device: RemoteDirectoryDevice;
+}) {
+  const row = useDeviceRow(device, now());
+  return (
+    <DeviceOptions device={device} row={row}>
+      <DeviceMenuTrigger device={device} />
+    </DeviceOptions>
+  );
+}
+
+function DeviceOptions({
+  device,
+  row,
+  children,
+}: DeviceOptionsProps & { readonly children: ReactNode }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const policy = useDevicePolicy(device);
@@ -701,7 +721,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        <DeviceCardContent device={device} row={row} />
+        {children}
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
@@ -1563,7 +1583,9 @@ function DeviceEntry({
         computerRowRadius,
       )}
     >
-      <DeviceOptions device={device} row={row} />
+      <DeviceOptions device={device} row={row}>
+        <DeviceCardContent device={device} row={row} />
+      </DeviceOptions>
     </div>
   );
 }
@@ -1604,7 +1626,7 @@ export function DeviceDirectoryActions() {
   return <DeviceActions />;
 }
 
-function DeviceActions() {
+export function DeviceActions() {
   return (
     <div className="flex shrink-0 items-center gap-2">
       <RemoteGuideButton variant="neutral" />
@@ -1842,7 +1864,32 @@ function PairedConnectionDetails({
   );
 }
 
-export function SelectedRemoteDevice({
+export function RemoteAccessDialogs() {
+  const session = useGet(authenticatedSessionKey$);
+
+  const resource = useGet(remoteResource$);
+  const deviceId = useGet(selectedRemoteDeviceId$);
+  if (deviceId) {
+    return (
+      <DialogFlow
+        key={session}
+        maxWidth="xl"
+        height={600}
+        finalFocus={() => {
+          return (
+            document.getElementById(`remote-device-${deviceId}`) ??
+            document.getElementById("remote-directory-add")
+          );
+        }}
+      >
+        <SelectedRemoteDevice connection={resource} />
+      </DialogFlow>
+    );
+  }
+  return null;
+}
+
+function SelectedRemoteDevice({
   connection,
 }: {
   readonly connection?: PairedConnection;

@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { workspaceSidebarEnabled$ } from "../external/feature-switch.ts";
+import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { activeRoute$ } from "../active-route.ts";
 import {
@@ -28,6 +28,7 @@ import {
 import { onDomEventFn } from "../utils.ts";
 import {
   hasDrawerTrigger,
+  showChatSidebar$,
   sidebarDrawerOpen$,
   setSidebarDrawerOpen$,
 } from "./nav.ts";
@@ -41,9 +42,9 @@ import {
 } from "./workspace-sidebar-mode.ts";
 
 export const directoryFilters = {
-  connectors: ["all", "connected", "attention", "available"],
+  connectors: ["all", "connected", "attention", "available", "custom"],
   devices: ["all", "online", "offline"],
-  artifacts: ["all", "today", "yesterday", "earlier"],
+  artifacts: ["all", "favorites", "today", "yesterday", "earlier"],
 } as const satisfies Record<
   Exclude<SidebarSection, "chats">,
   readonly string[]
@@ -61,7 +62,7 @@ export const connectorLimit$ = computed((get) => {
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
   const section = get(sidebarSection$);
-  if (section === "chats") {
+  if (section === "chats" || section === "workflows") {
     return "all";
   }
   const value = get(sidebarSearchParams$).get("sb_filter");
@@ -72,18 +73,43 @@ export const directoryFilter$ = computed((get): DirectoryFilter => {
   );
 });
 
-export const filterDirectory$ = command(
-  ({ get, set }, filter: DirectoryFilter) => {
+export const directoryCategory$ = computed((get) => {
+  return get(sidebarSearchParams$).get("sb_category");
+});
+
+export const directoryAscending$ = computed((get) => {
+  return get(sidebarSearchParams$).get("sb_direction") === "asc";
+});
+
+export const setDirectoryOption$ = command(
+  (
+    { get, set },
+    key: "sb_filter" | "sb_category" | "sb_direction",
+    value: string | null,
+  ) => {
     const params = new URLSearchParams(get(sidebarSearchParams$));
     params.delete("sb_limit");
-    if (filter === "all") {
-      params.delete("sb_filter");
+    if (key === "sb_category") {
+      params.delete("sb_tab");
+      if (params.get("sb_filter") === "custom") {
+        params.delete("sb_filter");
+      }
+    }
+    if (key === "sb_filter" && value === "custom") {
+      params.delete("sb_category");
+    }
+    if (!value || value === "all") {
+      params.delete(key);
     } else {
-      params.set("sb_filter", filter);
+      params.set(key, value);
     }
     set(replaceSidebarParams$, params);
   },
 );
+
+export const filterDirectory$ = command(({ set }, filter: DirectoryFilter) => {
+  set(setDirectoryOption$, "sb_filter", filter);
+});
 
 export const showMoreConnectors$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(sidebarSearchParams$));
@@ -101,6 +127,16 @@ const artifactKeyword$ = computed((get) => {
 });
 export const sidebarCatalog = createArtifactDirectory(
   artifactSearch.debouncedFor(artifactKeyword$),
+  {
+    category$: directoryCategory$,
+    ascending$: directoryAscending$,
+    favorites$: computed((get) => {
+      return get(directoryFilter$) === "favorites";
+    }),
+    kind$: computed((get) => {
+      return get(sidebarSearchParams$).get("sb_tab");
+    }),
+  },
 );
 
 export const searchDirectory$ = command(
@@ -124,11 +160,25 @@ export const searchDirectory$ = command(
   },
 );
 
+// A directory link can change just sb_type on Home. Reveal the destination
+// on navigation, never on a filter edit or a panel update.
+export const revealHomeDirectory$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (
+      get(sidebarSection$) !== "chats" &&
+      !get(mobileChatViewport$) &&
+      !get(panelSearchParams$).size
+    ) {
+      set(showChatSidebar$, signal);
+    }
+  },
+);
+
 // The workspace keeps both directories fresh even while the other one is
 // visible. Full directory pages already own their corresponding subscription.
 export const setupWorkspaceSidebar$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    if (!get(workspaceSidebarEnabled$)) {
+    if (!get(workspaceSidebar$)) {
       return;
     }
     // Dismiss the modal and release focus if its trigger is no longer available.
@@ -159,7 +209,7 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-const sidebarBuiltins$ = computed(async (get) => {
+export const sidebarBuiltins$ = computed(async (get) => {
   const catalog = await get(connectorCatalogStatusBySlug$);
   return [...catalog.values()];
 });
@@ -191,7 +241,11 @@ type Resource =
   | { type: "connector"; customConnectorId: string }
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
-  | { type: "artifact" | "sharedThread"; artifactId: string };
+  | {
+      type: "artifact" | "sharedThread";
+      artifactId: string;
+      artifactSource?: "favorite";
+    };
 
 export const openDirectoryResource$ = command(
   ({ get, set }, resource: Resource) => {

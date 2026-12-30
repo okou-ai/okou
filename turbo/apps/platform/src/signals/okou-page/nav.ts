@@ -59,7 +59,10 @@ export const macWorkspaceTitlebar$ = computed((get) => {
 
 export const sidebarWithPanel$ = computed((get) => {
   return (
-    get(workspaceSidebar$) && !!get(panelSession$) && !get(panelCollapsed$)
+    !get(mobileChatViewport$) &&
+    get(workspaceSidebar$) &&
+    !!get(panelSession$) &&
+    !get(panelCollapsed$)
   );
 });
 

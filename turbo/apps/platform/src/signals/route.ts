@@ -31,7 +31,9 @@ import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
+import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
+  sectionParams,
   sidebarSection,
   workspaceSidebar$,
   type SidebarSection,
@@ -247,10 +249,7 @@ export const replaceSidebarSection$ = command(
       return;
     }
     // A search or filter belongs only to the directory that supplied it.
-    const next = new URLSearchParams();
-    if (section !== "chats") {
-      next.set("sb_type", section);
-    }
+    const next = sectionParams(section);
     if (get(sidebarSearchParams$).get("sb_open") === "1") {
       next.set("sb_open", "1");
     }
@@ -357,6 +356,8 @@ interface Route {
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
   setupSidebar$?: Command<void, [AbortSignal]>;
+  /** Visits, including same-page links and history, but not local edits. */
+  onNavigate$?: Command<void, [AbortSignal]>;
   syncPanel$?: Command<void, [AbortSignal]>;
   stopPanel$?: Command<void, []>;
   recordLocation$?: Command<void, []>;
@@ -458,6 +459,15 @@ export function sideChatId(params: URLSearchParams) {
   return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
 }
 
+function onlyPanel(options: NavigateToOptions) {
+  return (
+    options.panel?.size &&
+    !options.sidebar &&
+    !options.searchParams &&
+    options.hash === undefined
+  );
+}
+
 // In-place edits keep the current panel. Only a pin carries it to another
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
@@ -470,6 +480,7 @@ export const routeHref$ = computed((get) => {
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(panelPinned$);
+  const unified = get(workspaceSidebar$);
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));
   // Opening a destination dismisses the temporary sheet.
   sidebar.delete("sb_open");
@@ -480,12 +491,7 @@ export const routeHref$ = computed((get) => {
   ) => {
     const path = generateRouterPath(template, options.pathParams);
     const params = options.searchParams ?? new URLSearchParams();
-    if (
-      path === current &&
-      options.panel?.size &&
-      !options.searchParams &&
-      options.hash === undefined
-    ) {
+    if (path === current && options.panel && onlyPanel(options)) {
       return href(options.panel);
     }
     const workspace =
@@ -499,11 +505,15 @@ export const routeHref$ = computed((get) => {
       (path === current || mode === "in-place" || keepPanel);
     const target =
       options.panel ?? (panelQuery(params) ? params : inherit ? panel : null);
-    return routePath(
-      path,
-      mergeSearchParams(params, target, workspace ? sidebar : null),
-      options.hash,
+    const merged = mergeSearchParams(
+      params,
+      target,
+      options.sidebar ?? (workspace ? sidebar : null),
     );
+    const directory = unified && legacyDirectoryParams(path, merged);
+    return directory
+      ? routePath(ROUTES.home, directory, options.hash)
+      : routePath(path, merged, options.hash);
   };
 });
 
@@ -552,13 +562,20 @@ export function createRouter(
   return { routes, reload$, syncPanel$, navigateDetached$ };
 }
 
-const publishWorkspaceLocation$ = command(({ get, set }) => {
-  // Startup can rewrite referral parameters before the router is installed.
-  const router = get(internalRouter$);
-  if (router) {
+const publishWorkspaceLocation$ = command(
+  ({ get, set }, visit?: AbortSignal) => {
+    // Startup can rewrite referral parameters before the router is installed.
+    const router = get(internalRouter$);
+    if (!router) {
+      return;
+    }
     set(router.syncPanel$);
-  }
-});
+    const onNavigate = get(currentRoute$)?.onNavigate$;
+    if (visit && onNavigate && get(workspaceReady$)) {
+      set(onNavigate, visit);
+    }
+  },
+);
 
 const publishInPlace$ = command(({ set }) => {
   set(reloadPathname$, (x) => {
@@ -652,13 +669,31 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 });
 
-const navigateToDefaultWhenInvalid$ = command(({ get, set }) => {
+const normalizeLocation$ = command(({ get, set }) => {
   const config = get(internalRouter$)?.routes;
 
   if (!config) {
     return;
   }
 
+  // Resolve bookmarks and history entries before selecting page and panel
+  // owners. A directory link must never boot the retired page first.
+  if (get(workspaceSidebar$)) {
+    const directory = legacyDirectoryParams(
+      get(pathname$),
+      get(locationParams$),
+    );
+    if (directory) {
+      replaceState(
+        get(historyState$),
+        "",
+        routePath(ROUTES.home, directory, get(hash$)),
+      );
+      set(reloadPathname$, (x) => {
+        return x + 1;
+      });
+    }
+  }
   if (!get(currentRoute$)) {
     set(reloadPathname$, (x) => {
       return x + 1;
@@ -784,7 +819,7 @@ export const initRoutes$ = command(
     signal: AbortSignal,
   ) => {
     set(internalRouter$, router);
-    set(navigateToDefaultWhenInvalid$);
+    set(normalizeLocation$);
 
     window.addEventListener(
       "popstate",
@@ -804,11 +839,11 @@ export const initRoutes$ = command(
         } else {
           transition = await set(slideRoute$, direction, move, signal);
         }
-        set(navigateToDefaultWhenInvalid$);
+        set(normalizeLocation$);
         if (!inPlace) {
           await set(router.reload$);
         } else {
-          set(publishWorkspaceLocation$);
+          set(publishWorkspaceLocation$, signal);
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -854,7 +889,7 @@ const navigate$ = command(
         kind: replace ? "replace" : "push",
         path: newPath,
       });
-      set(publishWorkspaceLocation$);
+      set(publishWorkspaceLocation$, signal);
       signal.throwIfAborted();
       return;
     }
@@ -882,6 +917,7 @@ const navigate$ = command(
 );
 
 export interface NavigateToOptions {
+  sidebar?: URLSearchParams;
   panel?: URLSearchParams;
   pathParams?: Parameters<typeof generateRouterPath>[1];
   searchParams?: URLSearchParams;
@@ -952,7 +988,7 @@ export const setupPageWrapper = (
 ) => {
   return command(async ({ set }, signal: AbortSignal) => {
     set(setPageSignal$, signal);
-    set(publishWorkspaceLocation$);
+    set(publishWorkspaceLocation$, signal);
     await set(fn, signal);
     signal.throwIfAborted();
   });

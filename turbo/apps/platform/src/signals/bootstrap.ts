@@ -24,7 +24,10 @@ import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import { setupWorkspaceSidebar$ } from "./okou-page/workspace-directory.ts";
+import {
+  revealHomeDirectory$,
+  setupWorkspaceSidebar$,
+} from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -628,6 +631,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
+    onNavigate$: revealHomeDirectory$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 

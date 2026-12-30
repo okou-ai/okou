@@ -22,7 +22,13 @@ import {
   type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
-import { searchParams$, updateSearchParams$ } from "./route.ts";
+import { workspaceSidebar$ } from "./okou-page/workspace-sidebar-mode.ts";
+import { ROUTES } from "./route-paths.ts";
+import {
+  detachedNavigateTo$,
+  searchParams$,
+  updateSearchParams$,
+} from "./route.ts";
 import { onRef, resetSignal } from "./utils.ts";
 
 export const standaloneDesktopId$ = computed((get) => {
@@ -37,7 +43,11 @@ export const closeRemotePanel$ = command(({ get, set }) => {
   params.delete("terminal");
   params.delete("localAgent");
   params.delete("session");
-  set(updateSearchParams$, params);
+  if (get(workspaceSidebar$)) {
+    set(detachedNavigateTo$, ROUTES.computers, { searchParams: params });
+  } else {
+    set(updateSearchParams$, params);
+  }
 });
 
 export function desktopHref(id: string) {
