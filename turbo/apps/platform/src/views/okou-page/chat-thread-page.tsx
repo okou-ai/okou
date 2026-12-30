@@ -2299,7 +2299,7 @@ function useRunStatusRow(
     useLastResolved(
       thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
     ) ?? true;
-  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  const runFinished = useGet(thread?.runFinished$ ?? idleRunFinished$);
   if (!thread) {
     return undefined;
   }
@@ -2365,9 +2365,7 @@ function ChatThreadRenderedEventGroups({
 
 function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const initialEventsReady = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  if (!initialEventsReady || hasEvents !== false) {
+  if (!useEmptyThreadReady(thread)) {
     return null;
   }
   return (
@@ -2416,9 +2414,7 @@ function ChatThreadNextRunModelNotice({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const runningSelection = useLastResolved(
-    thread.composer.model.runningModelSelection$,
-  );
+  const runningSelection = useGet(thread.composer.model.runningModelSelection$);
   return runningSelection ? (
     <ActiveRunModelNotice thread={thread} runningSelection={runningSelection} />
   ) : null;
@@ -3027,8 +3023,8 @@ function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
 
 function useEmptyThreadReady(thread: ChatPanelSignals) {
   const ready = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  return ready && hasEvents === false;
+  const hasEvents = useGet(thread.hasEvents$);
+  return ready && !hasEvents;
 }
 
 function ChatThreadMainContent({
