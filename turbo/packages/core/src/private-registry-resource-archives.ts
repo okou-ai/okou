@@ -86,25 +86,25 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
   "template:saas-glassline":
     "7fcd6ec935ad06d3ab02064cbf747fea94e02604ff4a427e80f2ee19a14dce60",
   "template:beauty-pleat":
-    "97a1b92147850c8adfd28af2b8713904f938b9c3d94cee350b74ebfcb19349b8",
+    "cf24d9b0288fbf8c53c0a4bfb8412f6fa620d5c676c05dba05a193ec5073e312",
   "template:consumer-penumbra":
-    "4fd22ab3a20c17d405784911ffbbf95d6d61d16c9fe478522cda5a0667b317f4",
+    "da62ede8c79e4430ef63d155f35f6d0f19c6f459c358cff14452022fd639e551",
   "template:creator-overprint":
-    "68d2db1675b075e9166332b0f30ced41f9ae1883f5c4efc5e30e8c6df3332589",
+    "dfa41064964afe9f7f55b35b3bd923fc4a56f26780f0cb05a3d04fa3d3926d63",
   "template:health-cadence":
-    "c40cd6c93da09daca054bbe8fc63c989df864d02191b40ea479ff217843c0c75",
+    "22bde70066e1bf94ba86ebd94c2c17d9a5869f45fa900fbc4ac463bf787dadef",
   "template:hotel-nocturne":
-    "84435322492dc32fb989eaa873cf450c6c4e510b950d645d04d207c3299f0f08",
+    "05efd893f6313545c8cb746d3a817ab5c7bd40e76944c314c310a90c489e1464",
   "template:realestate-loomlight":
-    "663ad6b7b28969eef89766a76d01f1a94c838d1581afd5ad5ac64f652d4d1915",
+    "8537b5fc83310d50b0d2c085eded488f6d2e9d794ea6238ea8148a697d09be10",
   "template:realestate-sunprint":
-    "79d145a6e584c4d4e34e2e4f0f118646676673b40a32a88cd3975a8baac015ba",
+    "bf811b3705e4466436a4d14213b5e26dbdbff3a645f6ffbee6b6bdda582da3bc",
   "template:restaurant-tideglass":
-    "7128bfde3da2e356a24d1f7d904fa6d91224a3d098f26d98876329ff9f01205b",
+    "3658891b48d59337df3325a98d37f14387eb7f379e4afc3d7c33db9f4191e2d9",
   "template:saas-beamline":
-    "96a40c1904fc85cb451ba0ca1d1242dca489bf9d1bed160fa2a64baf32d35533",
+    "f856c3f90914481a7d8413206be41d578c26d980bd58a18863b0d913cf0e7c8a",
   "template:saas-sounding":
-    "f3ba8008bef8b5622f75dce1e1b38f5ae28f1c18e0ff01ab69e82f63aaf8fc95",
+    "807e296cff55ed012f96130d7e30d58ac939ca4b0f44c80b4004f0a11436aa7c",
   "template:beauty-mistgallery":
     "bd9a86a6db4f1bdb84339559d6bba7fc2202a88d87dea701e802e3350057e380",
   "template:consumer-limelight":
