@@ -1867,7 +1867,11 @@ function PairedConnectionDetails({
   );
 }
 
-export function RemoteAccessDialogs() {
+export function RemoteAccessDialogs({
+  directoryFocusId = "remote-directory-add",
+}: {
+  readonly directoryFocusId?: string;
+}) {
   const session = useGet(authenticatedSessionKey$);
 
   const resource = useGet(remoteResource$);
@@ -1881,7 +1885,7 @@ export function RemoteAccessDialogs() {
         finalFocus={() => {
           return (
             document.getElementById(`remote-device-${deviceId}`) ??
-            document.getElementById("remote-directory-add")
+            document.getElementById(directoryFocusId)
           );
         }}
       >

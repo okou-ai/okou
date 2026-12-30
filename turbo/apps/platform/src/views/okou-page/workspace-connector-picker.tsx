@@ -1,4 +1,8 @@
 import {
+  SIDEBAR_ADD_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+} from "./sidebar-surface.ts";
+import {
   Button,
   Dialog,
   DialogBody,
@@ -236,11 +240,13 @@ export function WorkspaceConnectorPicker({
     <Button
       variant="quiet"
       size="sm"
-      className="mt-2 justify-start text-muted-foreground"
+      className="mt-2 justify-start gap-0 pl-0"
       aria-haspopup="dialog"
       onClick={open}
     >
-      <Search aria-hidden />
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
+        <Search aria-hidden />
+      </span>
       {t(($) => {
         return $.connectors.catalog.directory.searchAll;
       })}
@@ -249,7 +255,7 @@ export function WorkspaceConnectorPicker({
     <Button
       variant="quiet"
       size="icon-sm"
-      className="max-md:size-11"
+      className={SIDEBAR_ADD_CLASS}
       iconSize="md"
       aria-label={t(($) => {
         return $.appShell.sidebar.workspace.addConnector;

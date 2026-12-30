@@ -549,6 +549,8 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(chats, { key: "ArrowRight" });
   const devices = await button("Device");
   expect(devices).toHaveFocus();
+  expect(devices).toHaveTextContent("Device");
+  expect(chats).not.toHaveTextContent("Okou");
   await button("Build Mac");
   fireEvent.keyDown(devices, { key: "ArrowRight" });
   await expect(button("Connector")).resolves.toHaveFocus();
@@ -1054,6 +1056,19 @@ test("The connector picker searches beyond saved accounts and offers account man
   expect(query().has("pnl_type")).toBeFalsy();
 });
 
+test("The header creation menu opens the connector picker with the filtered directory search", async () => {
+  await openWorkspace(
+    threadPath + "?sb_type=connectors&sb_search=git&sb_filter=connected",
+  );
+  click(await button("More creation options"));
+  click(await findFastControl("menuitem", "New connector"));
+  const picker = await screen.findByRole("dialog", { name: "Add connector" });
+  expect(within(picker).getByRole("searchbox")).toHaveValue("git");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(query().get("sb_type")).toBe("connectors");
+  expect(query().get("sb_filter")).toBe("connected");
+});
+
 test("The device toolbar opens the installer without replacing the active chat", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Connect device"));
@@ -1538,4 +1553,18 @@ test("A Computers deep link closes back to the filtered device directory", async
   await expect(tab("Devices")).resolves.toHaveAttribute("aria-current", "page");
   await button("Build Mac");
   expect(queryFastControl("button", "Spare Mac")).toBeNull();
+});
+
+test("Closing a device outside the filtered directory returns focus to search", async () => {
+  const user = userEvent.setup();
+  await setupPage(
+    mobilePage("/computers?keywords=Spare&remoteDevice=" + deviceId),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search devices")).toHaveFocus();
+  });
+  await button("Spare Mac");
 });

@@ -1,3 +1,4 @@
+import { SIDEBAR_IDENTITY_CLASS } from "./sidebar-surface.ts";
 import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import type { ReactNode } from "react";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
@@ -25,6 +26,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -126,16 +128,17 @@ function renderAccountTrigger(
   expanded: boolean,
   workspaceMenu: boolean,
 ) {
+  const size = expanded ? "sm" : "md+";
   const avatar = visible ? (
     <UserAvatar
       imageUrl={display.imageUrl}
       name={display.name}
       initial={display.initial}
-      size="md+"
+      size={size}
       shape={avatarShape}
     />
   ) : (
-    <ThumbnailPlaceholder size="md+" shape={avatarShape} />
+    <ThumbnailPlaceholder size={size} shape={avatarShape} />
   );
   return (
     <Button
@@ -145,7 +148,9 @@ function renderAccountTrigger(
       size={expanded ? "default" : "icon"}
       aria-label={display.name}
       className={
-        expanded ? "min-w-0 flex-1 justify-start gap-2 px-1" : "shrink-0 p-0"
+        expanded
+          ? cn(SIDEBAR_IDENTITY_CLASS, "min-w-0 flex-1 justify-start")
+          : "shrink-0 p-0"
       }
     >
       {workspaceMenu ? (

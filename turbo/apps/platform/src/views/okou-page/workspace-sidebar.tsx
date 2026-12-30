@@ -15,15 +15,7 @@ import {
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Check,
-  ListFilter,
-  Monitor,
-  Package,
-  Plug,
-  Search,
-  X,
-} from "lucide-react";
+import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IN_VITEST } from "../../env.ts";
 import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
@@ -52,7 +44,7 @@ import {
   macWorkspaceTitlebar$,
   shouldHandleShortcutPress,
 } from "../../signals/okou-page/nav.ts";
-import { SearchField } from "./search-field.tsx";
+import { SearchField, SearchFieldIcon } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
   sidebarSection$,
@@ -78,6 +70,12 @@ import { WorkflowSidebar } from "../workflows-page/workflow-directory-page.tsx";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { WorkspaceConnectorPicker } from "./workspace-connector-picker.tsx";
 import { WorkspaceDirectory } from "./workspace-directory.tsx";
+import {
+  SIDEBAR_ADD_CLASS,
+  SIDEBAR_ICON_SLOT_CLASS,
+  SIDEBAR_INSET_CLASS,
+  SIDEBAR_SEARCH_CLASS,
+} from "./sidebar-surface.ts";
 
 const icons = Object.freeze({
   chats: OkouLogomark,
@@ -102,19 +100,9 @@ function SidebarSwitches() {
       return $.artifacts.sidebar.singularTitle;
     }),
   };
-  // Three collapsed buttons and their gaps leave exactly the width of the
-  // selection, even while one label is closing and the next is opening.
   return (
     <nav
-      className={cn(
-        "relative isolate hidden min-w-0 max-w-full items-center justify-self-start gap-0.5 md:flex [--step:2.125rem] @max-[16.5rem]:[--step:1.75rem] [--icon-slot:calc(var(--step)-0.125rem)]",
-        section !== "workflows" &&
-          "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-[calc(100%-3*var(--step))] before:rounded-lg before:bg-state-selected",
-        "has-[button:nth-of-type(2)[aria-pressed=true]]:before:translate-x-(--step)",
-        "has-[button:nth-of-type(3)[aria-pressed=true]]:before:translate-x-[calc(2*var(--step))]",
-        "has-[button:nth-of-type(4)[aria-pressed=true]]:before:translate-x-[calc(3*var(--step))]",
-        "motion-safe:before:transition-[translate] motion-safe:before:duration-200 motion-safe:before:ease-[ease-out]",
-      )}
+      className="hidden min-w-0 max-w-full items-center justify-self-start md:flex @2xs:gap-0.5"
       aria-label={t(($) => {
         return $.appShell.sidebar.ariaLabel;
       })}
@@ -130,11 +118,10 @@ function SidebarSwitches() {
             size="sm"
             iconSize="md"
             className={cn(
-              "grid min-w-(--icon-slot) shrink justify-start justify-items-center gap-0 overflow-hidden px-0 @max-[16.5rem]:text-[13px]",
-              "grid-cols-[var(--icon-slot)_minmax(0,0fr)] aria-pressed:grid-cols-[var(--icon-slot)_minmax(0,1fr)]",
-              selected &&
-                "text-foreground hover:bg-transparent active:bg-transparent",
-              "transition-none motion-safe:transition-[grid-template-columns,color] motion-safe:duration-200 motion-safe:ease-[ease-out]",
+              "gap-0 px-0 transition-none",
+              selected
+                ? "min-w-0 bg-state-selected pr-1.5 text-foreground hover:bg-state-selected"
+                : "shrink-0",
             )}
             aria-pressed={selected}
             aria-label={labels[key]}
@@ -174,15 +161,15 @@ function SidebarSwitches() {
               return select(key);
             }}
           >
-            <Icon />
             <span
               className={cn(
-                "min-w-0 justify-self-stretch overflow-hidden pe-1.5 text-left mask-r-from-[calc(100%-0.375rem)]",
-                !selected && "invisible",
+                SIDEBAR_ICON_SLOT_CLASS,
+                index !== 0 && "@max-2xs:w-6",
               )}
             >
-              {labels[key]}
+              <Icon />
             </span>
+            {selected && <span className="truncate">{labels[key]}</span>}
           </Button>
         );
         return (
@@ -230,7 +217,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   const shortcut = shortcuts.searchSidebar;
   const keys = (
     <span
-      className="pointer-events-none hidden shrink-0 gap-0.5 md:flex"
+      className="pointer-events-none absolute inset-y-0 right-1.5 hidden items-center gap-0.5 text-muted-foreground md:flex"
       aria-hidden
     >
       {getShortcutParts(shortcut.binding).map((part) => {
@@ -248,12 +235,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         }}
         aria-keyshortcuts={shortcut.ariaKeyShortcuts}
         aria-label={labels.chats}
-        className="w-full justify-start gap-2 rounded-lg bg-state-hover px-2.5 text-sm font-normal text-muted-foreground hover:bg-state-selected"
+        className={cn(SIDEBAR_SEARCH_CLASS, "w-full justify-start font-normal")}
       >
-        <Search />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {labels.chats}
-        </span>
+        <SearchFieldIcon className={SIDEBAR_ICON_SLOT_CLASS} />
+        <span className="truncate">{labels.chats}</span>
         {keys}
       </Button>
     );
@@ -262,6 +247,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     <div className="relative">
       <SearchField
         id="workspace-directory-search"
+        iconSlotClassName={SIDEBAR_ICON_SLOT_CLASS}
         type="search"
         label={labels[section]}
         value={search}
@@ -271,8 +257,10 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
         inputProps={{
           autoComplete: "off",
           "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
-          className:
-            "border-transparent bg-state-hover md:pr-14 hover:bg-state-selected focus:bg-input",
+          className: cn(
+            SIDEBAR_SEARCH_CLASS,
+            "focus:bg-input focus:inset-ring focus:inset-ring-primary",
+          ),
           onKeyDown: (event) => {
             if (
               event.key === "Enter" &&
@@ -286,11 +274,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           },
         }}
       />
-      {!search && (
-        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground">
-          {keys}
-        </div>
-      )}
+      {!search && keys}
     </div>
   );
 }
@@ -567,7 +551,8 @@ export function WorkspaceSidebar() {
     >
       <div
         className={cn(
-          "hidden md:flex h-14 shrink-0 items-center gap-2 px-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          SIDEBAR_INSET_CLASS,
+          "hidden md:flex h-14 shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
           titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
         )}
       >
@@ -578,34 +563,26 @@ export function WorkspaceSidebar() {
             return $.appShell.sidebar.workspace.hide;
           })}
         />
-        <div className="min-w-0 flex-1">{!titlebar && <OrgSwitcher />}</div>
+        <div className="min-w-0 flex-1">
+          {!titlebar && <OrgSwitcher sidebar />}
+        </div>
         {!mobile && <WorkspaceCreateMenu />}
       </div>
       <DirectoryHeading section={section} />
       <div
         className={cn(
-          "@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 px-3 pb-2 md:gap-y-2 md:px-2",
+          SIDEBAR_INSET_CLASS,
+          "@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 pb-2 md:gap-y-2",
           section === "workflows" && "max-md:hidden",
         )}
       >
         {section !== "workflows" && (
-          <div className="min-w-0 md:col-span-2 md:px-1">
+          <div className="min-w-0 md:col-span-2">
             <SidebarSearch section={section} />
           </div>
         )}
         <SidebarSwitches />
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-end overflow-clip [overflow-clip-margin:0.25rem] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[ease-out]",
-            section === "artifacts"
-              ? "w-11 md:w-8"
-              : section === "workflows"
-                ? "w-0"
-                : section === "chats"
-                  ? "w-8"
-                  : "w-[5.5rem] md:w-16",
-          )}
-        >
+        <div className="flex shrink-0 items-center">
           {section === "chats" ? (
             <ChatThreadsListMenu />
           ) : (
@@ -616,8 +593,7 @@ export function WorkspaceSidebar() {
                   iconOnly
                   trigger={
                     <Button
-                      id="remote-directory-add"
-                      className="max-md:size-11"
+                      className={SIDEBAR_ADD_CLASS}
                       variant="quiet"
                       size="icon-sm"
                       iconSize="md"
@@ -657,7 +633,12 @@ export function WorkspaceSidebar() {
           <WorkspaceDirectory section={section} />
         </>
       )}
-      <footer className="hidden md:flex shrink-0 items-center gap-1 border-t border-divider px-3 py-2">
+      <footer
+        className={cn(
+          SIDEBAR_INSET_CLASS,
+          "mt-auto hidden md:flex shrink-0 items-center gap-1 border-t border-divider py-2",
+        )}
+      >
         <AccountDropdownContainer expanded />
       </footer>
     </aside>

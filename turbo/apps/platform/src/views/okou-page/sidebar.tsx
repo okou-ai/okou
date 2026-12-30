@@ -1,3 +1,4 @@
+import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { WorkspaceCreateMenu } from "./workspace-create-menu.tsx";
@@ -545,8 +546,6 @@ export function ThreeColumnSearchDialogContainer() {
   );
 }
 
-const CHAT_LIST_INSET = "px-3";
-
 function ChatListHeader() {
   const shortcuts = useGet(shortcuts$);
   const openThreeColumnSearch = useSet(openThreeColumnSearchDialog$);
@@ -592,7 +591,7 @@ function ChatListHeader() {
     <div
       className={cn(
         "flex shrink-0 items-center gap-1 pb-2 pt-3 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
-        CHAT_LIST_INSET,
+        SIDEBAR_INSET_CLASS,
       )}
     >
       <>
@@ -628,7 +627,7 @@ export function ChatListColumn() {
       {/* Collapses to nothing when SidebarUpgradeCard renders null, so the
           thread list reaches the column bottom instead of clipping its last
           row above a reserved strip. */}
-      <div className={cn("pb-3 empty:hidden", CHAT_LIST_INSET)}>
+      <div className={cn("pb-3 empty:hidden", SIDEBAR_INSET_CLASS)}>
         <SidebarUpgradeCard />
       </div>
     </aside>
@@ -642,7 +641,7 @@ export function SidebarChats() {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-1">
         <ChatThreadsSection
           scrollSignals={threeColumnSidebarChatThreadScrollSignals}
-          contentClassName={CHAT_LIST_INSET}
+          contentClassName={SIDEBAR_INSET_CLASS}
         />
       </div>
       {showRecents && <ThreadRecents />}

@@ -36,7 +36,8 @@ export function SidebarSubscriptionUsage({
         className="shrink-0"
         variant="quiet"
         type="button"
-        size="icon"
+        size="icon-sm"
+        iconSize="md"
         showTooltip
         aria-label={t(($) => {
           return $.settings.accountMenu.settings;

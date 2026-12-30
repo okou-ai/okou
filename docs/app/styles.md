@@ -41,6 +41,7 @@ Building something:
 | Building a button or a select                             | [Neutral button and select variants](#neutral-button-and-select-variants)                                                                                                       |
 | Making something clickable, or choosing its cursor        | [Cursor](#cursor), [Semantic elements and Base UI composition](#semantic-elements-and-base-ui-composition)                                                                      |
 | Building a dialog, sheet or scrolling body                | [Icon controls and dialog bodies](#icon-controls-and-dialog-bodies), [Dialog viewport ownership](#dialog-viewport-ownership)                                                    |
+| Adding a workspace sidebar row or action                  | [Workspace sidebar](#workspace-sidebar)                                                                                                                                         |
 | Building a card inside the chat transcript                | [Chat transcript cards](#chat-transcript-cards)                                                                                                                                 |
 | Adding an overlay, fullscreen panel or action bar         | [Floating layers and portal ownership](#floating-layers-and-portal-ownership)                                                                                                   |
 | Building the composer, or a surface that stands in for it | [The composer card surface](#the-composer-card-surface)                                                                                                                         |
@@ -973,6 +974,34 @@ rendered box, including the clickable area, in a browser.
   buttons, including Base UI triggers, panel actions and chat headers.
   Remove local glyph sizing, stroke, ink and opacity overrides. For a new
   size, update the shared control and this table together.
+
+### Workspace sidebar
+
+Use the [sidebar surface](../../turbo/apps/platform/src/views/okou-page/sidebar-surface.ts)
+for horizontal alignment, just as the transcript shares its response column.
+Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
+
+- The section owns the 12px inset on each side. Align row fills, the search
+  field and the outside edges of the toolbar controls to that inset.
+- A row with a leading icon reserves 32px. Center the glyph at 28px and start
+  the label at 44px. Give a 24px avatar or thumbnail 4px on each side in the
+  same space. Plain thread titles keep their text inset when no icon is present.
+- Share the search icon slot, text inset and shortcut alignment between the
+  dialog trigger and the directory input. A focus ring must leave the text in place.
+- Align the collapse control and first switch on the icon column where the
+  window controls allow. Keep the last action against the right inset.
+  The active button owns its label and fill.
+  Use the quiet button's hover and press states for the other switches.
+- On desktop, use the toolbar **content** width. Below `@2xs` compact the
+  interior icon slots. Below `@3xs` keep the filter visible and use the
+  header creation menu for devices and connectors. Mobile directories keep
+  separate 44px actions next to the search input.
+- Anchor the account footer to the bottom of the sidebar during loading,
+  empty and error states as well as when the list fills its scroll area.
+
+Verify all four sections at the minimum sidebar width and on either side of
+each container breakpoint. Compare icon centers, text starts and shortcut
+positions, including when the search control changes roles.
 
 ### Icon controls and dialog bodies
 

@@ -1,3 +1,4 @@
+import { SIDEBAR_IDENTITY_CLASS } from "./sidebar-surface.ts";
 import type { ReactNode } from "react";
 import { Button, cn } from "@okouai/ui";
 
@@ -25,7 +26,7 @@ export function DirectoryRow({
   return (
     <div
       className={cn(
-        "flex min-w-0 shrink-0 items-center rounded-lg pr-1 hover:bg-state-hover focus-within:bg-state-hover",
+        "flex min-w-0 shrink-0 items-center rounded-lg hover:bg-state-hover focus-within:bg-state-hover",
         artifact && "group/artifact",
         selected && "bg-state-selected",
       )}
@@ -38,10 +39,13 @@ export function DirectoryRow({
         variant="quiet"
         aria-label={title}
         aria-current={selected ? "true" : undefined}
-        className="h-auto min-w-0 flex-1 justify-start gap-2.5 rounded-lg px-2 py-2 text-left font-normal"
+        className={cn(
+          SIDEBAR_IDENTITY_CLASS,
+          "h-auto min-w-0 flex-1 justify-start py-2 text-left font-normal",
+        )}
         onClick={onClick}
       >
-        <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-nested-fill text-muted-foreground">
+        <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-nested-fill text-muted-foreground">
           {icon}
         </span>
         <span className="min-w-0 flex-1">

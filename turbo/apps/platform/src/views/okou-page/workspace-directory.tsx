@@ -1,3 +1,4 @@
+import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
@@ -63,7 +64,9 @@ import {
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <PageScrollArea className="overscroll-contain px-2 pb-2">
+    <PageScrollArea
+      className={cn(SIDEBAR_INSET_CLASS, "overscroll-contain pb-2")}
+    >
       <div className="@container flex min-w-0 flex-col [&>button]:shrink-0 [&:not(:has(button))>p:only-of-type]:block">
         {children}
         <p
@@ -91,7 +94,9 @@ function DirectoryStatus({ failed }: { readonly failed: boolean }) {
       })}
     </p>
   ) : (
-    <Skeleton className="mx-3 h-14 rounded-lg" />
+    <div className={SIDEBAR_INSET_CLASS}>
+      <Skeleton className="h-14 rounded-lg" />
+    </div>
   );
 }
 
@@ -502,10 +507,10 @@ export function WorkspaceDirectory({
     return (
       <>
         <DeviceRows />
-        <div className="flex justify-end px-2 py-2">
+        <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
           <RemoteGuideButton variant="neutral" />
         </div>
-        <RemoteAccessDialogs />
+        <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
         <AgentPairingDialog />
       </>
     );

@@ -1,3 +1,4 @@
+import { SIDEBAR_ICON_SLOT_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Edit, HandHeart } from "lucide-react";
@@ -66,7 +67,7 @@ export function OkouChatListRow() {
         active ? "bg-state-selected font-medium" : "hover:bg-state-hover",
       )}
     >
-      <span className="flex w-8 shrink-0 items-center justify-center px-2">
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
         {/* The rail entry carries the Okou mark, so New chat reads as an action. */}
         <Edit aria-hidden className="size-4 shrink-0 opacity-70" />
       </span>
@@ -110,7 +111,7 @@ export function ForYouChatListRow({
         touch && "min-h-11 px-3",
       )}
     >
-      <span className="flex w-8 shrink-0 items-center justify-center px-2">
+      <span className={SIDEBAR_ICON_SLOT_CLASS}>
         <HandHeart
           aria-hidden
           className="size-4 shrink-0 text-nav-copy-muted"
