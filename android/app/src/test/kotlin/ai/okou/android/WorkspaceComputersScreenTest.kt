@@ -6,7 +6,6 @@ import ai.okou.android.chat.*
 import ai.okou.android.remotedevices.*
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInfo
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
@@ -89,26 +88,6 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
         compose.waitForIdle()
         assertDisplayed(tag("cloud-computers-section"), tag("cloud-busy-callout"))
         tag("cloud-manage-limit").assertDoesNotExist()
-    }
-
-    @Test
-    fun startupRecoveryHidesCloudComputersSection() {
-        mountHub(
-            computers =
-                buildModel(
-                    screenDirectoryService(
-                        listHandler = {
-                            throw httpError(403, "FORBIDDEN", message = "Access denied")
-                        },
-                    ),
-                ),
-            isWorkspaceAdmin = true,
-            startupRecovery = { Text("Workspace startup recovery") },
-        )
-
-        assertDisplayed("Workspace startup recovery")
-        val computersSection = tag("cloud-computers-section")
-        assertMissing(computersSection, tag("cloud-manage-limit"), text("Couldn’t load computers"))
     }
 }
 

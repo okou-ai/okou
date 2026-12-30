@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.AccountAvatar
 import ai.okou.android.auth.LocalWorkspaceAccount
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.SidebarPageEdge
 import ai.okou.android.chat.WorkspaceHubSearchField
 import ai.okou.android.chat.chatSearchRowFailureError
@@ -153,7 +154,6 @@ internal fun WorkspaceListPaneHost(
     state: WorkspaceState,
     frame: WorkspaceListPaneSnapshot,
     workspaceAvatar: (@Composable () -> Unit)?,
-    startupRecovery: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val inputs = frame.inputs
@@ -287,7 +287,7 @@ internal fun WorkspaceListPaneHost(
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,
                 workspaceReady = frame.workspaceReady,
-                startupRecovery = startupRecovery,
+                startupFailed = state.sessionStage == SessionStage.Unavailable,
                 searchWorkflowsAvailable = frame.searchWorkflowsAvailable,
                 searchArtifactsAvailable = frame.searchArtifactsAvailable,
                 searchConnectorsAvailable = frame.searchConnectorsAvailable,
@@ -356,7 +356,8 @@ internal fun WorkspaceListPaneHost(
                 wide = listWidth != null,
                 forYouVisible = frame.forYouVisible,
                 shareEpoch = chrome.shareEpoch,
-                startupRecovery = startupRecovery,
+                startupFailed = state.sessionStage == SessionStage.Unavailable,
+                retryStartup = inputs.retryStartup,
                 ground = ground,
                 snackbar = inputs.snackbar,
                 onOpenChat = conversationActions::openListChat,
