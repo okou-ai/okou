@@ -70,7 +70,6 @@
     "total": "合計トークン数"
   },
   "appShell": {
-    "keepPanelOpen": "チャットやページを切り替えてもパネルを開いたままにする",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
@@ -80,6 +79,7 @@
       "sidebarTitle": "サイドバーから開く",
       "title": "右パネルで開く"
     },
+    "pinPanel": "パネルをピン留め",
     "pwaNavigation": {
       "back": "戻る",
       "backToChats": "チャット一覧に戻る",
@@ -113,6 +113,7 @@
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
         "togglePanel": "右パネルの表示切り替え",
+        "togglePanelPin": "パネルのピン留め／解除",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
       },
@@ -161,7 +162,8 @@
         "organizationFallback": "組織",
         "switch": "ワークスペースを切り替える"
       }
-    }
+    },
+    "unpinPanel": "パネルのピン留めを解除"
   },
   "artifacts": {
     "access": {

@@ -346,12 +346,7 @@ test.each([
   "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
   async ({ x, width }) => {
     const { panel, list, user } = await workspace(1000, true);
-    click(
-      await findFastControl(
-        "button",
-        "Keep panel open when switching chats or pages",
-      ),
-    );
+    click(await findFastControl("button", "Pin panel"));
     const workflows = await findFastControl("link", "Workflows");
     capture(panel);
     pointer(panel, "pointerdown", 450);
