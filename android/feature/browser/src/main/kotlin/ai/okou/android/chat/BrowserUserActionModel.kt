@@ -220,7 +220,7 @@ class BrowserUserActionModel(
     }
 
     fun open(request: BrowserUserActionRequest): Boolean {
-        if (current(request)?.canStart != true) return false
+        if (current(request)?.canStart != true || reads[request]?.running == true) return false
         update(request) { it.copy(editor = BrowserActionEditor(), problem = null) }
         preflight(request)
         return true
@@ -354,6 +354,7 @@ class BrowserUserActionModel(
         if (
             !entry.pending ||
                 entry.operation != null ||
+                reads[request]?.running == true ||
                 entry.terminalProblem ||
                 editor.problem == BrowserEditorProblem.InvalidValue ||
                 editor.problem == BrowserEditorProblem.CheckFailed
@@ -409,7 +410,9 @@ class BrowserUserActionModel(
 
     fun cancel(request: BrowserUserActionRequest) {
         val entry = current(request) ?: return
-        if (retired || !entry.pending || entry.terminalProblem) return
+        if (retired || !entry.pending || entry.terminalProblem || reads[request]?.running == true) {
+            return
+        }
         if (entry.operation != null && !entry.operation.isEditorJob()) return
         returnedFiles.remove(request.token)
         jobs.cancel(request)
@@ -528,7 +531,6 @@ class BrowserUserActionModel(
             }
             entries.update { it + (request.token to BrowserActionEntry(request)) }
         } else if (reconcile(current)?.isSettled == true) {
-            reads[request]?.cancel()
             return
         }
         if (jobs.hasJob(request)) {

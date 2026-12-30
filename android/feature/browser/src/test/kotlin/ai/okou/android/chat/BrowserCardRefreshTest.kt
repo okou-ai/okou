@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,7 +65,11 @@ class BrowserCardRefreshTest {
 
         private fun authorizationFailed(error: ApiFailure) {
             assertNull(approval.browserId)
-            assertEquals(ApprovalState.Unavailable, approval.approval)
+            assertEquals(
+                if (approval.followup.isReceipt) ApprovalState.Authorized
+                else ApprovalState.Unavailable,
+                approval.approval,
+            )
             authorizationFailures += error
         }
 
@@ -307,6 +312,77 @@ class BrowserCardRefreshTest {
         assertEquals(FollowupState.Revoked, cards.approval.followup)
         assertFalse(cards.approval.reading)
         cards.assertReads(0, 0)
+    }
+
+    @Test
+    fun resyncAfterReceiptPreservesSessionLossFromDispatchedReads() = runTest {
+        val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
+        cards.activate()
+        val browserId = checkNotNull(cards.approval.browserId)
+        val eventId = checkNotNull(cards.entry.followupEventId)
+        val retry = SuspendGate()
+        val failure = httpError(401)
+        cards.beforeRead = {
+            if (it == 2) throw httpError(429, retryAfter = 9)
+            retry.hold()
+            throw failure
+        }
+        completeOnExit(retry.release) {
+            cards.resync()
+            advanceUntilIdle()
+            cards.assertReads(0, 0, 9_000)
+            cards.continuation.setReceipt(BROWSER_TEST_THREAD, browserId, FollowupDelivery.Revoked)
+            cards.continuation.setReceipt(BROWSER_TEST_THREAD, eventId, FollowupDelivery.Sent)
+            cards.resync()
+            assertEquals(FollowupState.Revoked, cards.approval.followup)
+            assertEquals(FollowupState.Sent, cards.entry.followup)
+            retry.release.complete(Unit)
+            advanceUntilIdle()
+        }
+        cards.assertReads(0, 0, 9_000)
+        assertEquals(listOf(failure), cards.authorizationFailures)
+        assertEquals(listOf(failure), cards.inputFailures)
+        assertEquals(FollowupState.Revoked, cards.approval.followup)
+        assertNull(cards.approval.browserId)
+        assertEquals(BrowserActionProblem.Unavailable, cards.entry.problem)
+        assertNull(cards.entry.action)
+    }
+
+    @Test
+    fun pausedRetryBlocksCommandsWithoutMutatingEditorState() = runTest {
+        val cards = Cards(this)
+        cards.activate()
+        cards.beforeRead = { if (it == 2) throw httpError(429, retryAfter = 9) }
+        cards.resync()
+        cards.deactivate()
+
+        assertFalse(cards.actions.open(cards.request))
+        assertNull(cards.entry.editor)
+        cards.authorization.cancel(cards.target)
+        cards.authorization.allow(cards.target)
+        assertEquals(ApprovalState.Ready, cards.approval.approval)
+
+        cards.activate()
+        advanceUntilIdle()
+        cards.assertReady()
+
+        assertTrue(cards.actions.open(cards.request))
+        runCurrent()
+        assertNotNull(cards.entry.editor?.form)
+        cards.beforeRead = { if (it == 4) throw httpError(429, retryAfter = 9) }
+        cards.resync()
+        cards.deactivate()
+
+        cards.actions.submit(cards.request)
+        cards.actions.cancel(cards.request)
+        val editor = checkNotNull(cards.entry.editor)
+        assertEquals(0, editor.validationAttempt)
+        assertTrue(editor.invalidFields.isEmpty())
+
+        cards.activate()
+        advanceUntilIdle()
+        assertNotNull(cards.entry.editor?.form)
+        cards.assertReads(0, 0, 9_000, 9_000, 18_000)
     }
 
     @Test

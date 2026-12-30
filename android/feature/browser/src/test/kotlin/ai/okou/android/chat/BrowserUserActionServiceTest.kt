@@ -245,6 +245,7 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             runCurrent()
             model.deactivate(request)
             model.pickFiles(request, "file", listOf("content://browser-resume/file".toUri()))
+            model.cancel(request)
             rateLimited = false
             model.activate(request)
             val picked = model.settled { it.editor?.form?.edits?.get("file") != null }
