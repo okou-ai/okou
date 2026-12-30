@@ -12,7 +12,10 @@ import {
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
-import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
+import {
+  type GlobalShortcutBindings,
+  setupGlobalShortcut,
+} from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import {
   canToggleWorkspacePanel$,
@@ -48,22 +51,19 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
-    const switchSection = {
-      shouldHandle: canSwitch,
-      run: (event: KeyboardEvent) => {
-        const section = sidebarSections[Number(event.key) - 1];
-        if (section) {
+    const sectionBindings: GlobalShortcutBindings = {};
+    for (const [index, section] of sidebarSections.entries()) {
+      sectionBindings["alt+" + String(index + 1)] = {
+        shouldHandle: canSwitch,
+        run: () => {
           set(replaceSidebarSection$, section);
           set(showChatSidebar$, signal);
-        }
-      },
-    };
+        },
+      };
+    }
     setupGlobalShortcut(
       {
-        "alt+1": switchSection,
-        "alt+2": switchSection,
-        "alt+3": switchSection,
-        "alt+4": switchSection,
+        ...sectionBindings,
         "mod+k": {
           shouldHandle: canSwitch,
           run: async () => {
@@ -75,9 +75,7 @@ export const setupChatListShortcut$ = command(
             await waitForBrowserPaint(signal);
             signal.throwIfAborted();
             document
-              .querySelector<HTMLInputElement>(
-                "[data-workspace-directory-search]",
-              )
+              .querySelector<HTMLInputElement>("#workspace-directory-search")
               ?.select();
           },
         },

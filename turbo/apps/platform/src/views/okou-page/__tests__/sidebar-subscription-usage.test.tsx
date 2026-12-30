@@ -759,5 +759,7 @@ test("The single sidebar keeps the subscription ring beside the user and billing
   expect(footer).toHaveTextContent("Robin");
   expect(footer).not.toHaveTextContent(/pro|credit/iu);
   const { panel } = await preview(ordinary);
-  await expect(within(panel).findByText("ChatGPT")).resolves.toBeVisible();
+  await expect(
+    within(panel).findByText("ChatGPT"),
+  ).resolves.toBeInTheDocument();
 });

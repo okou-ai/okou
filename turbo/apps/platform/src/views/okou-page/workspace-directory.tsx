@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn, Skeleton } from "@okouai/ui";
+import { Button, cn, ScrollArea, ScrollBar, Skeleton } from "@okouai/ui";
 import { Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -94,17 +94,25 @@ function DirectoryRow({
 function DirectoryScroll({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-2 [&>button]:shrink-0">
-      {children}
-      <p
-        role="status"
-        className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+    <ScrollArea.Root className="min-h-0 flex-1">
+      <ScrollArea.Viewport
+        focusable={false}
+        className="h-full overscroll-contain"
       >
-        {t(($) => {
-          return $.sidebar.noResults;
-        })}
-      </p>
-    </div>
+        <ScrollArea.Content className="flex min-w-0 flex-col px-2 pb-2 [&>button]:shrink-0">
+          {children}
+          <p
+            role="status"
+            className="hidden px-3 py-6 text-center text-sm text-muted-foreground only:block"
+          >
+            {t(($) => {
+              return $.sidebar.noResults;
+            })}
+          </p>
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar />
+    </ScrollArea.Root>
   );
 }
 

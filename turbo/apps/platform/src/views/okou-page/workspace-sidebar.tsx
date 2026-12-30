@@ -5,7 +5,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
   Kbd,
   getShortcutParts,
 } from "@okouai/ui";
@@ -36,6 +35,8 @@ import {
   directoryFilters,
 } from "../../signals/okou-page/workspace-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { shouldHandleShortcutPress } from "../../signals/okou-page/nav.ts";
+import { SearchField } from "./search-field.tsx";
 import {
   replaceSidebarSection$,
   sidebarSection$,
@@ -105,9 +106,17 @@ function SidebarSwitches() {
             aria-pressed={selected}
             aria-label={labels[key]}
             aria-keyshortcuts={"Alt+" + String(index + 1)}
-            showTooltip={!selected}
+            showTooltip
             tooltipSide="bottom"
             onKeyDown={(event) => {
+              if (
+                event.altKey ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey
+              ) {
+                return;
+              }
               const target =
                 event.key === "Home"
                   ? 0
@@ -121,6 +130,7 @@ function SidebarSwitches() {
               if (target === null) {
                 return;
               }
+              // Only plain navigation keys move focus and select the next section.
               event.preventDefault();
               const next =
                 event.currentTarget.parentElement?.querySelectorAll("button")[
@@ -194,48 +204,38 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
     );
   }
   return (
-    <div className="relative flex items-center text-muted-foreground">
-      <Search className="pointer-events-none absolute left-2.5" size={16} />
-      <Input
+    <div className="relative">
+      <SearchField
+        id="workspace-directory-search"
         type="search"
-        data-workspace-directory-search=""
-        autoComplete="off"
-        className="border-transparent bg-state-hover pl-9 pr-14 hover:bg-state-selected focus:bg-input"
-        placeholder={labels[section]}
-        aria-label={labels[section]}
-        aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+        label={labels[section]}
         value={search}
-        onChange={(event) => {
-          update(event.currentTarget.value, page);
+        onChange={(value) => {
+          update(value, page);
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.currentTarget
-              .closest("aside")
-              ?.querySelector<HTMLButtonElement>("[data-directory-item]")
-              ?.click();
-          }
+        inputProps={{
+          autoComplete: "off",
+          "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
+          className:
+            "border-transparent bg-state-hover pr-14 hover:bg-state-selected focus:bg-input",
+          onKeyDown: (event) => {
+            if (
+              event.key === "Enter" &&
+              shouldHandleShortcutPress(event.nativeEvent)
+            ) {
+              event.currentTarget
+                .closest("aside")
+                ?.querySelector<HTMLButtonElement>("[data-directory-item]")
+                ?.click();
+            }
+          },
         }}
       />
-      <div className="absolute right-1.5">
-        {search ? (
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={t(($) => {
-              return $.artifacts.library.clearSearch;
-            })}
-            onClick={() => {
-              update("", page);
-            }}
-          >
-            <X />
-          </Button>
-        ) : (
-          keys
-        )}
-      </div>
+      {!search && (
+        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground">
+          {keys}
+        </div>
+      )}
     </div>
   );
 }

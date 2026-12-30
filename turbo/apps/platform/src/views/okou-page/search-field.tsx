@@ -1,5 +1,6 @@
 import { Button, Input, cn } from "@okouai/ui";
 import { Loader2, Search, X } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -17,6 +18,7 @@ export function SearchField({
   showTooltip = false,
   value,
   onChange,
+  inputProps,
   className,
 }: {
   readonly id?: string;
@@ -28,6 +30,10 @@ export function SearchField({
   readonly showTooltip?: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly inputProps?: Pick<
+    ComponentProps<"input">,
+    "aria-keyshortcuts" | "autoComplete" | "className" | "onKeyDown"
+  >;
   readonly className?: string;
 }) {
   const { t } = useTranslation();
@@ -43,6 +49,7 @@ export function SearchField({
         aria-hidden
       />
       <Input
+        {...inputProps}
         id={id}
         type={type}
         aria-label={label}
@@ -51,7 +58,10 @@ export function SearchField({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12"
+        className={cn(
+          "pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12",
+          inputProps?.className,
+        )}
       />
       {value && (
         <Button

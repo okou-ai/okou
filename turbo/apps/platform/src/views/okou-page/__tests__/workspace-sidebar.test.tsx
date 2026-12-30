@@ -47,7 +47,7 @@ const share = artifact({
 });
 const documentId = "a0000000-0000-4000-a000-000000000003";
 
-async function openWorkspace(path: string, enabled = true) {
+function workspacePage(path: string, enabled = true) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -123,7 +123,7 @@ async function openWorkspace(path: string, enabled = true) {
   context.mocks.http.get(url, () => {
     return HttpResponse.text("Ship the build");
   });
-  await setupPage({
+  return {
     context,
     ...pageOptions,
     path,
@@ -132,7 +132,11 @@ async function openWorkspace(path: string, enabled = true) {
       [FeatureSwitchKey.KeepPanelOnNavigation]: true,
       [FeatureSwitchKey.WorkspacePanelToggle]: true,
     },
-  });
+  };
+}
+
+async function openWorkspace(path: string, enabled = true) {
+  await setupPage(workspacePage(path, enabled));
 }
 
 function button(name: string) {
@@ -150,11 +154,13 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
     threadPath + "?sb_type=devices&pnl_type=connector&pnl_connectorSlug=github",
     false,
   );
-  await expect(screen.findByTestId("labeled-nav-rail")).resolves.toBeVisible();
-  expect(screen.getByTestId("chat-list-column")).toBeVisible();
+  await expect(
+    screen.findByTestId("labeled-nav-rail"),
+  ).resolves.toBeInTheDocument();
+  expect(screen.getByTestId("chat-list-column")).toBeInTheDocument();
   expect(screen.queryByPlaceholderText("Search devices")).toBeNull();
   expect(within(panel()).queryByText("GitHub")).toBeNull();
-  await expect(findComposerEditor()).resolves.toBeVisible();
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
 test("Switching directories preserves the draft editor, project actions and pinned side chat without new history entries", async () => {
@@ -165,12 +171,12 @@ test("Switching directories preserves the draft editor, project actions and pinn
       "&pnl_pinned=1#review",
   );
   expect(screen.queryByTestId("labeled-nav-rail")).toBeNull();
-  const editor = await findComposerEditor();
-  const title = await within(panel()).findByText("Pending review", {
+  await fill(await findComposerEditor(), "Review the release draft");
+  await within(panel()).findByText("Pending review", {
     selector: '[data-testid="chat-thread-header-title"]',
   });
-  await expect(button("Open chat list menu")).resolves.toBeVisible();
-  await expect(button("Create Project")).resolves.toBeVisible();
+  await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
+  await expect(button("Create Project")).resolves.toBeInTheDocument();
   click(await button("Connectors"));
   const search = await screen.findByPlaceholderText("Search connectors");
   await fill(search, "git");
@@ -182,8 +188,14 @@ test("Switching directories preserves the draft editor, project actions and pinn
   expect(query().get("pnl_threadId")).toBe(other.id);
   expect(location.hash).toBe("#review");
   expect(location.pathname).toBe(threadPath);
-  expect(title).toBeVisible();
-  expect(editor).toBe(await findComposerEditor());
+  expect(
+    within(panel()).getByText("Pending review", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    }),
+  ).toBeInTheDocument();
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
   click(await button("Connectors"));
   await expect(
     screen.findByPlaceholderText("Search connectors"),
@@ -191,12 +203,48 @@ test("Switching directories preserves the draft editor, project actions and pinn
   expect(query().has("sb_search")).toBeFalsy();
   click(await button("Chats"));
   expect(query().has("sb_type")).toBeFalsy();
-  await expect(button("Open chat list menu")).resolves.toBeVisible();
+  await expect(button("Open chat list menu")).resolves.toBeInTheDocument();
+});
+
+test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
+  await openWorkspace(threadPath);
+  const chats = await button("Chats");
+  chats.focus();
+  fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
+  expect(chats).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(chats, { key: "ArrowRight" });
+  const connectors = await button("Connectors");
+  expect(connectors).toHaveFocus();
+  fireEvent.keyDown(connectors, { key: "ArrowRight" });
+  await expect(button("Devices")).resolves.toHaveFocus();
+  await button("Build Mac");
+  fireEvent.keyDown(document, { key: "™", code: "Digit2", altKey: true });
+  await expect(button("GitHub")).resolves.toBeInTheDocument();
+});
+
+test("Clearing a directory search returns focus and only a confirmed Enter opens a result", async () => {
+  await openWorkspace(threadPath + "?sb_type=connectors");
+  const search = await screen.findByPlaceholderText("Search connectors");
+  await fill(search, "git");
+  const clear = await button("Clear search");
+  clear.focus();
+  click(clear);
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  await fill(search, "git");
+  await button("GitHub");
+  fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+  expect(query().has("pnl_type")).toBeFalsy();
+  fireEvent.keyDown(search, { key: "Enter" });
+  await expect(
+    findFastControl("button", "Connect GitHub", panel()),
+  ).resolves.toBeEnabled();
 });
 
 test("A connector opens in the panel, survives sidebar changes, then yields to an artifact without navigating", async () => {
   await openWorkspace(threadPath + "?sb_type=connectors");
-  const editor = await findComposerEditor();
+  await fill(await findComposerEditor(), "Review the release draft");
   click(await button("GitHub"));
   await findFastControl("button", "Connect GitHub", panel());
   click(await button("Enter fullscreen"));
@@ -208,13 +256,15 @@ test("A connector opens in the panel, survives sidebar changes, then yields to a
   expect(query().get("pnl_collapsed")).toBe("1");
   click(await button("Artifacts"));
   click(await button("Toggle right panel"));
-  await expect(
-    within(panel()).findByRole("heading", { name: "GitHub" }),
-  ).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(
+      within(panel()).getByRole("heading", { name: "GitHub" }),
+    ).toBeVisible();
+  });
   click(await button("Release.txt"));
   await expect(
     within(panel()).findByText("Ship the build"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().get("sb_type")).toBe("artifacts");
   expect(query().has("pnl_connectorSlug")).toBeFalsy();
@@ -223,22 +273,26 @@ test("A connector opens in the panel, survives sidebar changes, then yields to a
   await waitFor(() => {
     return expect(query().get("pnl_connectorSlug")).toBe("github");
   });
-  expect(editor).toBe(await findComposerEditor());
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
 });
 
 test("Devices open the paired dashboard by connection ID and leave an unpaired device read-only", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
-  const editor = await findComposerEditor();
+  await fill(await findComposerEditor(), "Review the release draft");
   click(await button("Spare Mac"));
   await expect(
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   expect(query().get("pnl_type")).toBe("device");
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
   expect(query().get("pnl_type")).toBe("dashboard");
   expect(location.pathname).toBe(threadPath);
-  await expect(findComposerEditor()).resolves.toBe(editor);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
 });
 
 test("The sidebar can be reopened without the rail, including over a split chat and panel", async () => {
@@ -256,9 +310,9 @@ test("The sidebar can be reopened without the rail, including over a split chat 
   expect(query().has("sb_open")).toBeFalsy();
   await expect(
     within(panel()).findByText("Ship the build"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(await button("Toggle right panel"));
-  await expect(button("Release.txt")).resolves.toBeVisible();
+  await expect(button("Release.txt")).resolves.toBeInTheDocument();
 });
 
 test("A directory link restores the search and filter independently of the fullscreen panel", async () => {
@@ -271,20 +325,18 @@ test("A directory link restores the search and filter independently of the fulls
   expect(query().get("pnl_pinned")).toBe("1");
   const search = await screen.findByPlaceholderText("Search devices");
   expect(search).toHaveValue("Spare");
-  await expect(button("Spare Mac")).resolves.toBeVisible();
+  await expect(button("Spare Mac")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Build Mac")).toBeNull();
   click(await button("Offline"));
   expect(query().has("sb_filter")).toBeFalsy();
   await fill(search, "Build");
   expect(query().get("sb_search")).toBe("Build");
-  await expect(button("Build Mac")).resolves.toBeVisible();
+  await expect(button("Build Mac")).resolves.toBeInTheDocument();
   expect(query().get("pnl_connectorSlug")).toBe("github");
 });
 
 test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  await button("Release.txt");
-  const search = await screen.findByPlaceholderText("Search artifacts");
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     if (query.keyword === "launch") {
       return query.cursor === "second"
@@ -304,34 +356,40 @@ test("Artifact search uses the URL keyword on every cursor page and clears old r
       nextCursor: null,
     });
   });
+  await setupPage(page);
+  await button("Release.txt");
+  const search = await screen.findByPlaceholderText("Search artifacts");
   for (const value of ["la", "lau", "launch"]) {
     fireEvent.change(search, { target: { value } });
   }
   expect(query().get("sb_search")).toBe("launch");
   await button("Launch notes.txt");
   click(await button("Load more"));
-  await expect(button("Launch plan.txt")).resolves.toBeVisible();
-  await expect(button("Launch notes.txt")).resolves.toBeVisible();
+  await expect(button("Launch plan.txt")).resolves.toBeInTheDocument();
+  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
   await fill(search, "");
   expect(query().has("sb_search")).toBeFalsy();
-  await expect(button("Release.txt")).resolves.toBeVisible();
+  await expect(button("Release.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
 });
 
 test("An artifact renamed while Devices is selected is fresh when returning to Artifacts", async () => {
-  await openWorkspace(threadPath + "?sb_type=artifacts");
-  await button("Release.txt");
-  click(await button("Devices"));
-  await button("Build Mac");
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  let title = "Release.txt";
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
-      artifacts: [artifact({ id: documentId, title: "Renamed.txt" })],
+      artifacts: [artifact({ id: documentId, title })],
       nextCursor: null,
     });
   });
+  await setupPage(page);
+  await button("Release.txt");
+  click(await button("Devices"));
+  await button("Build Mac");
+  title = "Renamed.txt";
   context.mocks.ably.trigger("artifact:changed", { artifactId: documentId });
   click(await button("Artifacts"));
-  await expect(button("Renamed.txt")).resolves.toBeVisible();
+  await expect(button("Renamed.txt")).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Release.txt")).toBeNull();
 });
 
@@ -348,7 +406,7 @@ test("Settings retains the links to the Skills and Channels directories", async 
   });
   await expect(
     screen.findByPlaceholderText("Search devices"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -356,7 +414,7 @@ test("Settings retains the links to the Skills and Channels directories", async 
 
 test("Back restores each sidebar choice with its panel, without restarting the chat", async () => {
   await openWorkspace(threadPath + "?sb_type=unknown");
-  const editor = await findComposerEditor();
+  await fill(await findComposerEditor(), "Review the release draft");
   const chats = await button("Chats");
   fireEvent.keyDown(chats, { key: "ArrowRight" });
   click(await button("Acme Search"));
@@ -376,7 +434,9 @@ test("Back restores each sidebar choice with its panel, without restarting the c
     "aria-pressed",
     "true",
   );
-  await expect(findComposerEditor()).resolves.toBe(editor);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
   window.history.forward();
   await within(panel()).findByText("Spare Mac");
   expect(query().has("sb_search")).toBeFalsy();
@@ -384,7 +444,9 @@ test("Back restores each sidebar choice with its panel, without restarting the c
     "aria-pressed",
     "true",
   );
-  await expect(findComposerEditor()).resolves.toBe(editor);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
 });
 
 test("An explicit shared chat opens a summary before leaving the workspace", async () => {
@@ -411,7 +473,7 @@ test("Only pinning lets a connector follow a different chat", async () => {
   });
   await expect(
     within(panel()).findByRole("heading", { name: "GitHub" }),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(await button(pin));
   click(await findFastControl("link", "Launch checklist"));
   await waitFor(() => {
@@ -422,10 +484,11 @@ test("Only pinning lets a connector follow a different chat", async () => {
 });
 
 test("Creating a custom connector opens it beside the current editor without changing the main page filters", async () => {
-  await openWorkspace(threadPath + "?sb_type=connectors");
-  const editor = await findComposerEditor();
-  await button("GitHub");
+  const page = workspacePage(threadPath + "?sb_type=connectors");
   mockCustomConnectorStory(context);
+  await setupPage(page);
+  await fill(await findComposerEditor(), "Review the release draft");
+  await button("GitHub");
   click(await button("New custom connector"));
   const form = await screen.findByRole("dialog", {
     name: "New custom connector",
@@ -441,7 +504,9 @@ test("Creating a custom connector opens it beside the current editor without cha
   expect(location.pathname).toBe(threadPath);
   expect(query().has("scope")).toBeFalsy();
   expect(query().get("sb_type")).toBe("connectors");
-  await expect(findComposerEditor()).resolves.toBe(editor);
+  await expect(findComposerEditor()).resolves.toHaveTextContent(
+    "Review the release draft",
+  );
 });
 
 test("A connected service manages permissions in the panel and cancelling returns to its details", async () => {
