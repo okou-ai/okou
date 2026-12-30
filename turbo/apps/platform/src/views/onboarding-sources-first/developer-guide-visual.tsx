@@ -1,9 +1,18 @@
-import { useGet } from "ccstate-react";
+import type { ReactNode } from "react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Button, surfaceVariants } from "@okouai/ui";
-import { ArrowLeftRight, Blocks, Laptop, Smartphone } from "lucide-react";
+import {
+  cn,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  surfaceVariants,
+} from "@okouai/ui";
+import { Blocks, Laptop, Smartphone } from "lucide-react";
 import {
   developerGuide$,
+  selectDeveloperClient$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
@@ -39,6 +48,58 @@ export function ClientMark({
   );
 }
 
+export function ClientTabs({
+  client,
+  className,
+  children,
+}: {
+  readonly client: DeveloperClient;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const select = useSet(selectDeveloperClient$);
+  return (
+    <Tabs
+      className={cn("@container min-w-0", className)}
+      value={client}
+      onValueChange={(value) => {
+        if (value === "codex" || value === "claude" || value === "cursor") {
+          select(value);
+        }
+      }}
+    >
+      <TabsList
+        className="h-auto w-full flex-wrap"
+        aria-label={t(($) => {
+          return $.onboarding.developer.agentTitle;
+        })}
+      >
+        {(["codex", "claude", "cursor"] as const).map((key) => {
+          return (
+            <TabsTrigger
+              key={key}
+              value={key}
+              className="h-auto min-h-8 grow px-1 @[260px]:px-2 sm:px-3"
+            >
+              <ClientMark
+                client={key}
+                className="hidden size-4 @[304px]:inline-flex"
+              />
+              {t(($) => {
+                return $.onboarding.developer.clients[key];
+              })}
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
+      <TabsContent value={client} className="mt-4 min-w-0 sm:mt-6">
+        {children}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 export function GuideScene({ src }: { readonly src: string }) {
   return (
     <img
@@ -56,13 +117,7 @@ function LinkLine() {
 }
 
 /** A route diagram, independent of whether the client has signed in. */
-export function GuidePath({
-  scene,
-  onSwitch,
-}: {
-  readonly scene: string;
-  readonly onSwitch?: () => void;
-}) {
+export function GuidePath({ scene }: { readonly scene: string }) {
   const { t } = useTranslation();
   const { goal, client } = useGet(developerGuide$);
   const phone = goal === "phone";
@@ -72,9 +127,6 @@ export function GuidePath({
       ? $.onboarding.developer.phoneLabel
       : $.onboarding.developer.clients[client];
   });
-  const switchLabel = t(($) => {
-    return $.onboarding.developer.switchClient;
-  });
   const tile = surfaceVariants({
     className:
       "grid size-[min(3rem,22cqw)] place-items-center sm:size-[min(4rem,22cqw)]",
@@ -83,7 +135,7 @@ export function GuidePath({
     <div className="@container">
       <GuideScene src={scene} />
       <div
-        aria-hidden={onSwitch ? undefined : true}
+        aria-hidden
         className="mx-auto mt-6 grid max-w-sm grid-cols-[minmax(0,1fr)_11%_minmax(0,1fr)_11%_minmax(0,1fr)] items-center justify-items-center gap-y-2 text-center text-xs font-medium wrap-anywhere sm:text-sm lg:mt-9"
       >
         <span aria-hidden className={tile}>
@@ -120,18 +172,6 @@ export function GuidePath({
               : $.remoteDevices.usage.computer;
           })}
         </span>
-        {onSwitch && (
-          <Button
-            variant="neutral"
-            size="sm"
-            className="col-start-1 h-auto min-h-8 max-w-full gap-1 px-2 py-1 whitespace-normal"
-            onClick={onSwitch}
-            aria-label={switchLabel + " · " + origin}
-          >
-            <ArrowLeftRight aria-hidden className="hidden size-3.5 sm:block" />
-            {switchLabel}
-          </Button>
-        )}
       </div>
     </div>
   );

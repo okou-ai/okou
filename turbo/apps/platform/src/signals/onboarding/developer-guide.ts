@@ -136,7 +136,9 @@ export const navigateDeveloperGuide$ = command(
 );
 
 type Target =
-  { kind: "computer"; id: string } | { kind: "app"; slug: DeveloperApp };
+  | { kind: "computer"; id: string }
+  | { kind: "app"; slug: DeveloperApp }
+  | { kind: "demo"; name: "Studio Mac" | "MacBook Pro" | "Build server" };
 const target$ = state<Target | null>(null);
 const task$ = state("primary");
 export const selectedTask$ = computed((get) => {

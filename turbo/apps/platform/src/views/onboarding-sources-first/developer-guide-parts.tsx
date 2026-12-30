@@ -5,7 +5,7 @@ import {
   finishDeveloperGuide$,
 } from "../../signals/onboarding/developer-guide.ts";
 import { useTranslation } from "react-i18next";
-import { Button, CopyButton, surfaceVariants } from "@okouai/ui";
+import { Button, cn, CopyButton, surfaceVariants } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { ArrowLeftRight, ChevronDown, ChevronRight } from "lucide-react";
 
@@ -14,22 +14,28 @@ export function GuideRow({
   title,
   hint,
   onClick,
+  inline = false,
 }: {
   readonly icon: ReactNode;
   readonly title: string;
   readonly hint: ReactNode;
   readonly onClick?: () => void;
+  readonly inline?: boolean;
 }) {
   return (
     <button
       type="button"
       disabled={!onClick}
       onClick={onClick}
-      className={surfaceVariants({
-        interactive: Boolean(onClick),
-        className:
-          "flex w-full items-center gap-3 p-4 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-5 sm:p-6 xl:p-7",
-      })}
+      className={cn(
+        "flex min-w-0 items-center gap-3 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-5",
+        inline
+          ? "rounded-lg px-2 py-3 enabled:hover:bg-state-hover"
+          : surfaceVariants({
+              interactive: Boolean(onClick),
+              className: "w-full p-4 sm:p-6 xl:p-7",
+            }),
+      )}
     >
       <span
         aria-hidden

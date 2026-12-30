@@ -183,6 +183,12 @@ test("Cursor can use an authorized app without a computer or a plan", async () =
   click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
   click(await findAction("button", "Continue"));
+  await expect(findAction("tab", "Cursor")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  click(await findAction("tab", "Codex"));
+  click(await findAction("tab", "Cursor"));
   click(await screen.findByText("Slack"));
   await findAction("button", "Connect Slack");
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
@@ -214,12 +220,20 @@ test("an empty directory offers setup and a way to finish later without claiming
     "/onboarding/experience?flow=developer&devGoal=remote&devStage=target",
   );
   await screen.findByText("Connect the other computer");
-  click(await findAction("button", "Switch · Codex"));
-  click(await findAction("tab", "Cursor"));
-  click(await findAction("button", "Continue"));
-  await expect(findAction("button", "Switch · Cursor")).resolves.toBeEnabled();
+  await expect(findAction("tab", "Codex")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   click(await findAction("tab", "Linux"));
   await screen.findByText("curl -fsSL https://node.okou.ai | sh");
+  click(await findAction("tab", "Cursor"));
+  await waitFor(() => {
+    expect(queryAction("tab", "Cursor")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  expect(queryAction("tab", "Linux")).toHaveAttribute("aria-selected", "true");
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
   click(
     await screen.findByText("Only one computer? Check agents from your phone"),
@@ -267,4 +281,66 @@ test("the app prompt waits for a confirmed OAuth account", async () => {
   auth.authorize();
   await screen.findByRole("heading", { name: "Back to Codex" });
   await expect(findAction("button", "Copy prompt")).resolves.toBeEnabled();
+});
+
+test("pairing an example only previews the selected client's task and leaves the real device list intact", async () => {
+  const wake = computer();
+  wake();
+  await start(
+    "/onboarding/experience?flow=developer&devGoal=remote&devStage=target",
+  );
+  await screen.findByText("Online");
+  click(await findAction("tab", "Claude Code"));
+  click(await screen.findByText("Add another computer"));
+  click(await findAction("tab", "Linux"));
+  click(await findAction("button", "Simulate pairing"));
+  await screen.findByRole("dialog", { name: "Link Build server?" });
+  click(await findAction("button", "Cancel"));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  click(await findAction("button", "Simulate pairing"));
+  click(await findAction("button", "Link computer"));
+  await screen.findByText(/whether Build server is online/);
+  click(await findAction("button", "Preview Claude Code response"));
+  await screen.findByText(
+    "Claude Code is waiting for your approval to run the tests.",
+  );
+  click(await findAction("button", "Try another task"));
+  click(await findAction("tab", "Disk space"));
+  click(await findAction("button", "Preview Claude Code response"));
+  await screen.findByText(/186 GiB/);
+  click(await findAction("button", "End demo"));
+  await screen.findByText("Studio Mac");
+  expect(screen.queryByText(/Build server/)).not.toBeInTheDocument();
+  expect(queryAction("tab", "Claude Code")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  click(
+    await screen.findByText("Only one computer? Check agents from your phone"),
+  );
+  await screen.findByText("Connect your computer");
+  expect(queryAction("tab", "Claude Code")).not.toBeInTheDocument();
+});
+
+test("the phone pairing demo previews sample sessions without completing setup", async () => {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [] });
+  });
+  await start(
+    "/onboarding/experience?flow=developer&devGoal=phone&devStage=target",
+  );
+  click(await findAction("button", "Simulate pairing"));
+  await screen.findByRole("dialog", { name: "Link MacBook Pro?" });
+  click(await findAction("button", "Link computer"));
+  click(await findAction("button", "Preview on phone"));
+  await screen.findByText("Needs input");
+  await screen.findByText("Working");
+  expect(
+    screen.queryByText("https://app.okou.ai/computers"),
+  ).not.toBeInTheDocument();
+  click(await findAction("button", "End demo"));
+  await screen.findByText("Connect your computer");
+  expect(screen.queryByText("MacBook Pro")).not.toBeInTheDocument();
 });

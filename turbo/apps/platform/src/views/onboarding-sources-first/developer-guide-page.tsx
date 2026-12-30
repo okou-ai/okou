@@ -1,13 +1,6 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  surfaceVariants,
-  RadioGroup,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-} from "@okouai/ui";
+import { surfaceVariants, RadioGroup } from "@okouai/ui";
 
 import {
   Blocks,
@@ -19,7 +12,6 @@ import {
 import {
   clientCommands,
   developerGuide$,
-  selectDeveloperClient$,
   selectOnboardingRole$,
   onboardingRole$,
   pickOnboardingRole$,
@@ -41,7 +33,7 @@ import {
 import {
   GuidePath,
   GuideScene,
-  ClientMark,
+  ClientTabs,
 } from "./developer-guide-visual.tsx";
 import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
@@ -116,85 +108,53 @@ export function OnboardingRolePage() {
 
 function ClientStep({ client }: { readonly client: DeveloperClient }) {
   const { t } = useTranslation();
-  const select = useSet(selectDeveloperClient$);
   return (
-    <Tabs
+    <ClientTabs
+      client={client}
       className={surfaceVariants({
-        className: "@container min-w-0 px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
+        className: "px-5 pt-5 pb-2 sm:px-7 sm:pt-7 sm:pb-3",
       })}
-      value={client}
-      onValueChange={(value) => {
-        if (value === "codex" || value === "claude" || value === "cursor") {
-          select(value);
-        }
-      }}
     >
-      <TabsList
-        className="h-auto w-full flex-wrap"
-        aria-label={t(($) => {
-          return $.onboarding.developer.agentTitle;
+      <CopyExample
+        code
+        hint={t(($) => {
+          return $.onboarding.developer.instructions[client];
         })}
-      >
-        {(["codex", "claude", "cursor"] as const).map((key) => {
-          return (
-            <TabsTrigger
-              key={key}
-              value={key}
-              className="h-auto min-h-8 grow px-1 @[260px]:px-2 sm:px-3"
-            >
-              <ClientMark
-                client={key}
-                className="hidden size-4 @[304px]:inline-flex"
-              />
-              {t(($) => {
-                return $.onboarding.developer.clients[key];
-              })}
-            </TabsTrigger>
-          );
+        label={t(($) => {
+          return client === "cursor"
+            ? $.onboarding.developer.cursorLabel
+            : $.remoteDevices.copyCommand;
         })}
-      </TabsList>
-      <TabsContent value={client} className="mt-4 min-w-0 sm:mt-6">
-        <CopyExample
-          code
-          hint={t(($) => {
-            return $.onboarding.developer.instructions[client];
+        text={clientCommands[client]}
+      />
+      <div className="mt-5 sm:mt-6">
+        <GuideDisclosure
+          title={t(($) => {
+            return $.onboarding.developer.subscriptionQuestion;
           })}
-          label={t(($) => {
-            return client === "cursor"
-              ? $.onboarding.developer.cursorLabel
-              : $.remoteDevices.copyCommand;
+        >
+          {t(($) => {
+            return $.onboarding.developer.subscriptionAnswer;
           })}
-          text={clientCommands[client]}
-        />
-        <div className="mt-5 sm:mt-6">
-          <GuideDisclosure
-            title={t(($) => {
-              return $.onboarding.developer.subscriptionQuestion;
-            })}
-          >
-            {t(($) => {
-              return $.onboarding.developer.subscriptionAnswer;
-            })}
-          </GuideDisclosure>
-          <GuideDisclosure
-            title={t(($) => {
-              return $.onboarding.developer.check;
-            })}
-          >
-            {t(
-              ($) => {
-                return $.onboarding.developer.checkHint;
-              },
-              {
-                client: t(($) => {
-                  return $.onboarding.developer.clients[client];
-                }),
-              },
-            )}
-          </GuideDisclosure>
-        </div>
-      </TabsContent>
-    </Tabs>
+        </GuideDisclosure>
+        <GuideDisclosure
+          title={t(($) => {
+            return $.onboarding.developer.check;
+          })}
+        >
+          {t(
+            ($) => {
+              return $.onboarding.developer.checkHint;
+            },
+            {
+              client: t(($) => {
+                return $.onboarding.developer.clients[client];
+              }),
+            },
+          )}
+        </GuideDisclosure>
+      </div>
+    </ClientTabs>
   );
 }
 
