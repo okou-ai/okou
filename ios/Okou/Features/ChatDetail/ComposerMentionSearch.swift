@@ -1,5 +1,6 @@
 import CCState
 import ChatData
+import ChatDomain
 import Foundation
 
 @MainActor
@@ -13,7 +14,8 @@ final class ComposerMentionSearch {
 
   struct ArtifactRequest: Equatable, Sendable {
     let keyword: String
-    let source: ComposerMentionSource
+    let threads: [ChatThread]
+    let directory: WorkspaceArtifactDirectory
   }
 
   struct ArtifactMatches: Sendable {
@@ -39,7 +41,7 @@ final class ComposerMentionSearch {
   lazy var artifacts = Computed<Task<ArtifactMatches, Error>> { [weak self] get, options in
     guard let self, !closed else { throw CancellationError() }
     let request = try get(artifactInput)
-    let directory = try request?.source.artifactDirectory.map { try get($0.value) }
+    let directory = try request.map { try get($0.directory.value) }
     let signal = options.signal
     let task = Task<ArtifactMatches, Error> { @MainActor [catalog] in
       guard let request, let directory else { return ArtifactMatches(request: nil, values: []) }
@@ -61,7 +63,7 @@ final class ComposerMentionSearch {
     let results: [ChatArtifacts.Mention]
     if let local {
       var visible: [String: String] = [:]
-      for thread in request.source.threads where !thread.isHidden {
+      for thread in request.threads where !thread.isHidden {
         visible[thread.id] = thread.title
       }
       results = local.mentions(keyword: request.keyword, visibleThreads: visible)

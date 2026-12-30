@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.requireRequest
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -70,7 +71,10 @@ class ArtifactDirectoryReadTest {
             assertEquals(0, api.server.requestCount)
             service.installDirectory(null)
             assertTrue(service.page(ArtifactQuery(), null).items.isEmpty())
-            assertEquals("/api/artifacts/catalog", api.server.takeRequest().requestUrl?.encodedPath)
+            assertEquals(
+                "/api/artifacts/catalog",
+                api.server.requireRequest().requestUrl?.encodedPath,
+            )
         }
     }
 }

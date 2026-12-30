@@ -35,26 +35,23 @@ final class WorkspaceArtifactDirectory: Equatable {
 
   /// The feature read and checkpoint publication can both rerender the UI.
   /// Neither should restart a sync or let a pending switch select the remote catalog.
-  lazy var value = Computed<Task<ArtifactIndex?, Error>> { [weak self] get, options in
+  lazy var value: Computed<Task<ArtifactIndex?, Error>> = computedTask { [weak self] get, options in
     guard let self, !closed else { throw CancellationError() }
-    if let current = try get(features.confirmedValue).switches {
-      guard current.isEnabled("artifactLocalSync") else { return Task { nil } }
-      let pending = try get(fetch)
-      if let saved = try get(local) { return Task { saved } }
-      return pending
-    }
-    let loading = try get(featureSwitches)
     let signal = options.signal
-    let task = Task<ArtifactIndex?, Error> { @MainActor [weak self] in
-      guard let self else { throw CancellationError() }
-      let switches = try await features.available(whileRefreshing: loading)
-      try Task.checkCancellation()
-      guard switches.isEnabled("artifactLocalSync") else { return nil }
-      return try await store.get(fetch).value
+    let switches: SidebarFeatureSwitches
+    if let current = try get(features.confirmedValue).switches {
+      switches = current
+    } else {
+      let loading = try get(featureSwitches)
+      switches = try await features.available(whileRefreshing: loading)
+      try signal.checkCancellation()
     }
-    lifecycleTasks.track(task)
-    signal.onCancel { task.cancel() }
-    return task
+    guard switches.isEnabled("artifactLocalSync") else { return nil }
+    let pending = try get(fetch)
+    if let saved = try get(local) { return saved }
+    let index = try await pending.value
+    try signal.checkCancellation()
+    return index
   }
 
   private lazy var fetch = Computed<Task<ArtifactIndex?, Error>> { [weak self] get, options in

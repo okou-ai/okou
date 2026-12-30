@@ -56,15 +56,16 @@ public struct ArtifactIndex: Equatable, Sendable {
   private let threadIDs: [String: String]
 
   init(_ directory: ArtifactDirectory) {
-    searchable = directory.rows.values.map(\.artifact).filter { $0.kind != "shared-thread" }.sorted
-    {
+    let artifacts = directory.rows.values.map(\.artifact)
+    searchable = artifacts.filter { $0.kind != "shared-thread" }.sorted {
       ($0.createdAt ?? "", $0.id) > ($1.createdAt ?? "", $1.id)
     }
     threadIDs = directory.rows.compactMapValues(\.threadId)
   }
 
-  public func mentions(keyword: String, visibleThreads: [String: String]) -> [ChatArtifacts.Mention]
-  {
+  public func mentions(
+    keyword: String, visibleThreads: [String: String]
+  ) -> [ChatArtifacts.Mention] {
     let term = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard term.utf16.count <= 500 else { return [] }
     var prefix: [ChatArtifacts.Mention] = []

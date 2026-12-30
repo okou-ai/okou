@@ -126,9 +126,10 @@ final class InboxInteractionTests: XCTestCase {
     let visible = ChatThread(id: "t", title: "Trip", createdAt: .now, updatedAt: .now, sortAt: .now)
     let hidden = ChatThread(
       id: "hidden", title: "Hidden", createdAt: .now, updatedAt: .now, sortAt: .now, isHidden: true)
-    let source = ComposerMentionSource(
-      threads: [visible, hidden], artifactDirectory: app.settingsResources.artifactDirectory)
-    mentions.updateArtifacts(.init(keyword: "ph", source: source))
+    mentions.updateArtifacts(
+      .init(
+        keyword: "ph", threads: [visible, hidden],
+        directory: app.settingsResources.artifactDirectory))
     let results = try app.graph.get(app.search.artifactsValue)
     let candidates = try app.graph.get(mentions.artifacts)
     let rows = try await results.value
