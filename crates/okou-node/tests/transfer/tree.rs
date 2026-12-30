@@ -79,16 +79,28 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
         let source = home.join("source");
         let copy = home.join("copy");
         let download = home.join("download");
-        let mut data = vec![7; 8 * MIB + 4097];
+        let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+        let write_source = |data: &[u8]| -> std::io::Result<()> {
+            fs::write(&source, data)?;
+            fs::File::open(&source)?.set_modified(time)
+        };
+
+        // Keep the manifest length fixed so only the tail's length prefix changes.
+        let mut data = vec![7; 8 * MIB + 4095];
         aws_lc_rs::rand::fill(data.split_at_mut(MIB).0).unwrap();
-        fs::write(&source, &data)?;
+        write_source(&data)?;
+        let short = session.transfer_tree(Upload, &source, "~/copy").await?;
+        assert_eq!(fs::read(&copy)?, data);
+
+        data.push(7);
+        write_source(&data)?;
         let size = data.len() as u64;
         let up = session.transfer_tree(Upload, &source, "~/copy").await?;
         let down = session.transfer_tree(Download, &download, "~/copy").await?;
         for stats in [&up, &down] {
             assert_eq!((stats.bytes, stats.batches), (size, 1));
             assert!((MIB as u64..2 * MIB as u64).contains(&stats.payload_bytes));
-            assert!(stats.control_bytes >= 9 * 4);
+            assert_eq!(stats.control_bytes, short.control_bytes + 4);
         }
         assert_eq!(up.payload_bytes, down.payload_bytes);
         assert_eq!(fs::read(&copy)?, data);
@@ -96,12 +108,8 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
 
         // Same whole-second stamp and size force a digest comparison, then a
         // full replacement over the independent single-file upgrade.
-        let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
         *data.last_mut().unwrap() = 9;
-        fs::write(&source, &data)?;
-        for path in [&source, &copy, &download] {
-            fs::File::open(path)?.set_modified(time)?;
-        }
+        write_source(&data)?;
         let before = session.connection().stats();
         let copied = Outcome::Transferred(size);
         assert_eq!(session.upload_file(&source, "~/copy").await?, copied);
