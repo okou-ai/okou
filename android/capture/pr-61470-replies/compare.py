@@ -43,8 +43,18 @@ def instrument(src):
         for key in ['MarkdownBlockColumn','MarkdownContentView','MarkdownTable']:
             s = s.replace(key+'(',key+'Before(')
         return s
-    return (mark(src, widths, 'Widths').replace(call, '        if (probeCandidate) {\n'+call+'\n        } else {\n'+old(call)+'\n        }')
-            + '\nvar probeCandidate = false\n' + old(column + mark(table, widths, 'Widths')))
+    def cpu(fragment, name):
+        return ('val start' + name + ' = android.os.Debug.threadCpuTimeNanos()\n' + fragment +
+                '\nval elapsed' + name + ' = android.os.Debug.threadCpuTimeNanos() - start' + name +
+                '\nandroid.os.Trace.beginSection("Reply.Cpu' + name + '/$elapsed' + name +
+                '")\nandroid.os.Trace.endSection()')
+    def with_table_timing(s):
+        body = part(s, widths, '\n    }\n}')
+        measured = body.replace(widths, cpu(mark(widths, widths, 'Widths'), 'Widths'))
+        return s.replace(body, cpu(measured, 'Table'))
+    compare = 'if (probeCandidate) {\n' + call + '\n} else {\n' + old(call) + '\n}'
+    return (with_table_timing(src).replace(call, cpu(compare, 'Blocks'))
+            + '\nvar probeCandidate = false\n' + old(column + with_table_timing(table)))
 
 def timing(src):
     src = mark(src, 'val cached = lookup?.invoke(input)', 'Lookup')

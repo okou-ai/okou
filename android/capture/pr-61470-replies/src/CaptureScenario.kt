@@ -110,6 +110,7 @@ private fun Replies(frames: Channel<String>, resume: Channel<Unit>) {
                         ) {
                             item(key = trial.row.key) {
                                 Trace.beginSection("Reply.Item")
+                                val cpu = android.os.Debug.threadCpuTimeNanos()
                                 Column(
                                     Modifier.fillMaxWidth()
                                         .onGloballyPositioned { layout ->
@@ -141,6 +142,9 @@ private fun Replies(frames: Channel<String>, resume: Channel<Unit>) {
                                         actionContext = context,
                                     )
                                 }
+                                val elapsed = android.os.Debug.threadCpuTimeNanos() - cpu
+                                Trace.endSection()
+                                Trace.beginSection("Reply.CpuItem/$elapsed")
                                 Trace.endSection()
                             }
                         }
@@ -155,8 +159,8 @@ private fun Replies(frames: Channel<String>, resume: Channel<Unit>) {
             var cookie = 0
             val cases = listOf("short" to SHORT, "table" to TABLE)
             val variants = listOf("before", "after")
-            repeat(65) { sequence ->
-                val capture = sequence == 64
+            repeat(129) { sequence ->
+                val capture = sequence == 128
                 for ((name, source) in if (sequence % 2 == 0) cases else cases.reversed()) {
                     for (variant in
                         if ((sequence / 2) % 2 == 0) variants else variants.reversed()) {
