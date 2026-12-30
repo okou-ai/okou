@@ -340,12 +340,13 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
     }
 }
 
-internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
-    private val other = PlayUpdateFlow(play)
+internal abstract class PlayUpdateVerificationFixture : PlayUpdateOrderingFixture() {
+    protected val other = PlayUpdateFlow(play)
     private val reply = TaskCompletionSource<AppUpdateInfo>()
-    private lateinit var snapshot: AppUpdateInfo
+    protected lateinit var snapshot: AppUpdateInfo
+        private set
 
-    private suspend fun startRetry() {
+    protected suspend fun startRetry() {
         other.refresh(false, PlayTestLauncher, PlayRequest.Download)
         assertTrue(play.isConfirmationDialogVisible)
         play.userAcceptsUpdate()
@@ -372,13 +373,13 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
 
     @After fun closeOtherWindow() = other.stopObserving()
 
-    private fun completeVerification(info: AppUpdateInfo = snapshot) {
+    protected fun completeVerification(info: AppUpdateInfo = snapshot) {
         lookup = null
         reply.setResult(info)
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun assertReadyToInstall() {
+    protected fun assertReadyToInstall() {
         for (window in listOf(other, flow)) {
             assertEquals(43, window.status.versionCode)
             assertEquals(PlayDelivery.Downloaded, window.status.step)
@@ -387,6 +388,28 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         assertEquals(0, submissions)
     }
 
+    protected suspend fun assertRecovery(failure: PlayDelivery, retry: PlayRequest) {
+        for (window in listOf(other, flow)) {
+            assertEquals(failure, window.status.step)
+            assertEquals(43, window.status.versionCode)
+            assertTrue(window.status.accepts(retry))
+            window.refresh(false, PlayTestLauncher)
+            assertEquals(failure, window.status.step)
+        }
+        assertFalse(play.isConfirmationDialogVisible)
+        assertEquals(0, submissions)
+    }
+
+    protected suspend fun failInstall() {
+        play.downloadCompletes()
+        deliver()
+        other.refresh(false, PlayTestLauncher, PlayRequest.Install)
+        play.installFails()
+        deliver()
+    }
+}
+
+internal class PlayUpdateVerificationTest : PlayUpdateVerificationFixture() {
     @Test
     fun aConfirmedDownloadInAnotherWindowAppearsAfterWithdrawal() {
         play.downloadCompletes()
@@ -480,18 +503,6 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         assertEquals(PlayCheck.Current, flow.status.step)
     }
 
-    private suspend fun assertRecovery(failure: PlayDelivery, retry: PlayRequest) {
-        for (window in listOf(other, flow)) {
-            assertEquals(failure, window.status.step)
-            assertEquals(43, window.status.versionCode)
-            assertTrue(window.status.accepts(retry))
-            window.refresh(false, PlayTestLauncher)
-            assertEquals(failure, window.status.step)
-        }
-        assertFalse(play.isConfirmationDialogVisible)
-        assertEquals(0, submissions)
-    }
-
     @Test
     fun downloadFailsDuringVerification() = runTest {
         play.downloadFails()
@@ -529,6 +540,30 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
         assertFalse(flow.status.deliveryFailed)
     }
 
+    @Test
+    fun downloadFailsAfterVerification() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun installationFailsDuringVerification() = runTest {
+        failInstall()
+        completeVerification()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
+    }
+
+    @Test
+    fun installationFailsAfterVerification() = runTest {
+        completeVerification()
+        failInstall()
+        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
+    }
+}
+
+internal class PlayUpdateReconciliationOverlapTest : PlayUpdateVerificationFixture() {
     @Test
     fun foregroundReconciliationBeforeVerificationReturnsKeepsTheBufferedFailure() = runTest {
         play.downloadFails()
@@ -577,32 +612,86 @@ internal class PlayUpdateVerificationTest : PlayUpdateOrderingFixture() {
     }
 
     @Test
-    fun downloadFailsAfterVerification() = runTest {
-        completeVerification()
+    fun failureDuringSuspendedReconciliationUsesTheEarlierPassiveSnapshot() = runTest {
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
         play.downloadFails()
         deliver()
+        val afterFailure = play.appUpdateInfo.result
+        lookup = null
+        reconcileReply.setResult(afterFailure)
+        job.join()
+        completeVerification()
         assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
     }
 
-    private suspend fun failInstall() {
+    @Test
+    fun failureDuringSuspendedReconciliationUsesEarlierSnapshotCompletedFirst() = runTest {
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        play.downloadFails()
+        deliver()
+        val afterFailure = play.appUpdateInfo.result
+        completeVerification()
+        reconcileReply.setResult(afterFailure)
+        job.join()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun passiveSnapshotCompletedBeforeFailureDuringSuspendedReconciliationKeepsFailure() = runTest {
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        val afterFailure = play.appUpdateInfo.result
+        reconcileReply.setResult(afterFailure)
+        job.join()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+    }
+
+    @Test
+    fun retryAfterCancelSurvivesFailedReconciliationWhenPassiveCompletedDuringRefresh() = runTest {
+        play.userCancelsDownload()
+        deliver()
+        startRetry()
         play.downloadCompletes()
         deliver()
-        other.refresh(false, PlayTestLauncher, PlayRequest.Install)
-        play.installFails()
-        deliver()
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        completeVerification()
+        reconcileReply.setException(InstallException(InstallErrorCode.ERROR_INTERNAL_ERROR))
+        job.join()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertReadyToInstall()
     }
 
     @Test
-    fun installationFailsDuringVerification() = runTest {
-        failInstall()
-        completeVerification()
-        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
-    }
-
-    @Test
-    fun installationFailsAfterVerification() = runTest {
-        completeVerification()
-        failInstall()
-        assertRecovery(PlayDelivery.InstallFailed, PlayRequest.Check)
-    }
+    fun canceledRetryDuringSuspendedReconciliationSupersedesFailureWhenRefreshIsCancelled() =
+        runTest {
+            play.downloadFails()
+            deliver()
+            val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+            lookup = reconcileReply
+            val job =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    flow.refresh(false, PlayTestLauncher)
+                }
+            startRetry()
+            play.userCancelsDownload()
+            deliver()
+            job.cancelAndJoin()
+            completeVerification()
+            assertEquals(PlayCheck.Available, other.status.step)
+            assertFalse(flow.status.deliveryFailed)
+        }
 }
