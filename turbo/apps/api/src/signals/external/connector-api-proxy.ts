@@ -97,7 +97,7 @@ function protectCredentials(values: readonly string[]) {
 async function authDestination(
   url: URL,
   auth: ResolvedAuth,
-  path: string,
+  relativePath: string,
   signal: AbortSignal,
 ) {
   if (auth.base) {
@@ -118,8 +118,9 @@ async function authDestination(
     ) {
       throw new Error("Provider destination unavailable");
     }
-    target.pathname =
-      target.pathname.replace(/\/$/u, "") + path.split("?", 1)[0];
+    if (relativePath !== "/") {
+      target.pathname = target.pathname.replace(/\/$/u, "") + relativePath;
+    }
     const existing = new Set(target.searchParams.keys());
     for (const [key, value] of url.searchParams) {
       if (existing.has(key)) {
@@ -141,7 +142,11 @@ interface PreparedConnectorApiRequest {
 }
 
 export async function prepareConnectorApiRequest(
-  { url: destination, api }: { url: URL; api: FirewallApi },
+  {
+    url: destination,
+    api,
+    relativePath,
+  }: { url: URL; api: FirewallApi; relativePath: string },
   input: ConnectorAccountProxyBody,
   auth: ResolvedAuth,
   credentials: readonly string[],
@@ -150,7 +155,7 @@ export async function prepareConnectorApiRequest(
   const url = await authDestination(
     new URL(destination),
     auth,
-    input.path,
+    relativePath,
     signal,
   );
   const { method } = input;

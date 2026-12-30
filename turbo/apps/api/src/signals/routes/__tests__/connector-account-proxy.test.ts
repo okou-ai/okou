@@ -586,9 +586,10 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
   expect(calls).toStrictEqual(["Bearer refreshed-provider-token"]);
 });
 
-async function connectSearch(key: string) {
+const searchBase = "https://search.example.test/search";
+
+async function connectSearch(key: string, prefix = searchBase + "/") {
   const owner = actor();
-  const base = "https://search.example.test/search";
   context.mocks.dns.resolve4.mockResolvedValue(["93.184.216.34"]);
   context.mocks.dns.resolve6.mockResolvedValue([]);
   const custom = await connectors.createCustomConnector(owner, {
@@ -601,7 +602,7 @@ async function connectSearch(key: string) {
     ],
     headerInjections: [],
     queryInjections: [{ name: "api_key", valueTemplate: "{{secrets.secret}}" }],
-    prefixTemplates: [base + "/"],
+    prefixTemplates: [prefix],
   });
   await connectors.setCustomConnectorValues(owner, custom.id, [
     { key: "secret", kind: "secret", value: key },
@@ -622,16 +623,14 @@ async function connectSearch(key: string) {
       body: { customConnectorId: custom.id, method: "GET", path },
     });
   }
-  return { base, read, owner, custom };
+  return { read, owner, custom };
 }
 
 test("connector-account-proxy-013 restricts custom query injection to the owning account and declared prefix", async () => {
-  const { base, read, owner, custom } = await connectSearch(
-    "custom-provider-key",
-  );
+  const { read, owner, custom } = await connectSearch("custom-provider-key");
   const calls: string[] = [];
   server.use(
-    http.get(base + "/find", ({ request }) => {
+    http.get(searchBase + "/find", ({ request }) => {
       const params = new URL(request.url).searchParams;
       expect(params.getAll("api_key")).toStrictEqual(["custom-provider-key"]);
       calls.push(params.get("q") ?? "");
@@ -719,8 +718,10 @@ test("connector-account-proxy-015 applies the selected API's path authentication
   );
   await enable(owner);
   const base = "https://bots.example.test";
+  const paths: string[] = [];
   server.use(
-    http.get(base + "/botcatalog-token/items", ({ request }) => {
+    http.get(base + "/*", ({ request }) => {
+      paths.push(new URL(request.url).pathname);
       expect(request.headers.has("authorization")).toBeFalsy();
       expect(new URL(request.url).searchParams.getAll("tag")).toStrictEqual([
         "one",
@@ -729,20 +730,17 @@ test("connector-account-proxy-015 applies the selected API's path authentication
       return HttpResponse.json({ items: ["first"] });
     }),
   );
-  const result = await accept(
-    accounts.proxy({
+  function read(path: string) {
+    return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId: id },
-      body: {
-        connectorSlug: "test-subdomain",
-        base,
-        method: "GET",
-        path: "/items?tag=one&tag=two",
-      },
-    }),
-    [200],
-  );
+      body: { connectorSlug: "test-subdomain", base, method: "GET", path },
+    });
+  }
+  const result = await accept(read("/items?tag=one&tag=two"), [200]);
   expect(result.body).toStrictEqual({ items: ["first"] });
+  await accept(read("/?tag=one&tag=two"), [200]);
+  expect(paths).toStrictEqual(["/botcatalog-token/items", "/botcatalog-token"]);
 });
 
 test("connector-account-proxy-016 refuses an MCP-only account with no HTTP permission", async () => {
@@ -883,12 +881,12 @@ test.each(["OAuth refresh", "DNS resolution"] as const)(
 );
 
 test("connector-account-proxy-018 stops a provider response containing a query credential in a link or JSON field", async () => {
-  const { base, read } = await connectSearch('search~"credential');
+  const { read } = await connectSearch('search~"credential');
   server.use(
-    http.get(base + "/page", ({ request }) => {
+    http.get(searchBase + "/page", ({ request }) => {
       return HttpResponse.json({ next: request.url });
     }),
-    http.get(base + "/details", ({ request }) => {
+    http.get(searchBase + "/details", ({ request }) => {
       return HttpResponse.json({
         key: new URL(request.url).searchParams.get("api_key"),
       });
@@ -948,5 +946,23 @@ test.each(["slack", "github"] as const)(
     expect(now()).toBe(start + 3_600_000);
     expect(result.status).toBe(isWrite ? 403 : 200);
     expect(calls).toBe(isWrite ? 0 : 1);
+  },
+);
+
+test.each([searchBase, searchBase + "/"])(
+  "connector-account-proxy-020 preserves %s when calling the registered endpoint itself",
+  async (prefix) => {
+    const { read } = await connectSearch("custom-provider-key", prefix);
+    const urls: string[] = [];
+    server.use(
+      http.get("https://search.example.test/*", ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json({ matches: [] });
+      }),
+    );
+    await accept(read("/?q=test"), [200]);
+    expect(urls).toStrictEqual([
+      prefix + "?q=test&api_key=custom-provider-key",
+    ]);
   },
 );

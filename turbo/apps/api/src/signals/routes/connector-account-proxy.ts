@@ -65,48 +65,62 @@ import { safeUrlParse, settle } from "../utils";
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const route = connectorAccountsContract.proxy;
 
+function parseProviderUrl(href: string) {
+  const url = safeUrlParse(href);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.href !== href
+  ) {
+    return null;
+  }
+  return url;
+}
+
 function providerRequest(input: ConnectorAccountProxyBody, firewall: Firewall) {
   const { method, path, body } = input;
   if (method === "GET" && body !== undefined) {
     return null;
   }
   const base = (input.base ?? firewall.apis[0]?.base ?? "").replace(/\/$/u, "");
+  const relativePath = path.split("?", 1)[0]!;
   if (
     !base ||
     hasBaseUrlParams(base) ||
     /[?#]/u.test(base) ||
     path.startsWith("//") ||
     path.includes("#") ||
-    hasUnsafeFirewallPath(path.split("?", 1)[0]!, "request")
+    hasUnsafeFirewallPath(relativePath, "request")
   ) {
     return null;
   }
 
-  const url = safeUrlParse(base + path);
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.href !== base + path
-  ) {
+  const url = parseProviderUrl(base + path);
+  if (!url) {
     return null;
   }
   // The optional base selects a registered API, including a concrete
   // instance of a parameterized base. It cannot change the account host.
   const api = firewall.apis.find((candidate) => {
-    return (
-      matchFirewallBaseUrl(base, candidate.base)?.relativePath === "/" &&
-      matchFirewallBaseUrl(url.href, candidate.base) !== null
-    );
+    return matchFirewallBaseUrl(base, candidate.base)?.relativePath === "/";
   });
   if (!api) {
     return null;
   }
-  if (overridesCredentials(api, url, input)) {
+  // "/" selects the registered endpoint itself. A trailing slash can
+  // identify a different resource, including for a webhook.
+  if (relativePath === "/" && !api.base.endsWith("/")) {
+    url.pathname = url.pathname.slice(0, -1);
+  }
+  if (
+    !matchFirewallBaseUrl(url.href, api.base) ||
+    overridesCredentials(api, url, input)
+  ) {
     return null;
   }
-  return { url, api };
+  return { url, api, relativePath };
 }
 
 function overridesCredentials(
@@ -256,8 +270,8 @@ const authorize$ = command(
   async (
     { get, set },
     input: ConnectorAccountProxyBody,
+    expectedUrl: string | null,
     signal: AbortSignal,
-    expectedUrl?: string,
   ) => {
     const { connectionId } = get(pathParamsOf(route));
     const account = await set(proxyAccount$, input, connectionId, signal);
@@ -273,7 +287,7 @@ const authorize$ = command(
     if (!target) {
       return badRequestMessage("Invalid connector API request");
     }
-    if (expectedUrl && target.url.href !== expectedUrl) {
+    if (expectedUrl !== null && target.url.href !== expectedUrl) {
       return notFound("Connector account changed");
     }
     const features = await get(features$);
@@ -287,7 +301,7 @@ const authorize$ = command(
 
 const validateDestination$ = command(
   async ({ set }, input: ConnectorAccountProxyBody, signal: AbortSignal) => {
-    const access = await set(authorize$, input, signal);
+    const access = await set(authorize$, input, null, signal);
     if ("status" in access) {
       return access;
     }
@@ -310,7 +324,7 @@ const validateDestination$ = command(
     // DNS can outlive a grant. Re-evaluate the remaining policy before any
     // credential read or refresh, keeping the already validated destination.
     return policyDue(account.nextRefreshAt)
-      ? await set(authorize$, input, signal, url.href)
+      ? await set(authorize$, input, url.href, signal)
       : access;
   },
 );
@@ -452,8 +466,8 @@ const proxy$ = command(
       const current = await set(
         authorize$,
         input,
-        signal,
         prepared.target.url.href,
+        signal,
       );
       if ("status" in current) {
         return current;
