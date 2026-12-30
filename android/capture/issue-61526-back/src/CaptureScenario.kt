@@ -79,13 +79,14 @@ class CaptureScenario {
             val scenario = launchMainAndTrackReadyJobs()
             val nav = CaptureNavigation(instrumentation)
             fun row() =
-                nav.reveal(
-                    chatListRegion(app),
-                    app.pkgText("Personal chat"),
-                    requireFullAction = true,
-                )
-            fun back() =
-                nav.await(app.pkgDesc(UiR.string.okou_back)) { it.isEnabled && it.isClickable }
+                nav.await(
+                    app.pkgSelector().clickable(true).hasDescendant(app.pkgText("Personal chat")),
+                ) {
+                    it.isEnabled &&
+                        it.visibleBounds.height() >=
+                            (48 * app.resources.displayMetrics.density).toInt()
+                }
+            fun back() = nav.await(app.pkgDesc(UiR.string.okou_back)) { it.isEnabled }
             lateinit var window: Window
             scenario.onActivity { window = it.window }
             val view = window.decorView
