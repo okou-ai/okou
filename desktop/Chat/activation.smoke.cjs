@@ -104,7 +104,7 @@ function runChat(scenario) {
       if (scenario === "activation") {
         await contents.executeJavaScript(`
           document.cookie = "session=old; Secure; Max-Age=3600";
-          localStorage.setItem("session", "old");
+          localStorage.setItem("theme", "dark");
           new Promise((resolve, reject) => {
             const request = indexedDB.open("chat");
             request.onsuccess = () => { request.result.close(); resolve(); };
@@ -118,10 +118,10 @@ function runChat(scenario) {
           indexedDB.databases().then(dbs => ({
             chat: dbs.some(db => db.name === "chat"),
             cookies: document.cookie,
-            session: localStorage.getItem("session")
+            theme: localStorage.getItem("theme")
           }))
         `);
-        assert.deepEqual(stored, { chat: true, cookies: "", session: null });
+        assert.deepEqual(stored, { chat: true, cookies: "", theme: "dark" });
       }
       win.close();
       assert.equal(win.isVisible(), false);

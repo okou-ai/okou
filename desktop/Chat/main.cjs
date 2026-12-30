@@ -347,11 +347,8 @@ async function openChat(config, lines) {
   });
   const transfer = config.transfer;
   delete config.transfer;
-  // Keep the Web app's per-user, per-workspace IndexedDB across launches.
-  // Start each native sign-in without the previous Web session.
-  await contents.session.clearStorageData({
-    storages: ["cookies", "localstorage", "serviceworkers", "cachestorage"],
-  });
+  // Another user's Clerk cookies can block the native sign-in transfer.
+  await contents.session.clearStorageData({ storages: ["cookies"] });
   await win.loadURL(transfer);
 }
 
