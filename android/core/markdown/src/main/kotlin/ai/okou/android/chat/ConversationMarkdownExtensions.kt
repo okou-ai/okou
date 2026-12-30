@@ -80,6 +80,8 @@ internal class CachedCjkMarkdownParsers(
     fun parse(source: String, links: ConversationMarkdownLinks? = null): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
+        val parseDisclosures =
+            normalizeInlineHtml && '<' in source && source.contains("<details", ignoreCase = true)
         val mathTableEscapes = parseMath && "\\|" in source
         val parseNotes = supportsFootnotes && "[^" in source
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
@@ -92,9 +94,10 @@ internal class CachedCjkMarkdownParsers(
             }
         val parser =
             when {
-                parseMath || links != null || checkLabels ->
+                parseMath || links != null || checkLabels || parseDisclosures ->
                     builder(spans)
                         .apply {
+                            if (parseDisclosures) customBlockParserFactory(DisclosureBlockFactory)
                             if (parseMath) supportMath(source)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
@@ -112,6 +115,7 @@ internal class CachedCjkMarkdownParsers(
         if (mathTableEscapes) restoreMathTableSource(document, source)
         if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
         if (parseNotes) document.resolveFootnotes()
+        if (parseDisclosures) document.resolveDisclosures()
         return document
     }
 }

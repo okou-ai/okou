@@ -298,13 +298,21 @@ private fun MarkdownContent.hasNoEmbeds() = images.isEmpty() && cards.isEmpty() 
 
 // A direct scroll can bypass pre-scroll. Reserve only space we can prove exists
 // above the measured blocks, without guessing line wraps or measuring table cells.
-private fun Density.coversPageGap(blocks: List<MarkdownBlock>, last: Int, gap: Int): Boolean {
+private fun Density.coversPageGap(
+    blocks: List<MarkdownBlock>,
+    collapsedInto: IntArray?,
+    last: Int,
+    gap: Int,
+): Boolean {
     // Each accepted block except the first has at least normal paragraph spacing.
     // Stop at embeds, since a gallery continuation can emit no children at all.
     val spacing = MarkdownBlockSpacing.roundToPx()
     val rowPadding = MarkdownTableVerticalPadding.roundToPx() * 2
     var remaining = gap
-    for (index in last downTo 0) {
+    var index = last
+    while (index >= 0) {
+        // Folded blocks add neither row height nor spacing. Jump to their summary.
+        index = collapsedInto?.get(index) ?: index
         when (val block = blocks[index]) {
             is MarkdownBlock.Table -> remaining -= block.rows.size * rowPadding
             is MarkdownBlock.Paragraph -> if (!block.content.hasNoEmbeds()) return false
@@ -313,6 +321,7 @@ private fun Density.coversPageGap(blocks: List<MarkdownBlock>, last: Int, gap: I
         }
         if (index > 0) remaining -= spacing
         if (remaining <= 0) return true
+        index--
     }
     return false
 }
@@ -379,12 +388,13 @@ internal fun MarkdownLayout(
     modifier: Modifier,
     measureFromEnd: (() -> MarkdownDemand)?,
     embeds: MarkdownEmbedSlots,
-    content: @Composable (index: Int, block: MarkdownBlock, previous: MarkdownBlock?) -> Unit,
+    collapsedInto: IntArray?,
+    content: @Composable (index: Int, block: MarkdownBlock) -> Unit,
 ) {
     if (measureFromEnd == null) {
         Column(modifier) {
             blocks.forEachIndexed { index, block ->
-                content(index, block, blocks.getOrNull(index - 1))
+                if (collapsedInto == null || collapsedInto[index] == index) content(index, block)
             }
         }
         return
@@ -394,6 +404,7 @@ internal fun MarkdownLayout(
     // viewport changes which blocks we need, but their measured heights still apply.
     val heights =
         remember(
+            collapsedInto,
             LocalDensity.current,
             LocalLayoutDirection.current,
             style,
@@ -408,7 +419,7 @@ internal fun MarkdownLayout(
     // Keep horizontal offsets even if both the block and then its reply leave the list.
     val states = rememberPageStateHolder()
     val items =
-        remember(blocks, content, states) {
+        remember(blocks, content, states, collapsedInto) {
             object : LazyLayoutItemProvider {
                 override val itemCount = blocks.size
 
@@ -417,9 +428,8 @@ internal fun MarkdownLayout(
 
                 @Composable
                 override fun Item(index: Int, key: Any) {
-                    states.SaveableStateProvider(index) {
-                        content(index, blocks[index], blocks.getOrNull(index - 1))
-                    }
+                    if (collapsedInto != null && collapsedInto[index] != index) return
+                    states.SaveableStateProvider(index) { content(index, blocks[index]) }
                 }
             }
         }
@@ -462,13 +472,20 @@ internal fun MarkdownLayout(
                 val gap = plan.measureThrough - height
                 if (gap <= 0) break
                 if (gap <= maxPageGap) {
-                    if (coversPageGap(blocks, index, gap)) {
+                    if (coversPageGap(blocks, collapsedInto, index, gap)) {
                         pageGap = gap
                         break
                     }
                     // Scan at most once per measure. Near the start use the real heights.
                     maxPageGap = 0
                 }
+            }
+            // Keep source indices for saved state, media paths and top pins. An omitted
+            // item has zero height and doesn't need a lazy composition.
+            if (collapsedInto != null && collapsedInto[index] != index) {
+                if (height < limit) heights.skipped++
+                tops.add(height)
+                continue
             }
             // The first non-empty child also sets the frame marker for this parse.
             if (previous != null && height > 0 && height < limit) {

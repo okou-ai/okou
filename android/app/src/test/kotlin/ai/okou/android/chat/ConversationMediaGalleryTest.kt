@@ -21,6 +21,26 @@ import org.robolectric.annotation.Config
 )
 internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     @Test
+    fun aGalleryInsideAClosedSectionDoesNotConsumeTheNextImage() =
+        withMissingThumbnails(
+            """
+                <details>
+                <summary>Earlier</summary>
+
+                ![Lake](/artifacts/aaaaaaaaaa.png)
+
+                </details>
+                ![Train](/artifacts/bbbbbbbbbb.png)
+            """,
+        ) {
+            desc("Train").assertIsDisplayed()
+            desc("Lake").assertDoesNotExist()
+            text("Earlier").performClick()
+            desc("Lake").assertIsDisplayed()
+            desc("Train").assertExists()
+        }
+
+    @Test
     fun markedIllustrationsKeepDescriptionsAndGridTilesOpenIndependently() =
         withMissingThumbnails(
             """

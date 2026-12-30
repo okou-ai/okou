@@ -29,6 +29,38 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun anUnfinishedDisclosureKeepsLaterContentVisibleWhileStreaming() {
+        val source = "<details>\n<summary>Check</summary>\n\nFirst\n\nLast\n\n</det"
+        val parts =
+            ReplyMarkdown(
+                    listOf(HistoryBlock(HistoryBlockKind.Text, source)),
+                    interactiveLinks = true,
+                    requireUrlTerminator = true,
+                )
+                .parsed
+                .single()
+        assertTrue(parts.filterIsInstance<MarkdownBlock.Paragraph>().all { it.disclosure == null })
+        assertEquals(
+            listOf("<details>", "<summary>Check</summary>", "First", "Last", "</det"),
+            parts.markdownFindPassages().map { it.text },
+        )
+    }
+
+    @Test
+    fun escapedAndCodeExamplesKeepLiteralDisclosureTags() {
+        val example = "<details><summary>Check</summary>Body</details>"
+        val escaped = example.replace("<", "\\<")
+        assertCopy(
+            "$example\n\n$example\n\n$example",
+            "$escaped\n\n`$example`\n\n```html\n$example\n```",
+        )
+        assertEquals(
+            example,
+            optionsPreviewBlocks(example, false).markdownFindPassages().single().text,
+        )
+    }
+
+    @Test
     fun malformedAndUnsafeTagsRemainLiteralWhileValidPairsCanNest() {
         val literal =
             "<b><i>crossed</b></i> <del>unclosed <b id=x>attributed</b> " +

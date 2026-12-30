@@ -161,6 +161,21 @@ monospace for longer spans or VoiceOver. Hold unfinished trailing bold text
 and leading-pipe table paragraphs until closed or finalized, leaving completed
 content, links and code untouched.
 
+### Collapsible sections
+
+In Android chat replies, show the summary of a complete top-level
+`<details>` section as a button with a leading `chevron-right`. Turn it down
+when open and announce `Collapsed` or `Expanded`. Start closed unless the
+opening tag has `open`. Tapping the summary toggles only its own Markdown
+body. Keep the choice when scrolling away and back. Leave incomplete or
+ambiguous sections readable and code examples literal.
+
+[Copy reply](conversation.md#reply-actions) and
+[Find messages](conversation.md#find-messages) include the summary and full
+body without the wrapper tags. Selecting text covers visible content only.
+Opening a search result inside a body reveals that section. A match in
+the summary alone leaves the section as it was.
+
 ### Inline HTML, colors and math
 
 - Render a plain `<br>` as a line break including in tables. Support paired
@@ -367,6 +382,9 @@ disabled previews and interrupted or rejected content keep their source.
   and both themes. Check links and selection beside punctuation.
 - Follow repeated footnotes and return with keyboard focus. Check Find and
   read-only Share.
+- On Android, toggle two sections independently and scroll away and back.
+  Copy a closed section and find a value in it. Check the next paragraph
+  stays visible during streaming and after the closing tag arrives.
 - Check that wide tables keep words and images readable and copy cleanly.
 - Swipe a mixed gallery with tall pages, missing posters and restricted media.
   Check labels, focus and framing with reduced motion.

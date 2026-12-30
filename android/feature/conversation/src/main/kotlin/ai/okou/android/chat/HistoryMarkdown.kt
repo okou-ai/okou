@@ -245,6 +245,7 @@ class ReplyMarkdown(
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
                 htmlPreview = readOnlyHtmlPreview || actionContext != null,
+                foldSections = readOnlyImageLabel == null,
             )
     }
     private val recap = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
@@ -751,11 +752,16 @@ fun HistoryMarkdownBlocks(
                 )
             }
         }
+    val revealBlock =
+        if (highlight?.reveal != null && !highlight.target.positioned)
+            (findImage ?: hit)?.substringBefore('/')?.toIntOrNull()
+        else null
     val highlights =
-        if (hit == null) NoOpMarkdownHighlightSlots
+        if (hit == null && revealBlock == null) NoOpMarkdownHighlightSlots
         else
-            remember(hit, highlight) {
+            remember(hit, highlight, revealBlock) {
                 MarkdownHighlightSlots(
+                    revealBlock = revealBlock,
                     isHighlighted = { path ->
                         path == hit && highlight?.target?.highlighted == true
                     },

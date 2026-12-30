@@ -83,9 +83,14 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
 ): Map<String, List<MarkdownMediaSpan>> {
     val result = mutableMapOf<String, List<MarkdownMediaSpan>>()
     var active: MutableList<MarkdownMediaItem>? = null
+    var sectionEnd = -1
     val seen = mutableSetOf<String>()
     forEachIndexed { index, block ->
-        val content = (block as? MarkdownBlock.Paragraph)?.takeIf { it.heading == 0 }?.content
+        // A following image must remain visible when the previous gallery folds away.
+        if (index == sectionEnd) active = null
+        val paragraph = block as? MarkdownBlock.Paragraph
+        paragraph?.disclosure?.let { sectionEnd = index + it.bodySize + 1 }
+        val content = paragraph?.takeIf { it.heading == 0 }?.content
         val layout = content?.previewLayout()
         if (content == null || layout == null) {
             active = null

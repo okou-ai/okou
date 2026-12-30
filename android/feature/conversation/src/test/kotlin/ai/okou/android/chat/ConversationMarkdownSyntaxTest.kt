@@ -4,8 +4,10 @@ import ai.okou.android.*
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -17,6 +19,82 @@ import org.junit.Test
 import org.robolectric.annotation.*
 
 internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
+    private val verification =
+        "Build complete.\n\n<details>\n<summary>Verification details</summary>\n\n" +
+            "SHA-256: `abc123`\n\nBuild ID: `example`\n\n</details>\nKeep this line visible."
+
+    @Test
+    fun disclosuresToggleIndependentlyAndKeepTheirStateAcrossScrolling() {
+        renderMarkdown(
+            verification + "\n<details open><summary>Notes</summary>Ready</details>",
+            "reply",
+            wrapper = { content ->
+                LazyColumn {
+                    item(key = "reply") { content() }
+                    items(30) { Spacer(Modifier.height(80.dp)) }
+                }
+            },
+        )
+        val summary = text("Verification details")
+        summary.assertHasClickAction().assert(hasStateDescription("Collapsed"))
+        text("Notes").assert(hasStateDescription("Expanded"))
+        assertDisplayed("Build complete.", "Keep this line visible.", "Ready")
+        assertMissing("SHA-256: abc123", "Build ID: example")
+        summary.performClick()
+        assertDisplayed("SHA-256: abc123", "Build ID: example", "Ready")
+        val value = text("SHA-256: abc123").annotatedText()
+        val code =
+            value.getStringAnnotations(ConversationInlineCodeAnnotation, 0, value.length).single()
+        assertEquals("abc123", value.text.substring(code.start, code.end))
+        text("Notes").performClick()
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(30)
+        list.performScrollToIndex(0)
+        summary.assert(hasStateDescription("Expanded"))
+        assertDisplayed("Build ID: example", "Keep this line visible.")
+        assertMissing("Ready")
+        summary.performClick()
+        assertDisplayedWithout("Keep this line visible.", "Build ID: example")
+    }
+
+    @Test
+    fun openingAFindResultRevealsTheMatchedParagraphAndStillAllowsClosing() {
+        val match =
+            conversationMarkdownFindPassages(verification, false, emptyMap()).single {
+                it.text.contains("abc123")
+            }
+        val target = ConversationFindTarget("reply", match.block.toString())
+        val highlight = ConversationFindHighlight(target, reveal = { target.finishPositioning() })
+        renderMarkdown(verification, "reply", highlight = highlight)
+        tag("conversation_find_hit").assertTextEquals("SHA-256: abc123")
+        text("Verification details").assert(hasStateDescription("Expanded")).performClick()
+        assertDisplayedWithout("Keep this line visible.", "SHA-256: abc123")
+    }
+
+    @Test
+    fun copyingAndFindingAClosedSectionIncludeItsBodyWithoutTheTags() {
+        val visible =
+            listOf(
+                "Build complete.",
+                "Verification details",
+                "SHA-256: abc123",
+                "Build ID: example",
+                "Keep this line visible.",
+            )
+        assertEquals(
+            visible.joinToString("\n\n"),
+            conversationMarkdownForCopy(verification, "Image"),
+        )
+        assertEquals(
+            visible,
+            conversationMarkdownFindPassages(verification, false, emptyMap()).map { it.text },
+        )
+        val offset = verification.indexOf("example")
+        val excerpt = workspaceSearchMarkdownExcerpt(verification, listOf(offset until offset + 7))
+        assertEquals("Build ID: example", excerpt.text)
+        assertEquals(listOf(10..16), excerpt.ranges)
+    }
+
     @Test
     fun streamingClosedStrikethroughBareUrlPromotesImmediatelyWhileOpenTailWaits() {
         val source = "~~https://example.com/done~~\n\n~~https://example.com/pending"
