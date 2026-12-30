@@ -222,6 +222,61 @@ class ConversationRunUsageRetryTest {
     }
 
     @Test
+    fun removingTheOnlyRunInFlightCancelsItsRetryAndLetsAnotherReplyLoad() = runTest {
+        var cancelled = false
+        var attempts = 0
+        val store = showRun { _, runs ->
+            val run = runs.single()
+            if (run == "run") {
+                if (++attempts == 1) throw httpError(503)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+            mapOf(run to amount)
+        }
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        store.historyChanged("chat", setOf("other"))
+        store.show("chat", viewport, listOf("other"))
+        runCurrent()
+
+        assertTrue(cancelled)
+        assertEquals(mapOf("other" to RunUsageResult(0L, amount)), store.state.value.results)
+        store.close()
+    }
+
+    @Test
+    fun aSharedRetryOnlySettlesRunsThatStayedInTheHistory() = runTest {
+        val both = listOf("run", "other")
+        val reads = mutableListOf<List<String>>()
+        val release = CompletableDeferred<Unit>()
+        val updated = amount.copy(totalCredits = 99L)
+        val store =
+            showRun(both) { _, runs ->
+                reads += runs
+                if (reads.size == 1) throw httpError(429, retryAfter = 5)
+                if (reads.size == 2) release.await()
+                runs.associateWith { if (reads.size == 2) amount else updated }
+            }
+
+        advanceTimeBy(5_000)
+        runCurrent()
+        store.historyChanged("chat", setOf("other"))
+        store.historyChanged("chat", both.toSet())
+        release.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(both, both, listOf("run")), reads)
+        assertEquals(RunUsageResult(0L, amount), store.state.value.results["other"])
+        assertEquals(RunUsageResult(0L, updated), store.state.value.results["run"])
+        store.close()
+    }
+
+    @Test
     fun invalidationDuringAMixedBatchDoesNotRestartExhaustedRuns() = runTest {
         val reads = mutableListOf<Pair<Long, List<String>>>()
         val mixed = CompletableDeferred<Unit>()

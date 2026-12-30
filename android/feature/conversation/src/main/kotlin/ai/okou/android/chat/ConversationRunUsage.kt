@@ -59,6 +59,7 @@ class ConversationRunUsageStore(
     private var viewport: Any? = null
     private var visible = emptyList<String>()
     private var request: Job? = null
+    private var inFlight: MutableList<String>? = null
 
     fun historyChanged(threadId: String?, terminatedRuns: Set<String>?) {
         if (this.threadId == threadId && this.terminatedRuns == terminatedRuns) return
@@ -69,6 +70,8 @@ class ConversationRunUsageStore(
             cache.keys.removeAll { it.threadId == threadId && it.runId !in terminatedRuns }
             failures.keys.retainAll { it in terminatedRuns }
             retries.keys.retainAll { it in terminatedRuns }
+            inFlight?.retainAll(terminatedRuns)
+            if (inFlight?.isEmpty() == true) cancelRequest()
             releaseUnusedRevision()
         }
         publish()
@@ -123,9 +126,14 @@ class ConversationRunUsageStore(
         publish()
     }
 
-    private fun endViewport(keepRetries: Boolean = false) {
+    private fun cancelRequest() {
         request?.cancel()
         request = null
+        inFlight = null
+    }
+
+    private fun endViewport(keepRetries: Boolean = false) {
+        cancelRequest()
         viewport = null
         visible = emptyList()
         if (keepRetries) {
@@ -216,11 +224,18 @@ class ConversationRunUsageStore(
         }
     }
 
-    private suspend fun readBatch(thread: String, job: Job, revision: Long, batch: List<String>) {
+    private suspend fun readBatch(
+        thread: String,
+        job: Job,
+        revision: Long,
+        batch: MutableList<String>,
+    ) {
         threadRevisions[thread] = revision
+        // History can retire individual runs without changing the IDs sent to the service.
+        inFlight = batch
         val result =
             try {
-                service.read(thread, batch)
+                service.read(thread, batch.toList())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -242,6 +257,8 @@ class ConversationRunUsageStore(
                     publish()
                 }
                 return
+            } finally {
+                if (inFlight === batch) inFlight = null
             }
 
         if (!current(job)) return
