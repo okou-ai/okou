@@ -3184,3 +3184,35 @@ async fn mixed_window_skipped_subdirs_and_large_nested_file_stay_within_low_fd_l
         "expected tampered skipped file to fail commit with version_mismatch, got {res:?}"
     );
 }
+
+#[tokio::test]
+async fn full_frame_with_second_root_directory_rejects_without_waiting_for_next_frame() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("dst");
+    let dest = Target::pin(root.clone()).await.unwrap();
+    let (mut peer, io) = duplex(64 * 1024);
+    let drive_sender = async {
+        // Send exactly MAX_ENTRIES where a second root directory opens after the
+        // first root closes, then wait for the error reply without sending frame 2.
+        let mut entries = Vec::with_capacity(MAX_ENTRIES);
+        entries.push(dir());
+        entries.push(json!("leave"));
+        entries.push(dir());
+        for i in 0..(MAX_ENTRIES - 3) {
+            entries.push(file(&format!("f{i:03}")));
+        }
+        assert_eq!(entries.len(), MAX_ENTRIES);
+        send_entries(&mut peer, &entries).await;
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["code"], "transfer_failed");
+    };
+    let (res, ()) = tokio::join!(
+        receive::tree(io, dest, None, MAX_DIRECTORIES, false),
+        drive_sender
+    );
+    assert!(
+        matches!(&res, Err(TransferError::Rejected(msg)) if msg.contains("Unexpected second root")),
+        "expected Unexpected second root, got {res:?}"
+    );
+    assert!(!root.exists());
+}

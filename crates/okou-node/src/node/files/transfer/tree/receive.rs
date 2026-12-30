@@ -2439,8 +2439,9 @@ async fn receive(
             for entry in &frame {
                 match entry {
                     Entry::Directory(..) => {
-                        root_open = false;
-                        if depth >= MAX_DEPTH {
+                        if root_open {
+                            root_open = false;
+                        } else if depth == 0 || depth >= MAX_DEPTH {
                             invalid_structure = true;
                             break;
                         }
