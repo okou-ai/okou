@@ -6716,6 +6716,27 @@
       "saveChanges": "保存更改",
       "saving": "保存中…"
     },
+    "shortcuts": {
+      "archive": "归档或取消归档对话",
+      "conflict": "“{{action}}”已使用此快捷键，请换一个。",
+      "description": "点击快捷键即可修改 {{system}} 上的设置。网页版始终使用默认快捷键。",
+      "invalid": "此组合键已被保留或暂不支持，请换一个。",
+      "modified": "已修改",
+      "navigation": "导航",
+      "record": "按下新的快捷键",
+      "remove": "移除快捷键",
+      "rename": "重命名对话或项目",
+      "reset": "将“{{action}}”恢复为 {{binding}}",
+      "resetAll": "全部重置",
+      "resetBody": "你的所有 {{system}} 设备都将恢复使用默认快捷键。",
+      "resetTitle": "重置 {{system}} 的所有快捷键？",
+      "search": "搜索快捷键",
+      "sidebar": "搜索侧边栏",
+      "title": "快捷键",
+      "unassigned": "未设置",
+      "unread": "只看未读对话",
+      "web": "网页版始终使用默认快捷键。在电脑上安装 Okou 后即可自定义。"
+    },
     "wallet": {
       "actionError": "操作未完成。请检查网络、允许弹出窗口后重试。",
       "cards": {

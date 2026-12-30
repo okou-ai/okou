@@ -1184,6 +1184,7 @@ data class UserPreferences(
     val `timezone`: String?,
     val `locale`: UserPreferencesLocale?,
     val `supportedLocales`: List<UserPreferencesSupportedLocalesItem>,
+    val `shortcuts`: Map<String, Map<String, String?>>? = null,
     val `sendMode`: UserPreferencesSendMode,
     val `cloudBrowserEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
@@ -1235,6 +1236,19 @@ enum class UpdatePreferencesRequestLocale {
 }
 
 @Serializable
+enum class UpdatePreferencesRequestShortcutsPlatform {
+    @SerialName("mac") MAC,
+    @SerialName("windows") WINDOWS,
+    @SerialName("linux") LINUX,
+}
+
+@Serializable
+data class UpdatePreferencesRequestShortcuts(
+    val `platform`: UpdatePreferencesRequestShortcutsPlatform,
+    val `overrides`: Map<String, String?>,
+)
+
+@Serializable
 enum class UpdatePreferencesRequestSendMode {
     @SerialName("enter") ENTER,
     @SerialName("cmd-enter") CMD_ENTER,
@@ -1278,6 +1292,7 @@ enum class UpdatePreferencesRequestDebugRunDuration {
 data class UpdatePreferencesRequest(
     val `timezone`: String? = null,
     val `locale`: UpdatePreferencesRequestLocale? = null,
+    val `shortcuts`: UpdatePreferencesRequestShortcuts? = null,
     val `sendMode`: UpdatePreferencesRequestSendMode? = null,
     val `cloudBrowserEnabledByDefault`: Boolean? = null,
     val `theme`: UpdatePreferencesRequestTheme? = null,

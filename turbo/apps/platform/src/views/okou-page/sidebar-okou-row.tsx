@@ -7,7 +7,7 @@ import {
   agentChatPageActive$,
 } from "../../signals/active-route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { Link } from "../router/link.tsx";
 import {
   forYouSummary$,
@@ -49,10 +49,11 @@ function RestingShortcutHint({ label }: { label: string | null }) {
 
 /** New chat leads the conversation list; suggestions have their own entry. */
 export function OkouChatListRow() {
+  const shortcuts = useGet(shortcuts$);
   const active = useGet(agentChatPageActive$);
   const { t } = useTranslation();
 
-  const newChat = GLOBAL_KEYBOARD_SHORTCUTS.newChat;
+  const newChat = shortcuts.newChat;
   const shortcutLabel = getShortcutLabel(newChat.binding);
   return (
     <Link
@@ -74,7 +75,7 @@ export function OkouChatListRow() {
           return $.chat.newChat;
         })}
       </span>
-      <RestingShortcutHint label={shortcutLabel} />
+      {shortcutLabel && <RestingShortcutHint label={shortcutLabel} />}
     </Link>
   );
 }

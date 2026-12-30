@@ -258,6 +258,36 @@ test("The Mac creation menu shows both native shortcuts and opens the project ed
   ).resolves.toBeInTheDocument();
 });
 
+test("The new chat button and creation menu follow remapped and cleared Mac shortcuts", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const page = workspacePage(threadPath);
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: { mac: { newChat: "mod+j", newProject: null } },
+  });
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.CustomShortcuts]: true,
+    },
+  });
+  const link = await findFastControl("link", "New chat");
+  await waitFor(() => {
+    expect(link).toHaveAttribute("aria-keyshortcuts", "Meta+J Control+J");
+  });
+  click(await button("More creation options"));
+  const menu = await screen.findByRole("menu");
+  await expect(
+    findFastControl("menuitem", /^New chat/, menu),
+  ).resolves.toHaveTextContent("⌘J");
+  await expect(
+    findFastControl("menuitem", "New project", menu),
+  ).resolves.not.toHaveAttribute("aria-keyshortcuts");
+});
+
 test("New chat from the browser menu preserves directory search and only advertises available shortcuts", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const search = "?sb_type=devices&sb_search=Spare";

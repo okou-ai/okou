@@ -74,6 +74,9 @@ export const mailReviewRecovery$ = computed((get) => {
 export const smoothMailDraftExpansion$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
 });
+export const customShortcutsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.CustomShortcuts];
+});
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });

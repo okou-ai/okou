@@ -14,7 +14,7 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { ChevronDown, Edit, FolderPlus, Monitor, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
 import { changeConnectorPickerOpen$ } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
@@ -28,8 +28,7 @@ export function WorkspaceCreateMenu() {
   const options = useGet(workspaceNewChatOptions$);
   const openProject = useSet(openProjectEditor$);
   const changePickerOpen = useSet(changeConnectorPickerOpen$);
-  const { newChat, newProject } = GLOBAL_KEYBOARD_SHORTCUTS;
-  const projectShortcut = newProject.isEnabled();
+  const { newChat, newProject } = useGet(shortcuts$);
   const chatLabel = t(($) => {
     return $.chat.newChat;
   });
@@ -90,9 +89,7 @@ export function WorkspaceCreateMenu() {
               <ChatThreadMenuShortcut shortcut={newChat.binding} />
             </DropdownMenuItem>
             <DropdownMenuItem
-              aria-keyshortcuts={
-                projectShortcut ? newProject.ariaKeyShortcuts : undefined
-              }
+              aria-keyshortcuts={newProject.ariaKeyShortcuts}
               onClick={() => {
                 openProject();
               }}
@@ -101,9 +98,7 @@ export function WorkspaceCreateMenu() {
               {t(($) => {
                 return $.appShell.sidebar.workspace.newProject;
               })}
-              {projectShortcut && (
-                <ChatThreadMenuShortcut shortcut={newProject.binding} />
-              )}
+              <ChatThreadMenuShortcut shortcut={newProject.binding} />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DialogTrigger

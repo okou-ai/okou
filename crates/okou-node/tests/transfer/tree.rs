@@ -125,7 +125,7 @@ async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestR
 }
 
 #[tokio::test]
-async fn helper_rejects_an_old_daemon_before_sending_paths_or_contents() -> TestResult {
+async fn helper_requires_the_tree_protocol_before_sending_paths_or_contents() -> TestResult {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("local");
@@ -182,7 +182,8 @@ async fn relayed_trees() -> TestResult {
 #[tokio::test]
 async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
-        use okou_node::node::frame::{read_json, write_json};
+        use okou_node::node::frame::read_json;
+        use tokio::io::AsyncWriteExt;
 
         fs::create_dir(home.join("first"))?;
         fs::create_dir(home.join("second"))?;
@@ -203,7 +204,10 @@ async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult
             {"directory":["",[0,1,0,493]]},
             "leave"
         ]);
-        write_json(&mut io, &entries).await?;
+        let wire = zstd::bulk::compress(&serde_json::to_vec(&entries)?, -1)?;
+        io.write_u32(wire.len() as u32).await?;
+        io.write_all(&wire).await?;
+        io.flush().await?;
         let reply: Value = read_json(&mut io).await?;
         assert!(
             reply["failed"]["message"]

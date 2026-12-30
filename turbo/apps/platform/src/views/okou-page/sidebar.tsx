@@ -62,7 +62,7 @@ import { threadRecentsEnabled$ } from "../../signals/external/feature-switch.ts"
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
 import { openThreadFromSearch$ } from "../../signals/chat-page/chat-list-navigation.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
@@ -369,6 +369,7 @@ export function ThreeColumnChatListToggle({
   hidden: boolean;
   drawer?: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const onToggle = useSet(toggleSidebarOff$);
   const unified = useGet(desktopWorkspaceMode$);
   const Icon = unified ? PanelLeft : PanelLeftClose;
@@ -382,9 +383,7 @@ export function ThreeColumnChatListToggle({
       onClick={() => {
         onToggle(drawer, page);
       }}
-      aria-keyshortcuts={
-        GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.ariaKeyShortcuts
-      }
+      aria-keyshortcuts={shortcuts.toggleChatList.ariaKeyShortcuts}
       variant="quiet"
       size={size}
       iconSize="md"
@@ -475,6 +474,7 @@ function LabeledNavRailFrame({
   readonly workspaceSwitcher: ReactNode;
   readonly accountMenu: ReactNode;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const showChatListToggle = useGet(showChatListToggle$);
   const { t } = useTranslation();
   return (
@@ -492,7 +492,7 @@ function LabeledNavRailFrame({
             side="right"
             items={[
               {
-                shortcut: GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding,
+                shortcut: shortcuts.toggleChatList.binding,
                 // Match the rail's 36px nav chips, not the header's 32px.
                 trigger: (
                   <ThreeColumnChatListToggle
@@ -548,6 +548,7 @@ export function ThreeColumnSearchDialogContainer() {
 const CHAT_LIST_INSET = "px-3";
 
 function ChatListHeader() {
+  const shortcuts = useGet(shortcuts$);
   const openThreeColumnSearch = useSet(openThreeColumnSearchDialog$);
   const { t } = useTranslation();
   // My Okou has a single chat list, so the header carries the list's actions
@@ -559,7 +560,7 @@ function ChatListHeader() {
     return $.appShell.sidebar.searchWorkspace;
   });
   const searchItem = {
-    shortcut: GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.binding,
+    shortcut: shortcuts.searchWorkspace.binding,
     trigger: (
       <Button
         type="button"
@@ -567,9 +568,7 @@ function ChatListHeader() {
           openThreeColumnSearch();
         }}
         aria-label={searchLabel}
-        aria-keyshortcuts={
-          GLOBAL_KEYBOARD_SHORTCUTS.searchWorkspace.ariaKeyShortcuts
-        }
+        aria-keyshortcuts={shortcuts.searchWorkspace.ariaKeyShortcuts}
         variant="quiet"
         size="icon-sm"
         iconSize="md"
@@ -579,7 +578,7 @@ function ChatListHeader() {
     ),
   };
   const toggleItem = {
-    shortcut: GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding,
+    shortcut: shortcuts.toggleChatList.binding,
     trigger: (
       <ThreeColumnChatListToggle
         hidden={false}

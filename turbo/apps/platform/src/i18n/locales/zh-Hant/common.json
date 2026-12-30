@@ -6716,6 +6716,27 @@
       "saveChanges": "儲存更改",
       "saving": "儲存中…"
     },
+    "shortcuts": {
+      "archive": "封存對話或取消封存",
+      "conflict": "「{{action}}」已使用此快速鍵，請換一個。",
+      "description": "按一下快速鍵即可修改 {{system}} 上的設定。網頁版一律使用預設快速鍵。",
+      "invalid": "此組合鍵已保留或尚不支援，請換一個。",
+      "modified": "已修改",
+      "navigation": "導覽",
+      "record": "按下新的快速鍵",
+      "remove": "移除快速鍵",
+      "rename": "重新命名對話或專案",
+      "reset": "將「{{action}}」還原為 {{binding}}",
+      "resetAll": "全部重設",
+      "resetBody": "你所有的 {{system}} 裝置都會還原為預設快速鍵。",
+      "resetTitle": "重設 {{system}} 的所有快速鍵？",
+      "search": "搜尋快速鍵",
+      "sidebar": "搜尋側邊欄",
+      "title": "快速鍵",
+      "unassigned": "未設定",
+      "unread": "只顯示未讀對話",
+      "web": "網頁版一律使用預設快速鍵。在電腦上安裝 Okou 後即可自訂。"
+    },
     "wallet": {
       "actionError": "操作未完成。請檢查網路、允許彈出視窗後重試。",
       "cards": {

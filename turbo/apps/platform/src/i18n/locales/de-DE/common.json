@@ -6745,6 +6745,27 @@
       "saveChanges": "Änderungen speichern",
       "saving": "Speichern..."
     },
+    "shortcuts": {
+      "archive": "Chat archivieren oder wiederherstellen",
+      "conflict": "Bereits für „{{action}}“ verwendet. Wähle ein anderes Kürzel.",
+      "description": "Wähle ein Tastenkürzel aus, um es für {{system}} zu ändern. Im Web gelten immer die Standardwerte.",
+      "invalid": "Dieses Kürzel ist reserviert oder wird nicht unterstützt. Wähle ein anderes.",
+      "modified": "Geändert",
+      "navigation": "Navigation",
+      "record": "Neues Tastenkürzel drücken",
+      "remove": "Tastenkürzel entfernen",
+      "rename": "Chat oder Projekt umbenennen",
+      "reset": "{{action}} auf {{binding}} zurücksetzen",
+      "resetAll": "Alle zurücksetzen",
+      "resetBody": "Auf allen deinen Geräten mit {{system}} werden die Standardkürzel wiederhergestellt.",
+      "resetTitle": "Alle Tastenkürzel für {{system}} zurücksetzen?",
+      "search": "Tastenkürzel suchen",
+      "sidebar": "Seitenleiste durchsuchen",
+      "title": "Tastenkürzel",
+      "unassigned": "Nicht zugewiesen",
+      "unread": "Nur ungelesene Chats anzeigen",
+      "web": "Im Web gelten die Standardkürzel. Installiere Okou auf deinem Computer, um sie anzupassen."
+    },
     "wallet": {
       "actionError": "Die Aktion konnte nicht abgeschlossen werden. Prüfe deine Verbindung, erlaube Pop-ups und versuche es erneut.",
       "cards": {
