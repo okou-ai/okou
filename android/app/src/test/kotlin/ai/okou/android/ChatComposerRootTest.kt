@@ -49,11 +49,14 @@ class UltrafastModelApplication : DraftModelRootApplication() {
     override fun onCreate() {
         super.onCreate()
         modelFixture.gptUltrafastAvailable = true
-        val created = buildJsonObject {
-            putAll(parseJsonObject(chatEventWire()))
-            put("selectedModel", "gpt-test")
-            put("serviceTier", "ultrafast")
-        }
+        val created =
+            JsonObject(
+                parseJsonObject(chatEventWire()) +
+                    mapOf(
+                        "selectedModel" to JsonPrimitive("gpt-test"),
+                        "serviceTier" to JsonPrimitive("ultrafast"),
+                    ),
+            )
         fixture.chats.events = { request ->
             val since = request.requestUrl?.queryParameter("sinceSeqId")
             val events =
