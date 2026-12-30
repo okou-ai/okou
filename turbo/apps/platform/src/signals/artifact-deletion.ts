@@ -2,6 +2,7 @@ import { command, computed, state } from "ccstate";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { resetSignal } from "./utils.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
+import { reconcileDirectory$ } from "./artifacts-page/owned-artifacts.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { animationFrame } from "signal-timers";
@@ -172,6 +173,7 @@ export const deleteArtifact$ = command(
       }),
     );
     set(reloadCatalog$);
+    set(reconcileDirectory$);
     if (origin === "workspace") {
       if (get(panelSearchParams$).get("pnl_artifactId") === artifactId) {
         set(navigatePanel$, new URLSearchParams());

@@ -41,6 +41,7 @@ final class WorkspaceResources {
   let reloadProjects: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
+  let artifactDirectory: WorkspaceArtifactDirectory
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
@@ -81,6 +82,9 @@ final class WorkspaceResources {
       readiness: modelReadiness, read: featureSnapshot.refresh)
     self.userModels = userModels
     self.features = features
+    artifactDirectory = WorkspaceArtifactDirectory(
+      store: store, sync: sync, features: featureSnapshot, featureSwitches: features.value,
+      lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
       "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -180,6 +184,7 @@ final class WorkspaceResources {
     feedSummary.close()
     feedItems.close()
     userModels.close()
+    artifactDirectory.close()
     features.close()
     remoteDevices.close()
     featureSnapshot.close()

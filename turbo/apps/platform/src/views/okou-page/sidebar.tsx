@@ -23,6 +23,7 @@ import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   chatRailNavigation$,
+  macWorkspaceTitlebar$,
   showChatListToggle$,
   sidebarWithPanel$,
   toggleSidebarOff$,
@@ -652,7 +653,8 @@ export function SidebarChats() {
 export function SidebarReveal() {
   const { t } = useTranslation();
   const unified = useGet(desktopWorkspaceMode$);
-  const hidden = useGet(showChatListToggle$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
+  const hidden = useGet(showChatListToggle$) && !titlebar;
   const split = useGet(sidebarWithPanel$);
   if (!unified || (!hidden && !split)) {
     return null;

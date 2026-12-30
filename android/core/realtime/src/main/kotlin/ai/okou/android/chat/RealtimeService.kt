@@ -61,6 +61,7 @@ data class ChatChanges(
     val skillImport: Boolean = false,
     val templates: Boolean = false,
     val workspaceSkills: Boolean = false,
+    val artifactDirectory: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -96,6 +97,7 @@ data class ChatChanges(
             skillImport || other.skillImport,
             templates || other.templates,
             workspaceSkills || other.workspaceSkills,
+            artifactDirectory || other.artifactDirectory,
         )
 }
 
@@ -110,6 +112,7 @@ interface RealtimeService {
 
 fun chatChanges(topic: String?): ChatChanges? {
     when (topic) {
+        "artifact:changed" -> return ChatChanges(artifactDirectory = true)
         "threadListChanged" -> return ChatChanges(list = true)
         "presentationTemplatesChanged" -> return ChatChanges(templates = true)
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)

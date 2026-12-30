@@ -42,7 +42,7 @@ export function ChatPageLayout({
             // Match the panel's right inset and reserve its divider height.
             panelToggle ? "border-transparent pl-6" : "border-b-0 px-6",
             titlebar
-              ? "h-12 min-h-12 border-b-0 pl-[max(0.75rem,var(--mac-workspace-start,1.5rem))]"
+              ? "h-12 min-h-12 border-b-0 ml-(--mac-controls-overlap) pl-[max(0.75rem,var(--mac-workspace-start,1rem))]"
               : "h-14 mac-window:pl-[max(1.5rem,var(--mac-workspace-start,0px))]",
             panelToggle === "show" && "@container/chat-header",
           )}

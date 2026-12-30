@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import type { ReactNode } from "react";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
@@ -66,6 +67,8 @@ function ConnectorMenu({
           <Button
             variant="quiet"
             size="icon-sm"
+            iconSize="md"
+            className={SIDEBAR_MENU_REVEAL_CLASS}
             highlightWhenOpen
             aria-label={t(
               ($) => {

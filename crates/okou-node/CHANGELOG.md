@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.3](https://github.com/okou-ai/okou/compare/okou-node-v1.57.2...okou-node-v1.57.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** add adaptive block reuse for modified svc:fs transfers ([#61523](https://github.com/okou-ai/okou/issues/61523)) ([2ebc258](https://github.com/okou-ai/okou/commit/2ebc258348e6518a7439bfa5ba8ea13eca2f122d))
+
 ## [1.57.2](https://github.com/okou-ai/okou/compare/okou-node-v1.57.1...okou-node-v1.57.2) (2026-12-30)
 
 

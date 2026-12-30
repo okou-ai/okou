@@ -141,8 +141,7 @@ final class DesktopModel: ObservableObject {
     guard !compatibility.required else { return false }
     switch destination {
     case .signIn, .connecting, .retry: return true
-    case .chat: return windowMode == .status && chatPane == .opening
-    case .workspace, .status: return false
+    case .workspace, .status, .chat: return false
     }
   }
   private var localConnectionKey: String? {
@@ -219,7 +218,10 @@ final class DesktopModel: ObservableObject {
     ][runtime.status] ?? runtime.status
   }
 
-  init(configuration: DesktopConfiguration, profile: DesktopProfile) throws {
+  init(
+    configuration: DesktopConfiguration, profile: DesktopProfile,
+    send: @escaping @MainActor @Sendable (DesktopEvent) -> Void
+  ) throws {
     self.configuration = configuration
     self.profile = profile
     guard
@@ -247,7 +249,8 @@ final class DesktopModel: ObservableObject {
       appVersion: version, hostTicketKeys: previewCredential?.isEmpty == false)
     chromeNode = node
     chat = DesktopChat(
-      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview)
+      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview,
+      send: send)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -568,18 +571,19 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    settings: Bool, onQuit: @escaping @MainActor @Sendable () -> Void,
+    settings: Bool,
     onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
-      settings: settings, onQuit: onQuit, onRequest: onRequest,
+      preferences: preferences, settings: settings, onRequest: onRequest,
       onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
+    try? preferences.setChatSession(nil)
     computers.reset()
     perform {
       self.showWorkspaces = false

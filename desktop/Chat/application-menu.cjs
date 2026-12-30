@@ -1,12 +1,5 @@
 "use strict";
-const {
-  app,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  ipcMain,
-  Menu,
-} = require("electron");
+const { app, BrowserWindow, clipboard, dialog, Menu } = require("electron");
 const {
   chatCloseAction,
   commandWAction,
@@ -15,7 +8,7 @@ const {
 } = require("./policy.cjs");
 
 // The verified page owns navigation and layout. Only the main process owns
-// native actions, shortcuts and the private pipe to the Mac app.
+// native actions and shortcuts.
 function installApplicationMenu(
   win,
   origin,
@@ -145,9 +138,7 @@ function installApplicationMenu(
     },
     {
       role: "help",
-      submenu: [
-        pageItem("showShortcuts", "Keyboard Shortcuts"),
-      ],
+      submenu: [pageItem("showShortcuts", "Keyboard Shortcuts")],
     },
   ]);
   const item = (id) => menu.getMenuItemById(id);
@@ -180,10 +171,19 @@ function installApplicationMenu(
     item("fullscreen").enabled = !!focused;
     item("minimize").enabled = item("zoom").enabled = !!focused && !full;
   }
-  Menu.setApplicationMenu(menu);
-  update();
-  for (const event of ["browser-window-focus", "browser-window-blur"])
-    app.on(event, update);
+  function focused() {
+    // A SwiftUI viewer may have installed its own AppKit menu on focus.
+    if (!win.isDestroyed()) Menu.setApplicationMenu(menu);
+    update();
+  }
+  if (win.isFocused()) focused();
+  else update();
+  app.on("browser-window-focus", focused);
+  app.on("browser-window-blur", update);
+  win.once("closed", () => {
+    app.off("browser-window-focus", focused);
+    app.off("browser-window-blur", update);
+  });
   function observeWindow(window) {
     for (const event of ["enter-full-screen", "leave-full-screen", "closed"])
       window.on(event, update);
@@ -201,7 +201,7 @@ function installApplicationMenu(
       update();
     }
   });
-  ipcMain.on("chat:menu-state", (event, listening, state, newProject) => {
+  contents.ipc.on("chat:menu-state", (event, listening, state, newProject) => {
     if (!trustedFrame(event, contents, origin) || !ready()) return;
     subscribed = listening === true;
     canCreateProject = newProject === true;

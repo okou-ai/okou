@@ -42,16 +42,11 @@ internal class WorkspaceSearchProjection(
     fun topMatches(): List<SearchItem> =
         if (grouped) topSearchMatches(keyword, workflows, connectors, computers) else emptyList()
 
-    fun chats(
+    fun titleMatches(
         threadsByRecency: List<ConfirmedChat>,
-        recentlyOpened: List<String>,
         untitled: String,
     ): SearchChatMatches {
         if (!showChats) return SearchChatMatches(emptyList())
-        if (keyword.isEmpty()) {
-            return SearchChatMatches(recentSearchChats(threadsByRecency, recentlyOpened))
-        }
-
         val rows = mutableListOf<ConfirmedChat>()
         var total = 0
         for (chat in threadsByRecency) {
@@ -453,7 +448,7 @@ internal fun List<SearchItem>.withLoading(loading: SearchItem.Loading?): List<Se
     return take(index) + heading + loading + following
 }
 
-private fun recentSearchChats(
+internal fun recentSearchChats(
     threadsByRecency: List<ConfirmedChat>,
     recentlyOpened: List<String>,
 ): List<ConfirmedChat> {

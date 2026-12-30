@@ -1,3 +1,6 @@
+import { ownedArtifactLists$ } from "../context/artifact-directory";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { syncArtifacts$ } from "../services/artifact-sync.service";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { resolveArtifactLibraryPreviews$ } from "../services/artifact-library-previews.service";
 import { setResHeader$ } from "../context/hono";
@@ -28,7 +31,12 @@ const listArtifactCatalogInner$ = command(
     const query = get(queryOf(artifactCatalogContract.list));
     const result = await set(
       listArtifactCatalog$,
-      { ...query, orgId: auth.orgId, userId: auth.userId },
+      {
+        ...query,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ownedOnly: get(ownedArtifactLists$),
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -76,6 +84,7 @@ const resolveLibraryPreviewsInner$ = command(
       resolveArtifactLibraryPreviews$,
       {
         artifactIds,
+        expected: body.data.expected,
         orgId: auth.orgId,
         userId: auth.userId,
       },
@@ -190,7 +199,26 @@ const catalogAuth = {
   agentAccess: true,
 } as const;
 
+const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { userId, orgId } = get(organizationAuthContext$);
+  const { since } = get(queryOf(artifactSyncContract.read));
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await set(syncArtifacts$, { userId, orgId }, since, signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
 export const artifactCatalogRoutes: readonly RouteEntry[] = [
+  {
+    route: artifactSyncContract.read,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      sync$,
+    ),
+  },
   {
     route: artifactLibraryPreviewsContract.resolve,
     handler: authRoute(catalogAuth, resolveLibraryPreviewsInner$),

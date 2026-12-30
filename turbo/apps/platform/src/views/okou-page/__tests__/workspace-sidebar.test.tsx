@@ -29,6 +29,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { formatLocalDateTime } from "../../../i18n/format.ts";
+import { now } from "../../../lib/time.ts";
 import {
   click,
   fill,
@@ -54,6 +56,7 @@ import {
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import sidebarStyles from "./project-row-fixture.css?inline";
 import {
   customConnector,
   customConnectorAccount,
@@ -270,6 +273,19 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
   expect(
     within(panel()).getByRole("heading", { name: "Spare Mac" }),
   ).toBeInTheDocument();
+});
+
+test("The Mac sidebar toggle keeps keyboard focus through collapse and reopen", async () => {
+  desktop();
+  await openWorkspace(threadPath);
+  const user = userEvent.setup();
+  const toggle = await button("Hide sidebar");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  await expect(button("Show sidebar")).resolves.toHaveFocus();
+  await user.keyboard("{Enter}");
+  await expect(button("Hide sidebar")).resolves.toHaveFocus();
+  await expect(button("Search chats")).resolves.toBeInTheDocument();
 });
 
 test("The Mac creation menu shows both native shortcuts and opens the project editor", async () => {
@@ -581,7 +597,18 @@ test("The standalone PWA keeps Ctrl+2 for the second chat", async () => {
 
 test("Section shortcuts and arrow keys retain keyboard navigation", async () => {
   await openWorkspace(threadPath);
+  const sheet = document.createElement("style");
+  sheet.textContent = sidebarStyles;
+  document.head.append(sheet);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      sheet.remove();
+    },
+    { once: true },
+  );
   const chats = await button("Okou");
+  expect(within(chats).getByText("Okou")).toBeVisible();
   chats.focus();
   expect(fireEvent.keyDown(chats, { key: "2", ctrlKey: true })).toBeTruthy();
   fireEvent.keyDown(chats, { key: "ArrowRight", altKey: true });
@@ -589,8 +616,8 @@ test("Section shortcuts and arrow keys retain keyboard navigation", async () => 
   fireEvent.keyDown(chats, { key: "ArrowRight" });
   const devices = await button("Device");
   expect(devices).toHaveFocus();
-  expect(devices).toHaveTextContent("Device");
-  expect(chats).not.toHaveTextContent("Okou");
+  expect(within(devices).getByText("Device")).toBeVisible();
+  expect(within(chats).getByText("Okou")).not.toBeVisible();
   await button("Build Mac");
   fireEvent.keyDown(devices, { key: "ArrowRight" });
   await expect(button("Connector")).resolves.toHaveFocus();
@@ -907,6 +934,56 @@ function pairedDevice(displayName: string, id: string): RemoteDeviceWireItem {
     connections: [{ id, kind: "desktop", displayName, lastSeenAt: null }],
   };
 }
+
+test("The device sidebar shows an unlock indicator only for active control and reveals its expiry on hover", async () => {
+  const expiresAt = new Date(now() + 3_600_000).toISOString();
+  const page = workspacePage(threadPath + "?sb_type=devices", true, [
+    {
+      ...pairedDevice("Studio", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+    },
+    {
+      ...pairedDevice("Lab", crypto.randomUUID()),
+      accessAllowed: true,
+    },
+    {
+      ...pairedDevice("Expired", crypto.randomUUID()),
+      accessAllowed: true,
+      accessExpiresAt: new Date(now() - 3_600_000).toISOString(),
+    },
+    {
+      ...pairedDevice("Office", crypto.randomUUID()),
+      services: [{ service: "exec", action: "ask", expiresAt: null }],
+    },
+    {
+      ...pairedDevice("Partial", crypto.randomUUID()),
+      services: [
+        { service: "exec", action: "allow", expiresAt },
+        { service: "fs", action: "deny", expiresAt: null },
+      ],
+    },
+  ]);
+  await setupPage(page);
+  const marker = { name: "Agent permissions" };
+  for (const name of ["Build Mac", "Expired", "Office", "Partial"]) {
+    const device = await button(name);
+    expect(within(device).queryByRole("img", marker)).toBeNull();
+    expect(device).not.toHaveTextContent("Ask every time");
+  }
+  const user = userEvent.setup();
+  const temporary = within(await button("Studio")).getByRole("img", marker);
+  await user.hover(temporary);
+  await screen.findByRole("tooltip", {
+    name: "until " + formatLocalDateTime(expiresAt),
+  });
+  await user.unhover(temporary);
+  await user.hover(within(await button("Lab")).getByRole("img", marker));
+  await screen.findByRole("tooltip", { name: "Always allowed" });
+});
 
 test("Device tabs keep the latest pin choice in both directions", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");

@@ -210,6 +210,23 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 }
 
 @Serializable
+data class ArtifactSyncPageUpsertsItem(
+    val `threadId`: String?,
+    val `artifact`: ArtifactCatalogArtifactsItem,
+)
+
+@Serializable
+data class ArtifactSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+)
+
+@Serializable
 data class ArtifactCatalog(
     val `artifacts`: List<ArtifactCatalogArtifactsItem>,
     val `nextCursor`: String?,

@@ -5377,6 +5377,13 @@
       "when": 1798638013278,
       "tag": "1846_image_preview_preference",
       "breakpoints": true
+    },
+    {
+      "idx": 1847,
+      "version": "7",
+      "when": 1798644981339,
+      "tag": "1847_owned_artifact_stream",
+      "breakpoints": true
     }
   ]
 }

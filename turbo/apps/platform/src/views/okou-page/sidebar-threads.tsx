@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { SidebarList, SidebarRow } from "./sidebar-list.tsx";
 import { inSelection } from "../../lib/desktop-menu.ts";
 import { markChatThreadRead$ } from "../../signals/chat-page/chat-thread-mark-read.ts";
@@ -398,11 +399,9 @@ function ChatThreadMenuButton({
       size="icon-sm"
       iconSize="md"
       className={cn(
-        `group/thread-menu pointer-events-auto shrink-0 ${touch ? "min-h-11 min-w-11 pointer-coarse:before:inset-0" : ""} ${
-          hasRestingIndicator
-            ? ""
-            : "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
-        }`,
+        "group/thread-menu pointer-events-auto shrink-0",
+        touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
+        !hasRestingIndicator && SIDEBAR_MENU_REVEAL_CLASS,
         className,
       )}
       aria-label={t(($) => {

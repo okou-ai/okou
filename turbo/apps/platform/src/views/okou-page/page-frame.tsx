@@ -34,6 +34,7 @@ import {
   workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { WorkspaceSidebarHeader } from "./workspace-sidebar.tsx";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
@@ -207,6 +208,7 @@ function Sidebar({
   const { t } = useTranslation();
   const unified = useGet(desktopWorkspaceMode$);
   const open = useGet(sidebarDrawerOpen$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const setOpen = useSet(setSidebarDrawerOpen$);
   const mobile = useGet(mobileChatViewport$);
   const hidden = useGet(storedChatListHidden$) && !mobile;
@@ -235,10 +237,13 @@ function Sidebar({
       open={!hidden}
       className={cn(
         "min-h-0 shrink-0",
+        titlebar && "relative",
         directory ? "flex max-md:flex-1" : "hidden",
         unified && split ? "workspace-wide:flex" : "md:flex",
       )}
     >
+      {/* The Mac controls stay mounted while only the list clips to zero. */}
+      {titlebar && <WorkspaceSidebarHeader pinned hidden={hidden} />}
       <Collapsible.Panel
         render={(props, state) => {
           return (
@@ -255,6 +260,9 @@ function Sidebar({
         inert={hidden}
         className={cn(
           "flex overflow-hidden w-full md:w-[var(--chat-list-width)] md:data-[starting-style]:w-0 md:data-[ending-style]:w-0",
+          // Keep the full-width list against the moving seam. Base UI resets
+          // justify-content for a frame when reopening mid-transition.
+          titlebar && "flex-row-reverse",
           resizing
             ? "transition-none"
             : "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
@@ -302,7 +310,13 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
   const framed = !titlebar;
   const narrowCorners =
     framed && unified && open && "md:max-workspace-wide:rounded-l-2xl";
-  const canvas = cn(framed && SHEET_PANE_CORNERS, narrowCorners);
+  // The canvas spans both panes, so 100vw - 100cqw is the live sidebar width.
+  // Only the leading header needs to clear the Mac buttons as the list folds.
+  const canvas = cn(
+    framed && SHEET_PANE_CORNERS,
+    narrowCorners,
+    titlebar && "@container/workspace",
+  );
   const panelCorners =
     framed &&
     (unified
@@ -331,7 +345,8 @@ function paneClasses(open: boolean, unified: boolean, titlebar: boolean) {
         : "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border",
       // When the panel replaces the chat, keep its toolbar below the
       // window buttons. Otherwise only the leading chat needs the inset.
-      titlebar && "[--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
+      titlebar &&
+        "[--mac-controls-overlap:0px] [--mac-workspace-start:0px] max-[838px]:pt-(--sat)",
     ),
   };
 }
@@ -440,14 +455,14 @@ export function PageFrame(props: FrameProps) {
           unified && "md:ml-2",
           "md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border",
         ],
-        // The leading toolbar takes over from the sidebar when it folds or
-        // becomes a drawer. Electron clears this inset in macOS fullscreen.
+        // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
+        // Offset the drag region itself so Electron doesn't swallow their clicks.
         titlebar &&
-          collapsed &&
-          "[--mac-workspace-start:env(titlebar-area-x,0px)]",
+          "[--mac-controls-overlap:max(0.5rem,calc(max(0.75rem,env(titlebar-area-x,0px))+6.25rem+100cqw-100vw))]",
+        // The drawer has no pinned header. Its reveal button needs the native inset.
         titlebar &&
           split &&
-          "max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
+          "max-workspace-wide:[--mac-controls-overlap:0px] max-workspace-wide:[--mac-workspace-start:env(titlebar-area-x,0px)]",
         "group/workspace-sheet flex min-h-0 min-w-0 flex-1 flex-col md:flex-row md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip",
       )}
     >

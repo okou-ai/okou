@@ -340,10 +340,7 @@ async fn serve_session(
             super::files::FEATURES
                 .iter()
                 .copied()
-                .filter(|&feature| {
-                    !matches!(feature, "transfer" | "tree")
-                        || super::files::supports_transfer(ctx.kind)
-                })
+                .filter(|&feature| feature != "tree" || super::files::supports_transfer(ctx.kind))
                 .map(String::from)
                 .collect()
         } else {
