@@ -388,6 +388,9 @@ private class ComposerCardControls(
     val editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
 )
 
+private val ComposerConversationHost.runActive: Boolean
+    get() = stopping || canStop
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatComposerField(
@@ -837,8 +840,7 @@ fun ChatComposerField(
     val draftEmpty =
         !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
     // iOS keeps Stop where the thumb already is, until the reader has something to send.
-    val stopping = conversationHost?.stopping == true
-    val runActive = stopping || conversationHost?.canStop == true
+    val runActive = conversationHost?.runActive == true
     val suggestion =
         conversationHost?.followup?.takeIf {
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
@@ -870,6 +872,18 @@ fun ChatComposerField(
         if (!latestActiveControllerState.value.insertFollowup(prompt)) return false
         latestActiveFocusState.value.requestFocus()
         return true
+    }
+    fun acceptSuggestion(prompt: String) {
+        val host = conversationHost ?: return
+        if (host.followup != prompt || host.runActive) return
+        if (!editingEnabled || activeEditor() == null || voiceInput?.busy == true) return
+        if (input.composition != null || input.text.isNotEmpty()) return
+        // The draft can refresh before the field redraws. Use requires the same empty text in both.
+        val current = controller.snapshot() ?: return
+        if (model.uiState.value.attachments(target).isNotEmpty()) return
+        controller.applyEdit(current.content.insertConversationFollowup(prompt))
+        editorFocus.requestFocus()
+        haptics(OkouHaptic.Selection)
     }
     ComposerFocusEffects(
         model = model,
@@ -1020,19 +1034,8 @@ fun ChatComposerField(
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
             suggestion =
-                suggestion?.let { prompt ->
-                    ComposerFollowup(prompt) {
-                        val editor = latestActiveInputState.value
-                        if (
-                            editor.text.isEmpty() &&
-                                editor.composition == null &&
-                                insertFollowup(prompt)
-                        ) {
-                            haptics(OkouHaptic.Selection)
-                        }
-                    }
-                },
-            stopping = stopping,
+                suggestion?.let { prompt -> ComposerFollowup(prompt) { acceptSuggestion(prompt) } },
+            stopping = conversationHost?.stopping == true,
             interactive = interactive,
             imeVisible = imeVisible,
             onPrimaryClick = {

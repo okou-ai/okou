@@ -226,6 +226,38 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     }
 
     @Test
+    fun useCannotAppendToADraftThatArrivesBeforeTheEditorRedraws() {
+        withField(FakeComposerConversationHost(followup = "Next steps")) { model, target ->
+            editor.performClick()
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            accept.performSemanticsAction(SemanticsActions.OnClick) { use ->
+                // The model is current but the native field still displays the empty draft.
+                model.edit(target, "Synced draft")
+                use()
+            }
+            editor.assertTextEquals("Synced draft")
+            accept.assertDoesNotExist()
+            onIdle { assertEquals("Synced draft", model.uiState.value.entry(target).text) }
+        }
+    }
+
+    @Test
+    fun useOnlyAcceptsTheSuggestionThatIsStillOffered() {
+        val host = FakeComposerConversationHost(followup = "Old suggestion")
+        withField(host) { _, _ ->
+            editor.performClick()
+            val accept = desc(compose.activity.getString(R.string.composer_accept_followup))
+            accept.performSemanticsAction(SemanticsActions.OnClick) { use ->
+                host.followup = "New suggestion"
+                use()
+            }
+            editor.assertTextEquals("")
+            accept.assertIsDisplayed().performClick()
+            editor.assertTextEquals("New suggestion")
+        }
+    }
+
+    @Test
     fun acceptingTheSuggestionFillsTheDraftWithoutSendingIt() {
         val prompt =
             "Draft a release update with the date, owners, and a detailed checklist for each " +
