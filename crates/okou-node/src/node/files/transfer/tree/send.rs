@@ -1,6 +1,7 @@
 use super::{
-    Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests, ResponseFrame, Stats,
-    TransferError, check_name, data_batches, files, frame, more_frames, native, stream,
+    Compression, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests,
+    ResponseFrame, Stats, TransferError, block, check_name, data_batches, files, frame,
+    more_frames, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, verify_version};
 use bytes::{Buf, Bytes};
@@ -251,18 +252,10 @@ async fn compare(
     Ok(checked)
 }
 
+#[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            raw: Vec::new(),
-            compressor: None,
-        }
-    }
 }
 
 struct Block {
@@ -284,14 +277,14 @@ impl Block {
                     items: batch,
                     size,
                     packed: None,
-                    encoded_len: size,
+                    encoded_len: 0,
                 },
                 scratch,
             ));
         }
         let (items, data, scratch) = tokio::task::spawn_blocking(move || {
             let size_usize = size as usize;
-            super::ensure_scratch_len(&mut scratch.raw, size_usize);
+            block::ensure_scratch_len(&mut scratch.raw, size_usize);
             let Some(mut remaining) = scratch.raw.get_mut(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
@@ -303,17 +296,16 @@ impl Block {
                 std::io::Read::read_exact(&mut file, chunk)?;
                 remaining = rest;
             }
-            let compressor = match &mut scratch.compressor {
-                Some(compressor) => compressor,
-                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
-            };
             let Some(data) = scratch.raw.get(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
                 )));
             };
-            let encoded = compressor.compress(data)?;
-            let payload = if encoded.len() < size_usize {
+            let compressor = match &mut scratch.compressor {
+                Some(compressor) => compressor,
+                None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
+            };
+            let payload = if let Some(encoded) = block::compress(compressor, data)? {
                 encoded
             } else {
                 let mut raw = std::mem::take(&mut scratch.raw);
@@ -343,15 +335,17 @@ impl Block {
         self,
         writer: &mut (impl AsyncWrite + Unpin),
         stats: &mut Stats,
+        compression: Compression,
     ) -> Result<Vec<Item>, TransferError> {
         stats.bytes += self.size;
-        stats.payload_bytes += self.encoded_len;
         if let Some(mut data) = self.packed {
+            stats.payload_bytes += self.encoded_len;
             writer.write_all_buf(&mut data).await?;
         } else {
             for item in &self.items {
-                let mut source = item.source().await?;
-                stream::copy(&mut source, writer).await?;
+                let source = item.source().await?;
+                stats.payload_bytes +=
+                    stream::copy(source.file, source.meta.len(), writer, compression).await?;
             }
         }
         Ok(self.items)
@@ -406,6 +400,7 @@ async fn send_window(
     requests: Requests,
     stats: &mut Stats,
     scratch: BlockScratch,
+    compression: Compression,
 ) -> Result<(Option<(Window, Requests)>, BlockScratch), TransferError> {
     stats.manifest_windows += 1;
     let decisions = compare(io, &manifest.items, requests, stats).await?;
@@ -495,7 +490,7 @@ async fn send_window(
             verified_meta.append(&mut tail_meta);
         }
         let payload = async {
-            let mut batch = block.send(&mut writer, stats).await?;
+            let mut batch = block.send(&mut writer, stats, compression).await?;
             writer.flush().await?;
             // Skips are checked before the first publication. Each directory
             // and its deferred links/subtrees are verified right before the
@@ -559,6 +554,7 @@ async fn send_window(
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
+    compression: Compression,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
         root: Some(path),
@@ -566,7 +562,7 @@ pub(super) async fn tree(
         pending: None,
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut scratch = BlockScratch::default();
     let (mut reader, writer) = tokio::io::split(&mut io);
     let mut exchange = Some(tokio::try_join!(
         offer(writer, walk),
@@ -574,7 +570,15 @@ pub(super) async fn tree(
     )?);
     while let Some((manifest, requests)) = exchange {
         stats.manifest_frames += manifest.frames;
-        (exchange, scratch) = send_window(&mut io, manifest, requests, &mut stats, scratch).await?;
+        (exchange, scratch) = send_window(
+            &mut io,
+            manifest,
+            requests,
+            &mut stats,
+            scratch,
+            compression,
+        )
+        .await?;
     }
     Ok(stats)
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::node::files::transfer::{Plan, Stamp};
+use Compression::{Raw, Zstd};
 use futures_util::FutureExt;
 use serde_json::json;
 use std::fs;
@@ -37,10 +38,46 @@ async fn payload_without_sender_confirmation_never_publishes() {
         }
         peer.shutdown().await.unwrap();
         assert!(
-            receive(io, stage(&path).await, 3, ATTRIBUTES)
+            receive(io, stage(&path).await, 3, ATTRIBUTES, Raw)
                 .await
                 .is_err()
         );
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn malformed_or_interrupted_large_files_preserve_the_previous_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    fs::write(&path, b"old").unwrap();
+    let part = zstd::bulk::compress(&vec![0; CHUNK], 1).unwrap();
+    let short = zstd::bulk::compress(&[0; 4096], 1).unwrap();
+    for (length, bytes) in [
+        (0, &[][..]),
+        (CHUNK + 1, &[][..]),
+        (4, &b"bad!"[..]),
+        (short.len(), short.as_slice()),
+        (CHUNK, &b"truncated"[..]),
+    ] {
+        let (mut peer, io) = duplex(4096);
+        peer.write_u32(part.len() as u32).await.unwrap();
+        peer.write_all(&part).await.unwrap();
+        peer.write_u32(length as u32).await.unwrap();
+        peer.write_all(bytes).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let result = receive(
+            io,
+            stage(&path).await,
+            block::MAX_BYTES + 1,
+            ATTRIBUTES,
+            Zstd,
+        )
+        .await;
+        assert!(result.is_err());
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert!(reply.pointer("/failed/code").is_some());
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
@@ -53,7 +90,7 @@ async fn cancelling_a_stalled_transfer_only_discards_its_own_stage() {
     let other = stage(&path).await;
     let (_peer, io) = duplex(1);
     assert!(
-        receive(io, stage(&path).await, 1, ATTRIBUTES)
+        receive(io, stage(&path).await, 1, ATTRIBUTES, Raw)
             .now_or_never()
             .is_none()
     );
@@ -87,7 +124,7 @@ async fn competing_create_or_replacement_survives_commit() {
         let (mut peer, io) = duplex(1024);
         peer.write_all(b"new").await.unwrap();
         frame::write_json(&mut peer, &"commit").await.unwrap();
-        assert!(receive(io, pending, 3, ATTRIBUTES).await.is_err());
+        assert!(receive(io, pending, 3, ATTRIBUTES, Raw).await.is_err());
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
         assert!(reply.pointer("/failed/code").is_some_and(Value::is_string));
         assert_eq!(fs::read(&path).unwrap(), content);
@@ -112,7 +149,7 @@ async fn replaced_source_aborts_even_after_the_original_bytes_were_read() {
             "sourceChanged"
         );
     };
-    let (result, ()) = tokio::join!(send(io, source, &path, false), change);
+    let (result, ()) = tokio::join!(send(io, source, &path, false, Raw), change);
     assert!(matches!(result, Err(TransferError::Rejected(_))));
 }
 
@@ -141,7 +178,7 @@ async fn comparison_requires_a_boolean_and_a_stable_source() {
                 );
             }
         };
-        let (result, ()) = tokio::join!(send(io, source, &path, true), compare);
+        let (result, ()) = tokio::join!(send(io, source, &path, true, Raw), compare);
         if reply.is_boolean() {
             assert!(matches!(result, Err(TransferError::Rejected(_))));
         } else {
@@ -169,9 +206,9 @@ async fn comparison_cannot_skip_a_download_if_the_sender_detects_a_change() {
         fs::write(&path, vec![8; data.len()]).unwrap();
         let (read, write) = tokio::io::split(peer);
         let stream = tokio::io::join(hash.as_slice().chain(read), write);
-        receive_checked(stream, dest, None, data.len() as u64, ATTRIBUTES).await
+        receive_checked(stream, dest, None, data.len() as u64, ATTRIBUTES, Raw).await
     };
-    let (sent, received) = tokio::join!(send(io, source, &path, true), download);
+    let (sent, received) = tokio::join!(send(io, source, &path, true, Raw), download);
     assert!(matches!(sent, Err(TransferError::Rejected(_))));
     assert!(
         matches!(received, Err(TransferError::Rejected(error)) if error.contains("Source changed"))
@@ -205,7 +242,7 @@ async fn comparison_requires_confirmation_after_a_fragmented_digest() {
             peer.shutdown().await.unwrap();
         };
         let (result, ()) = tokio::join!(
-            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
+            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES, Raw),
             respond
         );
         if confirmed {
@@ -231,7 +268,7 @@ async fn comparison_stops_reading_the_source_when_the_peer_is_gone() {
     let mut monitor = source.file.try_clone().await.unwrap();
     let (io, peer) = duplex(256);
     drop(peer);
-    assert!(send(io, source, &path, true).await.is_err());
+    assert!(send(io, source, &path, true, Raw).await.is_err());
     assert_eq!(monitor.stream_position().await.unwrap(), 0);
 }
 
@@ -247,7 +284,7 @@ async fn comparison_stops_on_cancellation_during_or_after_the_digest() {
         peer.write_all(&vec![0; len]).await.unwrap();
         peer.shutdown().await.unwrap();
         assert!(
-            receive_checked(io, dest, None, size, ATTRIBUTES)
+            receive_checked(io, dest, None, size, ATTRIBUTES, Raw)
                 .await
                 .is_err()
         );
@@ -271,7 +308,7 @@ async fn comparison_rejects_a_replaced_destination_before_replying() {
     peer.write_all(&Sha256::digest(&data)).await.unwrap();
     let observe = async move { peer.read(&mut [0]).await.unwrap() };
     let (result, received) = tokio::join!(
-        receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
+        receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES, Raw),
         observe,
     );
     assert!(matches!(result, Err(TransferError::Rejected(_))));
@@ -285,7 +322,13 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
     fs::write(&path, b"contents").unwrap();
-    for consumed in [1, 8] {
+    for (compression, consumed) in [(Raw, 1), (Raw, 8), (Zstd, 5)] {
+        if compression == Zstd {
+            fs::File::create(&path)
+                .unwrap()
+                .set_len(block::MAX_BYTES + 1)
+                .unwrap();
+        }
         let source = LocalFile::open(&path).await.unwrap();
         let (mut peer, io) = duplex(1);
         let reject = async {
@@ -298,7 +341,7 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
             .unwrap();
         };
         let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(send(io, source, &path, false), reject)
+            tokio::join!(send(io, source, &path, false, compression), reject)
         })
         .await
         .unwrap();
@@ -421,7 +464,7 @@ async fn a_partial_commit_cannot_be_acknowledged_as_successful() {
         frame::write_json(&mut peer, &"committed").await.unwrap();
     };
     let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(send(io, source, &path, false), respond)
+        tokio::join!(send(io, source, &path, false, Raw), respond)
     })
     .await
     .unwrap();
@@ -455,7 +498,7 @@ async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
                 frame::write_json(&mut peer, &reply).await.unwrap();
             }
         };
-        let (result, ()) = tokio::join!(send(io, source, &path, false), respond);
+        let (result, ()) = tokio::join!(send(io, source, &path, false, Raw), respond);
         assert!(
             matches!(result, Err(TransferError::UnknownOutcome)),
             "{result:?}"

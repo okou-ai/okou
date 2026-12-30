@@ -1093,8 +1093,9 @@ it as unsupported before offering or skipping the file.
   On `false`, continue with the full payload, including when the receiver
   has write access but lacks read permission. Reject an unsupported check
   or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` raw bytes, checks that the source is
-  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+- The sender streams exactly `size` logical bytes, using raw bytes unless
+  [large-file compression](#large-file-compression) applies. It checks that the
+  source is still current and sends the JSON string `"commit"` or `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of
   stream, incomplete records and source changes discard the unpublished stage.
 - The receiver flushes the stage, sets its modification time, syncs it and
@@ -1112,6 +1113,29 @@ After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
 its local result if the receipt cannot be delivered. A single-file transfer
 never changes transport on failure.
+
+#### Large-file compression
+
+On either file or tree upgrade, the client can offer `Okou-File-Chunks: zstd`.
+The host echoes it in the 101 response only when offered and supported.
+Use chunks in either direction only with that echo, and only for a file
+**larger than 8 MiB**. Without negotiation the entire large file stays raw.
+Reject duplicate or unsupported encoding headers. The extension leaves
+metadata, comparisons, skip responses and files up to 8 MiB unchanged.
+
+Split the file in order into 1 MiB chunks and a final shorter chunk if
+necessary. Derive each logical length from the remaining file size. Apply
+the [tree block format](#native-tree-transfer) to each chunk independently.
+For a chunk of at least 4 KiB, the four-byte big-endian length is the
+encoded byte count. Equal means raw, smaller means Zstandard. A tail below
+4 KiB is raw without a prefix. Senders may skip compression on a chunk
+that appears incompressible. Count prefixes as control bytes.
+
+Read and validate each chunk within its logical bound and write it to the
+unpublished stage before consuming the next. Never infer a commit from a
+complete chunk or file. The existing source checks, commit and receipt
+still apply once per file or tree batch. A bad or incomplete chunk aborts
+that stage without replay.
 
 #### Native tree transfer
 
@@ -1218,8 +1242,9 @@ four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Other batches use the original
-file bytes with no length prefix, including single files over 8 MiB.
+exactly. Limit decoding to the expected size. Batches below 4 KiB use raw
+bytes without a length prefix. A file over 8 MiB follows the
+[large-file rules](#large-file-compression).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the

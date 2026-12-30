@@ -17,7 +17,10 @@ use std::{
 };
 use tokio_util::io::{InspectReader, InspectWriter};
 
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::block::{MAX_BYTES, packed};
+use super::{
+    CHUNKS, Compression, Error, Native, Offer, TransferError, ZSTD, block, native, stream,
+};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -31,7 +34,6 @@ pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
 const MIN_DIRECTORIES: usize = MAX_DEPTH + 4;
@@ -162,30 +164,6 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     batches
 }
 
-// Group ordinary files into one bounded block. A very large file streams
-// directly, and short writes avoid compression setup and length framing.
-fn packed(size: u64) -> bool {
-    (4096..=MAX_BYTES).contains(&size)
-}
-
-// Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
-// past MAX_BYTES when consecutive blocks creep closer to the 8 MiB ceiling.
-fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
-    if buf.len() >= len {
-        return;
-    }
-    if buf.capacity() < len {
-        let cap = buf
-            .capacity()
-            .saturating_mul(2)
-            .min(MAX_BYTES as usize)
-            .max(len);
-        *buf = Vec::new();
-        buf.reserve_exact(cap);
-    }
-    buf.resize(len, 0);
-}
-
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,
@@ -254,15 +232,16 @@ impl Endpoint {
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
+        compression: Compression,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path).await,
+            Self::Send(path) => send::tree(io, path, compression).await,
             Self::Receive(root, budget) => {
-                receive::tree(io, *root, caches, budget.directories).await
+                receive::tree(io, *root, caches, budget.directories, compression).await
             }
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
@@ -308,6 +287,7 @@ pub(super) async fn accept(
     bytes: &[u8],
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
+    compression: Compression,
 ) -> files::Result<Response> {
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
@@ -337,7 +317,9 @@ pub(super) async fn accept(
         Direction::Download => Endpoint::Send(path),
     };
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
+        let result = endpoint
+            .transfer(io, activity.caches.as_ref(), compression)
+            .await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -360,6 +342,7 @@ fn request(
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
+        .header(CHUNKS, ZSTD)
         .header("Content-Type", "application/json")
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
@@ -382,12 +365,13 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
+    let compression = Compression::negotiate(response.headers())?;
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None).await
+    local.transfer(io, None, compression).await
 }
 
 impl IrohSession {

@@ -73,6 +73,50 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
 }
 
 #[tokio::test]
+async fn large_files_mix_raw_and_compressed_chunks_in_both_directions() -> TestResult {
+    with_file_grant(Vec::new(), async |session, home| {
+        const MIB: usize = 1024 * 1024;
+        let source = home.join("source");
+        let copy = home.join("copy");
+        let download = home.join("download");
+        let mut data = vec![7; 8 * MIB + 4097];
+        aws_lc_rs::rand::fill(data.split_at_mut(MIB).0).unwrap();
+        fs::write(&source, &data)?;
+        let size = data.len() as u64;
+        let up = session.transfer_tree(Upload, &source, "~/copy").await?;
+        let down = session.transfer_tree(Download, &download, "~/copy").await?;
+        for stats in [&up, &down] {
+            assert_eq!((stats.bytes, stats.batches), (size, 1));
+            assert!((MIB as u64..2 * MIB as u64).contains(&stats.payload_bytes));
+            assert!(stats.control_bytes >= 9 * 4);
+        }
+        assert_eq!(up.payload_bytes, down.payload_bytes);
+        assert_eq!(fs::read(&copy)?, data);
+        assert_eq!(fs::read(&download)?, data);
+
+        // Same whole-second stamp and size force a digest comparison, then a
+        // full replacement over the independent single-file upgrade.
+        let time = UNIX_EPOCH + Duration::from_secs(1_728_000_000);
+        *data.last_mut().unwrap() = 9;
+        fs::write(&source, &data)?;
+        for path in [&source, &copy, &download] {
+            fs::File::open(path)?.set_modified(time)?;
+        }
+        let before = session.connection().stats();
+        let copied = Outcome::Transferred(size);
+        assert_eq!(session.upload_file(&source, "~/copy").await?, copied);
+        assert_eq!(session.download_file("~/copy", &download).await?, copied);
+        let after = session.connection().stats();
+        assert!(after.udp_tx.bytes - before.udp_tx.bytes < size / 2);
+        assert!(after.udp_rx.bytes - before.udp_rx.bytes < size / 2);
+        assert_eq!(fs::read(copy)?, data);
+        assert_eq!(fs::read(download)?, data);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn helper_rejects_an_old_daemon_before_sending_paths_or_contents() -> TestResult {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let dir = tempfile::tempdir()?;

@@ -1,6 +1,7 @@
 use super::{
-    Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats, TransferError,
-    check_location, check_name, data_batches, files, frame, more_frames, native, stream,
+    Compression, Conflict, Entry, Error, MAX_DEPTH, MAX_ENTRIES, MAX_WINDOW, Requests, Stats,
+    TransferError, block, check_location, check_name, data_batches, files, frame, more_frames,
+    native, stream,
 };
 use crate::node::files::native::WriteDirectory;
 use crate::node::files::transfer::{
@@ -1095,6 +1096,7 @@ struct WindowPlan {
 }
 
 struct ReceiveContext<'a> {
+    compression: Compression,
     caches: Option<&'a super::Caches>,
     directory_limit: usize,
     open_dirs: &'a Arc<AtomicUsize>,
@@ -1281,8 +1283,8 @@ impl Prepared {
         ctx: &ReceiveContext<'_>,
         stats: &mut Stats,
         stack_dirs: &[Arc<DeferredDir>],
-        mut scratch: BlockScratch,
-    ) -> Result<BlockScratch, TransferError> {
+        decoder: &mut block::Decoder,
+    ) -> Result<(), TransferError> {
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
         let open_dirs = ctx.open_dirs;
@@ -1387,8 +1389,8 @@ impl Prepared {
                         }
                     };
                     let mut stage = dest.stage(None).await?;
-                    stream::read_data(io, &mut stage, file.size).await?;
-                    stats.payload_bytes += size;
+                    stats.payload_bytes +=
+                        stream::read_data(io, &mut stage, file.size, ctx.compression).await?;
                     Pending::Single(
                         Box::new(stage),
                         file.attrs,
@@ -1398,12 +1400,7 @@ impl Prepared {
                 } else {
                     let (mut data, encoded_len) = match prefetched.take() {
                         Some(block) => block,
-                        None => {
-                            let (data, encoded_len, returned) =
-                                read_block(io, size as usize, scratch).await?;
-                            scratch = returned;
-                            (data, encoded_len)
-                        }
+                        None => decoder.read(io, size as usize).await?,
                     };
                     stats.payload_bytes += encoded_len;
                     let files = batch
@@ -1455,7 +1452,7 @@ impl Prepared {
                 let (mut reader, mut writer) = tokio::io::split(&mut *io);
                 // Receiving a block never authorizes its publication. Finish
                 // and acknowledge this commit even if reading ahead fails.
-                let ((), (returned, received)) = tokio::try_join!(
+                let ((), received) = tokio::try_join!(
                     async {
                         commit.publish(caches, stats).await?;
                         frame::write_json(&mut writer, &stream::COMMITTED).await?;
@@ -1463,83 +1460,19 @@ impl Prepared {
                     },
                     async {
                         Ok::<_, TransferError>(if super::packed(next_size) {
-                            match read_block(&mut reader, next_size as usize, scratch).await {
-                                Ok((data, encoded_len, returned)) => {
-                                    (returned, Some(Ok((data, encoded_len))))
-                                }
-                                Err(err) => (BlockScratch::new(), Some(Err(err))),
-                            }
+                            Some(decoder.read(&mut reader, next_size as usize).await)
                         } else {
-                            (scratch, None)
+                            None
                         })
                     }
                 )?;
-                scratch = returned;
                 prefetched = received.transpose()?;
             } else {
                 commit.publish(caches, stats).await?;
             }
         }
-        Ok(scratch)
+        Ok(())
     }
-}
-
-struct BlockScratch {
-    wire: Vec<u8>,
-    decompressor: Option<zstd::bulk::Decompressor<'static>>,
-}
-
-impl BlockScratch {
-    fn new() -> Self {
-        Self {
-            wire: Vec::new(),
-            decompressor: None,
-        }
-    }
-}
-
-async fn read_block(
-    io: &mut (impl AsyncRead + Unpin),
-    expected: usize,
-    mut scratch: BlockScratch,
-) -> Result<(Bytes, u64, BlockScratch), TransferError> {
-    let size = if super::packed(expected as u64) {
-        io.read_u32().await? as usize
-    } else {
-        expected
-    };
-    if (size == 0 && expected != 0) || size > expected {
-        return Err(Error::BadRequest("Invalid tree block size").into());
-    }
-    if size == expected {
-        let mut wire = vec![0; size];
-        io.read_exact(&mut wire).await?;
-        return Ok((wire.into(), size as u64, scratch));
-    }
-    super::ensure_scratch_len(&mut scratch.wire, size);
-    let Some(buf) = scratch.wire.get_mut(..size) else {
-        return Err(io::Error::other("Wire transfer block buffer unavailable").into());
-    };
-    io.read_exact(buf).await?;
-    let (bytes, scratch) = tokio::task::spawn_blocking(move || {
-        let decompressor = match &mut scratch.decompressor {
-            Some(decompressor) => decompressor,
-            None => scratch
-                .decompressor
-                .insert(zstd::bulk::Decompressor::new()?),
-        };
-        let Some(wire) = scratch.wire.get(..size) else {
-            return Err(io::Error::other("Wire transfer block buffer unavailable"));
-        };
-        let bytes = decompressor.decompress(wire, expected)?;
-        Ok::<_, io::Error>((bytes, scratch))
-    })
-    .await
-    .map_err(io::Error::other)??;
-    if bytes.len() != expected {
-        return Err(Error::BadRequest("Incorrect tree block length").into());
-    }
-    Ok((bytes.into(), size as u64, scratch))
 }
 
 enum Pending {
@@ -1785,6 +1718,7 @@ async fn receive(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
+    compression: Compression,
 ) -> Result<Stats, TransferError> {
     let _shared = if directory_limit == super::MIN_DIRECTORIES {
         Some(SECOND_RECEIVER.read().await)
@@ -1798,12 +1732,13 @@ async fn receive(
     };
     let open_dirs = Arc::new(AtomicUsize::new(0));
     let ctx = ReceiveContext {
+        compression,
         caches,
         directory_limit,
         open_dirs: &open_dirs,
     };
     let mut stats = Stats::default();
-    let mut scratch = BlockScratch::new();
+    let mut decoder = block::Decoder::default();
     loop {
         let mut total = 0;
         let mut prepared = Prepared {
@@ -1840,8 +1775,8 @@ async fn receive(
         stats.manifest_windows += 1;
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
-        scratch = prepared
-            .transfer(io, &ctx, &mut stats, &stack_dirs, scratch)
+        prepared
+            .transfer(io, &ctx, &mut stats, &stack_dirs, &mut decoder)
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
@@ -1856,8 +1791,9 @@ pub(super) async fn tree(
     root: Target,
     caches: Option<&super::Caches>,
     directory_limit: usize,
+    compression: Compression,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, root, caches, directory_limit).await;
+    let result = receive(&mut io, root, caches, directory_limit, compression).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())
