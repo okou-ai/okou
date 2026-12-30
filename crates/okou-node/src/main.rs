@@ -325,6 +325,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         Command::PrepareApp => mac_bundle::prepare().map(|_| ()).map_err(|e| e.to_string()),
         // Run through runtime initialization before the updater promotes this binary.
         Command::ProbeUpdate => {
+            #[cfg(all(target_os = "macos", bundled_node_app))]
+            tokio::task::spawn_blocking(mac_bundle::verify_bundled_app)
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
             println!("{NODE_VERSION}");
             Ok(())
         }

@@ -37,30 +37,45 @@ const WINDOW: usize = 16;
 type Socket = WebSocketStream<TcpStream>;
 type Sessions = Arc<Mutex<HashMap<Uuid, mpsc::Sender<Socket>>>>;
 
-pub(crate) fn start(ctx: Arc<NodeContext>, identity: IrohIdentity, shutdown: CancellationToken) {
-    tokio::spawn(async move {
-        let listener = match TcpListener::bind(ADDRESS).await {
-            Ok(listener) => listener,
-            Err(error) => {
-                tracing::warn!(%error, "Local browser bridge unavailable");
-                return;
-            }
-        };
-        let sessions = Sessions::default();
-        let mut tasks = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => break,
-                Some(_) = tasks.join_next() => {}
-                accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
-                    let Ok((tcp, _)) = accepted else { break };
-                    if let Some(connection_id) = ctx.node_id() {
-                        tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
+pub(crate) async fn start(
+    ctx: Arc<NodeContext>,
+    identity: IrohIdentity,
+    shutdown: CancellationToken,
+) -> Option<tokio_util::task::AbortOnDropHandle<()>> {
+    start_on(ADDRESS, ctx, identity, shutdown).await
+}
+
+async fn start_on(
+    address: &str,
+    ctx: Arc<NodeContext>,
+    identity: IrohIdentity,
+    shutdown: CancellationToken,
+) -> Option<tokio_util::task::AbortOnDropHandle<()>> {
+    let listener = match TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            tracing::warn!(%error, "Local browser bridge unavailable");
+            return None;
+        }
+    };
+    Some(tokio_util::task::AbortOnDropHandle::new(tokio::spawn(
+        async move {
+            let sessions = Sessions::default();
+            let mut tasks = JoinSet::new();
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    Some(_) = tasks.join_next() => {}
+                    accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
+                        let Ok((tcp, _)) = accepted else { break };
+                        if let Some(connection_id) = ctx.node_id() {
+                            tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
+                        }
                     }
                 }
             }
-        }
-    });
+        },
+    )))
 }
 
 #[derive(Deserialize)]
@@ -506,5 +521,47 @@ mod tests {
             .unwrap();
         client.close().await;
         host.close().await;
+    }
+
+    #[tokio::test]
+    async fn shutdown_releases_listener_so_immediate_rebind_succeeds() {
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = probe.local_addr().unwrap().to_string();
+        drop(probe);
+
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = NodeContext::new(crate::node::context::NodeContextOptions {
+            kind: crate::node::context::NodeKind::Standalone,
+            desktop_version: None,
+            keys: crate::node::ticket::TicketKeys::from_static(Default::default()),
+            directories: Arc::new(crate::directories::DirectoryBrowser::new(
+                dir.path().to_path_buf(),
+            )),
+            node_id: None,
+        });
+
+        let first_stop = CancellationToken::new();
+        let first = start_on(
+            &addr,
+            ctx.clone(),
+            IrohIdentity::ephemeral(),
+            first_stop.clone(),
+        )
+        .await
+        .expect("first loopback bind should succeed");
+        assert_eq!(
+            TcpListener::bind(&addr).await.unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+
+        first_stop.cancel();
+        first.await.unwrap();
+
+        let second_stop = CancellationToken::new();
+        let second = start_on(&addr, ctx, IrohIdentity::ephemeral(), second_stop.clone())
+            .await
+            .expect("immediate rebind after loopback shutdown should succeed");
+        second_stop.cancel();
+        second.await.unwrap();
     }
 }

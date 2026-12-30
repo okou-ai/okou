@@ -154,7 +154,7 @@ pub(crate) async fn listen(
     Ok(())
 }
 
-pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
+pub(crate) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
     let device = match host {
         Host::Device(client) => Some(*client),
         Host::Run(..) => None,
@@ -179,7 +179,14 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
             }
         };
         match event {
-            None | Some(Event::Error { .. }) => return,
+            None => {
+                tracing::warn!("V3 presence stream ended unexpectedly");
+                return;
+            }
+            Some(Event::Error { code, .. }) => {
+                tracing::warn!(code, "V3 presence subscription terminated with error");
+                return;
+            }
             Some(Event::Disconnected { .. }) => {
                 tracing::info!("V3 presence disconnected");
                 host.attached().store(false, Ordering::Release);
@@ -250,7 +257,7 @@ impl Client {
         self.versions.send_replace(None);
     }
 
-    pub(super) async fn request(&self, route: &'static str) -> Option<Value> {
+    pub(crate) async fn request(&self, route: &'static str) -> Option<Value> {
         let (reply, rx) = oneshot::channel();
         self.requests.try_send(Request { route, reply }).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx)
