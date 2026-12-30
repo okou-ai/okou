@@ -15,7 +15,7 @@ const {
   secure,
   internal,
   trustedFrame,
-  acceptsIdentity,
+  watchChatPage,
   previewAPI,
   canNavigate,
   canRefresh,
@@ -184,8 +184,33 @@ async function openChat(config, lines) {
     });
   }
   const connector = connectorHandoff(shell);
-  let ready = false;
-  const isReady = () => ready && !exiting;
+  let wantsWindow = false;
+  let wantsSettings = false;
+  let pendingThread;
+  let deferredFailure;
+  const page = watchChatPage(
+    contents,
+    origin,
+    config,
+    () => {
+      connector.reset();
+      setVersion(null);
+    },
+    (reason) => {
+      if (
+        signInOrigin ||
+        wantsWindow ||
+        (win.isVisible() && !win.isMinimized())
+      )
+        return finish(reason);
+      // Keep the Dock and control pipe alive without retaining the failed
+      // page. The next explicit open hands recovery to the native host.
+      deferredFailure = reason;
+      app.once("window-all-closed", (event) => event.preventDefault());
+      for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    },
+  );
+  const isReady = () => page.ready() && !exiting;
   const setVersion = installWindowState(
     win,
     trusted,
@@ -193,14 +218,18 @@ async function openChat(config, lines) {
     connector,
     isReady,
   );
-  let wantsWindow = false;
-  let wantsSettings = false;
   const show = () => {
-    if (!ready || !wantsWindow || exiting) return;
+    if (!wantsWindow || exiting) return;
+    if (deferredFailure) return finish(deferredFailure);
+    if (!page.ready()) return;
     wantsWindow = false;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+    if (pendingThread && internal(contents.getURL(), origin)) {
+      contents.send("chat:thread", pendingThread);
+      pendingThread = undefined;
+    }
     if (wantsSettings && internal(contents.getURL(), origin)) {
       wantsSettings = false;
       contents.send("chat:settings");
@@ -216,7 +245,8 @@ async function openChat(config, lines) {
   // The host starts us as an agent and grants the Dock and menu together.
   // Reopening from the Dock must reuse the verified, possibly hidden window.
   app.on("activate", (_, hasVisibleWindows) => {
-    if (!ready || exiting || (hasVisibleWindows && !win.isMinimized())) return;
+    if (signInOrigin || exiting) return;
+    if (!deferredFailure && hasVisibleWindows && !win.isMinimized()) return;
     wantsWindow = true;
     show();
   });
@@ -228,11 +258,12 @@ async function openChat(config, lines) {
     event.preventDefault();
     wantsWindow = false;
     wantsSettings = false;
+    pendingThread = undefined;
     win.hide();
   });
   let computer;
   const sendComputer = () => {
-    if (ready && !exiting && computer && internal(contents.getURL(), origin)) {
+    if (isReady() && computer && internal(contents.getURL(), origin)) {
       updateMenu(computer);
       contents.send("chat:computer", computer);
     }
@@ -260,8 +291,7 @@ async function openChat(config, lines) {
       const update = JSON.parse(line);
       if (update.connectorReturn) {
         if (
-          ready &&
-          !exiting &&
+          isReady() &&
           internal(contents.getURL(), origin) &&
           connector.receive(update.connectorReturn)
         ) {
@@ -271,27 +301,12 @@ async function openChat(config, lines) {
       } else if (update.computer) {
         computer = update.computer;
         sendComputer();
-      } else if (
-        ready &&
-        !exiting &&
-        internal(contents.getURL(), origin) &&
-        update.threadId
-      ) {
-        contents.send("chat:thread", update.threadId);
+      } else if (update.threadId) {
+        // The host follows the target with a show command.
+        pendingThread = update.threadId;
       }
     } catch {
       fail();
-    }
-  });
-  contents.on("render-process-gone", fail);
-  contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
-    if (mainFrame && code !== -3) fail();
-  });
-  contents.on("did-start-navigation", (event) => {
-    if (event.isMainFrame && !event.isSameDocument) {
-      ready = false;
-      connector.reset();
-      setVersion(null);
     }
   });
   const updateMenu = installApplicationMenu(win, origin, {
@@ -302,12 +317,7 @@ async function openChat(config, lines) {
     quit: () => finish("closed"),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
-    if (!trusted(event) || exiting) return false;
-    if (!acceptsIdentity(config, userId, orgId)) {
-      fail();
-      return false;
-    }
-    ready = true;
+    if (exiting || !page.verify(event, userId, orgId)) return false;
     sendComputer();
     setVersion(version);
     if (signInOrigin) {
@@ -319,33 +329,39 @@ async function openChat(config, lines) {
     return true;
   });
   ipcMain.handle("chat:connector", (event, attemptId, url) => {
-    if (!ready || exiting || !trusted(event)) return "failed";
+    if (!isReady() || !trusted(event)) return "failed";
     return connector.open(attemptId, url);
   });
   ipcMain.on("chat:cancel-connector", (event, attemptId) => {
     if (trusted(event)) connector.cancel(attemptId);
   });
   ipcMain.on("chat:failed", (event) => {
-    if (trusted(event)) finish("auth-failed");
+    if (!exiting) page.authFailed(event);
   });
   ipcMain.on("chat:account", (event, action, organizationId) => {
-    if (exiting || !ready || !trusted(event)) return;
+    if (!isReady() || !trusted(event)) return;
     const request = accountRequest(action, config.orgId, organizationId);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
-    if (exiting || !ready || !trusted(event)) return;
+    if (!isReady() || !trusted(event)) return;
     const request = computerRequest(action, connectionId, sessionId);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   ipcMain.on("chat:setting", (event, payload) => {
-    if (exiting || !ready || !trusted(event)) return;
+    if (!isReady() || !trusted(event)) return;
     const request = settingRequest(payload);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;
   delete config.transfer;
-  await win.loadURL(transfer);
+  try {
+    await win.loadURL(transfer);
+  } catch (error) {
+    // The first document can verify and be replaced before its last asset
+    // loads. Only the current navigation owns recovery after the handoff.
+    if (signInOrigin && error.code !== "ERR_ABORTED") fail();
+  }
 }
 
 async function start() {

@@ -77,6 +77,12 @@ if (
   // or the app subscription. Coalesce repeated requests across that boundary.
   let settings;
   let pendingSettings = false;
+  let pendingThread;
+  const threadListeners = new Set();
+  ipcRenderer.on("chat:thread", (_, id) => {
+    if (!threadListeners.size) pendingThread = id;
+    for (const listener of threadListeners) listener(id);
+  });
   const showSettings = () => {
     if (!computer || !listeners.size) {
       pendingSettings = true;
@@ -230,14 +236,18 @@ if (
         ipcRenderer.send("chat:open", action, connectionId, sessionId);
       },
       subscribe: (onChange, onThread, onSettings) => {
-        const thread = (_, id) => onThread(id);
-        ipcRenderer.on("chat:thread", thread);
+        threadListeners.add(onThread);
         listeners.add(onChange);
         settings = onSettings;
         if (computer) onChange(computer);
+        if (pendingThread) {
+          const id = pendingThread;
+          pendingThread = undefined;
+          onThread(id);
+        }
         if (pendingSettings) showSettings();
         return () => {
-          ipcRenderer.off("chat:thread", thread);
+          threadListeners.delete(onThread);
           if (settings === onSettings) settings = undefined;
           listeners.delete(onChange);
         };
