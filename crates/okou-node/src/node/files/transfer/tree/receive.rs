@@ -10,7 +10,6 @@ use crate::node::files::transfer::{
 use bytes::Bytes;
 use futures_util::future::join_all;
 use rustix::fs::{FileType, Mode, Stat, readlinkat, symlinkat};
-use serde::Deserialize;
 use std::{
     collections::{HashSet, VecDeque},
     fs, io,
@@ -23,23 +22,6 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_util::sync::CancellationToken;
-
-async fn read_batch(io: &mut (impl AsyncRead + Unpin)) -> Result<Vec<Entry>, TransferError> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Failure {
-        scan_error: String,
-    }
-
-    // Decode arrays directly. An untagged enum buffers every entry before
-    // deserializing it a second time just to distinguish a scan error.
-    let bytes = frame::read_encoded_json(io).await?;
-    if bytes.trim_ascii_start().starts_with(b"{") {
-        let failure: Failure = serde_json::from_slice(&bytes).map_err(io::Error::from)?;
-        return Err(TransferError::Rejected(failure.scan_error));
-    }
-    Ok(serde_json::from_slice(&bytes).map_err(io::Error::from)?)
-}
 
 enum DirParent {
     RootParent(Arc<WriteDirectory>),
@@ -662,7 +644,7 @@ impl Target {
         let pmeta = dest.directory.handle.metadata()?;
         Ok(Some(SkippedLink {
             path: dest.path.clone(),
-            existing: *old,
+            existing: FileVersion::from(old),
             parent_id: (pmeta.dev(), pmeta.ino()),
         }))
     }
@@ -704,7 +686,7 @@ struct CopyFile {
 
 struct SkippedLink {
     path: PathBuf,
-    existing: Stat,
+    existing: FileVersion,
     parent_id: (u64, u64),
 }
 
@@ -719,7 +701,7 @@ impl SkippedLink {
             return Err(Error::Conflict(Conflict::DirectoryChanged));
         }
         // The literal target matched during preparation. Only the original link can be skipped.
-        verify_version(&self.existing, &fs::symlink_metadata(self.path)?)
+        super::verify_entry(&self.path, self.existing)
     }
 }
 
@@ -882,23 +864,9 @@ impl Tree {
         directory_limit: usize,
         cancelled: &CancellationToken,
     ) -> files::Result<()> {
-        let mut previous = None;
         let mut frame = frame.into_iter().peekable();
         while let Some(entry) = frame.next() {
             native::check_active(cancelled)?;
-            let entry = match entry {
-                Entry::File(name, offer) => {
-                    previous = Some(offer);
-                    Entry::File(name, offer)
-                }
-                Entry::SameAttrs(name, size) => {
-                    let mut offer =
-                        previous.ok_or(Error::BadRequest("Missing tree file attributes"))?;
-                    offer.stamp.size = size;
-                    Entry::File(name, offer)
-                }
-                other => other,
-            };
             match entry {
                 Entry::Directory(name, offer) => {
                     let attrs = offer.attributes()?;
@@ -1060,7 +1028,7 @@ impl Tree {
                         // Consecutive skips inspect the same pinned directory. Check its
                         // location before leaving this run or making any active request.
                         if !matches!(file, PreparedFile::Skip { .. })
-                            || !matches!(frame.peek(), Some(Entry::File(..) | Entry::SameAttrs(..)))
+                            || !matches!(frame.peek(), Some(Entry::File(..)))
                         {
                             native::check_location(
                                 &fs::symlink_metadata(&parent_dir.path)?,
@@ -1089,9 +1057,6 @@ impl Tree {
                         }
                     };
                     batch.files.push(file);
-                }
-                Entry::SameAttrs(..) => {
-                    return Err(Error::Internal("Unexpanded tree file attributes".into()));
                 }
             }
         }
@@ -1817,7 +1782,7 @@ async fn receive(
             ..Default::default()
         };
         loop {
-            let frame = read_batch(io).await?;
+            let frame = super::read_manifest(io).await?;
             let len = frame.len();
             if len == 0 || len > MAX_ENTRIES || total + len > MAX_WINDOW {
                 return Err(Error::BadRequest("Invalid tree batch size").into());

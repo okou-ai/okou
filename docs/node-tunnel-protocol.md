@@ -1202,23 +1202,26 @@ digest or copy, open without following a replacement link and verify the
 open file against the offered version before reading. A denied read fails
 the transfer.
 
-After upgrade the source streams depth-first arrays of up to 256 entries
-in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
+After upgrade the source streams the manifest in depth-first order. Each
+manifest frame starts with a four-byte big-endian compressed length followed
+by a Zstd frame containing up to 64 KiB of UTF-8 JSON. Bound the compressed
+length by `ZSTD_compressBound(65536)` before allocating. Enforce the decoded
+limit during decompression, even for frames without a content size.
+
+Each array contains 1 to 256 entries. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
 than 2,048 entries and the root directory is still open. A short array ends
-the window, including when the next entry would exceed the frame size.
+the window, including when the next entry would exceed the decoded size.
 Reject frames exceeding the frame or window entry limits before preparing
 them, and reject depth, name, or attribute errors during manifest preparation
 before requesting file data or mutating the destination.
-Never send an empty array. Offered file sizes do not limit the manifest.
+Offered file sizes do not limit the manifest.
 
 Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
 the same units, numeric ranges and validation as single-file offers.
-`{"sameAttrs":["next",12]}` offers a 12-byte file using the modification
-time and mode of the preceding regular file in the same array. The first
-regular file in every array must carry its own attributes. A link
-contains a name and literal UTF-8 target. The string `"leave"` closes one
-directory. For example, a directory containing a file and a link is one array.
+A link contains a name and literal UTF-8 target. The string `"leave"` closes
+one directory. A decoded manifest for a directory with a file and a link
+looks like this.
 
 ```json
 [
@@ -1239,8 +1242,9 @@ empty directories. Never descend through child links. Create a symbolic link
 only if its name was absent at inspection and is still free at commit. Skip
 an existing link only if its version and literal target still match. Reject
 other conflicts. Source hard links are copied as independent files. A source
-enumeration failure can send `{"scanError":"…"}` in place of
-the next array. EOF before the root is complete indicates interruption.
+enumeration failure can send `{"scanError":"…"}` in the next compressed
+manifest frame in place of the array. EOF before the root is complete
+indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
 window. This includes a link offered over a non-link or a different literal

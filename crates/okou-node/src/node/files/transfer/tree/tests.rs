@@ -3,6 +3,11 @@ use super::*;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, duplex};
 
+async fn send_entries(peer: &mut tokio::io::DuplexStream, entries: &impl Serialize) {
+    let json = serde_json::to_vec(entries).unwrap();
+    write_manifest(peer, &json).await.unwrap();
+}
+
 fn file(name: &str) -> Value {
     stamped_file(name, 3, 1710000000, 12)
 }
@@ -71,9 +76,7 @@ async fn a_recreated_root_cannot_receive_children_from_the_original_transfer() {
     fs::remove_dir(&path).unwrap();
     fs::create_dir(&path).unwrap();
     let (mut peer, io) = duplex(1024);
-    frame::write_json(&mut peer, &vec![dir(), file("new")])
-        .await
-        .unwrap();
+    send_entries(&mut peer, &vec![dir(), file("new")]).await;
     peer.shutdown().await.unwrap();
     let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
     assert!(
@@ -96,7 +99,7 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
     let dest = Target::pin(root.clone()).await.unwrap();
     let (mut peer, io) = duplex(1024);
     let send = async {
-        frame::write_json(&mut peer, &[dir()]).await.unwrap();
+        send_entries(&mut peer, &[dir()]).await;
         let _: Requests = frame::read_json(&mut peer).await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         assert_eq!(
@@ -107,8 +110,8 @@ async fn skipped_siblings_reject_a_redirected_parent_before_replying() {
         // Both child paths still resolve to the same files through the new link.
         fs::rename(&root, tmp.path().join("moved")).unwrap();
         std::os::unix::fs::symlink("moved", &root).unwrap();
-        let entries = [file("a"), json!({"sameAttrs":["b",3]}), json!("leave")];
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        let entries = [file("a"), file("b"), json!("leave")];
+        send_entries(&mut peer, &entries).await;
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(reply["failed"]["code"], "transfer_failed");
     };
@@ -138,9 +141,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
     );
     let (mut peer, io) = duplex(1024);
     let send = async {
-        frame::write_json(&mut peer, &vec![dir(), file("fresh")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &vec![dir(), file("fresh")]).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
             json!({"copy":[0],"compare":[]})
@@ -152,9 +153,7 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
             "committed"
         );
         assert_eq!(caches.index.search(&path, "fresh", 10).await.items.len(), 1);
-        frame::write_json(&mut peer, &vec![file("old"), json!("leave")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &vec![file("old"), json!("leave")]).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         peer.write_all(b"two").await.unwrap();
         peer.shutdown().await.unwrap();
@@ -182,7 +181,7 @@ async fn an_interrupted_batch_releases_temporary_directory_permissions() {
         }
 
         let (mut peer, io) = duplex(1024);
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        send_entries(&mut peer, &entries).await;
         peer.write_all(b"one").await.unwrap();
         peer.shutdown().await.unwrap();
         let dest = Target::pin(path.clone()).await.unwrap();
@@ -211,9 +210,7 @@ async fn a_new_read_only_root_cannot_replace_a_concurrent_empty_directory() {
     let original = path.metadata().unwrap();
     let root = directory("", 0o555);
     let (mut peer, io) = duplex(1024);
-    frame::write_json(&mut peer, &[root, json!("leave")])
-        .await
-        .unwrap();
+    send_entries(&mut peer, &[root, json!("leave")]).await;
     peer.shutdown().await.unwrap();
     assert!(
         receive::tree(io, dest, None, MAX_DIRECTORIES)
@@ -242,7 +239,7 @@ async fn directory_open_failure_leaves_no_temporary_access() {
         entries.extend(std::iter::repeat_n(json!("leave"), MAX_DEPTH));
         let (mut peer, io) = duplex(MAX_HEADER_BYTES);
         let send = async move {
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             let _: Value = frame::read_json(&mut peer).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             let _: Value = frame::read_json(&mut peer).await.unwrap();
@@ -287,7 +284,7 @@ async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
             if complete {
                 entries.push(json!("leave"));
             }
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             let _: Value = frame::read_json(&mut peer).await.unwrap();
             peer.write_all(b"one").await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -330,7 +327,7 @@ async fn known_file_conflicts_reject_the_batch_before_requesting_data() {
 
         let dest = Target::pin(path.to_owned()).await.unwrap();
         let (mut peer, io) = duplex(1024);
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        send_entries(&mut peer, &entries).await;
         peer.shutdown().await.unwrap();
         let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
         let first: Value = frame::read_json(&mut peer).await.unwrap();
@@ -360,7 +357,7 @@ async fn a_read_only_file_can_be_skipped_but_not_replaced_after_comparison() {
         let (mut peer, io) = duplex(1024);
         let send = async move {
             let entries = [dir(), file("fresh"), offer, json!("leave")];
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
                 json!({"copy":[0],"compare":[1]})
@@ -402,9 +399,7 @@ async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
         }
         let dest = Target::pin(path.to_owned()).await.unwrap();
         let (mut peer, io) = duplex(1024);
-        frame::write_json(&mut peer, &batch_with_link())
-            .await
-            .unwrap();
+        send_entries(&mut peer, &batch_with_link()).await;
         peer.shutdown().await.unwrap();
         let result = receive::tree(io, dest, None, MAX_DIRECTORIES).await;
         let first: Value = frame::read_json(&mut peer).await.unwrap();
@@ -435,9 +430,7 @@ async fn buffered_commits_preserve_concurrent_changes_and_existing_modes() {
         let dest = Target::pin(path.clone()).await.unwrap();
         let (mut peer, io) = duplex(8192);
         let send = async {
-            frame::write_json(&mut peer, &[stamped_file("", 4096, 2, 3)])
-                .await
-                .unwrap();
+            send_entries(&mut peer, &[stamped_file("", 4096, 2, 3)]).await;
             let _: Requests = frame::read_json(&mut peer).await.unwrap();
             peer.write_u32(4096).await.unwrap();
             peer.write_all(&[7; 4096]).await.unwrap();
@@ -480,9 +473,7 @@ async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     );
     let (mut peer, io) = duplex(1024);
     let send = async {
-        frame::write_json(&mut peer, &batch_with_link())
-            .await
-            .unwrap();
+        send_entries(&mut peer, &batch_with_link()).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
             json!({"copy":[0],"compare":[]})
@@ -513,9 +504,7 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
     let (mut peer, io) = duplex(1024);
     let send = async {
         // First window creates the read-only root while keeping it open across windows.
-        frame::write_json(&mut peer, &[directory("", 0o555), file("seed")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &[directory("", 0o555), file("seed")]).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
             json!({"copy":[0],"compare":[]})
@@ -532,7 +521,7 @@ async fn late_conflict_stops_a_writeback_group_and_discards_unlinked_files() {
             file("last"),
             json!("leave"),
         ];
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        send_entries(&mut peer, &entries).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
             json!({"copy":[0,1,2],"compare":[]})
@@ -581,9 +570,7 @@ fn cancelling_a_queued_publish_discards_the_stage_before_revoking_write_access()
         // A commit cannot fit in the pipe until the receiver has created the stage.
         let (mut peer, io) = duplex(8);
         let send = async {
-            frame::write_json(&mut peer, &[root, empty, json!("leave")])
-                .await
-                .unwrap();
+            send_entries(&mut peer, &[root, empty, json!("leave")]).await;
             let _: Value = frame::read_json(&mut peer).await.unwrap();
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         };
@@ -607,7 +594,7 @@ fn cancelling_a_queued_batch_prevents_directory_creation() {
     let path = tmp.path().join("root");
     with_one_blocking_worker(async {
         let (mut peer, io) = duplex(1024);
-        frame::write_json(&mut peer, &vec![dir()]).await.unwrap();
+        send_entries(&mut peer, &vec![dir()]).await;
         let dest = Target::pin(path.clone()).await.unwrap();
         cancel_queued(Box::pin(receive::tree(io, dest, None, MAX_DIRECTORIES))).await;
     });
@@ -627,9 +614,7 @@ async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
         let dest = Target::pin(path.clone()).await.unwrap();
         let (mut peer, io) = duplex(1024);
         let send = async {
-            frame::write_json(&mut peer, &json!([{"link":["","relative"]}]))
-                .await
-                .unwrap();
+            send_entries(&mut peer, &json!([{"link":["","relative"]}])).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
                 json!({"copy":[],"compare":[]})
@@ -665,9 +650,7 @@ async fn root_link_rejects_a_redirected_parent_at_commit() {
     symlink("first", &alias).unwrap();
     let (mut peer, io) = duplex(1024);
     let send = async {
-        frame::write_json(&mut peer, &json!([{"link":["","relative"]}]))
-            .await
-            .unwrap();
+        send_entries(&mut peer, &json!([{"link":["","relative"]}])).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         symlink("second", root.join("new")).unwrap();
         fs::rename(root.join("new"), &alias).unwrap();
@@ -816,7 +799,7 @@ async fn the_receiver_enforces_manifest_limits_before_creating_the_root() {
         entries.push(directory("child", 0o755));
     }
     let (mut peer, io) = duplex(MAX_HEADER_BYTES);
-    frame::write_json(&mut peer, &entries).await.unwrap();
+    send_entries(&mut peer, &entries).await;
     peer.shutdown().await.unwrap();
     let dest = Target::pin(root.clone()).await.unwrap();
     let result = receive::tree(io, dest, None, MIN_DIRECTORIES).await;
@@ -877,7 +860,7 @@ async fn unchanged_directories_release_handles_and_reject_concurrent_changes_at_
                 json!("leave"),
                 json!("leave"),
             ];
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             let req: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(req, json!({"copy":[],"compare":[]}));
             if replace {
@@ -990,7 +973,7 @@ async fn existing_mutated_directories_wave_within_budget_and_reject_concurrent_c
                 json!("leave"),
                 json!("leave"),
             ];
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             let req: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(req, json!({"copy":[0,1],"compare":[]}));
             match mutation {
@@ -1206,7 +1189,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                     window0.push(directory(&format!("a{i}"), 0o755));
                 }
                 window0.push(stamped_file("seed", 3, 1710000000, 1));
-                frame::write_json(&mut peer, &window0).await.unwrap();
+                send_entries(&mut peer, &window0).await;
                 assert_eq!(
                     frame::read_json::<Value>(&mut peer).await.unwrap(),
                     json!({"copy":[0],"compare":[]})
@@ -1232,7 +1215,7 @@ async fn single_file_batches_after_carried_over_branch_respect_directory_limit()
                 }
                 window1.push(stamped_file("leaf", file_size, 1710000000, 2));
                 window1.extend(std::iter::repeat_n(json!("leave"), DEPTH + 1));
-                frame::write_json(&mut peer, &window1).await.unwrap();
+                send_entries(&mut peer, &window1).await;
                 assert_eq!(
                     frame::read_json::<Value>(&mut peer).await.unwrap(),
                     json!({"copy":[0],"compare":[]})
@@ -1299,13 +1282,11 @@ async fn source_link_changed_between_data_batches_rejects_final_commit() {
 
     let (mut peer, io) = duplex(64 * 1024);
     let receive = async {
-        let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        let entries: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
         let mut sizes = Vec::new();
         for entry in &entries {
             if let Entry::File(_, offer) = entry {
                 sizes.push(offer.stamp.size);
-            } else if let Entry::SameAttrs(_, size) = entry {
-                sizes.push(*size);
             }
         }
         assert_eq!(sizes.len(), 2);
@@ -1368,7 +1349,7 @@ async fn long_link_targets_split_an_offer_at_the_frame_limit() {
 }
 
 #[tokio::test]
-async fn a_file_split_at_the_json_byte_limit_starts_with_full_attributes() {
+async fn escaped_file_names_split_at_the_decoded_manifest_limit() {
     use std::time::{Duration, UNIX_EPOCH};
 
     let temp = tempfile::tempdir().unwrap();
@@ -1397,6 +1378,37 @@ async fn a_file_split_at_the_json_byte_limit_starts_with_full_attributes() {
 }
 
 #[tokio::test]
+async fn rejects_invalid_or_oversized_manifests_before_requesting_data() {
+    // Padding keeps the JSON valid, so the decoded byte limit must stop it.
+    let mut padded = serde_json::to_vec(&[dir(), file("new"), json!("leave")]).unwrap();
+    padded.resize(MAX_HEADER_BYTES + 1, b' ');
+    let oversized = zstd::bulk::compress(&padded, -1).unwrap();
+    let streamed = zstd::stream::encode_all(padded.as_slice(), -1).unwrap();
+    let limit = zstd::compress_bound(MAX_HEADER_BYTES);
+    for (len, wire) in [
+        (limit + 1, &[][..]),
+        (3, &b"bad"[..]),
+        (oversized.len(), &oversized[..]),
+        (streamed.len(), &streamed[..]),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("dst");
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        peer.write_u32(len as u32).await.unwrap();
+        peer.write_all(wire).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let send = async {
+            let response: Value = frame::read_json(&mut peer).await.unwrap();
+            assert_eq!(response["failed"]["code"], "transfer_failed");
+        };
+        let (result, ()) = tokio::join!(receive::tree(io, dest, None, MAX_DIRECTORIES), send);
+        assert!(result.is_err());
+        assert!(!path.exists());
+    }
+}
+
+#[tokio::test]
 async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
     for entries in [
         vec![json!({"file":["",[1,2,3]]})],
@@ -1418,7 +1430,7 @@ async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("root");
         let (mut peer, io) = duplex(MAX_HEADER_BYTES);
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        send_entries(&mut peer, &entries).await;
         peer.shutdown().await.unwrap();
         let dest = Target::pin(root).await.unwrap();
         assert!(
@@ -1439,9 +1451,7 @@ async fn macos_rejects_equivalent_names_across_batches() {
     let root = temp.path().join("root");
     let (mut peer, io) = duplex(4096);
     let send = async {
-        frame::write_json(&mut peer, &vec![dir(), file("Café")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &vec![dir(), file("Café")]).await;
         let _: Value = frame::read_json(&mut peer).await.unwrap();
         peer.write_all(b"one").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
@@ -1449,9 +1459,7 @@ async fn macos_rejects_equivalent_names_across_batches() {
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "committed"
         );
-        frame::write_json(&mut peer, &vec![file("Cafe\u{301}"), json!("leave")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &vec![file("Cafe\u{301}"), json!("leave")]).await;
         peer.shutdown().await.unwrap();
         let failure: Value = frame::read_json(&mut peer).await.unwrap();
         assert!(
@@ -1485,7 +1493,7 @@ async fn skip_checks_the_destination_again_at_commit() {
             .unwrap();
         let (mut peer, io) = duplex(1024);
         let send = async {
-            frame::write_json(&mut peer, &entries).await.unwrap();
+            send_entries(&mut peer, &entries).await;
             let decisions: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(decisions, json!({"copy":[],"compare":[]}));
             fs::write(&target, b"other").unwrap();
@@ -1515,7 +1523,7 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
     let receive = async {
         let mut count = 0;
         for _ in 0..MAX_WINDOW / MAX_ENTRIES {
-            let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+            let entries: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
             count += entries.len();
         }
         assert_eq!(count, MAX_WINDOW);
@@ -1533,7 +1541,7 @@ async fn next_offer_arrives_before_receipt_but_no_more_data_is_committed() {
             frame::read_json::<String>(&mut peer).await.unwrap(),
             "commit"
         );
-        let next: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        let next: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
         assert_eq!(next.len(), 2);
         frame::write_json(
             &mut peer,
@@ -1568,7 +1576,7 @@ async fn replacement_sources_are_rejected_before_reading_data_or_digests() {
         }
         let (mut peer, io) = duplex(1024);
         let receive = async {
-            let _: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+            let _: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
             if link {
                 fs::rename(&path, tmp.path().join("original")).unwrap();
                 std::os::unix::fs::symlink("original", &path).unwrap();
@@ -1600,7 +1608,7 @@ async fn a_changed_source_cannot_confirm_a_tree_skip() {
     let (mut peer, io) = duplex(1024);
     let receive = async {
         use tokio::io::AsyncReadExt;
-        let _: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        let _: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
         frame::write_json(&mut peer, &json!({"copy":[],"compare":[0]}))
             .await
             .unwrap();
@@ -1752,7 +1760,7 @@ async fn interrupted_window_keeps_only_acknowledged_data_and_revokes_temporary_a
             stamped_file("second", MAX_BYTES, 0, 1),
             json!("leave"),
         ];
-        frame::write_json(&mut peer, &entries).await.unwrap();
+        send_entries(&mut peer, &entries).await;
         assert_eq!(
             frame::read_json::<Value>(&mut peer).await.unwrap(),
             json!({"copy":[0,1],"compare":[]})
@@ -1781,7 +1789,7 @@ async fn rejection_stops_a_blocked_following_manifest_frame() {
     }
     let (mut peer, io) = duplex(32);
     let receive = async {
-        let first: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+        let first: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
         assert_eq!(first.len(), MAX_ENTRIES);
         frame::write_json(
             &mut peer,
@@ -1817,8 +1825,8 @@ async fn an_invalid_second_frame_rejects_the_entire_window_before_requesting_dat
     for (next, reason) in [
         (file("1"), "ambiguous_name"),
         (
-            json!({"sameAttrs":["new",4]}),
-            "Missing tree file attributes",
+            stamped_file("new", 4, 1, 1_000_000_000),
+            "Invalid modification time",
         ),
     ] {
         let temp = tempfile::tempdir().unwrap();
@@ -1828,10 +1836,8 @@ async fn an_invalid_second_frame_rejects_the_entire_window_before_requesting_dat
         let send = async {
             let mut first = vec![dir()];
             first.extend((1..MAX_ENTRIES).map(|i| file(&i.to_string())));
-            frame::write_json(&mut peer, &first).await.unwrap();
-            frame::write_json(&mut peer, &[next, json!("leave")])
-                .await
-                .unwrap();
+            send_entries(&mut peer, &first).await;
+            send_entries(&mut peer, &[next, json!("leave")]).await;
             let reply: Value = frame::read_json(&mut peer).await.unwrap();
             assert_eq!(reply["failed"]["code"], "transfer_failed");
         };
@@ -1842,7 +1848,7 @@ async fn an_invalid_second_frame_rejects_the_entire_window_before_requesting_dat
 }
 
 #[tokio::test]
-async fn shared_attributes_preserve_each_size_and_stop_at_mode_or_time_changes() {
+async fn files_preserve_individual_sizes_modes_and_timestamps() {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -1892,7 +1898,7 @@ async fn the_entire_next_manifest_can_arrive_before_the_previous_receipt() {
     let receive = async {
         for round in 0..2 {
             for _ in 0..MAX_WINDOW / MAX_ENTRIES {
-                let entries: Vec<Entry> = frame::read_json(&mut peer).await.unwrap();
+                let entries: Vec<Entry> = read_manifest(&mut peer).await.unwrap();
                 assert_eq!(entries.len(), MAX_ENTRIES);
             }
             if round == 0 {
@@ -2008,9 +2014,7 @@ async fn raw_and_invalid_packed_blocks_respect_the_declared_file_length() {
         let dest = Target::pin(path.clone()).await.unwrap();
         let (mut peer, io) = duplex(8192);
         let send = async {
-            frame::write_json(&mut peer, &[stamped_file("", 4096, 2, 3)])
-                .await
-                .unwrap();
+            send_entries(&mut peer, &[stamped_file("", 4096, 2, 3)]).await;
             let _: Requests = frame::read_json(&mut peer).await.unwrap();
             peer.write_u32(length as u32).await.unwrap();
             peer.write_all(&data).await.unwrap();
@@ -2038,7 +2042,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
     let send = async {
         // Send a short single-frame window containing a nested empty/link-only
         // subtree plus a file whose payload truncates before COMMIT.
-        frame::write_json(
+        send_entries(
             &mut peer,
             &vec![
                 directory("", 0o555),
@@ -2051,8 +2055,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
                 json!("leave"),
             ],
         )
-        .await
-        .unwrap();
+        .await;
         let req: Requests = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(req.copy, vec![0]);
         // Drop the peer before sending payload/COMMIT to cancel after build_plan.
@@ -2075,9 +2078,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
     let dest2 = Target::pin(dst2.clone()).await.unwrap();
     let (mut peer, io) = duplex(8192);
     let send2 = async {
-        frame::write_json(&mut peer, &vec![directory("", 0o555), file("first")])
-            .await
-            .unwrap();
+        send_entries(&mut peer, &vec![directory("", 0o555), file("first")]).await;
         let req: Requests = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(req.copy, vec![0]);
         peer.write_all(b"abc").await.unwrap();
@@ -2088,7 +2089,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
         );
         // Window 2 attaches nested deferred subdirectories to the already-open
         // 0o555 root, then disconnects before sending the file payload.
-        frame::write_json(
+        send_entries(
             &mut peer,
             &vec![
                 directory("empty", 0o755),
@@ -2099,8 +2100,7 @@ async fn cancelled_transfer_with_nested_empty_directories_leaves_no_staging_or_o
                 json!("leave"),
             ],
         )
-        .await
-        .unwrap();
+        .await;
         let req: Requests = frame::read_json(&mut peer).await.unwrap();
         assert_eq!(req.copy, vec![0]);
         drop(peer);
@@ -2156,7 +2156,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
                 window0.push(stamped_dir(&format!("d{}", i - 1), path));
             }
             window0.push(stamped_file("leaf", file_size, 1710000000, 2));
-            frame::write_json(&mut peer, &window0).await.unwrap();
+            send_entries(&mut peer, &window0).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
                 json!({"copy":[0],"compare":[]})
@@ -2174,7 +2174,7 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
             window1.push(directory("new_empty", 0o755));
             window1.push(json!("leave"));
             window1.extend(std::iter::repeat_n(json!("leave"), DEPTH + 1));
-            frame::write_json(&mut peer, &window1).await.unwrap();
+            send_entries(&mut peer, &window1).await;
             assert_eq!(
                 frame::read_json::<Value>(&mut peer).await.unwrap(),
                 json!({"copy":[],"compare":[]})

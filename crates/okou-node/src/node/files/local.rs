@@ -17,11 +17,11 @@ use std::{
 static PUBLICATION: Mutex<()> = Mutex::new(());
 
 /// Android supplies the same fields from Os.fstat on its open read descriptor.
-#[derive(serde::Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq)]
 pub struct FileVersion {
     dev: i64,
     ino: i64,
-    size: u64,
+    pub(super) size: u64,
     mtime: i64,
     mtime_ns: i64,
     ctime: i64,
