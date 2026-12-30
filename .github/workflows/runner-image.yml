@@ -124,12 +124,13 @@ jobs:
           npm_config_prefer_offline: "true"
         run: |
           set -euo pipefail
+          CHANGED_FILES=$(git diff --name-only "$BASE_REF" HEAD)
           CHANGES_JSON=$(./scripts/changed.sh "$BASE_REF")
           platform_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/app" // false')
           api_changed=$(echo "$CHANGES_JSON" | jq -r '."api" // false')
           cli_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/cli" // false')
 
-          if git diff --name-only "$BASE_REF" HEAD | grep -q "^crates/"; then
+          if grep -q "^crates/" <<<"$CHANGED_FILES"; then
             crates_changed=true
           else
             crates_changed=false
@@ -137,7 +138,7 @@ jobs:
 
           ci_changed=$(.github/scripts/runner/runner-image-context.sh ci-changed turbo "$BASE_REF")
 
-          if git diff --name-only "$BASE_REF" HEAD | grep -q "^e2e/"; then
+          if grep -q "^e2e/" <<<"$CHANGED_FILES"; then
             e2e_changed=true
           else
             e2e_changed=false
