@@ -1,11 +1,18 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@okouai/ui";
+import {
+  RadioGroup,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from "@okouai/ui";
 
 import {
   Blocks,
   BriefcaseBusiness,
   CodeXml,
+  ChevronDown,
   Monitor,
   Smartphone,
 } from "lucide-react";
@@ -14,11 +21,24 @@ import {
   developerGuide$,
   selectDeveloperClient$,
   selectOnboardingRole$,
+  onboardingRole$,
+  pickOnboardingRole$,
   finishDeveloperGuide$,
   navigateDeveloperGuide$,
   type DeveloperClient,
 } from "../../signals/onboarding/developer-guide.ts";
 import { GuideRow, CopyExample, SetUpLater } from "./developer-guide-parts.tsx";
+import {
+  emptyChatImg,
+  emptyWorkflowImg,
+  noConnectorImg,
+} from "../okou-page/platform-assets.ts";
+import {
+  GuidePath,
+  GuideScene,
+  ClientMark,
+} from "./developer-guide-visual.tsx";
+import { OnboardingPosterCard } from "./onboarding-step-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 import {
   DeveloperAppStep,
@@ -28,51 +48,63 @@ import {
 export function OnboardingRolePage() {
   const { t } = useTranslation();
   const open = useSet(selectOnboardingRole$);
+  const role = useGet(onboardingRole$);
+  const pick = useSet(pickOnboardingRole$);
+  const title = t(($) => {
+    return $.onboarding.developer.roleTitle;
+  });
   return (
     <OnboardingStepLayout
       currentStep={1}
-      totalSteps={1}
-      showProgress={false}
-      title={t(($) => {
-        return $.onboarding.developer.roleTitle;
-      })}
+      totalSteps={3}
+      title={title}
       description={t(($) => {
         return $.onboarding.developer.roleHint;
       })}
+      illustration={<GuideScene src={emptyChatImg} />}
       primaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.continue;
       })}
+      primaryDisabled={!role}
       onPrimary={() => {
-        return open("source_first");
+        if (role) {
+          open(role);
+        }
       }}
-      primaryAction={false}
     >
-      <div className="mx-auto grid w-full max-w-[560px] gap-3">
-        <GuideRow
-          icon={<BriefcaseBusiness size={22} />}
+      <RadioGroup
+        aria-label={title}
+        value={role ?? ""}
+        onValueChange={(value) => {
+          if (value === "developer" || value === "source_first") {
+            pick(value);
+          }
+        }}
+        className="mx-auto grid w-full max-w-2xl gap-y-3 sm:min-h-[300px] sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
+      >
+        <OnboardingPosterCard
+          value="source_first"
+          selected={role === "source_first"}
+          mark={<BriefcaseBusiness aria-hidden className="size-6 sm:size-11" />}
           title={t(($) => {
             return $.onboarding.developer.work;
           })}
-          hint={t(($) => {
+          description={t(($) => {
             return $.onboarding.developer.workHint;
           })}
-          onClick={() => {
-            return open("source_first");
-          }}
         />
-        <GuideRow
-          icon={<CodeXml size={22} />}
+        <OnboardingPosterCard
+          value="developer"
+          selected={role === "developer"}
+          mark={<CodeXml aria-hidden className="size-6 sm:size-11" />}
           title={t(($) => {
             return $.onboarding.developer.developer;
           })}
-          hint={t(($) => {
+          description={t(($) => {
             return $.onboarding.developer.developerHint;
           })}
-          onClick={() => {
-            return open("developer");
-          }}
         />
-      </div>
+      </RadioGroup>
     </OnboardingStepLayout>
   );
 }
@@ -97,7 +129,15 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
       >
         {(["codex", "claude", "cursor"] as const).map((key) => {
           return (
-            <TabsTrigger key={key} value={key} className="h-auto min-h-8 grow">
+            <TabsTrigger
+              key={key}
+              value={key}
+              className="h-auto min-h-8 grow px-2 sm:px-3"
+            >
+              <ClientMark
+                client={key}
+                className="hidden size-4 min-[360px]:inline-flex"
+              />
               {t(($) => {
                 return $.onboarding.developer.clients[key];
               })}
@@ -105,9 +145,12 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
           );
         })}
       </TabsList>
-      <TabsContent value={client} className="mt-4 grid gap-3">
+      <TabsContent value={client} className="mt-4 grid gap-4 sm:mt-6">
         <CopyExample
           code
+          hint={t(($) => {
+            return $.onboarding.developer.instructions[client];
+          })}
           label={t(($) => {
             return client === "cursor"
               ? $.onboarding.developer.cursorLabel
@@ -115,11 +158,47 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
           })}
           text={clientCommands[client]}
         />
-        <p className="text-sm leading-6 text-muted-foreground">
-          {t(($) => {
-            return $.onboarding.developer.instructions[client];
-          })}
-        </p>
+        <details className="group">
+          <summary className="flex min-h-10 items-center justify-between gap-3 text-sm font-medium">
+            {t(($) => {
+              return $.onboarding.developer.subscriptionQuestion;
+            })}
+            <ChevronDown
+              size={16}
+              className="shrink-0 group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {t(($) => {
+              return $.onboarding.developer.subscriptionAnswer;
+            })}
+          </p>
+        </details>
+        <details className="group">
+          <summary className="flex min-h-10 items-center justify-between gap-3 text-sm font-medium">
+            {t(($) => {
+              return $.onboarding.developer.check;
+            })}
+            <ChevronDown
+              size={16}
+              className="shrink-0 group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {t(
+              ($) => {
+                return $.onboarding.developer.checkHint;
+              },
+              {
+                client: t(($) => {
+                  return $.onboarding.developer.clients[client];
+                }),
+              },
+            )}
+          </p>
+        </details>
       </TabsContent>
     </Tabs>
   );
@@ -150,8 +229,15 @@ export function DeveloperGuidePage() {
   return (
     <OnboardingStepLayout
       currentStep={1}
-      totalSteps={3}
+      totalSteps={4}
       showProgress={connecting}
+      illustration={
+        connecting ? (
+          <GuidePath scene={noConnectorImg} />
+        ) : (
+          <GuideScene src={emptyWorkflowImg} />
+        )
+      }
       footnote={connecting ? undefined : fees}
       mobileFooter={
         connecting ? undefined : (
@@ -189,7 +275,7 @@ export function DeveloperGuidePage() {
       onSecondary={connecting ? finish : undefined}
       primaryAction={connecting ? undefined : <SetUpLater />}
     >
-      <div className="mx-auto grid w-full max-w-[560px] gap-3">
+      <div className="mx-auto grid w-full max-w-[640px] gap-3 sm:gap-4">
         {connecting ? (
           <ClientStep client={client} />
         ) : (

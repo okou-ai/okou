@@ -25,18 +25,22 @@ export function GuideRow({
       className={surfaceVariants({
         interactive: Boolean(onClick),
         className:
-          "flex w-full items-center gap-3 p-4 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-4 sm:p-5",
+          "flex w-full items-center gap-3 p-4 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-5 sm:p-6 xl:p-7",
       })}
     >
       <span
         aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill"
+        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill sm:size-14"
       >
         {icon}
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
-        <span className="wrap-anywhere text-base font-medium">{title}</span>
-        <span className="text-sm leading-5 text-muted-foreground">{hint}</span>
+        <span className="wrap-anywhere text-base font-medium sm:text-lg">
+          {title}
+        </span>
+        <span className="text-sm leading-5 text-muted-foreground sm:text-base sm:leading-6">
+          {hint}
+        </span>
       </span>
       {onClick && (
         <ChevronRight
@@ -53,20 +57,22 @@ export function CopyExample({
   text,
   label,
   code = false,
+  hint,
 }: {
   readonly text: string;
   readonly label: string;
   readonly code?: boolean;
+  readonly hint?: string;
 }) {
   const { t } = useTranslation();
   return (
     <div
       className={surfaceVariants({
-        className: "grid min-w-0 gap-3 p-4 sm:p-5",
+        className: "grid min-w-0 gap-4 p-5 sm:gap-5 sm:p-7",
       })}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{label}</h2>
+        <h2 className="text-base font-medium sm:text-lg">{label}</h2>
         <CopyButton
           key={text}
           text={text}
@@ -80,7 +86,7 @@ export function CopyExample({
           }}
           render={(props, { copied }) => {
             return (
-              <Button {...props} variant="neutral" size="sm" aria-label={label}>
+              <Button {...props} variant="neutral" aria-label={label}>
                 {props.children}
                 {t(($) => {
                   return copied ? $.chat.actions.copied : $.chat.actions.copy;
@@ -90,15 +96,20 @@ export function CopyExample({
           }}
         />
       </div>
+      {hint && (
+        <p className="text-sm leading-6 text-muted-foreground sm:text-base">
+          {hint}
+        </p>
+      )}
       {code ? (
         <code
           dir="ltr"
-          className="block rounded-lg bg-muted px-3 py-2.5 font-mono text-xs wrap-anywhere select-all"
+          className="block rounded-xl bg-muted p-4 font-mono text-sm leading-6 wrap-anywhere select-all"
         >
           {text}
         </code>
       ) : (
-        <p className="text-sm leading-6 wrap-anywhere select-text">{text}</p>
+        <p className="text-base leading-7 wrap-anywhere select-text">{text}</p>
       )}
     </div>
   );

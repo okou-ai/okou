@@ -83,7 +83,9 @@ function computer() {
 
 test("the web role choice keeps Work on standard onboarding", async () => {
   await start("/onboarding");
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
   click(await screen.findByText("Work"));
+  click(await findAction("button", "Continue"));
   await expect(
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
@@ -94,8 +96,9 @@ test("developers copy the selected client's setup and choose a real computer aft
   const clipboard = context.mocks.browser.clipboardWriteText();
   await start("/onboarding");
   click(await screen.findByText("Developer"));
+  click(await findAction("button", "Continue"));
   click(await screen.findByText("Control another computer"));
-  click(await screen.findByText("Claude Code"));
+  click(await findAction("tab", "Claude Code"));
   await screen.findByText(
     "claude mcp add --transport http okou https://okou.ai/mcp",
   );
@@ -118,6 +121,13 @@ test("developers copy the selected client's setup and choose a real computer aft
     expect(clipboard.writes.at(-1)).toContain("Studio Mac");
   });
   expect(location.search).not.toContain("Studio");
+  click(await findAction("tab", "Disk space"));
+  await screen.findByText(/free disk space/);
+  click(await findAction("button", "Preview Claude Code response"));
+  await screen.findByText(/186 GiB/);
+  expect(clipboard.writes).toHaveLength(2);
+  click(await findAction("button", "Try another task"));
+  await screen.findByText(/free disk space/);
   click(await findAction("button", "Finish"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
@@ -162,7 +172,7 @@ test("Cursor can use an authorized app without a computer or a plan", async () =
   ]);
   await start();
   click(await screen.findByText("Use my apps in a coding agent"));
-  click(await screen.findByText("Cursor"));
+  click(await findAction("tab", "Cursor"));
   await screen.findByText(/mcpServers/);
   click(await findAction("button", "Continue"));
   click(await screen.findByText("Slack"));
@@ -172,6 +182,13 @@ test("Cursor can use an authorized app without a computer or a plan", async () =
   click(await screen.findByText("GitHub"));
   await screen.findByRole("heading", { name: "Back to Cursor" });
   await screen.findByText(/GitHub pull requests awaiting my review/);
+  click(await findAction("tab", "Failed checks"));
+  await screen.findByText(/latest failed check/);
+  click(await findAction("button", "Preview Cursor response"));
+  await screen.findByText(/The mobile layout check failed/);
+  click(await findAction("button", "Back"));
+  click(await findAction("button", "Change app"));
+  await screen.findByText("Slack");
   expect(queryAction("link", "Download for macOS")).not.toBeInTheDocument();
 });
 
@@ -189,6 +206,8 @@ test("an empty directory offers setup and a way to finish later without claiming
     "/onboarding/experience?flow=developer&devGoal=remote&devStage=target",
   );
   await screen.findByText("Connect the other computer");
+  click(await findAction("tab", "Linux"));
+  await screen.findByText("curl -fsSL https://node.okou.ai | sh");
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();
   click(
     await screen.findByText("Only one computer? Check agents from your phone"),

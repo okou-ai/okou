@@ -103,6 +103,14 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
+      "src/views/onboarding-sources-first/developer-examples.tsx\u0000connector_search",
+      "MCP tool identifier shown in the sample activity for app queries.",
+    ],
+    [
+      "src/views/onboarding-sources-first/developer-examples.tsx\u0000remote_list",
+      "MCP tool identifier shown in the sample activity for remote devices.",
+    ],
+    [
       "src/signals/open-browser-stream.ts\u0000Session unavailable",
       "Internal stream refusal message. The viewer renders the localized phase from the status code.",
     ],

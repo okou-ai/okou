@@ -238,7 +238,7 @@ function OnboardingStepActions({
     return null;
   }
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8">
       {onBack ? (
         <Button
           type="button"
@@ -254,7 +254,7 @@ function OnboardingStepActions({
       ) : (
         <span className="max-sm:hidden" />
       )}
-      <div className="flex items-center gap-2 max-sm:flex-1">
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:flex-1">
         {secondaryAction ? (
           <div className="max-sm:hidden">{secondaryAction}</div>
         ) : secondaryLabel && onSecondary ? (
@@ -277,7 +277,7 @@ function OnboardingStepActions({
             onClick={onPrimary}
             disabled={primaryDisabled}
             pending={primaryBusy}
-            className="min-w-[132px] max-sm:w-full"
+            className="h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full"
           >
             {primaryLabel}
           </Button>

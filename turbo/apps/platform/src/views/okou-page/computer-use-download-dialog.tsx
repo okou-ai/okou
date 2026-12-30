@@ -21,7 +21,11 @@ import {
 
 import { computerUseInstallIllustrationImg } from "./platform-assets.ts";
 
-function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
+export function DesktopDownload({
+  downloadUrl,
+}: {
+  readonly downloadUrl: string;
+}) {
   const { t } = useTranslation();
   const support = useLoadable(desktopDownloadSupportStatus$);
   return (

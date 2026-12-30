@@ -26,7 +26,7 @@ export const developerTasksEnabled$ = computed(async (get) => {
 });
 
 export const developerApps = ["github", "slack", "vercel"] as const;
-type DeveloperApp = (typeof developerApps)[number];
+export type DeveloperApp = (typeof developerApps)[number];
 export const developerConnectors$ = withBuiltinConnectorDefaults(
   connectorCatalogItemsForSlugs(
     computed(() => {
@@ -92,8 +92,19 @@ export const selectDeveloperClient$ = command(
   },
 );
 
+type Role = "source_first" | "developer";
+const pendingRole$ = state<Role | null>(null);
+
+export const onboardingRole$ = computed((get) => {
+  return get(pendingRole$);
+});
+
+export const pickOnboardingRole$ = command(({ set }, role: Role) => {
+  set(pendingRole$, role);
+});
+
 export const selectOnboardingRole$ = command(
-  ({ get, set }, role: "source_first" | "developer" | "choose") => {
+  ({ get, set }, role: Role | "choose") => {
     const params = new URLSearchParams(get(searchParams$));
     params.set("flow", role);
     params.delete("devGoal");
@@ -127,18 +138,35 @@ export const navigateDeveloperGuide$ = command(
 type Target =
   { kind: "computer"; id: string } | { kind: "app"; slug: DeveloperApp };
 const target$ = state<Target | null>(null);
+const task$ = state("primary");
+export const selectedTask$ = computed((get) => {
+  return get(task$);
+});
+export const selectTask$ = command(({ set }, value: string) => {
+  set(task$, value);
+});
+const preview$ = state(false);
+export const showingTaskPreview$ = computed((get) => {
+  return get(preview$);
+});
+export const showTaskPreview$ = command(({ set }, visible: boolean) => {
+  set(preview$, visible);
+});
+
 export const developerTarget$ = computed((get) => {
   return get(target$);
 });
 export const chooseDeveloperTarget$ = command(
   ({ set }, choice: Target | null) => {
+    set(task$, "primary");
+    set(preview$, false);
     set(target$, choice);
   },
 );
 
 export const enterDeveloperGuide$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    set(target$, null);
+    set(chooseDeveloperTarget$, null);
     if (get(developerGuide$).step === "computer") {
       set(subscribeRemoteDeviceStatus$, signal);
     }

@@ -94,6 +94,10 @@ export default defineConfig({
       "onboarding.developer.instructions.*",
       "onboarding.developer.tasks.*",
       "onboarding.developer.prompts.*",
+      // The task switcher uses one sample ID for the label, prompt and response.
+      "onboarding.developer.labels.*",
+      "onboarding.developer.questions.*",
+      "onboarding.developer.answers.*",
       // Source-first onboarding indexes these by industry, source family, or
       // connector slug at runtime.
       "onboarding.sourcesFirst.capabilities.items.*",
