@@ -52,6 +52,17 @@ placeholder text. Accepting it inserts editable text without sending.
 
 - In the compact capsule, show only the single-line suggestion. Tapping the
   text area opens an empty editor when the window allows expansion.
+- Move the shared first line with the caret throughout the
+  [composer transition](../shared/motion.md#shared-mobile-motion-tokens).
+  Fade in the remaining text and `Use` as the toolbar clears them. On fold,
+  retire the action immediately and reverse the motion from the visible
+  height. A suggestion arriving during a fold must not make the frame
+  grow again. Typing replaces the hint immediately. If the editor is still
+  opening, continue from its visible height to the draft height over the
+  remaining time. If several lines arrive together, reveal them above
+  the toolbar as space opens up.
+- Keep the editor open while keyboard focus moves to `Use`. Activating
+  the button returns focus to the editable draft.
 - In the expanded editor, place a localized `Use` button after the last
   visible word. Leave the first line full width when the preview wraps.
   Move text with the button if it would otherwise sit on its own line.
@@ -250,7 +261,10 @@ the composer when composing inside a Project.
   opens empty and folding it hides `Use`. Check short, wrapped and truncated
   prompts, including a line that fits without the button. Tap the previous
   line before using the button and confirm only the button fills the draft.
-- Accept a suggestion by touch or keyboard and confirm it remains editable.
+- Accept a suggestion by touch or keyboard and keep editing without sending.
+  Check that late suggestions and resumed edits keep the height continuous.
+  The first edit hides the suggestion and multiline drafts stay clear of
+  the toolbar, including when editing resumes during a send.
 - Check microphone denial, interruption and the recording limit. Reopen a
   saved recording, send it once and check retry after an upload failure.
 - On Android, check that tapping or holding to send a recording with a file
