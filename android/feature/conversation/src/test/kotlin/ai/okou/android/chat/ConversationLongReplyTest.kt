@@ -18,7 +18,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationLongReplyTest : ContentComposeFixture() {
-    private val touch = testInputModeManager({ InputMode.Touch })
+    private var inputMode by mutableStateOf(InputMode.Touch)
+    private val input = testInputModeManager({ inputMode })
 
     @Composable
     private fun Timeline(
@@ -28,7 +29,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         links: ConversationLinkActions? = null,
         olderRowHeight: Dp = 16.dp,
     ) {
-        CompositionLocalProvider(LocalInputModeManager provides touch) {
+        CompositionLocalProvider(LocalInputModeManager provides input) {
             BoxWithConstraints(Modifier.width(320.dp).height(280.dp)) {
                 val height = constraints.maxHeight
                 val scrollAhead = remember(height) { MarkdownScrollAhead(height) }
@@ -206,6 +207,44 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
             val older = position.layoutInfo.visibleItemsInfo.single { it.index == 2 }
             assertEquals(gap, older.offset)
         }
+    }
+
+    @Test
+    fun aReplacementKeepsTheVisibleStartOfTheTurn() {
+        val first = testReply("First draft")
+        var entry by mutableStateOf(ConversationMessage(first))
+        val position = LazyListState(1)
+        compose.setOkouContent { Timeline(entry, position, olderRowHeight = 320.dp) }
+        val before = text("First draft").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val body = (1..36).joinToString("\n\n") { "Paragraph $it" }
+        onIdle {
+            val row = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }
+            position.requestScrollToItem(row.index + 1, -(row.offset + row.size))
+            entry =
+                ConversationMessage(
+                    results = listOf(testReply(body, id = "final")),
+                    firstMessageId = first.id,
+                )
+        }
+        assertEquals(before, text("Paragraph 1").assertIsDisplayed().getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun switchingToKeyboardWhilePinningTheReplyExpandsItWithoutMovingTheReader() {
+        val body = (1..36).joinToString("\n\n") { "Paragraph $it" }
+        val entry = ConversationMessage(testReply(body))
+        val position = LazyListState(1, 32)
+        compose.setOkouContent { Timeline(entry, position) }
+        val paragraph = text("Paragraph 34")
+        val before = paragraph.assertIsDisplayed().getUnclippedBoundsInRoot()
+        text("Paragraph 1").assertDoesNotExist()
+        onIdle {
+            val row = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }
+            position.requestScrollToItem(row.index + 1, -(row.offset + row.size))
+            inputMode = InputMode.Keyboard
+        }
+        text("Paragraph 1").assertExists()
+        assertEquals(before, paragraph.assertIsDisplayed().getUnclippedBoundsInRoot())
     }
 
     @Test

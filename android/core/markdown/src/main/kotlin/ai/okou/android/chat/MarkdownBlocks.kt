@@ -316,6 +316,15 @@ class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnect
 
 val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
 
+// A top pin must measure the same suffix once. Prepending blocks in that pass
+// would move the reader by the entire added height. The list then publishes its offset.
+const val KeepMeasuredMarkdown = 1
+
+fun (() -> Int).expandMarkdownWhen(requested: () -> Boolean): () -> Int = {
+    val height = this()
+    if (height != KeepMeasuredMarkdown && requested()) Int.MAX_VALUE else height
+}
+
 internal class MeasuredBlocks : RemeasurementModifier {
     var first = Int.MAX_VALUE
     private lateinit var layout: Remeasurement
@@ -358,6 +367,9 @@ private fun MarkdownLayout(
     // suffix while this row is mounted, so scrolling back never drops focus or selection.
     val measured = remember { MeasuredBlocks() }
     val footnotes = LocalMarkdownFootnotes.current
+    val demand =
+        if (footnotes == null) measureFromEnd
+        else measureFromEnd.expandMarkdownWhen { footnotes.returnTo != null }
     val scroll = LocalMarkdownScrollAhead.current
     if (scroll != null) {
         DisposableEffect(scroll, measured) {
@@ -367,9 +379,7 @@ private fun MarkdownLayout(
     }
     SubcomposeLayout(modifier.then(measured)) { constraints ->
         // The reference itself handles the return request, so it must be composed first.
-        val required =
-            if (footnotes?.returnTo != null) Int.MAX_VALUE
-            else Snapshot.withoutReadObservation(measureFromEnd)
+        val required = Snapshot.withoutReadObservation(demand)
         val advance = scroll?.advance ?: 0
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
@@ -387,7 +397,7 @@ private fun MarkdownLayout(
             }
             measured.first = minOf(measured.first, index)
         }
-        measured.observeDemand(height, measureFromEnd)
+        measured.observeDemand(height, demand)
         layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
             var top = 0
             for (index in placeables.indices.reversed()) {

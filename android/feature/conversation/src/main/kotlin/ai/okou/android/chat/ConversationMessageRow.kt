@@ -276,7 +276,7 @@ fun ConversationMessageRow(
                 // Find scrolls from the bottom of the turn. A hit in an earlier step or card
                 // needs the full height of the final reply below it before we reveal the hit.
                 val replyHeight =
-                    if (measureFromEnd != null && findHighlight != null) ({ Int.MAX_VALUE })
+                    if (findHighlight != null) measureFromEnd?.expandMarkdownWhen { true }
                     else measureFromEnd
                 Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
@@ -675,19 +675,13 @@ private fun MessageBody(
     val replyFocus = remember { FocusRequester() }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     // Select All and quote ranges need every selectable. Returning focus can address any block.
-    val markdownHeight = measureFromEnd?.let { viewport ->
-        {
-            if (
-                imageRestore ||
-                    linkRestore ||
-                    cardRestore ||
-                    codeRestore != null ||
-                    keyboardMode ||
-                    selectionState.selectedTexts.isNotEmpty()
-            )
-                Int.MAX_VALUE
-            else viewport()
-        }
+    val markdownHeight = measureFromEnd?.expandMarkdownWhen {
+        imageRestore ||
+            linkRestore ||
+            cardRestore ||
+            codeRestore != null ||
+            keyboardMode ||
+            selectionState.selectedTexts.isNotEmpty()
     }
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {

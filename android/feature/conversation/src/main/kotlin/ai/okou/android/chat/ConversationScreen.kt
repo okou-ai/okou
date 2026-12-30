@@ -2127,11 +2127,12 @@ internal fun LazyListState.replyHeightFromEnd(
     viewportHeight: Int,
 ): Int {
     val first = firstVisibleItemIndex
-    // A negative offset can also restore a saved message above a new reply. Only
-    // a pin of this row's measured top needs to keep its current suffix unchanged.
+    // Only a pin above the viewport can refer to a partially measured reply.
+    // A visible top needs the true beginning even if the body has been replaced.
     if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) {
         val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
-        if (row?.topAnchorOffset == firstVisibleItemScrollOffset) return 1
+        if (row?.topAnchorOffset == firstVisibleItemScrollOffset && !showsTopOf(row))
+            return KeepMeasuredMarkdown
     }
     // Coming from an older message exposes the top first.
     if (first > itemIndex) return Int.MAX_VALUE
@@ -2144,6 +2145,9 @@ internal fun LazyListState.replyHeightFromEnd(
 // The next item in reverse order starts at the reply's top edge.
 private val LazyListItemInfo.topAnchorOffset: Int
     get() = -(offset + size)
+
+private fun LazyListState.showsTopOf(row: LazyListItemInfo) =
+    row.offset + row.size <= layoutInfo.viewportEndOffset
 
 private fun LazyListState.keepReplyTop(key: String) {
     val reply = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
@@ -2228,6 +2232,14 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
     if (newIndex == 0) return
     if (finishChanged) {
+        // A new final message can reuse the turn key but has no retained blocks.
+        // Keep the reading offset when the old top was offscreen.
+        val previous = previousTimeline.getOrNull(message.index - 1) as? ConversationMessage
+        val current = timeline[newIndex - 1] as? ConversationMessage
+        if (previous?.message?.id != current?.message?.id && !showsTopOf(message)) {
+            requestScrollToItem(newIndex, -message.offset)
+            return
+        }
         // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
         requestScrollToItem(newIndex + 1, message.topAnchorOffset)
     } else if (newIndex != message.index) {

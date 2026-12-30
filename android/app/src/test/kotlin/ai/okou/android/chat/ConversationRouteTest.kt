@@ -30,6 +30,50 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun completingATurnWithANewFinalMessageKeepsTheReadingOffset() {
+        fun body(label: String) = replyPayload((1..40).joinToString("\n\n") { "$label $it" })
+        val rows =
+            listOf(
+                seqEvent(1, type = "input.prompt", payload = textPromptPayload("Prompt")),
+                seqEvent(2, payload = body("Draft")),
+                seqEvent(3, payload = body("Final")),
+                seqEvent(4, type = "run.completed", payload = "null"),
+            )
+        val received = AtomicInteger(2)
+        fixture.historyRows = { request ->
+            val current = rows.take(received.get())
+            rowsJson(current.drop(sinceSeq(request).toInt()).joinToString(","), current.size)
+        }
+        val model = createChatModels()
+        val touch = testInputModeManager({ InputMode.Touch })
+        val anchor = ConversationAnchor(scrollEventId(2), 16f + 480f)
+        val returning = ConversationLinkPosition(source = ConversationLinkSource("draft", anchor))
+        setRouteContent(model) { list ->
+            CompositionLocalProvider(LocalInputModeManager provides touch) {
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                    linkPosition = returning,
+                )
+            }
+        }
+        openThread(model, CHAT_PERSONAL, waitReady = true)
+        waitExists(hasText("Draft 24"))
+        val top = text("Draft 24").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        text("Draft 1").assertDoesNotExist()
+
+        // The first result moves into the folded work, but its ID still keys the turn.
+        received.set(rows.size)
+        onIdle { model.history.refresh() }
+        waitExists(hasText("Final 40"))
+        assertEquals(top, text("Final 24").assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        text("Final 1").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningToAnOlderPromptAfterTheLongReplyIsAlreadyVisible() {
         val reply = (1..36).joinToString("\n\n") { "Paragraph $it" }
         val rows =
