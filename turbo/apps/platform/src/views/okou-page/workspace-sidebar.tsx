@@ -552,7 +552,8 @@ export function WorkspaceSidebar() {
       <div
         className={cn(
           SIDEBAR_INSET_CLASS,
-          "hidden md:flex h-14 shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          "hidden md:flex shrink-0 items-center gap-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+          titlebar ? "h-12" : "h-14",
           titlebar && "pl-[max(0.75rem,env(titlebar-area-x,0px))]",
         )}
       >
