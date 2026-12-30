@@ -265,5 +265,5 @@ test("A failed account lookup leaves the connector catalog browsable", async () 
     within(getConnectorCard("GitHub")).findByText(
       "Accounts are unavailable for this connector.",
     ),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });

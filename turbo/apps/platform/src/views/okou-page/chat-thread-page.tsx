@@ -3016,14 +3016,16 @@ export function ChatThreadFeedbackSlot({
 
 function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
   const exists = useGet(thread.threadExists$);
+  const ready = useGet(thread.initialEventsReady$);
   const events = useLoadable(thread.initialEventsRequest$);
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const { t } = useTranslation();
   if (!exists) {
     return <ChatThreadNotFound />;
   }
-  // A workspace switch cancels the old archive while the new draft is loading.
-  if (events.state === "hasError" && !isAbortError(events.error)) {
+  // Rows can be ready before the read receipt checks thread indicators.
+  // A workspace switch also cancels the old archive while the new draft loads.
+  if (!ready && events.state === "hasError" && !isAbortError(events.error)) {
     return (
       <main
         ref={contentReady}

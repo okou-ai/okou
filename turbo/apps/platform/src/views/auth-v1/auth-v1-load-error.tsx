@@ -1,7 +1,7 @@
 import { Card } from "@okouai/ui";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import type { Computed } from "ccstate";
-import { useLoadable, useSet } from "ccstate-react";
+import { useLoadableState, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { resolveAuthBrandContext } from "../../signals/auth.ts";
@@ -13,8 +13,7 @@ export function AuthV1Pending({
 }: {
   readonly request$: Computed<Promise<unknown>>;
 }) {
-  const request = useLoadable(request$);
-  return request.state === "hasError" ? <AuthV1LoadError /> : null;
+  return useLoadableState(request$) === "hasError" ? <AuthV1LoadError /> : null;
 }
 
 export function AuthV1LoadError() {
