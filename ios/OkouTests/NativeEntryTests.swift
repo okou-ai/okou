@@ -239,21 +239,27 @@ final class NativeEntryTests: XCTestCase {
     let container = try XCTUnwrap(input.superview)
     let trailing = CGPoint(
       x: container.bounds.maxX - OkouControl.minimumTarget / 2, y: container.bounds.midY)
-    let tap = try XCTUnwrap(container.hitTest(trailing, with: nil) as? UIControl)
-    tap.sendActions(for: .touchUpInside)
-    XCTAssertTrue(input.isFirstResponder)
-    XCTAssertEqual(chat.draft, "")
+    func openDraft() async throws {
+      try await eventually {
+        container.hitTest(trailing, with: nil)?.accessibilityIdentifier == "expand-message-input"
+      }
+      let target = try XCTUnwrap(container.hitTest(trailing, with: nil) as? UIControl)
+      XCTAssertTrue(target.isEnabled)
+      target.sendActions(for: .touchUpInside)
+      XCTAssertTrue(input.isFirstResponder)
+      XCTAssertEqual(chat.draft, "")
+      try await eventually {
+        hint.hitTest(hint.useButton.center, with: nil)?.accessibilityIdentifier == "accept-followup"
+      }
+    }
 
-    let use = hint.useButton
-    try await eventually { hint.hitTest(use.center, with: nil) === use }
+    try await openDraft()
     // Dismissing and reopening the hint must still require an explicit Use tap.
     XCTAssertTrue(input.resignFirstResponder())
-    try await eventually { container.hitTest(trailing, with: nil) === tap }
-    tap.sendActions(for: .touchUpInside)
-    XCTAssertTrue(input.isFirstResponder)
-    XCTAssertEqual(chat.draft, "")
-    try await eventually { hint.hitTest(use.center, with: nil) === use }
+    try await openDraft()
     // Tapping the line above the inline target must leave the suggestion unaccepted.
+    let use = try XCTUnwrap(hint.hitTest(hint.useButton.center, with: nil) as? UIControl)
+    XCTAssertTrue(use.isEnabled)
     let above = CGPoint(x: use.center.x, y: try XCTUnwrap(input.font).lineHeight / 2)
     (container.hitTest(above, with: nil) as? UIControl)?.sendActions(for: .touchUpInside)
     XCTAssertEqual(chat.draft, "")

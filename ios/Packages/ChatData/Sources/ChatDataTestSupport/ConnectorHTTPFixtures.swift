@@ -28,7 +28,11 @@ public enum ConnectorHTTPFixtures {
     let singleMethod = grantKind == "auth-code" && !withManualAlternative ? #""oauth""# : "null"
     let alternative =
       withManualAlternative
-      ? #",{"id":"token","label":"Token","grantKind":"manual","supportsRefresh":false,"manualFields":[{"id":"key","label":"Key","inputType":"password","required":true}],"startOptions":[]}"#
+      ? """
+      ,{"id":"token","label":"Token","description":null,"grantKind":"manual","supportsRefresh":false,
+        "manualFields":[{"id":"key","label":"Key","inputType":"password","required":true,"placeholder":null}],
+        "startOptions":[]}
+      """
       : ""
     return """
       {"connector":{"slug":"\(slug)","label":"Slack","description":"Read messages",
