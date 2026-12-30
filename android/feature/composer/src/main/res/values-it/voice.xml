@@ -6,12 +6,15 @@
     <string name="dictation_quota">Limite di dettatura raggiunto.</string>
     <string name="voice_changed">Il testo è cambiato. Registrazione salvata.</string>
     <string name="voice_converting">Preparazione del testo…</string>
+    <string name="voice_converting_segment">Trascrizione %1$d / %2$d…</string>
     <string name="voice_delete">Rimuovi bozza vocale</string>
     <string name="voice_dictation_failed">Trascrizione non riuscita. Registrazione salvata.</string>
     <string name="voice_discard">Elimina registrazione</string>
     <string name="voice_hold_again">Tieni di nuovo premuto il microfono.</string>
-    <string name="voice_limit">Fino a 32 clip e 25 MB di audio per messaggio.</string>
+    <string name="voice_limit">Fino a 32 clip e 25 MB per messaggio. Invia il messaggio o rimuovi una clip.</string>
+    <string name="voice_limit_saved">Limite raggiunto. Registrazione salvata come bozza vocale.</string>
     <string name="voice_no_speech">Nessuna voce rilevata. Registrazione salvata.</string>
+    <string name="voice_partial_saved">Registrazione interrotta. La parte registrata è stata salvata.</string>
     <string name="voice_permission">Consenti l’accesso al microfono per registrare.</string>
     <string name="voice_quota">Limite di dettatura raggiunto. Registrazione salvata.</string>
     <string name="voice_record">Registra audio</string>
@@ -23,7 +26,8 @@
     <string name="voice_save_draft">Salva bozza</string>
     <string name="voice_send_recording">Invia registrazione</string>
     <string name="voice_text">In testo</string>
-    <string name="voice_time">%1$02d / %2$d s</string>
+    <string name="voice_time_left">Restano %1$s</string>
+    <string name="voice_time_recorded">Registrati %1$s</string>
     <string name="voice_transcribe">Trascrivi registrazione</string>
     <string name="voice_uploading">Caricamento della registrazione…</string>
 </resources>

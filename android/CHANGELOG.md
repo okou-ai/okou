@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.230.4](https://github.com/okou-ai/okou/compare/android-v0.230.3...android-v0.230.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **android:** clear preselected bank accounts when access ends during editing ([#61389](https://github.com/okou-ai/okou/issues/61389)) ([e4f9c76](https://github.com/okou-ai/okou/commit/e4f9c76222b332bad500efbe707b810dfec39c4d))
+* **android:** keep workflow retry deadlines and attempt limits across writes ([#61390](https://github.com/okou-ai/okou/issues/61390)) ([6c87311](https://github.com/okou-ai/okou/commit/6c873117f0e730fb66ad4fb66a3d7299f10a9ded))
+
+
+### Refactoring
+
+* **android:** move conversation gmail sign-in into connectors ([#61372](https://github.com/okou-ai/okou/issues/61372)) ([92b230c](https://github.com/okou-ai/okou/commit/92b230c62c6e4a705294e1caa8701ea09f628384))
+* **android:** share model capability rules across settings and chat ([#61383](https://github.com/okou-ai/okou/issues/61383)) ([73247c8](https://github.com/okou-ai/okou/commit/73247c85464d83295ebc8bc8a7953f9ea2ad97e1))
+
+
+### Performance Improvements
+
+* **android:** overlap ci setup and index release mappings on demand ([#61369](https://github.com/okou-ai/okou/issues/61369)) ([638846e](https://github.com/okou-ai/okou/commit/638846e5ed68853d34a3d5145a019fd92407413d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.230.3](https://github.com/okou-ai/okou/compare/android-v0.230.2...android-v0.230.3) (2026-12-30)
 
 

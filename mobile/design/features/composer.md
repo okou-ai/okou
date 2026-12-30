@@ -116,9 +116,30 @@ Keep draft removal separate. See
 
 ### Recording controls
 
-**Android** labels the mic `Record voice`. Record only in the foreground for
-up to `60s`. Reserve a tabular `08 / 60 s` timer that turns `Error` in the
-last ten seconds. After granting permission, start a fresh hold.
+**Android** labels the mic `Record voice`. Record only in the foreground.
+Keep the display awake during recording. After granting permission, start
+a fresh hold. Stop on interruption or leaving the foreground.
+
+At start, use the remaining whole seconds in this message. Count all
+voice clips and their known sizes, including pending and failed uploads.
+An empty message allows `13:39`. A five-minute local recording leaves
+`8:39`. At 32 clips or under one second remaining, ask the user to send
+or remove a clip. Keep this limit fixed through the gesture. For You
+dictation uses the empty-message duration.
+
+Show tabular elapsed time such as `1:08` beside the tap waveform and above
+the hold waveform. Switch to time left at one minute, including shorter
+budgets from the start, and use `Error` in the last ten seconds. Reserve
+space for both formats. Shorten the waveform first, then allow a two-line
+timer. If the time would split or the countdown would be cut off, put
+the timer above the controls for the whole recording. Keep tap targets
+in place. Expose both times to screen readers and
+announce countdown thresholds without speaking every tick.
+
+On timeout, confirm the saved chat draft in a status banner. Discard still
+removes the recording. If capture fails partway through, retain usable
+audio and explain the interruption. Show segment progress for longer
+transcriptions and apply the complete text once.
 
 Holding expands a circle from the mic over `400ms` with fast-out-slow-in easing
 from `PrimaryAction` through `PrimaryContainer` to `Surface`. Fade an early

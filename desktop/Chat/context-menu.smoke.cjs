@@ -266,6 +266,7 @@ async function checkApplicationMenu(win) {
   update({ canCheckForUpdates: true });
   assert.equal(menuItem("updates").enabled, true);
   const hidden = once(electron.ipcMain, "chat:menu-state");
+  assert.ok(!menuItem("searchWorkspace").accelerator);
   assert.equal(menuItem("newChat").accelerator, "Command+N");
   assert.equal(menuItem("newProject").accelerator, "Shift+Command+N");
   const commands = [

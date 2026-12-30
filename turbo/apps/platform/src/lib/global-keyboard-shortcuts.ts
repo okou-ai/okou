@@ -13,6 +13,10 @@ export const GLOBAL_KEYBOARD_SHORTCUTS = {
     binding: "mod+shift+f",
     ariaKeyShortcuts: "Meta+Shift+F Control+Shift+F",
   },
+  searchSidebar: {
+    binding: "mod+k",
+    ariaKeyShortcuts: "Meta+K Control+K",
+  },
   get newChat() {
     return isInstalledApp()
       ? { binding: "mod+n", ariaKeyShortcuts: "Meta+N Control+N" }
