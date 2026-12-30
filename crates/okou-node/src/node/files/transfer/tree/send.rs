@@ -1,6 +1,6 @@
 use super::{
     Entry, Error, FileVersion, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER_BYTES, Offer, Requests,
-    ResponseFrame, Stats, TransferError, block, check_name, data_batches, files, frame,
+    ResponseFrame, Stats, TransferError, block, check_name, data_batches, delta, files, frame,
     more_frames, native, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
@@ -195,9 +195,16 @@ impl Walk {
 }
 
 impl Requests {
-    pub(super) fn decisions(self, count: usize) -> files::Result<Vec<Plan>> {
+    pub(super) fn decisions(self, count: usize, reuse_enabled: bool) -> files::Result<Vec<Plan>> {
+        if !reuse_enabled && !self.reuse.is_empty() {
+            return Err(Error::BadRequest("Unexpected reuse request"));
+        }
         let mut decisions = vec![Plan::Skip; count];
-        for (indices, plan) in [(self.copy, Plan::Copy), (self.compare, Plan::Compare)] {
+        for (indices, plan) in [
+            (self.copy, Plan::Copy),
+            (self.compare, Plan::Compare),
+            (self.reuse, Plan::Reuse),
+        ] {
             let mut previous = None;
             for index in indices {
                 let Some(slot) = decisions.get_mut(index) else {
@@ -226,18 +233,20 @@ async fn compare(
     items: &[Item],
     requests: Requests,
     stats: &mut Stats,
+    reuse_enabled: bool,
 ) -> Result<Vec<Plan>, TransferError> {
     let files = items.iter().filter_map(|item| match &item.entry {
         Entry::File(_, offer) => Some((item, offer.stamp)),
         _ => None,
     });
     let count = files.clone().count();
-    let decisions = requests.decisions(count)?;
+    let decisions = requests.decisions(count, reuse_enabled)?;
     let mut hashes = Vec::new();
-    for ((item, stamp), decision) in files.zip(&decisions) {
+    for ((item, stamp), decision) in files.clone().zip(&decisions) {
         let plan = stamp.on_match();
         match decision {
             Plan::Copy => {}
+            Plan::Reuse if stamp.size >= delta::MIN_DELTA_BYTES => {}
             Plan::Skip if plan == Plan::Skip => {}
             Plan::Compare if plan == Plan::Compare => {
                 let mut source = item.source().await?;
@@ -257,11 +266,16 @@ async fn compare(
     stats.comparison_batches += 1;
     io.write_all(&hashes).await?;
     io.flush().await?;
-    let checked = read_requests(io).await?.decisions(count)?;
+    let checked = read_requests(io).await?.decisions(count, reuse_enabled)?;
     if checked
         .iter()
-        .zip(decisions)
-        .any(|(new, old)| *new == Plan::Compare || (old != Plan::Compare && *new != old))
+        .zip(&decisions)
+        .zip(files)
+        .any(|((new, old), (_, stamp))| {
+            *new == Plan::Compare
+                || (*old != Plan::Compare && *new != *old)
+                || (*new == Plan::Reuse && stamp.size < delta::MIN_DELTA_BYTES)
+        })
     {
         return Err(Error::BadRequest("Invalid tree comparison response").into());
     }
@@ -274,25 +288,79 @@ struct BlockScratch {
     compressor: Option<zstd::bulk::Compressor<'static>>,
 }
 
+struct BatchFile {
+    item: Item,
+    reuse: bool,
+}
+
+enum BlockData {
+    Packed(bytes::buf::Chain<Bytes, Bytes>),
+    RawCopy,
+    StreamDelta(delta::Signature),
+}
+
 struct Block {
     items: Vec<Item>,
     size: u64,
-    packed: Option<bytes::buf::Chain<Bytes, Bytes>>,
+    data: BlockData,
     encoded_len: u64,
 }
 
 impl Block {
     async fn prepare(
-        batch: Vec<Item>,
+        io: &mut (impl AsyncRead + Unpin),
+        batch: Vec<BatchFile>,
+        scratch: BlockScratch,
+    ) -> Result<(Self, BlockScratch), TransferError> {
+        let reuse_count = batch.iter().filter(|f| f.reuse).count();
+        if reuse_count == 0 {
+            return Self::prepare_copy(batch, scratch).await;
+        }
+        let size: u64 = batch.iter().map(|f| f.item.version.size).sum();
+        let raw_sigs = delta::read_signature_frame(io).await?;
+        let mut sig_slice = raw_sigs.as_slice();
+        let mut sigs = Vec::with_capacity(reuse_count);
+        for entry in batch.iter().filter(|f| f.reuse) {
+            let sig = delta::Signature::decode_from(&mut sig_slice)?;
+            if !sig.is_empty() && !delta::eligible(entry.item.version.size, sig.basis_size()) {
+                return Err(Error::BadRequest("Ineligible delta signature").into());
+            }
+            sigs.push(sig);
+        }
+        if !sig_slice.is_empty() {
+            return Err(Error::BadRequest("Trailing bytes in batch signatures").into());
+        }
+        if size > block::MAX_BYTES {
+            let sig = sigs
+                .into_iter()
+                .next()
+                .ok_or(Error::BadRequest("Missing large file signature"))?;
+            let items = batch.into_iter().map(|f| f.item).collect();
+            return Ok((
+                Self {
+                    items,
+                    size,
+                    data: BlockData::StreamDelta(sig),
+                    encoded_len: 0,
+                },
+                scratch,
+            ));
+        }
+        Self::prepare_reuse_packed(batch, sigs, size, scratch).await
+    }
+
+    async fn prepare_copy(
+        batch: Vec<BatchFile>,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
+        let batch: Vec<Item> = batch.into_iter().map(|f| f.item).collect();
         let size: u64 = batch.iter().map(|item| item.version.size).sum();
         if !block::packed(size) {
             return Ok((
                 Self {
                     items: batch,
                     size,
-                    packed: None,
+                    data: BlockData::RawCopy,
                     encoded_len: 0,
                 },
                 scratch,
@@ -338,10 +406,82 @@ impl Block {
                 items,
                 size,
                 encoded_len: data.len() as u64,
-                packed: Some(
+                data: BlockData::Packed(
                     Bytes::copy_from_slice(&(data.len() as u32).to_be_bytes())
                         .chain(Bytes::from(data)),
                 ),
+            },
+            scratch,
+        ))
+    }
+
+    async fn prepare_reuse_packed(
+        batch: Vec<BatchFile>,
+        sigs: Vec<delta::Signature>,
+        size: u64,
+        mut scratch: BlockScratch,
+    ) -> Result<(Self, BlockScratch), TransferError> {
+        let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
+            let mut raw_batch = Vec::with_capacity(64 * 1024);
+            let mut sigs_iter = sigs.into_iter();
+            for entry in &batch {
+                let (mut file, _) = open_verified(CWD, &entry.item.path, entry.item.version)?;
+                let len = entry.item.version.size as usize;
+                if entry.reuse {
+                    let sig = sigs_iter.next().ok_or_else(|| {
+                        TransferError::from(Error::BadRequest("Missing signature"))
+                    })?;
+                    block::ensure_scratch_len(&mut scratch.raw, len);
+                    let src = scratch.raw.get_mut(..len).ok_or_else(|| {
+                        TransferError::Io(io::Error::other("Raw delta buffer unavailable"))
+                    })?;
+                    std::io::Read::read_exact(&mut file, src)?;
+                    let (ops, digest) = delta::encode_slice(src, sig);
+                    raw_batch.extend_from_slice(&(ops.len() as u32).to_be_bytes());
+                    raw_batch.extend_from_slice(&ops);
+                    raw_batch.extend_from_slice(&digest);
+                } else {
+                    let start = raw_batch.len();
+                    raw_batch.resize(start + len, 0);
+                    let dst = raw_batch.get_mut(start..).ok_or_else(|| {
+                        TransferError::Io(io::Error::other("Packed reuse batch buffer unavailable"))
+                    })?;
+                    std::io::Read::read_exact(&mut file, dst)?;
+                }
+            }
+            let raw_len = raw_batch.len();
+            let wire = if raw_len >= 128 {
+                let compressor = match &mut scratch.compressor {
+                    Some(compressor) => compressor,
+                    None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
+                };
+                if let Some(encoded) = block::compress(compressor, &raw_batch)? {
+                    encoded
+                } else {
+                    raw_batch
+                }
+            } else {
+                raw_batch
+            };
+            let items: Vec<Item> = batch.into_iter().map(|f| f.item).collect();
+            Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
+        })
+        .await
+        .map_err(io::Error::other)??;
+
+        let mut header = [0u8; 8];
+        if let Some(slot) = header.get_mut(0..4) {
+            slot.copy_from_slice(&raw_len.to_be_bytes());
+        }
+        if let Some(slot) = header.get_mut(4..8) {
+            slot.copy_from_slice(&(wire.len() as u32).to_be_bytes());
+        }
+        Ok((
+            Self {
+                items,
+                size,
+                encoded_len: wire.len() as u64,
+                data: BlockData::Packed(Bytes::copy_from_slice(&header).chain(Bytes::from(wire))),
             },
             scratch,
         ))
@@ -353,13 +493,31 @@ impl Block {
         stats: &mut Stats,
     ) -> Result<Vec<Item>, TransferError> {
         stats.bytes += self.size;
-        if let Some(mut data) = self.packed {
-            stats.payload_bytes += self.encoded_len;
-            writer.write_all_buf(&mut data).await?;
-        } else {
-            for item in &self.items {
+        match self.data {
+            BlockData::Packed(mut data) => {
+                stats.payload_bytes += self.encoded_len;
+                writer.write_all_buf(&mut data).await?;
+            }
+            BlockData::RawCopy => {
+                for item in &self.items {
+                    let source = item.source().await?;
+                    stats.payload_bytes +=
+                        stream::copy(source.file, source.meta.len(), writer).await?;
+                }
+            }
+            BlockData::StreamDelta(sig) => {
+                let item = self
+                    .items
+                    .first()
+                    .ok_or(Error::BadRequest("Missing delta source file"))?;
                 let source = item.source().await?;
-                stats.payload_bytes += stream::copy(source.file, source.meta.len(), writer).await?;
+                stats.payload_bytes += delta::send_stream(
+                    source.file.into_std().await,
+                    source.meta.len(),
+                    sig,
+                    writer,
+                )
+                .await?;
             }
         }
         Ok(self.items)
@@ -412,9 +570,10 @@ async fn send_window(
     requests: Requests,
     stats: &mut Stats,
     scratch: BlockScratch,
+    reuse_enabled: bool,
 ) -> Result<(Option<(Window, Requests)>, BlockScratch), TransferError> {
     stats.manifest_windows += 1;
-    let decisions = compare(io, &manifest.items, requests, stats).await?;
+    let decisions = compare(io, &manifest.items, requests, stats, reuse_enabled).await?;
     let mut copies = Vec::new();
     let mut skipped = Vec::new();
     let mut meta_stack = vec![OpenMeta {
@@ -429,7 +588,13 @@ async fn send_window(
                 stats.files += 1;
                 match plans.next() {
                     Some(Plan::Copy) => {
-                        copies.push((pos, item));
+                        copies.push((pos, BatchFile { item, reuse: false }));
+                        for open in &mut meta_stack {
+                            open.has_copy = true;
+                        }
+                    }
+                    Some(Plan::Reuse) => {
+                        copies.push((pos, BatchFile { item, reuse: true }));
                         for open in &mut meta_stack {
                             open.has_copy = true;
                         }
@@ -474,12 +639,12 @@ async fn send_window(
         tail_meta.extend(open.items);
     }
     stats.skipped += skipped.len() as u64;
-    let mut batches = data_batches(copies, |(_, item)| item.version.size).into_iter();
-    let take_items = |batch: Vec<(usize, Item)>| -> Vec<Item> {
-        batch.into_iter().map(|(_, item)| item).collect()
+    let mut batches = data_batches(copies, |(_, file)| file.item.version.size).into_iter();
+    let take_files = |batch: Vec<(usize, BatchFile)>| -> Vec<BatchFile> {
+        batch.into_iter().map(|(_, file)| file).collect()
     };
     let (mut block, mut scratch) =
-        Block::prepare(take_items(batches.next().unwrap_or_default()), scratch).await?;
+        Block::prepare(io, take_files(batches.next().unwrap_or_default()), scratch).await?;
     loop {
         let following = batches.next();
         let cutoff = following
@@ -517,32 +682,37 @@ async fn send_window(
             Ok(writer)
         };
         if let Some(following) = following {
-            // Write ahead until the receipt arrives. write_all_buf advances
-            // the cursor even if interrupted, so the next commit resumes at
-            // the exact byte while monitoring its own receipt.
-            let acknowledged = tokio::sync::Notify::new();
-            let stop = acknowledged.notified();
-            let next_items = take_items(following);
-            ((block, scratch), ()) = stream::commit_then(
-                reader,
-                payload,
-                |mut writer| async move {
-                    let (mut ready, scratch) = Block::prepare(next_items, scratch).await?;
-                    if let Some(data) = &mut ready.packed {
-                        tokio::select! {
-                            biased;
-                            _ = stop => {}
-                            result = writer.write_all_buf(data) => result?,
+            let next_files = take_files(following);
+            if next_files.iter().any(|f| f.reuse) {
+                stream::commit(reader, payload).await?;
+                (block, scratch) = Block::prepare(io, next_files, scratch).await?;
+            } else {
+                // Write ahead until the receipt arrives. write_all_buf advances
+                // the cursor even if interrupted, so the next commit resumes at
+                // the exact byte while monitoring its own receipt.
+                let acknowledged = tokio::sync::Notify::new();
+                let stop = acknowledged.notified();
+                ((block, scratch), ()) = stream::commit_then(
+                    reader,
+                    payload,
+                    |mut writer| async move {
+                        let (mut ready, scratch) = Block::prepare_copy(next_files, scratch).await?;
+                        if let BlockData::Packed(data) = &mut ready.data {
+                            tokio::select! {
+                                biased;
+                                _ = stop => {}
+                                result = writer.write_all_buf(data) => result?,
+                            }
                         }
-                    }
-                    Ok((ready, scratch))
-                },
-                |_| async {
-                    acknowledged.notify_one();
-                    Ok(())
-                },
-            )
-            .await?;
+                        Ok((ready, scratch))
+                    },
+                    |_| async {
+                        acknowledged.notify_one();
+                        Ok(())
+                    },
+                )
+                .await?;
+            }
             continue;
         }
         if let Some(next) = manifest.next {
@@ -563,6 +733,7 @@ async fn send_window(
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     path: PathBuf,
+    reuse_enabled: bool,
 ) -> Result<Stats, TransferError> {
     let walk = Walk {
         root: Some(path),
@@ -579,7 +750,15 @@ pub(super) async fn tree(
     )?);
     while let Some((manifest, requests)) = exchange {
         stats.manifest_frames += manifest.frames;
-        (exchange, scratch) = send_window(&mut io, manifest, requests, &mut stats, scratch).await?;
+        (exchange, scratch) = send_window(
+            &mut io,
+            manifest,
+            requests,
+            &mut stats,
+            scratch,
+            reuse_enabled,
+        )
+        .await?;
     }
     Ok(stats)
 }

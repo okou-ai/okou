@@ -18,7 +18,6 @@ NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolbarChrome.kt"),
     }
 )
 

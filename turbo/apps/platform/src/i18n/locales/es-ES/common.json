@@ -6509,6 +6509,12 @@
           "title": "Modelo predeterminado"
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
+        "imagePreview": {
+          "description": "Al cambiar la vista en la barra de herramientas de la imagen, también se actualiza este ajuste.",
+          "dialog": "Cuadro de diálogo",
+          "sidebar": "Barra lateral",
+          "title": "Vista previa de imágenes"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {

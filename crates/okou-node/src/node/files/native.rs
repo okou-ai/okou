@@ -896,6 +896,7 @@ pub(super) struct Destination {
 }
 
 impl Destination {
+    #[cfg(test)]
     pub async fn inspect(path: PathBuf) -> Result<Self> {
         tokio::task::spawn_blocking(move || {
             let directory = WriteDirectory::pin(&path)?;

@@ -530,19 +530,25 @@ private fun SearchResults(
             artifactsAvailable = onOpenArtifact != null,
             workspacePreparation = workspacePreparation,
         )
-    // Keep title scans independent of message arrivals and directory refreshes.
-    val activeRecents =
-        if (keyword.isEmpty() && projection.showChats) recentlyOpened else emptyList()
     val chats =
-        remember(
-            threadsByRecency,
-            activeRecents,
-            keyword,
-            untitled,
-            projection.showChats,
-            projection.grouped,
-        ) {
-            projection.chats(threadsByRecency, activeRecents, untitled)
+        if (keyword.isEmpty()) {
+            // All and Chats share recents. Messages neither scans the list nor evicts the lookup.
+            val recents by
+                remember(threadsByRecency, recentlyOpened) {
+                    lazy { SearchChatMatches(recentSearchChats(threadsByRecency, recentlyOpened)) }
+                }
+            if (projection.showChats) recents else SearchChatMatches(emptyList())
+        } else {
+            // Keep title scans independent of message arrivals and directory refreshes.
+            remember(
+                threadsByRecency,
+                keyword,
+                untitled,
+                projection.showChats,
+                projection.grouped,
+            ) {
+                projection.titleMatches(threadsByRecency, untitled)
+            }
         }
     val messageHits = projection.messageHits
     val messageScopeHits = (projection.currentRemote?.messages as? SearchRead.Ready)?.rows
@@ -817,7 +823,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(chat.searchTitle(untitled), keyword),
+                            chat.searchTitle(untitled),
+                            keyword,
                             icon = UiR.drawable.okou_ic_chat,
                             separator = separator,
                             metadata = metadata,
@@ -850,7 +857,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(chat.searchTitle(untitled), keyword),
+                            chat.searchTitle(untitled),
+                            keyword,
                             icon = UiR.drawable.okou_ic_chat,
                             separator = separator,
                             snippet =
@@ -872,7 +880,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(hit.title, keyword),
+                            hit.title,
+                            keyword,
                             icon = UiR.drawable.okou_ic_account_tree,
                             separator = separator,
                             badge =
@@ -904,7 +913,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(hit.title, keyword),
+                            hit.title,
+                            keyword,
                             icon = hit.kind.icon(),
                             separator = separator,
                             metadata = stringResource(hit.kind.label()),
@@ -939,7 +949,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(hit.name, keyword),
+                            hit.name,
+                            keyword,
                             icon = UiR.drawable.okou_ic_extension,
                             separator = separator,
                             badge =
@@ -986,7 +997,8 @@ private fun SearchResults(
                             search,
                             row.key,
                             activeRestoreResultFocus,
-                            highlightedSearchText(hit.displayName, keyword),
+                            hit.displayName,
+                            keyword,
                             icon = hit.device.iconResource(),
                             separator = separator,
                             badge =
@@ -1123,7 +1135,8 @@ private fun SearchResult(
     search: ChatSearchState,
     key: String,
     restoreResultFocus: Boolean,
-    title: AnnotatedString,
+    title: String,
+    keyword: String,
     @DrawableRes icon: Int,
     separator: Boolean,
     @StringRes badge: Int? = null,
@@ -1131,25 +1144,29 @@ private fun SearchResult(
     metadata: String? = null,
     onOpen: () -> Unit,
 ) {
-    val rowFocus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
     val request =
         search.returnFocus.pending?.takeIf {
             restoreResultFocus && it.rowKey == key && search.pendingAnchor == null
         }
-    LaunchedEffect(request) {
-        if (request != null) {
-            search.returnFocus.restore(
-                request,
-                inputMode,
-                requestFocus = { rowFocus.requestFocus(FocusDirection.Enter) },
-            )
+    val observer = LocalListPaneFocusObserver.current
+    val modifier =
+        if (request == null) observer
+        else {
+            val rowFocus = remember { FocusRequester() }
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(request) {
+                search.returnFocus.restore(
+                    request,
+                    inputMode,
+                    requestFocus = { rowFocus.requestFocus(FocusDirection.Enter) },
+                )
+            }
+            observer.focusRequester(rowFocus)
         }
-    }
     // iOS `ChatSearchView` rows: plain rows on the page, a hairline between a section's rows.
     OkouSearchResultRow(
         onClick = onOpen,
-        modifier = LocalListPaneFocusObserver.current.focusRequester(rowFocus),
+        modifier = modifier,
         separator = separator,
         leading = { OkouSearchResultDefaults.Icon(icon) },
         overline =
@@ -1162,7 +1179,7 @@ private fun SearchResult(
                 { OkouSearchResultSupporting(snippet, metadata) }
             },
     ) {
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SearchResultTitle(title, keyword)
     }
 }
 
@@ -1229,12 +1246,17 @@ internal val WorkspaceSearchType.label: Int
         }
 
 @Composable
-private fun highlightedSearchText(text: String, keyword: String): AnnotatedString {
+private fun SearchResultTitle(text: String, keyword: String) {
     val match = text.searchMatch(keyword)
-    val matchStyle = searchMatchStyle()
-    return buildAnnotatedString {
-        append(text)
-        if (match != null) addStyle(matchStyle, match.first, match.last + 1)
+    if (match == null) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else {
+        val matchStyle = searchMatchStyle()
+        val highlighted = buildAnnotatedString {
+            append(text)
+            addStyle(matchStyle, match.first, match.last + 1)
+        }
+        Text(highlighted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

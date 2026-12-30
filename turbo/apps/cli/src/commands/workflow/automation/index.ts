@@ -1,5 +1,5 @@
 import { requestChatAction } from "../../../lib/api/domains/chat-actions";
-import { workflowTerms } from "../../../lib/workflow-terms";
+import { invokedAsSkill, workflowTerms } from "../../../lib/workflow-terms";
 import { printLinkInstruction } from "../../shared/action-link-instruction";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { Command } from "commander";
@@ -1984,7 +1984,10 @@ function createAutomationAddCommand(): Command {
           "--gmail-mailbox <email>",
           "Exact inbox requested by the user for either Gmail trigger. Never substitute the default.",
         )
-        .argument("<workflow>", `${workflowTerms.label} ID or name`)
+        .argument(
+          `<${workflowTerms.command}>`,
+          `${workflowTerms.label} ID or name`,
+        )
         .argument("<kind>", `Automation type: ${automationKinds().join(" | ")}`)
         .option("--expr <expression>", 'Cron expression for kind "cron"')
         .option("--at <iso-time>", 'Fire time for kind "once"')
@@ -2035,26 +2038,26 @@ function createAutomationAddCommand(): Command {
       "after",
       `
 Examples:
-  okou workflow automation add tell-a-joke cron --expr "0 9 * * *" -z Asia/Shanghai
-  okou workflow automation add tell-a-joke once --at "2026-06-10T09:00" -z Asia/Shanghai
-  okou workflow automation add tell-a-joke loop --every 15m
-  okou workflow automation add triage gmail-new-message --from-contains "@example.com"
-  okou workflow automation add triage gmail-new-message --config ./gmail-automation.json
-  okou workflow automation add triage gmail-label-applied --label "Support"
-  okou workflow automation add merge-follow-up github-pull-request --repository okou-ai/okou --action closed --merged yes --base-branch main
-  okou workflow automation add pr-triage github-pull-request --repository okou-ai/okou --action labeled --label "triage"
-  okou workflow automation add ci-triage github-workflow-run-completed --repository okou-ai/okou --workflow Turbo --conclusion failure,timed_out --branch main --triggering-event push --actor dependabot[bot]
-  okou workflow automation add triage google-calendar-event-created
-  okou workflow automation add triage google-calendar-event-updated
-  okou workflow automation add triage google-calendar-event-cancelled
-  okou workflow trigger add triage google-forms-response-submitted --form-url "https://docs.google.com/forms/d/<form-id>/edit"
-  okou workflow automation add meeting-notes google-meet-transcript-generated
-  okou workflow automation add research-notes notion-child-page-created --parent-page-url "https://www.notion.so/workspace/Page-title-1234567890abcdef1234567890abcdef"
-  okou workflow automation add research-notes notion-database-item-created --database-url "https://www.notion.so/1234567890abcdef1234567890abcdef?v=abcdef1234567890abcdef1234567890"
-  okou workflow automation add research-notes notion-page-content-updated --page-url "https://www.notion.so/workspace/Page-title-1234567890abcdef1234567890abcdef"
-  okou workflow automation add research-notes notion-page-content-updated --database-url "https://www.notion.so/1234567890abcdef1234567890abcdef?v=abcdef1234567890abcdef1234567890"
-  okou workflow automation add triage webhook
-  okou workflow automation add follow-up chat-run-finished --chat-thread-id <thread-uuid> --run-status completed,failed --output-pattern "*deploy failed*"
+  okou ${workflowTerms.command} automation add tell-a-joke cron --expr "0 9 * * *" -z Asia/Shanghai
+  okou ${workflowTerms.command} automation add tell-a-joke once --at "2026-06-10T09:00" -z Asia/Shanghai
+  okou ${workflowTerms.command} automation add tell-a-joke loop --every 15m
+  okou ${workflowTerms.command} automation add triage gmail-new-message --from-contains "@example.com"
+  okou ${workflowTerms.command} automation add triage gmail-new-message --config ./gmail-automation.json
+  okou ${workflowTerms.command} automation add triage gmail-label-applied --label "Support"
+  okou ${workflowTerms.command} automation add merge-follow-up github-pull-request --repository okou-ai/okou --action closed --merged yes --base-branch main
+  okou ${workflowTerms.command} automation add pr-triage github-pull-request --repository okou-ai/okou --action labeled --label "triage"
+  okou ${workflowTerms.command} automation add ci-triage github-workflow-run-completed --repository okou-ai/okou --workflow Turbo --conclusion failure,timed_out --branch main --triggering-event push --actor dependabot[bot]
+  okou ${workflowTerms.command} automation add triage google-calendar-event-created
+  okou ${workflowTerms.command} automation add triage google-calendar-event-updated
+  okou ${workflowTerms.command} automation add triage google-calendar-event-cancelled
+  okou ${workflowTerms.command} automation add triage google-forms-response-submitted --form-url "https://docs.google.com/forms/d/<form-id>/edit"
+  okou ${workflowTerms.command} automation add meeting-notes google-meet-transcript-generated
+  okou ${workflowTerms.command} automation add research-notes notion-child-page-created --parent-page-url "https://www.notion.so/workspace/Page-title-1234567890abcdef1234567890abcdef"
+  okou ${workflowTerms.command} automation add research-notes notion-database-item-created --database-url "https://www.notion.so/1234567890abcdef1234567890abcdef?v=abcdef1234567890abcdef1234567890"
+  okou ${workflowTerms.command} automation add research-notes notion-page-content-updated --page-url "https://www.notion.so/workspace/Page-title-1234567890abcdef1234567890abcdef"
+  okou ${workflowTerms.command} automation add research-notes notion-page-content-updated --database-url "https://www.notion.so/1234567890abcdef1234567890abcdef?v=abcdef1234567890abcdef1234567890"
+  okou ${workflowTerms.command} automation add triage webhook
+  okou ${workflowTerms.command} automation add follow-up chat-run-finished --chat-thread-id <thread-uuid> --run-status completed,failed --output-pattern "*deploy failed*"
 
 Notes:
   - ${workflowTerms.label} names resolve in the current workspace
@@ -2150,15 +2153,15 @@ const updateCommand = addGithubAutomationOptions(
     "after",
     `
 Examples:
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --expr "0 9 * * *" -z Asia/Shanghai
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --at "2026-06-10T09:00" -z UTC
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --every 10m
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --from-contains "@example.com"
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --config ./gmail-automation.json
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --label "Support"
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --actor anyone
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --conclusion failure,timed_out --branch main
-  okou workflow automation update 22222222-2222-4222-8222-222222222222 --actor any`,
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --expr "0 9 * * *" -z Asia/Shanghai
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --at "2026-06-10T09:00" -z UTC
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --every 10m
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --from-contains "@example.com"
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --config ./gmail-automation.json
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --label "Support"
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --actor anyone
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --conclusion failure,timed_out --branch main
+  okou ${workflowTerms.command} automation update 22222222-2222-4222-8222-222222222222 --actor any`,
   )
   .action(
     withErrorHandler(async (id: string, options: UpdateOptions) => {
@@ -2177,14 +2180,14 @@ const listCommand = new Command()
   .name("list")
   .alias("ls")
   .description(`List a ${workflowTerms.noun}'s automations`)
-  .argument("<workflow>", `${workflowTerms.label} ID or name`)
+  .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou workflow automation list tell-a-joke
-  okou workflow automation list <workflow-id>`,
+  okou ${workflowTerms.command} automation list tell-a-joke
+  okou ${workflowTerms.command} automation list <${workflowTerms.command}-id>`,
   )
   .action(
     withErrorHandler(async (workflowRef: string) => {
@@ -2195,7 +2198,7 @@ Examples:
         console.log(chalk.dim("No automations"));
         console.log(
           chalk.dim(
-            `  Add one with: okou workflow automation add ${workflowRef} cron --expr "0 9 * * *"`,
+            `  Add one with: okou ${workflowTerms.command} automation add ${workflowRef} cron --expr "0 9 * * *"`,
           ),
         );
         return;
@@ -2208,26 +2211,63 @@ const showCommand = new Command()
   .name("show")
   .description(`Show ${workflowTerms.anAutomation}`)
   .argument("<automation>", `${workflowTerms.automationLabel} ID`)
+  .option(
+    "--json",
+    "Output automation identity, ownership, thread and status as JSON",
+  )
   .action(
-    withErrorHandler(async (id: string) => {
-      const automation = await getWorkflowAutomation(id);
-      const entries = await listWorkspaceWorkflowAutomations();
-      const entry = entries.find(({ automation }) => {
-        return automation.id === id;
-      });
-      if (!entry) {
-        printWorkflowAutomationDetails(automation);
-        return;
-      }
-      const threadModel = await loadWorkflowAutomationThreadModel(
-        entry.automation,
-      );
-      printWorkflowAutomationDetails(entry.automation, {
-        workflowRef: entry.workflow.name,
-        workflowId: entry.workflow.id,
-        threadModel,
-      });
-    }),
+    withErrorHandler(
+      async (
+        id: string,
+        options: { readonly json?: boolean },
+        command: Command,
+      ) => {
+        const automation = await getWorkflowAutomation(id);
+        const entries = await listWorkspaceWorkflowAutomations();
+        const entry = entries.find(({ automation }) => {
+          return automation.id === id;
+        });
+        // Existing notification scripts validate the label as well as the
+        // automation and thread IDs. Remove this split after they migrate.
+        const asSkill = invokedAsSkill(command);
+        if (options.json) {
+          const current = entry?.automation ?? automation;
+          const item = asSkill
+            ? {
+                skillId: entry?.workflow.id ?? null,
+                skillName: entry?.workflow.name ?? null,
+              }
+            : {
+                workflowId: entry?.workflow.id ?? null,
+                workflowName: entry?.workflow.name ?? null,
+              };
+          console.log(
+            JSON.stringify({
+              id: current.id,
+              kind: current.kind,
+              enabled: current.enabled,
+              ownerUserId: current.ownerUserId,
+              chatThreadId: current.chatThreadId,
+              ...item,
+            }),
+          );
+          return;
+        }
+        if (!entry) {
+          printWorkflowAutomationDetails(automation);
+          return;
+        }
+        const threadModel = await loadWorkflowAutomationThreadModel(
+          entry.automation,
+        );
+        printWorkflowAutomationDetails(entry.automation, {
+          itemLabel: asSkill ? "Skill" : "Workflow",
+          workflowRef: entry.workflow.name,
+          workflowId: entry.workflow.id,
+          threadModel,
+        });
+      },
+    ),
   );
 
 const rmCommand = new Command()
@@ -2285,13 +2325,13 @@ export const automationCommand = new Command()
     "after",
     `
 Examples:
-  Add an automation:     okou workflow automation add <workflow-id> cron --expr "0 9 * * *"
-  Add a Notion page:     okou workflow automation add <workflow-id> notion-child-page-created --parent-page-url "https://www.notion.so/..."
-  Add a webhook:         okou workflow automation add <workflow-id> webhook
-  Update a schedule:     okou workflow automation update <automation-id> --every 10m
-  List automations:      okou workflow automation list <workflow-id>
-  Inspect an automation: okou workflow automation show <automation-id>
-  Pause one automation:  okou workflow automation disable <automation-id>
+  Add an automation:     okou ${workflowTerms.command} automation add <${workflowTerms.command}-id> cron --expr "0 9 * * *"
+  Add a Notion page:     okou ${workflowTerms.command} automation add <${workflowTerms.command}-id> notion-child-page-created --parent-page-url "https://www.notion.so/..."
+  Add a webhook:         okou ${workflowTerms.command} automation add <${workflowTerms.command}-id> webhook
+  Update a schedule:     okou ${workflowTerms.command} automation update <automation-id> --every 10m
+  List automations:      okou ${workflowTerms.command} automation list <${workflowTerms.command}-id>
+  Inspect an automation: okou ${workflowTerms.command} automation show <automation-id>
+  Pause one automation:  okou ${workflowTerms.command} automation disable <automation-id>
 
 chat-run-finished:
   Watches one user-owned chat thread, not one run ID. It can filter terminal

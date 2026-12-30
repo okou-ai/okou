@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.234.0](https://github.com/okou-ai/okou/compare/android-v0.233.2...android-v0.234.0) (2026-12-30)
+
+
+### Features
+
+* **app:** save image preview mode in workspace member preferences ([#61510](https://github.com/okou-ai/okou/issues/61510)) ([917753d](https://github.com/okou-ai/okou/commit/917753d828cd5513775680fa40919ec4d49e3e02))
+
 ## [0.233.2](https://github.com/okou-ai/okou/compare/android-v0.233.1...android-v0.233.2) (2026-12-30)
 
 

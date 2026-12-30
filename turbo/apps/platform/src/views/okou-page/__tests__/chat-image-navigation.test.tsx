@@ -1123,6 +1123,77 @@ test("The chat panel toggle leaves image dialogs dismissible", async () => {
   expect(dialog).not.toBeInTheDocument();
 });
 
+async function openChatSettings() {
+  click(await screen.findByLabelText("Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(getNamedButton("Chat", settings));
+  await within(settings).findByRole("heading", { name: "Chat" });
+  return settings;
+}
+
+test("Chat settings and the image toolbar share the preview choice across reloads", async () => {
+  const { started, release, finished } = delaySidebarSave();
+  await chatWithImageActions();
+  const settings = await openChatSettings();
+  const choices = within(settings).getByRole("group", {
+    name: "Image preview",
+  });
+  expect(getNamedButton("Dialog", choices)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const sidebar = getNamedButton("Sidebar", choices);
+  click(sidebar);
+  await started.promise;
+  expect(sidebar).toHaveAttribute("aria-pressed", "true");
+  click(getNamedButton("Close", settings));
+
+  click(await screen.findByAltText("first.png"));
+  await screen.findByRole("group", { name: "first.png preview" });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
+  release.resolve();
+  await finished.promise;
+  cleanup();
+
+  await setupPage({
+    context: createTestRuntime(context),
+    path: "/chats/" + ATTACHMENT_THREAD_ID + "?settings=chat",
+    featureSwitches: { [FeatureSwitchKey.ChatMediaGallery]: true },
+  });
+  const restored = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(findNamedButton("Sidebar", restored)).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(getNamedButton("Close", restored));
+  click(await findNamedButton("View image"));
+  const preview = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  click(getNamedButton("Close artifact", preview));
+
+  const reopened = await openChatSettings();
+  expect(getNamedButton("Dialog", reopened)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("Chat settings hide the image preview choice when the switch is off", async () => {
+  await setupPage({
+    context,
+    path: "/?settings=chat",
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
+  });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(findNamedButton("Enter", settings)).resolves.toBeInTheDocument();
+  expect(within(settings).queryByText("Image preview")).toBeNull();
+});
+
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
   context.mocks.data.userPreferences({ imagePreviewMode: "sidebar" });
   const first = await chatWithImageActions();
