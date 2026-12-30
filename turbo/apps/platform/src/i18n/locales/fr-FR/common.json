@@ -6414,7 +6414,6 @@
           "signIn": "Se connecter avec Google",
           "submit": "Connecter Gemini",
           "unreachable": "Ce site est inaccessible",
-          "usageNotice": "Google peut restreindre les comptes utilisés via des clients tiers.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "Cette URL correspond à une autre connexion. Rouvrez Google depuis cette fenêtre et copiez la nouvelle URL."
         },
@@ -6430,8 +6429,7 @@
           "reconnectAction": "Reconnecter Claude",
           "reconnectTitle": "Reconnecter Claude",
           "signIn": "Se connecter avec Claude",
-          "submit": "Connecter",
-          "usageNotice": "Connectez-vous avec votre abonnement Claude pour utiliser les modèles Claude avec des agents basés sur Claude Code."
+          "submit": "Connecter"
         },
         "codex": {
           "connectedToast": "ChatGPT connecté",

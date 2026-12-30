@@ -229,11 +229,6 @@ function ClaudeCodeDeviceAuthPendingForm({
         }
       >
         <div className="space-y-3">
-          <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
-            {t(($) => {
-              return $.settings.models.deviceAuth.claude.usageNotice;
-            })}
-          </p>
           {flow?.errorMessage && (
             <p className="text-xs text-destructive" role="alert">
               {flow.errorMessage}
