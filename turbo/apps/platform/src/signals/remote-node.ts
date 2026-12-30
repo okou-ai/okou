@@ -6,6 +6,7 @@ import {
   updateSearchParams$,
 } from "./route.ts";
 import { command, computed, state } from "ccstate";
+import { clearFileSelection } from "./projects/project-git-review.ts";
 import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
@@ -17,20 +18,61 @@ export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
   const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
-  return connectionId &&
-    (type === "dashboard" ||
-      type === "desktop" ||
-      type === "terminal" ||
-      type === "agent")
-    ? { type, connectionId }
-    : null;
+  return connectionId && isNodeTab(type) ? { type, connectionId } : null;
 });
-export type NodeTab = "dashboard" | "terminal" | "desktop" | "agent";
+export type NodeTab =
+  "dashboard" | "terminal" | "desktop" | "agent" | "project";
+
+export function isNodeTab(value: unknown): value is NodeTab {
+  return (
+    value === "dashboard" ||
+    value === "terminal" ||
+    value === "desktop" ||
+    value === "agent" ||
+    value === "project"
+  );
+}
 
 interface RemotePanelTarget {
   readonly connectionId: string;
   readonly type: NodeTab;
 }
+
+const localProjects$ = computed((get) => {
+  const connectionId = get(remotePanel$)?.connectionId;
+  return get(projects$).filter((project) => {
+    return (
+      connectionId && project.connectionId === connectionId && project.path
+    );
+  });
+});
+const projectId$ = computed((get) => {
+  return get(panelSearchParams$).get("pnl_projectId");
+});
+const project$ = computed((get) => {
+  const id = get(projectId$);
+  return id
+    ? get(localProjects$).find((item) => {
+        return item.id === id;
+      })
+    : undefined;
+});
+const selectProject$ = command(({ get, set }, id: string | null) => {
+  if (get(remotePanel$)?.type !== "project" || id === get(projectId$)) {
+    return;
+  }
+  const params = new URLSearchParams(get(panelSearchParams$));
+  clearFileSelection(params);
+  if (id) {
+    params.set("pnl_projectId", id);
+  } else {
+    params.delete("pnl_projectId");
+  }
+  set(replacePanelParams$, params);
+});
+const cwd$ = computed((get) => {
+  return get(project$)?.path ?? undefined;
+});
 
 function createNodePanel() {
   const tab$ = computed((get) => {
@@ -45,17 +87,6 @@ function createNodePanel() {
     set(replacePanelParams$, params);
   });
   const desktopOpen$ = state(false);
-  const cwd$ = computed((get) => {
-    const id = get(panelSearchParams$).get("pnl_projectId");
-    if (!id) {
-      return undefined;
-    }
-    const connectionId = get(remotePanel$)?.connectionId;
-    const project = get(projects$).find((item) => {
-      return item.id === id && item.connectionId === connectionId;
-    });
-    return project?.path ?? undefined;
-  });
   const dashboard = createResourceMonitor("sidebar");
   const desktop = createDesktopSignals();
   const terminal = createTerminalSignals({
@@ -131,6 +162,10 @@ function createNodePanel() {
         set(desktopOpen$, false);
       }
     }),
+    localProjects$,
+    projectId$,
+    project$,
+    selectProject$,
     dashboard,
     terminal,
     desktop,

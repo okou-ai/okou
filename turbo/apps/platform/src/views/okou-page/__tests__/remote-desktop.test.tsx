@@ -2029,6 +2029,52 @@ test("Mac Desktop only connects again on request when access returns", async () 
   expect(screen.queryByLabelText("Remote input")).toBeNull();
 });
 
+test("choosing a workspace preserves the open shell and sets the next terminal's folder", async () => {
+  const connectionId = crypto.randomUUID();
+  const local = { ...project("Docs"), connectionId, path: "/Users/dev/docs" };
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const id = crypto.randomUUID();
+  arrangeDesktop({
+    ids: [id],
+    requests,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "docs-edit", oid: "abcd1234", files: [] },
+        };
+      }
+      return { status: 404, body: {} };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
+  });
+  await screen.findByLabelText("Terminal input");
+  await findFastControl("tab", "Build");
+  click(await findFastControl("tab", "Projects"));
+  click(await findFastControl("button", /Docs.*docs/u));
+  await screen.findByText("docs-edit");
+  click(await findFastControl("tab", "Terminal"));
+  const shell = await findFastControl("tab", "Build");
+  expect(shell).toHaveAttribute("aria-selected", "true");
+  expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(id);
+  fireEvent.input(await screen.findByLabelText("Terminal input"), {
+    target: { value: "pwd" },
+  });
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "input", id, data: "pwd" });
+  });
+  click(shell);
+  click(await findFastControl("menuitem", "New terminal"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({ type: "create", cwd: local.path });
+  });
+});
+
 test.each(["project", "chat", "Mac chat"])(
   "new terminals from the %s composer start in the bound folder",
   async (entry) => {

@@ -24,8 +24,7 @@ import {
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
-import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   panelStartOpen$,
@@ -569,7 +568,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const nodeFullscreen = useGet(sidebarViewport.active$);
-  const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
   const chat = useGet(sideChatId$);
@@ -632,12 +630,6 @@ function useWorkspacePanel(): WorkspacePanel {
   }
   if (chat) {
     return { open: true, content: <SideChatPanel /> };
-  }
-  if (git) {
-    return {
-      open: true,
-      content: <GitPanel projectId={git} onClose={close} />,
-    };
   }
   if (node) {
     return {
