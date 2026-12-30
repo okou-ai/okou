@@ -7,6 +7,25 @@ import { useTranslation } from "react-i18next";
 import type { SidebarSection } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { Button, cn, Skeleton } from "@okouai/ui";
 
+const groupHeaderClass = "flex h-8 items-center gap-1 pointer-coarse:h-11";
+
+export function DirectoryGroupHeader({
+  children,
+  action,
+}: {
+  readonly children: ReactNode;
+  readonly action?: ReactNode;
+}) {
+  return (
+    <div className={groupHeaderClass}>
+      <h3 className="min-w-0 flex-1 truncate px-2 text-xs font-medium text-muted-foreground">
+        {children}
+      </h3>
+      {action}
+    </div>
+  );
+}
+
 export function DirectorySkeleton({
   variant,
 }: {
@@ -35,7 +54,7 @@ export function DirectorySkeleton({
     >
       <div aria-hidden="true">
         {!picker && (
-          <div className="flex h-8 items-center px-2 pt-2">
+          <div className={cn(groupHeaderClass, "px-2")}>
             <Skeleton className="h-2.5 w-16" />
           </div>
         )}
