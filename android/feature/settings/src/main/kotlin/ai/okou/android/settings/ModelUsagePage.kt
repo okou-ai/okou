@@ -78,6 +78,8 @@ fun ColumnScope.ModelUsagePage(
     model: ModelUsageSettings?,
     timezone: String,
     startupReadFailed: Boolean = false,
+    state: ModelUsageState =
+        model?.state?.collectAsStateWithLifecycle()?.value ?: remember { ModelUsageState() },
 ) {
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
@@ -93,7 +95,6 @@ fun ColumnScope.ModelUsagePage(
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
     }
-    val state = model?.state?.collectAsStateWithLifecycle()?.value ?: remember { ModelUsageState() }
     ModelUsageContent(
         workspaceName = workspaceName,
         state = state,
