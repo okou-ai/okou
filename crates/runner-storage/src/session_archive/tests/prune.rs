@@ -212,6 +212,32 @@ fn claude_checks_preserved_tools_in_resume_order_and_cuts_at_the_earliest_record
 }
 
 #[test]
+fn claude_keeps_parallel_tool_results_only_on_their_call_branches() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let mut records = claude_generation();
+    // Claude can append both calls before either result. Each result
+    // descends from its own call, even when the other result was written first.
+    records.insert(
+        3,
+        json!({"type":"assistant","uuid":REPLY,"parentUuid":CODEX_ROLLOUT_ID,
+        "message":{"role":"assistant","content":[{"type":"tool_use","id":"other"}]}}),
+    );
+    records.push(json!({"type":"attachment","uuid":DATE,"parentUuid":REPLY,
+        "attachment":{"type":"date"}}));
+    records.push(json!({"type":"user","uuid":PROMPT,"parentUuid":DATE,
+        "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"other"}]}}));
+    let prefix = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let expected = jsonl(&records);
+    let bytes = [prefix.clone(), expected.clone()].concat();
+    assert_eq!(pack(&session, &bytes, expected.len()).unwrap(), expected);
+
+    // Move the attachment and its result onto the other branch.
+    records[5]["parentUuid"] = json!(AGY_ID);
+    let bytes = [prefix, jsonl(&records)].concat();
+    skipped(&session, &bytes, bytes.len() - 1);
+}
+
+#[test]
 fn claude_refuses_incomplete_preserved_context_even_with_an_earlier_valid_cut() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let missing = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -249,6 +275,8 @@ fn claude_refuses_incomplete_preserved_context_even_with_an_earlier_valid_cut() 
         (6, "/isCompactSummary", json!(false)),
         (7, "/parentUuid", json!(DATE)),
         (7, "/uuid", json!(PROMPT)),
+        // The result has the right tool ID but branches off before the call.
+        (8, "/parentUuid", json!(CODEX_ZST_ID)),
     ] {
         let mut records = claude_preserved();
         *records[line].pointer_mut(field).unwrap() = value;

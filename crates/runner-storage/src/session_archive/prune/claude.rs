@@ -159,15 +159,18 @@ impl Preserved {
             }
             previous = Some(id);
             matched += 1;
-            history.check_message(record, kind, position)
+            history.check_message(record, kind, position + 1)
         })?;
         let complete = match self {
             Self::Messages(ids) => matched == ids.len(),
             Self::Segment { tail, .. } => previous == Some(*tail),
         };
-        start
+        let start = start
             .filter(|_| complete)
-            .ok_or_else(|| skip("incomplete_preserved_messages"))
+            .ok_or_else(|| skip("incomplete_preserved_messages"))?;
+        // Claude joins the retained messages into one chain in resume order.
+        history.parents.extend(0..matched);
+        Ok(start)
     }
 }
 
@@ -178,6 +181,8 @@ fn is_message(kind: &str) -> bool {
 #[derive(Default)]
 struct History {
     before_summary: HashSet<Uuid>,
+    // Node zero is the root. Each entry is the parent of node index + 1.
+    parents: Vec<usize>,
     tools: HashMap<String, ToolPair>,
 }
 
@@ -185,12 +190,6 @@ struct History {
 struct ToolPair {
     call: Option<usize>,
     result: Option<usize>,
-}
-
-impl ToolPair {
-    fn complete(&self) -> bool {
-        matches!((self.call, self.result), (Some(call), Some(result)) if call < result)
-    }
 }
 
 impl History {
@@ -201,7 +200,7 @@ impl History {
         // Attachments can form a chain from the boundary to the summary.
         // Later messages must descend from the summary, never bypass it.
         let mut previous = boundary.id;
-        let mut descendants = HashSet::new();
+        let mut descendants = HashMap::new();
         scan(input, |_, _, record| {
             let kind = text(record, "type")?;
             if !is_message(kind)
@@ -215,7 +214,7 @@ impl History {
             if self.before_summary.contains(&id) {
                 return Err(skip("broken_ancestry"));
             }
-            if descendants.is_empty() {
+            let parent_position = if descendants.is_empty() {
                 if parent != previous || record.get("isSidechain") == Some(&Value::Bool(true)) {
                     return Err(skip("broken_ancestry"));
                 }
@@ -240,16 +239,62 @@ impl History {
                 {
                     return Err(skip("invalid_preserved_anchor"));
                 }
-            } else if !descendants.contains(&parent) {
+                // The summary has no tool blocks. Both supported anchors put
+                // all preserved messages before its subsequent conversation.
+                self.parents.len()
+            } else {
+                *descendants
+                    .get(&parent)
+                    .ok_or_else(|| skip("broken_ancestry"))?
+            };
+            self.parents.push(parent_position);
+            let position = self.parents.len();
+            if descendants.insert(id, position).is_some() {
                 return Err(skip("broken_ancestry"));
             }
-            if !descendants.insert(id) {
-                return Err(skip("broken_ancestry"));
-            }
-            self.check_message(record, kind, self.before_summary.len() + descendants.len())
+            self.check_message(record, kind, position)
         })?;
-        if descendants.is_empty() || !self.tools.values().all(ToolPair::complete) {
+        if descendants.is_empty() {
             return Err(skip("incomplete_generation"));
+        }
+        drop(descendants);
+        self.validate_tools()
+    }
+
+    fn validate_tools(&self) -> Result<()> {
+        if self.tools.is_empty() {
+            return Ok(());
+        }
+        // Parallel calls can have results on separate branches. A result
+        // must be in its call's subtree. Compute subtree sizes bottom up,
+        // then assign contiguous preorder ranges instead of walking the
+        // entire parent chain again for each result.
+        let incomplete = || skip("incomplete_generation");
+        let mut sizes = vec![1usize; self.parents.len() + 1];
+        for (index, &parent) in self.parents.iter().enumerate().rev() {
+            let size = *sizes.get(index + 1).ok_or_else(incomplete)?;
+            *sizes.get_mut(parent).ok_or_else(incomplete)? += size;
+        }
+        let mut ranges = Vec::with_capacity(sizes.len());
+        ranges.push(0..1);
+        for (&parent, size) in self.parents.iter().zip(sizes.into_iter().skip(1)) {
+            let branch = ranges.get_mut(parent).ok_or_else(incomplete)?;
+            let start = branch.end;
+            branch.end += size;
+            ranges.push(start..start + 1);
+        }
+        for pair in self.tools.values() {
+            let call = pair
+                .call
+                .and_then(|i| ranges.get(i))
+                .ok_or_else(incomplete)?;
+            let result = pair
+                .result
+                .and_then(|i| ranges.get(i))
+                .ok_or_else(incomplete)?;
+            if !call.contains(&result.start) {
+                return Err(incomplete());
+            }
         }
         Ok(())
     }
