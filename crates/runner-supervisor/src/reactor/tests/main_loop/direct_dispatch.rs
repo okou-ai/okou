@@ -2,6 +2,7 @@ mod continuation;
 mod fallback;
 mod finalizing_failures;
 mod run_control;
+mod source_guard;
 
 use super::super::super::*;
 use super::super::support::{

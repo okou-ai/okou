@@ -1078,34 +1078,119 @@ describe("Independent finalizing resource dispatch", () => {
     expect(replacement.dispatches).toHaveLength(1);
   });
 
-  it("fences a generic disk hit after a skipped publication without a timed retry", async () => {
+  it("ignores stale advertised caches in favor of cold capacity while still fencing the predecessor", async () => {
     const fixture = await setupTerminalPredecessor("completed", true);
     mockNow(fixture.clock + 30_000);
-    const holder = await fixture.registry.registerRunner({
-      heldHomeStates: [
-        {
-          reuseKey: fixture.reuseKey,
-          lastCompletedAt: fixture.completedAtIso,
-          homeCaches: [
-            {
+    const [staleHolder, coldCapacity] = await Promise.all([
+      fixture.registry.registerRunner({
+        maxConcurrent: 1,
+        heldSandboxStates: [
+          {
+            reuseKey: fixture.reuseKey,
+            lastCompletedAt: fixture.completedAtIso,
+            reusableSandbox: {
               profile: DEFAULT_PROFILE,
-              homeAffinityVersion: 1,
               sourceRunId: randomUUID(),
             },
-          ],
-        },
-      ],
+          },
+        ],
+        heldHomeStates: [
+          {
+            reuseKey: fixture.reuseKey,
+            lastCompletedAt: fixture.completedAtIso,
+            homeCaches: [
+              {
+                profile: DEFAULT_PROFILE,
+                homeAffinityVersion: 1,
+                sourceRunId: randomUUID(),
+              },
+            ],
+          },
+        ],
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 2,
+        ...LARGE_RUNNER_CAPACITY,
+      }),
+    ]);
+    await fixture.registry.sendHeartbeat(fixture.runnerA, {
+      snapshotSequence: 2,
+      mode: "draining",
+      activeReuseProducers: [],
     });
+
     const next = await fixture.launchChatRun({
       threadId: fixture.predecessor.threadId,
       prompt: "Continue after a missed write",
     });
-    expect(holder.dispatches).toHaveLength(1);
-    expect(next.dispatch.envelope.runnerId).toBe(holder.runnerId);
+    expect(staleHolder.dispatches).toHaveLength(0);
+    expect(coldCapacity.dispatches).toHaveLength(1);
+    expect(next.dispatch.envelope.runnerId).toBe(coldCapacity.runnerId);
     expect(next.dispatch.envelope.completedPredecessorRunId).toBe(
       fixture.predecessor.runId,
     );
     expect(next.dispatch.envelope.preferredHomeCheckout).toBeUndefined();
+  });
+
+  it("keeps predecessor-host drain location and home wait ahead of stale caches on peer or same host", async () => {
+    const fixture = await setupTerminalPredecessor("completed", true);
+    const drainAt = fixture.clock + 26 * 60_000;
+    mockNow(drainAt);
+    const staleSourceId = randomUUID();
+    const staleHeldHome = [
+      {
+        reuseKey: fixture.reuseKey,
+        lastCompletedAt: fixture.completedAtIso,
+        homeCaches: [
+          {
+            profile: DEFAULT_PROFILE,
+            homeAffinityVersion: 1 as const,
+            sourceRunId: staleSourceId,
+          },
+        ],
+      },
+    ];
+    const [, replacement, stalePeer] = await Promise.all([
+      fixture.registry.sendHeartbeat(fixture.runnerA, {
+        snapshotSequence: 2,
+        mode: "draining",
+        activeReuseProducers: [],
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 8,
+        hostname: fixture.runnerA.hostname,
+        maxConcurrent: 1,
+        heldHomeStates: staleHeldHome,
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 2,
+        ...LARGE_RUNNER_CAPACITY,
+        heldSandboxStates: [
+          {
+            reuseKey: fixture.reuseKey,
+            lastCompletedAt: fixture.completedAtIso,
+            reusableSandbox: {
+              profile: DEFAULT_PROFILE,
+              sourceRunId: staleSourceId,
+            },
+          },
+        ],
+        heldHomeStates: staleHeldHome,
+      }),
+    ]);
+
+    const next = await fixture.launchChatRun({
+      threadId: fixture.predecessor.threadId,
+      prompt: "Continue on draining host replacement despite stale caches",
+    });
+    expect(stalePeer.dispatches).toHaveLength(0);
+    expect(replacement.dispatches).toHaveLength(1);
+    expect(next.dispatch.envelope.runnerId).toBe(replacement.runnerId);
+    expect(next.dispatch.envelope.completedPredecessorRunId).toBeUndefined();
+    expect(next.dispatch.envelope.preferredHomeCheckout).toStrictEqual({
+      predecessorRunId: fixture.predecessor.runId,
+      waitUntil: drainAt + 1000,
+    });
   });
 
   it(

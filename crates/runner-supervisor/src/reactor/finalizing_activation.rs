@@ -77,7 +77,7 @@ pub(super) struct FinalizingActivationRequest {
 
 enum FinalizingActivationOrigin {
     IdlePool,
-    GenericIdlePool,
+    BlankPool,
     DirectHandoff,
 }
 
@@ -212,9 +212,9 @@ async fn run_finalizing_activation(
             reservation,
             origin: FinalizingActivationOrigin::IdlePool,
         },
-        FinalizingResource::Reusable(reservation) => FinalizingActivation::Reserved {
+        FinalizingResource::Blank(reservation) => FinalizingActivation::Reserved {
             reservation,
-            origin: FinalizingActivationOrigin::GenericIdlePool,
+            origin: FinalizingActivationOrigin::BlankPool,
         },
         FinalizingResource::Handoff(candidate) => {
             let reservation =
@@ -301,7 +301,7 @@ async fn run_finalizing_activation(
                 reservation,
                 ReservedActivationRequest {
                     run_id,
-                    required_home_source_run_id: selected_home_source_run_id,
+                    required_source_run_id: Some(handoff_context.source_run_id),
                     profile_name: &profile_name,
                     device_rate_limits: &device_rate_limits,
                     home_disk_mb,
@@ -320,7 +320,7 @@ async fn run_finalizing_activation(
                     idle_snapshot,
                 } => {
                     if reuse_entry.is_none()
-                        && !matches!(origin, FinalizingActivationOrigin::GenericIdlePool)
+                        && !matches!(origin, FinalizingActivationOrigin::BlankPool)
                     {
                         pre_spawn_timing.record_finalizing_handoff(
                             FinalizingHandoffOutcome::ActivationFailed,
@@ -344,7 +344,7 @@ async fn run_finalizing_activation(
                 } => {
                     drop(activation_transfer_guard.take());
                     drop(active_run_guard);
-                    if !matches!(origin, FinalizingActivationOrigin::GenericIdlePool) {
+                    if !matches!(origin, FinalizingActivationOrigin::BlankPool) {
                         pre_spawn_timing.record_finalizing_handoff(
                             FinalizingHandoffOutcome::ActivationFailed,
                             Some(FinalizingHandoffReason::ExactActivationFailed),
