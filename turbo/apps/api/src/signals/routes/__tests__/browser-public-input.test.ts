@@ -54,6 +54,7 @@ interface Field {
   readonly type: string;
   readonly kind: BrowserUserActionFieldKind;
   readonly value?: string;
+  readonly defaultValue?: string;
   readonly min?: string;
   readonly max?: string;
   readonly step?: string;
@@ -101,6 +102,7 @@ function installForm(
     max: string;
     step: string;
     innerValue: string;
+    defaultValue: string | null;
     innerChecked: boolean;
     readonly name: string;
     readonly form = null;
@@ -114,6 +116,7 @@ function installForm(
       this.fileSelection = [...(field.files ?? [])];
       this.type = field.type;
       this.innerValue = field.value ?? "";
+      this.defaultValue = field.defaultValue ?? null;
       this.innerChecked = field.checked ?? false;
       this.required = field.required ?? false;
       this.disabled = field.disabled ?? false;
@@ -135,7 +138,13 @@ function installForm(
       return false;
     }
     getAttribute(name: string) {
-      return name === "aria-label" ? this.label : null;
+      if (name === "aria-label") {
+        return this.label;
+      }
+      if (name === "value") {
+        return this.defaultValue;
+      }
+      return null;
     }
     get files() {
       return this.fileSelection;
@@ -175,6 +184,7 @@ function installForm(
         key: this.key,
         type: this.type,
         kind: "text",
+        defaultValue: this.defaultValue ?? undefined,
         required: this.required,
         valid: this.valid,
       });
@@ -861,6 +871,179 @@ test(
         .body.state,
     ).toBe("stale");
     expect(page.byKey("level").value).toBe("16");
+  },
+);
+
+test(
+  "browser-038b inspects distinct range step bases when min is absent and bounds numeric value attributes",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const step = "0.3333333333333333";
+    const observed = "0.333333333333333";
+    const stopsA = new Set(["0", observed, "0.666666666666667", "1"]);
+    const stopsB = new Set([observed, "0.666666666666666", "1"]);
+    const { action, api, createBody, page, runHeaders } = await browserForm([
+      {
+        key: "baseZero",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "0",
+        max: "1",
+        step,
+        valid: (value) => {
+          return stopsA.has(value);
+        },
+      },
+      {
+        key: "baseThird",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: observed,
+        max: "1",
+        step,
+        valid: (value) => {
+          return stopsB.has(value);
+        },
+      },
+      {
+        key: "noAttr",
+        type: "range",
+        kind: "range",
+        value: observed,
+        max: "1",
+        step,
+      },
+      {
+        key: "nonNumericAttr",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "not-a-number",
+        max: "1",
+        step,
+      },
+      {
+        key: "explicitMin",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: observed,
+        min: "0",
+        max: "1",
+        step,
+      },
+      {
+        key: "unboundedBase",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "1e10",
+        max: "1",
+        step,
+      },
+      {
+        key: "overlongBase",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: `${"0".repeat(128)}1`,
+        max: "1",
+        step,
+      },
+    ]);
+
+    const inspected = await action([
+      "baseZero",
+      "baseThird",
+      "noAttr",
+      "nonNumericAttr",
+      "explicitMin",
+    ]);
+    const preflight = await inspected.preflight();
+    const byKey = new Map(
+      preflight.fields.map((field) => {
+        return [field.key, field.control];
+      }),
+    );
+    expect(byKey.get("baseZero")).toMatchObject({
+      rangeValue: observed,
+      rangeStepBase: "0",
+      max: "1",
+      step,
+    });
+    expect(byKey.get("baseThird")).toMatchObject({
+      rangeValue: observed,
+      rangeStepBase: observed,
+      max: "1",
+      step,
+    });
+    expect(byKey.get("noAttr")?.rangeStepBase).toBeUndefined();
+    expect(byKey.get("nonNumericAttr")?.rangeStepBase).toBeUndefined();
+    expect(byKey.get("explicitMin")?.rangeStepBase).toBeUndefined();
+
+    for (const key of ["unboundedBase", "overlongBase"]) {
+      const rejected = await accept(
+        api.create({ headers: runHeaders, body: createBody([key]) }),
+        [409],
+      );
+      expect(rejected.body.error.code).toBe(
+        "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
+      );
+    }
+
+    const base = {
+      observedValue: observed,
+      observedMax: "1",
+      observedStep: step,
+    };
+    const invalidA = await accept(
+      inspected.apply([
+        { key: "baseZero", ...base, value: "0.666666666666666" },
+      ]),
+      [409],
+    );
+    expect(invalidA.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUE");
+
+    const invalidB = await accept(
+      inspected.apply([{ key: "baseThird", ...base, value: "0" }]),
+      [409],
+    );
+    expect(invalidB.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUE");
+
+    // A page handler syncing the HTML value attribute on change must not fail post-write verification.
+    page.byKey("baseThird").afterChange = () => {
+      page.byKey("baseThird").defaultValue = page.byKey("baseThird").value;
+    };
+    const applied = await accept(
+      inspected.apply([
+        { key: "baseZero", ...base, value: "0" },
+        { key: "baseThird", ...base, value: "0.666666666666666" },
+      ]),
+      [200],
+    );
+    expect(applied.body.state).toBe("succeeded");
+    expect(page.byKey("baseZero").value).toBe("0");
+    expect(page.byKey("baseThird").value).toBe("0.666666666666666");
+
+    const confirm = await action(["baseThird"], true);
+    expect(
+      (
+        await accept(
+          confirm.apply([
+            {
+              key: "baseThird",
+              observedValue: "0.666666666666666",
+              observedMax: "1",
+              observedStep: step,
+              value: "0.666666666666666",
+            },
+          ]),
+          [200],
+        )
+      ).body.state,
+    ).toBe("succeeded");
   },
 );
 

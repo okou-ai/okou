@@ -617,6 +617,48 @@ describe("Browser user-action contracts", () => {
     expect(
       browserUserActionResponseSchema.safeParse({
         ...safe,
+        fields: [
+          {
+            key: "level",
+            label: "Level",
+            fieldKind: "range" as const,
+            required: false,
+            control: {
+              tagName: "INPUT" as const,
+              inputType: "range" as const,
+              rangeValue: "0.333333333333333",
+              rangeStepBase: "0",
+              max: "1",
+              step: "0.3333333333333333",
+            },
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    for (const badBase of ["", "1".repeat(129)]) {
+      expect(
+        browserUserActionResponseSchema.safeParse({
+          ...safe,
+          fields: [
+            {
+              key: "level",
+              label: "Level",
+              fieldKind: "range" as const,
+              required: false,
+              control: {
+                tagName: "INPUT" as const,
+                inputType: "range" as const,
+                rangeValue: "0.333333333333333",
+                rangeStepBase: badBase,
+              },
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      browserUserActionResponseSchema.safeParse({
+        ...safe,
         pageTargetId: "target",
         value: "secret",
         fields: [{ ...safe.fields[0], backendNodeId: 42 }],

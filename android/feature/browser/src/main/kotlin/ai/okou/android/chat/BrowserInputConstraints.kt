@@ -198,8 +198,8 @@ internal class BrowserRange(control: BrowserUserActionControl) {
     private val step =
         if (control.step.equals("any", ignoreCase = true)) null
         else blinkDecimal(control.step)?.takeIf { it.signum() > 0 } ?: BigDecimal.ONE
-    // A range without min can use its original value attribute as the step base.
-    private val base = blinkDecimal(control.min) ?: blinkDecimal(control.rangeValue) ?: minimum
+    // A range without min uses its original HTML value attribute (or 0) as the step base.
+    private val base = blinkDecimal(control.min) ?: blinkDecimal(control.rangeStepBase) ?: minimum
 
     fun canonical(value: String): String? {
         val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return null
