@@ -2138,3 +2138,28 @@ async fn deferred_open_leaf_existing_subtree_does_not_open_unchanged_ancestors()
         .unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn scratch_buffer_growth_stays_bounded_by_max_bytes() {
+    let max = MAX_BYTES as usize;
+    let mut buf = Vec::new();
+    ensure_scratch_len(&mut buf, 16 * 1024);
+    assert_eq!(buf.len(), 16 * 1024);
+    assert_eq!(buf.capacity(), 16 * 1024);
+
+    // Growing just under MAX_BYTES and then up to MAX_BYTES must cap at MAX_BYTES
+    // instead of doubling to 2 * MAX_BYTES.
+    ensure_scratch_len(&mut buf, max - 4096);
+    assert_eq!(buf.len(), max - 4096);
+    assert_eq!(buf.capacity(), max - 4096);
+
+    ensure_scratch_len(&mut buf, max);
+    assert_eq!(buf.len(), max);
+    assert_eq!(buf.capacity(), max);
+
+    // Shrinking requests reuse the existing allocation without reallocating.
+    let ptr = buf.as_ptr();
+    ensure_scratch_len(&mut buf, 4096);
+    assert_eq!(buf.as_ptr(), ptr);
+    assert_eq!(buf.capacity(), max);
+}

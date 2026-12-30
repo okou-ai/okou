@@ -168,6 +168,24 @@ fn packed(size: u64) -> bool {
     (4096..=MAX_BYTES).contains(&size)
 }
 
+// Grow a transfer-scoped scratch buffer without copying stale bytes or doubling
+// past MAX_BYTES when consecutive blocks creep closer to the 8 MiB ceiling.
+fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) {
+    if buf.len() >= len {
+        return;
+    }
+    if buf.capacity() < len {
+        let cap = buf
+            .capacity()
+            .saturating_mul(2)
+            .min(MAX_BYTES as usize)
+            .max(len);
+        *buf = Vec::new();
+        buf.reserve_exact(cap);
+    }
+    buf.resize(len, 0);
+}
+
 #[derive(Default, Debug, Serialize)]
 pub struct Stats {
     pub files: u64,

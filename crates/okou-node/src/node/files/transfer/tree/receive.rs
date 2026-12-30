@@ -96,7 +96,7 @@ struct DeferredSubtree {
     path: PathBuf,
     modified: std::time::SystemTime,
     kind: DirKind,
-    mutated: bool,
+    needs_finish: bool,
     deferred_links: Vec<DeferredLink>,
     deferred_children: Vec<DeferredSubtree>,
     state: DirState,
@@ -104,13 +104,6 @@ struct DeferredSubtree {
 }
 
 impl DeferredSubtree {
-    fn needs_finish(&self) -> bool {
-        match &self.kind {
-            DirKind::New { .. } => true,
-            DirKind::Existing { mtime_matches, .. } => !*mtime_matches || self.mutated,
-        }
-    }
-
     fn finish(
         self,
         parent_path: &Path,
@@ -119,7 +112,6 @@ impl DeferredSubtree {
         open_dirs: &AtomicUsize,
     ) -> files::Result<()> {
         native::check_active(cancelled)?;
-        let needs_finish = self.needs_finish();
         let wd = match self.state {
             DirState::Finished => return Ok(()),
             DirState::Open(wd) => Some(wd),
@@ -158,7 +150,7 @@ impl DeferredSubtree {
             native::check_active(cancelled)?;
             open_dirs.fetch_sub(1, Ordering::Relaxed);
             check_location(&self.path, &wd.handle)?;
-            if needs_finish {
+            if self.needs_finish {
                 wd.finish(self.modified)?;
             } else if let DirKind::Existing { initial, .. } = &self.kind {
                 verify_existing_dir(initial, &wd.handle.metadata()?)?;
@@ -337,7 +329,7 @@ impl DeferredDir {
             path: dir.path,
             modified: dir.modified,
             kind: dir.kind,
-            mutated,
+            needs_finish,
             deferred_links,
             deferred_children,
             state,
@@ -1524,9 +1516,7 @@ async fn read_block(
         io.read_exact(&mut wire).await?;
         return Ok((wire.into(), size as u64, scratch));
     }
-    if scratch.wire.len() < size {
-        scratch.wire.resize(size, 0);
-    }
+    super::ensure_scratch_len(&mut scratch.wire, size);
     let Some(buf) = scratch.wire.get_mut(..size) else {
         return Err(io::Error::other("Wire transfer block buffer unavailable").into());
     };

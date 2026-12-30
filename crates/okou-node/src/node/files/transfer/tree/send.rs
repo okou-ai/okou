@@ -291,9 +291,7 @@ impl Block {
         }
         let (items, data, scratch) = tokio::task::spawn_blocking(move || {
             let size_usize = size as usize;
-            if scratch.raw.len() < size_usize {
-                scratch.raw.resize(size_usize, 0);
-            }
+            super::ensure_scratch_len(&mut scratch.raw, size_usize);
             let Some(mut remaining) = scratch.raw.get_mut(..size_usize) else {
                 return Err(TransferError::Io(io::Error::other(
                     "Raw transfer block buffer unavailable",
