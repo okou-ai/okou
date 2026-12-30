@@ -206,6 +206,10 @@ test("an empty directory offers setup and a way to finish later without claiming
     "/onboarding/experience?flow=developer&devGoal=remote&devStage=target",
   );
   await screen.findByText("Connect the other computer");
+  click(await findAction("button", "Switch · Codex"));
+  click(await findAction("tab", "Cursor"));
+  click(await findAction("button", "Continue"));
+  await expect(findAction("button", "Switch · Cursor")).resolves.toBeEnabled();
   click(await findAction("tab", "Linux"));
   await screen.findByText("curl -fsSL https://node.okou.ai | sh");
   expect(queryAction("button", "Copy prompt")).not.toBeInTheDocument();

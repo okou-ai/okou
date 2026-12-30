@@ -8,13 +8,14 @@ import { finishPhoneOnboarding$ } from "../../signals/onboarding/onboarding-acti
 import { useTranslation } from "react-i18next";
 import {
   Button,
+  IconButton,
   Tabs,
   TabsList,
   TabsTrigger,
   TabsContent,
   surfaceVariants,
 } from "@okouai/ui";
-import { Laptop, RefreshCw, ChevronDown, ShieldCheck } from "lucide-react";
+import { Laptop, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RemoteDeviceConnection } from "@okouai/api-contracts/contracts/remote-devices";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -34,7 +35,7 @@ import {
   navigateDeveloperGuide$,
 } from "../../signals/onboarding/developer-guide.ts";
 import { OnboardingConnectorSetup } from "../onboarding/onboarding-connectors.tsx";
-import { GuidePath, ClientMark } from "./developer-guide-visual.tsx";
+import { GuidePath } from "./developer-guide-visual.tsx";
 import { TaskExamples } from "./developer-examples.tsx";
 import {
   channelIosAppIllustrationImg,
@@ -79,7 +80,18 @@ function TargetLayout({
     <OnboardingStepLayout
       currentStep={phone ? 1 : preview ? 4 : ready ? 3 : 2}
       totalSteps={phone ? 2 : 4}
-      illustration={<GuidePath scene={scene} />}
+      illustration={
+        <GuidePath
+          scene={scene}
+          onSwitch={
+            !phone && !target
+              ? () => {
+                  go(goal);
+                }
+              : undefined
+          }
+        />
+      }
       title={title}
       description={hint}
       onBack={() => {
@@ -122,32 +134,7 @@ function TargetLayout({
       onSecondary={ready ? finish : undefined}
       primaryAction={ready ? undefined : <SetUpLater />}
     >
-      <div className="mx-auto grid w-full max-w-[640px] grid-cols-1 gap-3 sm:gap-4">
-        {!phone && !target && (
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium sm:text-base">
-            <ClientMark client={client} className="size-5" />
-            {t(($) => {
-              return $.onboarding.developer.clients[client];
-            })}
-            <span className="text-muted-foreground">
-              ·{" "}
-              {t(($) => {
-                return $.onboarding.developer.mcp;
-              })}
-            </span>
-            <Button
-              className="ml-auto"
-              variant="quiet"
-              onClick={() => {
-                go(goal);
-              }}
-            >
-              {t(($) => {
-                return $.onboarding.developer.switchClient;
-              })}
-            </Button>
-          </div>
-        )}
+      <div className="mx-auto grid w-full max-w-[640px] grid-cols-1 gap-3 wrap-anywhere sm:gap-4">
         {children}
       </div>
     </OnboardingStepLayout>
@@ -163,19 +150,37 @@ function Refresh({
 }) {
   const { t } = useTranslation();
   return (
-    <Button
-      className="justify-self-start"
-      size="sm"
-      variant="quiet"
-      onClick={refresh}
-      pending={busy}
-      disabled={busy}
-    >
-      <RefreshCw aria-hidden />
-      {t(($) => {
+    <IconButton
+      showTooltip
+      aria-label={t(($) => {
         return $.onboarding.developer.refresh;
       })}
-    </Button>
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={refresh}
+      aria-busy={busy}
+      disabled={busy}
+    >
+      <RefreshCw
+        aria-hidden
+        size={16}
+        className={busy ? "animate-spin" : undefined}
+      />
+    </IconButton>
+  );
+}
+
+function TargetHeader({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-lg font-medium">{title}</h2>
+      {children}
+    </div>
   );
 }
 
@@ -370,14 +375,13 @@ function ClientPrompt({
   );
 }
 
+const disclosureClass =
+  "flex min-h-11 items-center justify-between gap-3 py-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
+
 function DeveloperInstall() {
   const { t } = useTranslation();
   return (
-    <div
-      className={surfaceVariants({
-        className: "grid min-w-0 grid-cols-1 gap-5 p-5 sm:p-7",
-      })}
-    >
+    <div className="grid min-w-0 grid-cols-1 gap-5">
       <Tabs
         defaultValue="mac"
         className="min-w-0 [&_a]:h-auto [&_a]:min-h-8 [&_a]:max-w-full [&_a]:py-1 [&_a]:whitespace-normal [&_button]:max-w-full [&_button]:whitespace-normal"
@@ -413,8 +417,8 @@ function DeveloperInstall() {
           <LinuxInstall />
         </TabsContent>
       </Tabs>
-      <details className="group">
-        <summary className="flex min-h-10 items-center justify-between gap-3 border-t border-divider pt-4 text-sm font-medium">
+      <details className="group border-t border-divider pt-2">
+        <summary className={disclosureClass}>
           {t(($) => {
             return $.onboarding.developer.accessQuestion;
           })}
@@ -424,7 +428,7 @@ function DeveloperInstall() {
             className="shrink-0 group-open:rotate-180"
           />
         </summary>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <p className="pb-2 text-sm leading-6 text-muted-foreground">
           {t(($) => {
             return $.onboarding.developer.access;
           })}
@@ -453,6 +457,29 @@ export function DeveloperComputerStep() {
       <ClientPrompt name={selected.name} icon={<Laptop size={22} />} />
     );
   }
+  const header = (
+    <TargetHeader
+      title={t(($) => {
+        return $.remoteDevices.title;
+      })}
+    >
+      <Refresh busy={computers.state === "loading"} refresh={refresh} />
+    </TargetHeader>
+  );
+  const phoneLink = !phone && (
+    <Button
+      variant="quiet"
+      className="h-auto min-h-11 justify-between gap-3 px-0 py-2 text-left whitespace-normal underline-offset-4 hover:bg-transparent hover:underline"
+      onClick={() => {
+        go("phone");
+      }}
+    >
+      {t(($) => {
+        return $.onboarding.developer.oneComputer;
+      })}
+      <ChevronRight aria-hidden />
+    </Button>
+  );
   return (
     <TargetLayout
       ready={false}
@@ -467,46 +494,48 @@ export function DeveloperComputerStep() {
           : $.onboarding.developer.otherSetup;
       })}
     >
-      {computers.state === "hasError" && (
-        <p role="alert">
-          {t(($) => {
-            return $.remoteDevices.loadFailed;
-          })}
-        </p>
-      )}
-      {rows.map((row) => {
-        return <ComputerRow key={row.id} {...row} phone={phone} />;
-      })}
       {rows.length ? (
-        <details className="group/install">
-          <summary className="flex min-h-11 items-center justify-between gap-2 text-sm font-medium">
-            {t(($) => {
-              return $.onboarding.developer.addComputer;
-            })}
-            <ChevronDown
-              aria-hidden
-              size={16}
-              className="shrink-0 group-open/install:rotate-180"
-            />
-          </summary>
-          <DeveloperInstall />
-        </details>
-      ) : (
-        <DeveloperInstall />
-      )}
-      <Refresh busy={computers.state === "loading"} refresh={refresh} />
-      {!phone && (
-        <Button
-          variant="quiet"
-          className="h-auto whitespace-normal py-2"
-          onClick={() => {
-            return go("phone");
-          }}
-        >
-          {t(($) => {
-            return $.onboarding.developer.oneComputer;
+        <>
+          {header}
+          {rows.map((row) => {
+            return <ComputerRow key={row.id} {...row} phone={phone} />;
           })}
-        </Button>
+          <div className="grid min-w-0 grid-cols-1">
+            <details className="group/install">
+              <summary className={disclosureClass}>
+                {t(($) => {
+                  return $.onboarding.developer.addComputer;
+                })}
+                <ChevronDown
+                  aria-hidden
+                  size={16}
+                  className="shrink-0 group-open/install:rotate-180"
+                />
+              </summary>
+              <div className="py-3">
+                <DeveloperInstall />
+              </div>
+            </details>
+            {phoneLink}
+          </div>
+        </>
+      ) : (
+        <div
+          className={surfaceVariants({
+            className: "grid min-w-0 grid-cols-1 p-5 sm:p-7",
+          })}
+        >
+          <div className="mb-4">{header}</div>
+          {computers.state === "hasError" && (
+            <p role="alert" className="mb-4 text-sm text-muted-foreground">
+              {t(($) => {
+                return $.remoteDevices.loadFailed;
+              })}
+            </p>
+          )}
+          <DeveloperInstall />
+          {phoneLink}
+        </div>
       )}
     </TargetLayout>
   );
@@ -523,6 +552,7 @@ export function DeveloperAppStep() {
   const selected = items.find((item) => {
     return item.slug === slug;
   });
+  const refresh = <Refresh busy={apps.state === "loading"} refresh={reload} />;
   if (slug && selected?.connected) {
     return (
       <ClientPrompt
@@ -553,6 +583,15 @@ export function DeveloperAppStep() {
       })}
       ready={false}
     >
+      {!selected && (
+        <TargetHeader
+          title={t(($) => {
+            return $.onboarding.developer.appsLabel;
+          })}
+        >
+          {refresh}
+        </TargetHeader>
+      )}
       {apps.state !== "loading" && items.length === 0 && (
         <p role="alert">
           {t(($) => {
@@ -566,20 +605,19 @@ export function DeveloperAppStep() {
             className: "grid min-w-0 grid-cols-1 gap-5 p-5 sm:p-7",
           })}
         >
-          <div className="flex items-center gap-4">
-            <ShieldCheck className="size-7 shrink-0" aria-hidden />
-            <div>
-              <h2 className="text-lg font-medium">
-                {t(($) => {
-                  return $.connectors.card.reviewPermissions;
-                })}
-              </h2>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                {t(($) => {
-                  return $.onboarding.developer.permission;
-                })}
-              </p>
-            </div>
+          <div>
+            <TargetHeader
+              title={t(($) => {
+                return $.connectors.card.reviewPermissions;
+              })}
+            >
+              {refresh}
+            </TargetHeader>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {t(($) => {
+                return $.onboarding.developer.permission;
+              })}
+            </p>
           </div>
           <OnboardingConnectorSetup
             variant="sheet"
@@ -622,7 +660,6 @@ export function DeveloperAppStep() {
           );
         })
       )}
-      <Refresh busy={apps.state === "loading"} refresh={reload} />
     </TargetLayout>
   );
 }
