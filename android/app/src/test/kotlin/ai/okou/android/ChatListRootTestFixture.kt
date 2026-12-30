@@ -24,7 +24,7 @@ open class ChatListApplication : TestOkouApplication() {
         fixture = ChatApi()
         fixture.beforeResponse = { responseGate.await() }
         chatService = fixture.service
-        searchService = fixture.service
+        searchService = fixture.service.search
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()
     }

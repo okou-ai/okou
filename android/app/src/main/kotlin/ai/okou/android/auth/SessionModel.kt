@@ -1590,7 +1590,7 @@ class SessionModel(
         val realtime = opened.entries.realtime
         val updates =
             realtime.attach(
-                owner,
+                owner.realtime,
                 opened.chats,
                 opened.history,
                 opened.entries.warming,
