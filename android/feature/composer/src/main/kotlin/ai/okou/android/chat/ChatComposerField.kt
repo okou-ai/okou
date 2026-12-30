@@ -1602,7 +1602,7 @@ private fun ComposerInputCard(
                                 suggestion = suggestion,
                                 style = metrics.textStyle,
                                 expanded = expanded,
-                                open = metrics.surfaceOpen,
+                                open = metrics.surfaceOpen && metrics.shownTray == null,
                                 expansion = metrics.surfaceMotion.expansion,
                                 modifier =
                                     Modifier.heightIn(

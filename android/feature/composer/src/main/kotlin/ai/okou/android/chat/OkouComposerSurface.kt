@@ -366,6 +366,8 @@ internal fun OkouComposerSurfaceLayout(
                     fraction,
                 )
             val trailingX = width - inset - trailing.width
+            val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
+            val shown = 1f - covered
             var modelAlpha = fraction
             if (compactHint != null && openHint != null) {
                 val line = compactHint.height
@@ -384,11 +386,20 @@ internal fun OkouComposerSurfaceLayout(
                 }
                 val reveal = revealAfter(lines)
                 modelAlpha = revealAfter(line)
-                if (reveal < 1f) compactHint.placeRelative(start, y, zIndex = -2f)
+                // A discarded voice tray can still be fading out when the suggestion returns.
+                if (reveal < 1f) {
+                    if (bar == null) compactHint.placeRelative(start, y, zIndex = -2f)
+                    else
+                        compactHint.placeRelativeWithLayer(start, y, zIndex = -2f) { alpha = shown }
+                }
                 if (reveal > 0f) {
                     // Paint under the caret while blending. Only the settled action takes taps.
-                    if (fraction == 1f && open) openHint.placeRelative(start, y, zIndex = 1f)
-                    else openHint.placeRelativeWithLayer(start, y, zIndex = -1f) { alpha = reveal }
+                    if (fraction == 1f && open && bar == null)
+                        openHint.placeRelative(start, y, zIndex = 1f)
+                    else
+                        openHint.placeRelativeWithLayer(start, y, zIndex = -1f) {
+                            alpha = reveal * shown
+                        }
                 }
             }
             if (bar == null) {
@@ -405,8 +416,6 @@ internal fun OkouComposerSurfaceLayout(
                     }
                 }
             } else {
-                val covered = bottomBarProgress().coerceIn(0f, 1f)
-                val shown = 1f - covered
                 if (hidesContent) {
                     content.placeRelativeWithLayer(start, contentY) { alpha = shown }
                 } else {

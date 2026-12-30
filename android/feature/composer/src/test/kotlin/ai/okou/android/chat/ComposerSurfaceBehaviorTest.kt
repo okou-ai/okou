@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -118,11 +119,19 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 advance(80)
                 val folding = cardHeight()
                 assertTrue(folding > compact && folding < opened)
-                editor.performClick()
-                advance(128)
+                // Request focus at this frame. A touch gesture advances time between down and up.
+                editor.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                advance(32)
+                val turning = cardHeight()
+                assertTrue("Reversal snapped to $turning", turning > compact && turning < opened)
+                advance(112)
                 accept.assertDoesNotExist()
                 editor.assertTextEquals("")
-                assertTrue(cardHeight() >= folding && cardHeight() < opened)
+                val growing = cardHeight()
+                assertTrue(
+                    "Reopening from $turning reached $growing",
+                    growing > turning && growing < opened,
+                )
                 advance(240)
                 assertEquals(opened, cardHeight())
                 accept.assertIsDisplayed()
