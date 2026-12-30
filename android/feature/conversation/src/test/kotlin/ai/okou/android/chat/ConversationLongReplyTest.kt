@@ -99,6 +99,22 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
+    fun returningFromAFootnoteRevealsTheRequestedOffscreenReference() {
+        val body = "First[^n]\n\n${mixedReply(4)}\n\nAgain[^n]\n\n[^n]: Detail"
+        val entry = ConversationMessage(testReply(body))
+        compose.setOkouContent {
+            Timeline(entry, rememberLazyListState(), links = testLinkActions())
+        }
+
+        text("First[1]").assertDoesNotExist()
+        text("Again[1]").assertIsDisplayed()
+        text("Back to reference 1").assertIsDisplayed().performClick()
+
+        text("First[1]").assertIsDisplayed()
+        text("Again[1]").assertIsNotDisplayed()
+    }
+
+    @Test
     fun keepingTheReplyTopDuringResizeDoesNotRevealDistantBlocks() {
         val entry = ConversationMessage(testReply(mixedReply(6)))
         val position = LazyListState(1, 32)

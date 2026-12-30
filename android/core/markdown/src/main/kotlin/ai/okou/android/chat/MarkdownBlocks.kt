@@ -308,8 +308,10 @@ private fun MarkdownLayout(
     // suffix while this row is mounted, so scrolling back never drops focus or selection.
     val measured = remember { MeasuredColumns() }
     val demand = remember(measureFromEnd) { derivedStateOf(measureFromEnd) }
+    val footnotes = LocalMarkdownFootnotes.current
     SubcomposeLayout(modifier) { constraints ->
-        val required = demand.value
+        // The reference itself handles the return request, so it must be composed first.
+        val required = if (footnotes?.returnTo != null) Int.MAX_VALUE else demand.value
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val columns = mutableListOf<Placeable>()
         var height = 0
