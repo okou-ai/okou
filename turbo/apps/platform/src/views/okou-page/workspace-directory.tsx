@@ -215,6 +215,7 @@ function useDeviceGrant(
       <TooltipHint
         key={until}
         role="tooltip"
+        side="right"
         delay={200}
         render={
           <span
