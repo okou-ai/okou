@@ -97,6 +97,12 @@ async function checkReload(win, setStatus) {
   );
   await moved;
   assert.deepEqual(win.getWindowButtonPosition(), { x: 29, y: 30 });
+  const flush = once(ipcMain, "chat:workspace-titlebar");
+  await contents.executeJavaScript(
+    "window.okouDesktop.setWorkspaceTitlebar(window.okouDesktop.workspaceTitlebarMode)",
+  );
+  await flush;
+  assert.deepEqual(win.getWindowButtonPosition(), { x: 18, y: 17 });
   setStatus(200);
   win.close();
   await reload();

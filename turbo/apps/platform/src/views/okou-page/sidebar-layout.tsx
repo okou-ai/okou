@@ -663,6 +663,7 @@ function PageLayout({
   const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const agentChatPage = activeRoute === "home";
   const unified = useGet(workspaceModeEnabled$);
 
@@ -672,7 +673,14 @@ function PageLayout({
       {activeRoute !== "chat" &&
         activeRoute !== "home" &&
         activeRoute !== "project" && (
-          <div className="shrink-0 empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3 [&>div]:mt-2">
+          <div
+            className={cn(
+              "shrink-0 empty:hidden [&>div]:mt-2",
+              titlebar === "flush"
+                ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3"
+                : "mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
+            )}
+          >
             <SidebarReveal />
           </div>
         )}
