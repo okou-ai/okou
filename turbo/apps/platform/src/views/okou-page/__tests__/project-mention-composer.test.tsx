@@ -122,7 +122,7 @@ test("a project chat offers chats and artifacts without offering the matching pr
   const editor = await openProjectChat(workspace);
   await fill(editor, "@plan");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await within(panel).findByTestId("chat-thread-suggestion-loading");
+  expect(within(panel).getByRole("listbox").children).toHaveLength(2);
   expect(choiceTitles(panel)).toStrictEqual(["Plan A", "Team plan"]);
   pending.resolve(undefined);
   await within(panel).findByText("Plan report");
@@ -134,12 +134,20 @@ test("a project chat offers chats and artifacts without offering the matching pr
 });
 
 test("a query with no match keeps the menu open to say so, and Escape dismisses it", async () => {
+  const pending = context.mocks.deferred<undefined>();
+  context.mocks.api(
+    artifactMentionCandidatesContract.search,
+    async ({ respond }) => {
+      await pending.promise;
+      return respond(200, { artifacts: [] });
+    },
+  );
   const editor = await openProjectChat(planWorkspace(953));
   await fill(editor, "@zzqx");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await expect(within(panel).findByRole("status")).resolves.toHaveTextContent(
-    "No results found",
-  );
+  expect(within(panel).getByRole("status")).toHaveTextContent("Searching...");
+  pending.resolve(undefined);
+  await within(panel).findByText("No results found");
   expect(choices(panel)).toHaveLength(0);
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await waitFor(() => {
