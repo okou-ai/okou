@@ -6,6 +6,16 @@ import OSLog
 /// One graph per authenticated workspace; each endpoint has its own cached Task.
 @MainActor
 final class WorkspaceResources {
+  var didRequireUpgrade: (@MainActor (Error) -> Void)? {
+    didSet {
+      userModels.didRequireUpgrade = didRequireUpgrade
+      features.didRequireUpgrade = didRequireUpgrade
+      projects.didRequireUpgrade = didRequireUpgrade
+      feedSummary.didRequireUpgrade = didRequireUpgrade
+      feedItems.didRequireUpgrade = didRequireUpgrade
+      remoteDevices.didRequireUpgrade = didRequireUpgrade
+    }
+  }
   let store = CCState.Store()
   private let lifetime = CCState.State(true)
   private let connection = CCState.State(RealtimeConnectionStatus.connecting)
@@ -197,6 +207,9 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
+  var didRequireUpgrade: (@MainActor (Error) -> Void)? {
+    didSet { read.didRequireUpgrade = didRequireUpgrade }
+  }
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
   private let accesses = CCState.State([UUID: Int]())
@@ -431,6 +444,7 @@ private final class WorkspaceRead<Value: Sendable> {
   private let operation: String
   private let sleep: @Sendable (Duration) async throws -> Void
   private let read: @MainActor () async throws -> Value
+  var didRequireUpgrade: (@MainActor (Error) -> Void)?
   private var task: Task<Value, Error>?
   private var closed = false
   private var failed = false
@@ -466,7 +480,12 @@ private final class WorkspaceRead<Value: Sendable> {
         guard self?.closed == false else { throw CancellationError() }
         return value
       } catch {
-        if !Task.isCancelled, !signal.isCancelled { self?.failed = true }
+        if !Task.isCancelled, !signal.isCancelled {
+          self?.failed = true
+          if self?.closed == false, (error as? APIClientError)?.statusCode == 426 {
+            self?.didRequireUpgrade?(error)
+          }
+        }
         throw error
       }
     }

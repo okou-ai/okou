@@ -94,6 +94,9 @@ final class ChatModelStore {
     subscriptions.didMutate = { [weak self] in
       await self?.refresh([.runModels, .modelPreference])
     }
+    if ownsResources {
+      self.resources.didRequireUpgrade = { [weak self] in self?.report($0) }
+    }
   }
 
   var stateStore: CCState.Store { resources.store }

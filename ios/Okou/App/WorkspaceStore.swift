@@ -250,7 +250,7 @@ final class WorkspaceStore {
     shellValue = Computed { try $0(shellState) }
     actionStatusValue = Computed { get in try ActionStatus(get(shellState)) }
     composer.setScenePhase(.inactive)
-    resources.featureSnapshot.didRequireUpgrade = { [weak self] in self?.handle($0) }
+    resources.didRequireUpgrade = { [weak self] in self?.handle($0) }
   }
 
   func start(userID: String, workspaceID: String) async {
