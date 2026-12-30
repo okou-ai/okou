@@ -379,8 +379,13 @@ async function start() {
     event.preventDefault();
     finish("quit-okou");
   });
-  process.stdout.on("error", () => app.exit());
-  lines.on("close", () => app.exit());
+  const hostDisconnected = () => {
+    // Exiting can reject a still-pending loadURL after the page verified.
+    exiting = true;
+    app.exit();
+  };
+  process.stdout.on("error", hostDisconnected);
+  lines.on("close", hostDisconnected);
   lines.once("line", (line) => {
     try {
       openChat(JSON.parse(line), lines).catch(fail);

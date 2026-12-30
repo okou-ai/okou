@@ -69,11 +69,15 @@ function runChat(scenario) {
   });
   app.whenReady().then(() => {
     session.fromPartition("okou-chat").protocol.handle("https", (request) => {
+      // Hold an image open so the host stops us after verification but
+      // before loadURL settles. Cancellation must not report a failure.
+      if (request.url === origin + "pending") return new Promise(() => {});
       if (request.url !== origin) return new Response(null, { status: 404 });
       if (failLoad) return Response.error();
       assert.equal(app.dock.isVisible(), false);
       return new Response(
-        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>',
+        '<!doctype html><script>window.okouDesktop.verify("user","org")</script>' +
+          (scenario === "host-stop" ? '<img src="/pending">' : ""),
         { headers: { "Content-Type": "text/html" } },
       );
     });
