@@ -63,6 +63,8 @@ fun ConversationReplySummary(
     val resources = LocalResources.current
     val elapsed =
         if (summary.phase == ReplyPhase.Replying && summary.startedAtMillis != null) {
+            // The elapsed label can wrap when the number of digits changes off screen.
+            RemeasureRowOnJump()
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             val now by
                 produceState(System.currentTimeMillis(), summary, lifecycle) {

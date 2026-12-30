@@ -48,6 +48,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private val controlsStore = ViewModelStore()
     private val heldControls = mutableStateOf<ConversationRunControls?>(null)
     private var visible by mutableStateOf(true)
+    private var chatFormsEnabled by mutableStateOf(false)
     private var latestControls: ConversationRunControls? = null
     private lateinit var model: ConversationHistoryModel
     private lateinit var cache: ChatCacheStore
@@ -146,7 +147,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     fun farJumpRemeasuresAnOffscreenRecapWhenConnectorNamesWrap() {
         val recap = recapEvent(31, run = null)
-        service.recap = recap
+        service.event = recap
         var names by mutableStateOf(emptyMap<String, String>())
         open(32, connectorNames = WorkflowRecapConnectorNames { names })
         val card = tag("message_${recap.id}")
@@ -157,6 +158,47 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
         val first = jumpStart()
         assertTrue(card.bounds().height > original)
+        checkMeasuredReturn(first)
+    }
+
+    @Test
+    fun farJumpRemeasuresRecoveryDetailsLoadedOffscreen() {
+        service.event =
+            HistoryEvent.decode(failedEventWire("usage_limit", seq = 32, id = eventId(32)))
+        var ready by mutableStateOf(false)
+        open(32) { failure ->
+            ConversationFailureCard(failure) {
+                if (ready) ConversationActionNote("Usage resets tomorrow")
+            }
+        }
+        val original = row(32).bounds().height
+        scrollTo(20)
+        row(32).assertDoesNotExist()
+        onIdle { ready = true }
+
+        val first = jumpStart()
+        assertTrue(row(32).bounds().height > original)
+        checkMeasuredReturn(first)
+    }
+
+    @Test
+    fun farJumpRemeasuresCodeThatBecameAnOptionsCardOffscreen() {
+        service.event =
+            HistoryEvent.decode(replyEventWire(eventId(32), 32, PlanOptionsFence, run = null))
+        open(32)
+        val original = row(32).bounds().height
+        scrollTo(20)
+        row(32).assertDoesNotExist()
+        onIdle { chatFormsEnabled = true }
+
+        val first = jumpStart()
+        tag("conversation_action_unavailable").assertIsDisplayed()
+        assertNotEquals(original, row(32).bounds().height)
+        checkMeasuredReturn(first)
+    }
+
+    private fun checkMeasuredReturn(first: Float) {
+        // With the new height already measured, the same jump should start in the same place.
         scrollTo(20)
         assertEquals(jumpStart(), first, 0.01f)
         row(32).assertIsDisplayed()
@@ -253,6 +295,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         initialRows: Int,
         running: Boolean = false,
         connectorNames: WorkflowRecapConnectorNames? = null,
+        recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
     ) {
         service.count = initialRows
         if (running) service.promptSequence = initialRows
@@ -286,6 +329,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         EmptyConversationThreadState,
                         visible = visible,
                         controls = heldControls.value ?: controls,
+                        chatFormsEnabled = chatFormsEnabled,
+                        recovery = recovery,
                     )
                 }
             }
@@ -351,7 +396,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         @Volatile var count = 0
         var promptSequence = 0
         var groupedReplies = IntRange.EMPTY
-        var recap: HistoryEvent? = null
+        var event: HistoryEvent? = null
         var createdAt: (Int) -> String = { CHAT_DATE }
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
@@ -365,8 +410,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             val rows =
                 ((cursor.seqId.toInt() + 1)..count).map { seq ->
-                    val card = recap
-                    if (card != null && card.seqId == seq.toLong()) return@map card
+                    val replacement = event
+                    if (replacement != null && replacement.seqId == seq.toLong())
+                        return@map replacement
                     val prompt = seq == promptSequence
                     val completed = promptSequence > 0 && seq == promptSequence + 1
                     val type =

@@ -395,10 +395,9 @@ fun ConversationRoute(
             val artifactCards = artifacts != null
             val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
-            // A fixed suggestion can contradict a preview the reader can still change.
-            val hasOptions =
+            // The same Markdown can become a card when the workspace enables a feature.
+            val markdownLayoutKey =
                 remember(
-                    candidate,
                     rowActionContext,
                     interactiveLinks,
                     artifactCards,
@@ -407,6 +406,11 @@ fun ConversationRoute(
                     artifacts?.parser,
                     externalActions,
                 ) {
+                    Any()
+                }
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
+                remember(candidate, markdownLayoutKey) {
                     candidate?.replies?.any {
                         it.hasOptionsCard(
                             rowActionContext,
@@ -1436,7 +1440,9 @@ fun ConversationRoute(
                                 density,
                                 showReplyAvatars,
                                 dayLabels,
-                                markdownTimeFormat,
+                                markdownLayoutKey,
+                                artifacts?.mediaGalleryEnabled,
+                                code != null,
                                 baseTurnActionsFor,
                                 usageState,
                                 structuralTimeline,
@@ -2274,7 +2280,7 @@ private data class RecentRowLayout(
     val usage: List<RunUsageResult?>,
 )
 
-// A row can leave composition mid-disclosure or return with new card content.
+// A row can leave composition in the middle of a resize or with a provisional layout.
 // Keep the height for estimates and button visibility, but remeasure it for jumps.
 private class RowHeightReuse {
     var allowed = true
@@ -2282,7 +2288,7 @@ private class RowHeightReuse {
 
 private val LocalRowHeightReuse = compositionLocalOf<RowHeightReuse?> { null }
 
-/** Cards backed by live state can change height without a new timeline row. */
+/** The displayed content can change height without a new timeline row. */
 @Composable
 internal fun RemeasureRowOnJump() {
     val reuse = LocalRowHeightReuse.current ?: return

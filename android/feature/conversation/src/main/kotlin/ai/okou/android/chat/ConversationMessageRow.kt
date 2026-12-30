@@ -315,7 +315,11 @@ fun ConversationMessageRow(
                 }
                 when (message.status) {
                     "run.failed",
-                    "output.error" -> failureContent(message)
+                    "output.error" -> {
+                        // Recovery details can arrive while the failure is off screen.
+                        RemeasureRowOnJump()
+                        failureContent(message)
+                    }
                     else -> {
                         MessageStatus(message)
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
@@ -725,6 +729,8 @@ private fun MessageBody(
                 hasSourceSeqId = message.sourceSeqId != null,
             )
         else null to true
+    // Until parsing catches up, this row is measuring the previous Markdown revision.
+    if (!layoutCurrent) RemeasureRowOnJump()
     if (followsCard) {
         Spacer(Modifier.height(replyBlockSpacing(markdown?.startsWithCard == true)))
     }
