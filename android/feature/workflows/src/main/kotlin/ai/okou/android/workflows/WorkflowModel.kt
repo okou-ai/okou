@@ -1438,13 +1438,18 @@ class WorkflowModel(
         }
     }
 
-    internal fun deleteAutomation(workflowId: String, ruleId: String): Boolean {
-        if (selected != workflowId || mutable.value.editing != null) return false
-        return mutate(ruleId = ruleId) {
-            operations.deleteAutomation(ruleId)
+    internal fun deleteAutomation(target: WorkflowAutomationDeleteTarget): Boolean {
+        val state = mutable.value
+        val detail = state.detail ?: return false
+        if (selected != detail.id || detail.id != target.workflowId || state.editing != null)
+            return false
+        val current = detail.automations.firstOrNull { it.id == target.ruleId } ?: return false
+        if (WorkflowAutomationDeleteTarget(detail.id, current) != target) return false
+        return mutate(ruleId = target.ruleId) {
+            operations.deleteAutomation(target.ruleId)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
-            ruleStore.removeRule(workflowId, ruleId)
+            ruleStore.removeRule(target.workflowId, target.ruleId)
             publishRules()
         }
     }

@@ -126,6 +126,7 @@ import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun WorkflowRuleRow(
+    workflowId: String,
     rule: WorkflowAutomation,
     namedSource: WorkflowEventSource?,
     state: WorkflowState,
@@ -135,7 +136,7 @@ internal fun WorkflowRuleRow(
     restoreEditorFocus: Boolean,
     onEditorFocusRestored: () -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
-    onDelete: () -> Boolean,
+    onDelete: (WorkflowAutomationDeleteTarget) -> Boolean,
     onViewConnection: ((String, String?) -> Unit)?,
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
@@ -245,7 +246,9 @@ internal fun WorkflowRuleRow(
             ) {
                 onEdit(editable)
             }
-        var deleting by remember(rule.id) { mutableStateOf(false) }
+        val deleteTarget =
+            remember(workflowId, rule) { WorkflowAutomationDeleteTarget(workflowId, rule) }
+        var deleting by remember(deleteTarget) { mutableStateOf(false) }
         WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, title)) { close ->
             listOf(
                 WorkspaceMenuItem(
@@ -262,7 +265,7 @@ internal fun WorkflowRuleRow(
                 state,
                 stringResource(R.string.workflow_delete_automation),
                 { deleting = false },
-                onDelete,
+                { onDelete(deleteTarget) },
                 enabled,
             ) {
                 Text(stringResource(R.string.workflow_delete_rule_note, title))

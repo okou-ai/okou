@@ -162,6 +162,52 @@ internal fun WorkflowDetail.canManageAutomation(ruleId: String): Boolean = autom
     it.id == ruleId && it.official == null
 }
 
+// Reviewed identity shared by the delete confirmation dialog and the model write boundary.
+internal class WorkflowAutomationDeleteTarget(val workflowId: String, rule: WorkflowAutomation) {
+    val ruleId: String = rule.id
+    private val trigger: Any = rule.reviewedDeleteTrigger()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is WorkflowAutomationDeleteTarget) return false
+        return workflowId == other.workflowId && ruleId == other.ruleId && trigger == other.trigger
+    }
+
+    override fun hashCode(): Int {
+        var result = workflowId.hashCode()
+        result = 31 * result + ruleId.hashCode()
+        result = 31 * result + trigger.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "WorkflowAutomationDeleteTarget(workflowId=$workflowId, ruleId=$ruleId)"
+}
+
+private fun WorkflowAutomation.reviewedDeleteTrigger(): Any =
+    when (this) {
+        is WorkflowAutomationVariant1 -> schedule
+        is WorkflowAutomationVariant2 -> eventConfig
+        is WorkflowAutomationVariant3 -> eventConfig
+        // resolvedLabelId is lazily populated or cleared by the server during Gmail delivery.
+        is WorkflowAutomationVariant4 -> eventConfig.copy(resolvedLabelId = null)
+        is WorkflowAutomationVariant5 -> eventConfig
+        is WorkflowAutomationVariant6 -> eventConfig
+        is WorkflowAutomationVariant7 -> eventConfig
+        is WorkflowAutomationVariant8 -> eventConfig
+        is WorkflowAutomationVariant9 -> eventConfig
+        is WorkflowAutomationVariant10 -> eventConfig
+        is WorkflowAutomationVariant11 -> eventConfig
+        is WorkflowAutomationVariant12 -> eventConfig
+        is WorkflowAutomationVariant13 -> eventConfig
+        is WorkflowAutomationVariant14 -> eventConfig
+        is WorkflowAutomationVariant15 -> eventConfig
+        is WorkflowAutomationVariant16 -> eventConfig
+        is WorkflowAutomationVariant17 -> eventConfig
+        is WorkflowAutomationVariant18 -> eventConfig
+        is WorkflowAutomationVariant19 -> eventConfig
+    }
+
 internal fun WorkflowState.canEdit(editor: WorkflowEdit): Boolean {
     val detail = detail ?: return false
     return when (editor) {
