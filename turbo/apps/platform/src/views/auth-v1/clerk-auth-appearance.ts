@@ -91,8 +91,15 @@ export function getClerkOAuthConsentAppearance(
   const appearance = getClerkAuthAppearance(homeUrl, theme);
   // The split layout supplies a single frame around the guide and Clerk.
   if (embedded) {
+    // Clerk loads this small, square badge with anonymous CORS. Use the
+    // same-origin app icon so the mark also loads on preview domains.
+    appearance.options = {
+      ...appearance.options,
+      logoImageUrl: "/icons/icon-192.png",
+    };
     appearance.elements = {
       ...CLERK_AUTH_APPEARANCE_BASE.elements,
+      logoImage: "size-5",
       rootBox: "flex w-full min-w-0",
       cardBox: "w-full max-w-full rounded-none border-0 bg-card shadow-none",
       card: cn(

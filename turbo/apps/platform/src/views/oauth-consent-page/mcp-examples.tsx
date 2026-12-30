@@ -52,11 +52,11 @@ export function McpExamples({
     <aside className="flex min-w-0 flex-col justify-center border-b border-border bg-gray-50 p-4 sm:p-6 min-[52rem]:border-r min-[52rem]:border-b-0 lg:p-8">
       <Tabs
         defaultValue="computer"
-        className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6"
+        className="@container grid min-w-0 grid-cols-1 gap-4 sm:gap-6"
       >
         <TabsList
           indicator
-          className="flex h-auto w-full flex-wrap items-stretch"
+          className="flex h-auto w-full flex-wrap items-stretch @max-2xs:grid @max-2xs:grid-cols-2"
           aria-label={t(($) => {
             return $.auth.mcp.examples;
           })}
@@ -195,7 +195,7 @@ export function ContinueOnWeb() {
         })}
       >
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="pr-7 max-sm:pl-7">
             {t(($) => {
               return $.auth.mcp.leaveTitle;
             })}
