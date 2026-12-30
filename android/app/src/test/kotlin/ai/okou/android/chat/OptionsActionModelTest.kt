@@ -116,6 +116,9 @@ class OptionsActionModelTest {
         model.deactivate(request)
 
         api.observe = { thread, event -> InputObservation(thread, event, null) }
+        scope.advanceAndRun(7_000)
+        assertEquals(2, api.observations.size)
+
         activateAndRun()
         assertFalse(card().controlsDisabled)
         scope.advanceUntilIdle()

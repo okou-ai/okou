@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 
 sealed interface GmailAttachmentState {
     data object Checking : GmailAttachmentState
@@ -117,7 +119,8 @@ class GmailAttachmentModel(
 
     private fun canRead(card: GmailAttachmentRequest): Boolean {
         val state = states.value[card]
-        return cards.isVisible(card) &&
+        return scope.isActive &&
+            cards.isVisible(card) &&
             enabled() &&
             !cards.hasJob(card) &&
             state != GmailAttachmentState.Submitted &&
@@ -129,27 +132,32 @@ class GmailAttachmentModel(
         val state = states.value[card]
         if ((state != null && !refresh) || !canRead(card)) return
         if (state !is GmailAttachmentState.Review) set(card, GmailAttachmentState.Checking)
-        reads
-            .getOrPut(card) {
-                CoalescedRead(
-                    scope = scope,
-                    canRead = { canRead(card) },
-                    read = { service.check(card) },
-                    onSuccess = {
-                        pendingInputs.remove(card.inputId)
-                        set(card, review(it))
-                    },
-                    onFailure = { error, denied ->
-                        if (error !is ApiFailure) throw error
-                        if (denied) pendingInputs.remove(card.inputId)
-                        set(card, failureState(card))
-                        onSessionFailure(error)
-                    },
-                    isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
-                    onFinish = { reads.remove(card) },
-                )
+        val slot =
+            reads.getOrPut(card) {
+                lateinit var created: CoalescedRead<GmailAccess>
+                created =
+                    CoalescedRead(
+                        scope = scope,
+                        canRead = { canRead(card) },
+                        read = { service.check(card) },
+                        onSuccess = {
+                            pendingInputs.remove(card.inputId)
+                            set(card, review(it))
+                        },
+                        onFailure = { error, denied ->
+                            if (error !is ApiFailure) throw error
+                            if (denied) pendingInputs.remove(card.inputId)
+                            set(card, failureState(card))
+                            onSessionFailure(error)
+                        },
+                        isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+                        rerunPendingOnFailure = ::rerunWhileRetriesRemain,
+                        onFinish = { reads.remove(card, created) },
+                    )
+                created
             }
-            .refresh()
+        slot.refresh()
+        if (!slot.running) reads.remove(card, slot)
     }
 
     fun cancel(card: GmailAttachmentRequest) {
