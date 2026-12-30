@@ -37,8 +37,19 @@ or moving tools does not publish a release. Follow the
 [GitHub scripts standard](../../../docs/github-scripts.md) and
 [deployment compatibility](../../../docs/deployment-compatibility.md).
 
-Paired production rollback validates the API release commit independently of
-the Runner release tag. API targets must include the Run events
-column-independent runtime, even when their Runner satisfies the earlier
-protocol floor. Treat the dashboard as release history and use the current
-resolver to determine eligibility.
+## Production rollback
+
+The [production floor](../../rollback-floors/production) is the commit of
+[release #61289](https://github.com/okou-ai/okou/pull/61289) (API 3.129.2,
+Runner 0.288.18, App 0.1392.0). Each resolver reads it from current main.
+The API artifact, the Runner release tag selected by that artifact, and an
+independent App rollback must each include this commit. The Runner tag must
+also be reachable from the API target. Release, deployment, reader and serving
+API version checks still apply.
+
+Advance the shared floor only to a verified release of all three components.
+Review the bare Slack reader before advancing it, since App rollback compares
+the target's reader source with this revision. A new component-specific
+compatibility gate may still be needed between shared releases. The
+[Registry publication check](verify-registry-publisher-cutover.sh) has its
+own [archive reader requirement](../../rollback-floors/registry-archive-reader).

@@ -58,7 +58,7 @@ The existing DO owns the authoritative polling cursor and pending replay batch.
 The API's encrypted SQL batch still owns per-input retry progress and supplies
 bootstrap recovery; it must not be deleted as obsolete polling state. Do not
 clear DO state or restore an old gateway artifact. API rollback enforces the
-[Workflows-only floor](../../../.github/rollback-floors/wechat-workflows-only).
+[production floor](../../../.github/rollback-floors/production).
 Roll forward to recover. `enable_gateway=false` pauses reception while retaining
 DO state; re-enable and call `/start` to resume it.
 
