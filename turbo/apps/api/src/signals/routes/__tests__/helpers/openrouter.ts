@@ -6,7 +6,6 @@ import {
   object,
   record,
   string,
-  union,
   enum as zEnum,
   unknown as zUnknown,
 } from "zod";
@@ -20,13 +19,6 @@ export const openRouterTextRequestSchema = object({
   ),
   max_tokens: number().int().positive(),
   temperature: number().optional(),
-  reasoning: union([
-    object({ enabled: literal(false) }).strict(),
-    object({
-      effort: zEnum(["minimal", "low"]),
-      exclude: literal(true),
-    }).strict(),
-  ]),
   provider: object({
     zdr: literal(true),
     require_parameters: literal(true),
@@ -98,7 +90,6 @@ export interface OpenRouterVoiceRequest {
       }[];
     },
   ];
-  readonly reasoning: { readonly effort: string };
   readonly max_tokens: number;
   readonly temperature: number;
   readonly response_format: {

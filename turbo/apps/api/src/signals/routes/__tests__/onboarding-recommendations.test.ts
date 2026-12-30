@@ -388,8 +388,7 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   }
   const wire = openRouterTextRequest(model.body);
   expect(model.routerMetadataHeader).toBeNull();
-  expect(wire.model).toBe("deepseek/deepseek-v4.1-flash-1214");
-  expect(wire.reasoning).toStrictEqual({ enabled: false });
+  expect(wire.model).toBe("@preset/okou-flash");
   expect(wire.provider).toMatchObject({ zdr: true, require_parameters: true });
   expect(wire.response_format?.type).toBe("json_schema");
   expect(wire.response_format?.json_schema.schema.required).toStrictEqual([

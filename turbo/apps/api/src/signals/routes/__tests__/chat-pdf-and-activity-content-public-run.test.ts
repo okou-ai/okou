@@ -138,7 +138,7 @@ test(
       [200],
     );
     expect(requests).toHaveLength(3);
-    expect(requests[0]?.model).toBe("deepseek/deepseek-v4.1-flash-1214");
+    expect(requests[0]?.model).toBe("@preset/okou-flash");
     for (const request of requests) {
       const submitted = request.messages.find(({ role }) => {
         return role === "user";

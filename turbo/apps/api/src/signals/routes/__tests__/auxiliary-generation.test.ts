@@ -636,9 +636,7 @@ describe("auxiliary generation outcomes", () => {
       expect(renamedTitles(events)).toStrictEqual([
         "Fix duplicate payments in Atlas invoice exports",
       ]);
-      expect(titleRequests.models).toStrictEqual([
-        "deepseek/deepseek-v4.1-flash-1214",
-      ]);
+      expect(titleRequests.models).toStrictEqual(["@preset/okou-flash"]);
       expect(titleRequests.contents).toStrictEqual([
         [
           {
@@ -806,7 +804,7 @@ describe("auxiliary generation outcomes", () => {
     expect(requests[0]?.max_tokens).toBeLessThanOrEqual(1024);
     expect(requests).toMatchObject([
       {
-        model: VOICE_TRANSCRIPTION_MODEL,
+        model: "@preset/okou-multimodal",
         messages: [
           { role: "system" },
           {
@@ -1051,7 +1049,7 @@ describe("auxiliary generation outcomes", () => {
       ...media,
       ["extra.png", "image/png"],
     ]);
-    expect(requests.models).toStrictEqual(["google/gemini-3.1-flash-lite"]);
+    expect(requests.models).toStrictEqual(["@preset/okou-multimodal"]);
     expect(requests.contents).toStrictEqual([
       [
         { type: "text", text: expect.stringContaining(prompt) },
@@ -1090,9 +1088,7 @@ describe("auxiliary generation outcomes", () => {
     const requests = await requestAttachmentTitle(prompt, [
       ["recording.mp4", "video/mp4", Buffer.alloc(10 * 1024 * 1024 + 1)],
     ]);
-    expect(requests.models).toStrictEqual([
-      "deepseek/deepseek-v4.1-flash-1214",
-    ]);
+    expect(requests.models).toStrictEqual(["@preset/okou-flash"]);
     expect(requests.contents).toStrictEqual([
       `${prompt}\n\n[File: recording.mp4]`,
     ]);
@@ -1246,7 +1242,7 @@ describe("auxiliary generation outcomes", () => {
         }),
       );
     }
-    expect(titleModel).toBe("google/gemini-3.1-flash-lite");
+    expect(titleModel).toBe("@preset/okou-multimodal");
     expect(capturedUserPrompt).toBe("[Voice message: 2 clips]");
     expect(capturedAudio).toStrictEqual(
       orderedClips.map((clip) => {

@@ -2,38 +2,23 @@ import { array, object, string, unknown as zUnknown } from "zod";
 import { env } from "../../lib/env";
 import { safeJsonParse } from "../utils";
 
-export const OPENROUTER_TEXT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
-export const OPENROUTER_MEDIA_MODEL = "google/gemini-3.1-flash-lite";
-export const OPENROUTER_FOLLOWUP_CONTROL_MODEL = "google/gemini-3.8-flash";
+// OpenRouter presets own the upstream model and its reasoning settings.
+export const OPENROUTER_TEXT_MODEL = "@preset/okou-flash";
+export const OPENROUTER_MEDIA_MODEL = "@preset/okou-multimodal";
 export type AuxiliaryModel =
-  | typeof OPENROUTER_TEXT_MODEL
-  | typeof OPENROUTER_MEDIA_MODEL
-  | typeof OPENROUTER_FOLLOWUP_CONTROL_MODEL;
+  typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_MEDIA_MODEL;
 
 export function auxiliaryModelOptions(
   model: AuxiliaryModel,
   temperature: number,
 ) {
-  switch (model) {
-    case OPENROUTER_TEXT_MODEL: {
-      return {
-        model,
-        temperature,
-        reasoning: { enabled: false },
-        provider: { zdr: true, require_parameters: true },
-      };
-    }
-    case OPENROUTER_MEDIA_MODEL: {
-      return {
-        model,
-        temperature,
-        reasoning: { effort: "minimal", exclude: true },
-      };
-    }
-    case OPENROUTER_FOLLOWUP_CONTROL_MODEL: {
-      return { model, reasoning: { effort: "low", exclude: true } };
-    }
-  }
+  return {
+    model,
+    temperature,
+    ...(model === OPENROUTER_TEXT_MODEL && {
+      provider: { zdr: true, require_parameters: true },
+    }),
+  };
 }
 
 const OPENROUTER_DIRECT_ORIGIN = "https://openrouter.ai";

@@ -141,9 +141,7 @@ describe("chat thread follow-up for the latest run", () => {
         );
       });
 
-      const { actor } = await fixture.entitledNativeChatActor({
-        userId: "user_control",
-      });
+      const { actor } = await fixture.entitledNativeChatActor();
       const longMiddle = "Detailed analysis section. ".repeat(110);
 
       const turn = await completeTurnWithReply({
@@ -180,10 +178,7 @@ describe("chat thread follow-up for the latest run", () => {
       });
       expect(requests).toHaveLength(1);
       const request = requests[0];
-      expect(request).toMatchObject({
-        model: "google/gemini-3.8-flash",
-        reasoning: { effort: "low", exclude: true },
-      });
+      expect(request?.model).toBe("@preset/okou-flash");
       expect(request?.response_format?.type).toBe("json_schema");
       expect(request?.response_format?.json_schema.schema).toMatchObject({
         type: "object",
@@ -242,9 +237,7 @@ describe("chat thread follow-up for the latest run", () => {
         );
       });
 
-      const { actor } = await fixture.entitledNativeChatActor({
-        userId: "user_treatment",
-      });
+      const { actor } = await fixture.entitledNativeChatActor();
 
       const noneTurn = await completeTurnWithReply({
         actor,
@@ -306,8 +299,7 @@ describe("chat thread follow-up for the latest run", () => {
       expect(requests).toHaveLength(3);
       for (const request of requests) {
         expect(request).toMatchObject({
-          model: "deepseek/deepseek-v4.1-flash-1214",
-          reasoning: { enabled: false },
+          model: "@preset/okou-flash",
           provider: { zdr: true, require_parameters: true },
           response_format: { type: "json_schema" },
         });

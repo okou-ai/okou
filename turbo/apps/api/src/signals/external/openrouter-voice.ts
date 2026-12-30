@@ -19,7 +19,7 @@ import {
   parseChatCompletion,
   auxiliaryModelOptions,
   OPENROUTER_MEDIA_MODEL,
-  OPENROUTER_TEXT_MODEL,
+  type AuxiliaryModel,
 } from "./openrouter-models";
 
 const L = logger("OpenRouterVoice");
@@ -205,7 +205,7 @@ function parseVoiceResponse<T>(
 export async function generateOpenRouterVoice<T>(
   key: string,
   args: VoiceCompletionRequest & {
-    readonly model: typeof VOICE_INPUT_MODEL | typeof OPENROUTER_TEXT_MODEL;
+    readonly model: AuxiliaryModel;
     /** Bounds generation time as well as size; a looping model runs to this cap. */
     readonly maxOutputTokens: number;
     readonly timeoutMs?: number;

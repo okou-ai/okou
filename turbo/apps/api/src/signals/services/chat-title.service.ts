@@ -1,7 +1,6 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { openRouterKey$ } from "./openrouter-key";
 import { uuid } from "zod";
-import { fnv1a } from "@okouai/core/identity-hash";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
 import {
@@ -22,7 +21,6 @@ import { command } from "ccstate";
 import {
   OPENROUTER_TEXT_MODEL,
   OPENROUTER_MEDIA_MODEL,
-  OPENROUTER_FOLLOWUP_CONTROL_MODEL,
   type AuxiliaryModel,
 } from "../external/openrouter-models";
 import {
@@ -237,15 +235,15 @@ function generateChatTitle(
   fromReply: boolean,
   signal: AbortSignal,
 ): Promise<string> {
-  // Keep the whole request together when any part needs Gemini's media decoder.
-  const needsGemini = input.media?.some(({ mimeType }) => {
+  // Keep mixed attachments together if any part needs the multimodal preset.
+  const needsMultimodal = input.media?.some(({ mimeType }) => {
     return !["image/jpeg", "image/png", "image/webp"].includes(mimeType);
   });
   // A title is persisted immutably onto the thread, so a mid-word fragment is
   // worse than leaving the thread untitled: truncation stays rejected here.
   return generateFastPathText(
     key,
-    needsGemini ? OPENROUTER_MEDIA_MODEL : OPENROUTER_TEXT_MODEL,
+    needsMultimodal ? OPENROUTER_MEDIA_MODEL : OPENROUTER_TEXT_MODEL,
     [
       {
         role: "system",
@@ -892,7 +890,6 @@ export const loadChatThreadRecommendedFollowupContext$ = command(
 
 async function generateRecommendedFollowup(
   key: string,
-  userId: string,
   context: ChatThreadFollowupContext,
   signal?: AbortSignal,
 ): Promise<RecommendedFollowupOutcome> {
@@ -901,11 +898,9 @@ async function generateRecommendedFollowup(
     return { kind: "unavailable" };
   }
 
-  // Stable 50/50 assignment, reproducible from the existing PostHog distinct_id.
-  const useDeepSeek = fnv1a(`chat-followup-1214:${userId}`) < "80000000";
   const text = await generateFastPathText(
     key,
-    useDeepSeek ? OPENROUTER_TEXT_MODEL : OPENROUTER_FOLLOWUP_CONTROL_MODEL,
+    OPENROUTER_TEXT_MODEL,
     [
       {
         role: "system",
@@ -932,7 +927,6 @@ export async function generateChatThreadFollowupFromContext(
   args: {
     readonly context: ChatThreadFollowupContext;
     readonly threadId: string;
-    readonly userId: string;
   },
   signal: AbortSignal,
 ): Promise<RecommendedFollowupOutcome> {
@@ -945,12 +939,7 @@ export async function generateChatThreadFollowupFromContext(
       {
         feature: "recommended_followups",
         generate: (key) => {
-          return generateRecommendedFollowup(
-            key,
-            args.userId,
-            args.context,
-            signal,
-          );
+          return generateRecommendedFollowup(key, args.context, signal);
         },
         usable: (value) => {
           return value !== null && value.kind !== "unavailable";

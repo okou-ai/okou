@@ -1939,7 +1939,7 @@ describe("chat-events-pi-lifecycle", () => {
 
         expect(providerRequests).toContainEqual({
           authorization: "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
-          model: "deepseek/deepseek-v4.1-flash-1214",
+          model: "@preset/okou-flash",
           kind: "title",
         });
         expect(
@@ -1997,7 +1997,7 @@ describe("chat-events-pi-lifecycle", () => {
           {
             authorization:
               "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
-            model: "deepseek/deepseek-v4.1-flash-1214",
+            model: "@preset/okou-flash",
             kind: "title",
           },
         ]);
