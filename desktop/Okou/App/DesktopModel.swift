@@ -568,13 +568,15 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool, onQuit: @escaping @MainActor @Sendable () -> Void,
+    onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
-      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      settings: settings, onQuit: onQuit, onRequest: onRequest,
+      onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
