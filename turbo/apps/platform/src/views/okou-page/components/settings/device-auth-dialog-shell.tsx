@@ -36,9 +36,14 @@ export function DeviceAuthDialogShell({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  // Closing clears the session immediately. Unmount with it so the shorter
+  // retry form never appears during the popup's exit animation.
+  if (!open) {
+    return null;
+  }
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           detach(close(pageSignal), Reason.DomCallback);
