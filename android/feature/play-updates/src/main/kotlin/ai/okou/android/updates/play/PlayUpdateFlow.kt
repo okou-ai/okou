@@ -241,6 +241,10 @@ private fun PlayUpdateStatus.passiveOffer(
         else -> null
     }
 
+private fun PlayUpdateStatus.canFinish(outcome: InstallState?): Boolean =
+    delivery?.failed == false ||
+        (delivery != null && outcome?.installStatus() == InstallStatus.INSTALLED)
+
 private fun PlayUpdateStatus.awaitsPassiveOutcome(query: PlayLookup): Boolean =
     when (query.outcome?.installStatus()) {
         InstallStatus.FAILED ->
@@ -349,10 +353,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         if (latest != null) {
             status = latest
             val outcome = query.outcome
-            val canFinish =
-                latest.delivery?.failed == false ||
-                    (latest.delivery != null && outcome?.installStatus() == InstallStatus.INSTALLED)
-            if (outcome != null && canFinish) finish(outcome)
+            if (outcome != null && latest.canFinish(outcome)) finish(outcome)
         }
         if (query.sawTransferAfterOutcome) recoverTransfer()
     }
@@ -502,7 +503,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         // A finished transfer supersedes an earlier tap, including a cancellation in a
         // different window. Apply its outcome only when Play confirmed an active transfer.
         if (query.outcome != null || latest != next) {
-            if (latest.delivery != null) {
+            if (latest.canFinish(query.outcome)) {
                 recovery = null
                 applyLookup(latest, query)
             } else {

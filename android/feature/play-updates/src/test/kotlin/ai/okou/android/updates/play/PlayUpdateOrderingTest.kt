@@ -694,4 +694,37 @@ internal class PlayUpdateReconciliationOverlapTest : PlayUpdateVerificationFixtu
             assertEquals(PlayCheck.Available, other.status.step)
             assertFalse(flow.status.deliveryFailed)
         }
+
+    @Test
+    fun canceledRetryDuringSuspendedReconciliationClearsDownloadFailure() = runTest {
+        completeVerification()
+        play.downloadFails()
+        deliver()
+        assertRecovery(PlayDelivery.DownloadFailed, PlayRequest.Download)
+
+        startRetry()
+        val retrySnapshot = play.appUpdateInfo.result
+        val retryReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = retryReply
+        deliver()
+
+        val reconcileReply = TaskCompletionSource<AppUpdateInfo>()
+        lookup = reconcileReply
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) { flow.refresh(false, PlayTestLauncher) }
+        play.userCancelsDownload()
+        deliver()
+        val afterCancel = play.appUpdateInfo.result
+        lookup = null
+        reconcileReply.setResult(afterCancel)
+        job.join()
+        retryReply.setResult(retrySnapshot)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        for (window in listOf(other, flow)) {
+            assertEquals(43, window.status.versionCode)
+            assertEquals(PlayCheck.Available, window.status.step)
+            assertFalse(window.status.deliveryFailed)
+        }
+    }
 }
