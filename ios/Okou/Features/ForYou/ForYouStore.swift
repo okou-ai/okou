@@ -40,8 +40,8 @@ final class ForYouStore {
     let id = UUID().uuidString
   }
   private var feedbackID: ResponseID?
-  // A refresh begun before an event action can restore a dismissed card or clear a newer error.
-  private var eventRevision = 0
+  // A refresh begun before a deck action or newer load can restore a card or clear a newer error.
+  private var deckRevision = 0
   private var reflectionRead = 0
   private let deckState = CCState.State(Deck())
   /// The visit's deck, kept in the workspace session's Store. Views resolve it; `deck` and its
@@ -85,12 +85,13 @@ final class ForYouStore {
 
   func load() async {
     guard !busy, workspace?.isClosed == false else { return }
-    let revision = eventRevision
+    deckRevision += 1
+    let revision = deckRevision
     let previous = current?.id
     do {
       let result = try await resources.loadForYou()
       try Task.checkCancellation()
-      guard revision == eventRevision else { return }
+      guard workspace?.isClosed == false, revision == deckRevision else { return }
       if let direction, !result.contains(where: { $0.id == direction.cardID }) { closeDirection() }
       updateDeck {
         $0.cards = result
@@ -102,7 +103,7 @@ final class ForYouStore {
     } catch is CancellationError {
     } catch {
       workspace?.reportWorkspaceFailure(error)
-      guard workspace?.isClosed == false, revision == eventRevision else { return }
+      guard workspace?.isClosed == false, revision == deckRevision else { return }
       self.error = error.localizedDescription
     }
   }
@@ -151,6 +152,7 @@ final class ForYouStore {
   }
 
   func respond(_ card: ForYouCard, reason: ForYouFeedback?) async {
+    guard current?.id == card.id else { return }
     await perform {
       if feedbackID?.card != card.id || feedbackID?.reason != reason {
         feedbackID = ResponseID(card: card.id, reason: reason)
@@ -161,9 +163,12 @@ final class ForYouStore {
       } catch let failure as APIClientError {
         // Settled on another device: it leaves the deck all the same.
         guard failure.statusCode == 409 else { throw failure }
+        guard workspace?.isClosed == false else { return }
         remove(card)
+        feedbackID = nil
         return
       }
+      guard workspace?.isClosed == false else { return }
       record(card)
       remove(card)
       feedbackID = nil
@@ -183,7 +188,6 @@ final class ForYouStore {
     // A delayed consent callback must still refer to the front card.
     guard current?.id == card.id else { return }
     await perform(automation == nil ? .dismissEvent : .enableAutomation) {
-      eventRevision += 1
       notice = nil
       if let automation {
         try await feed.enableAutomation(automation)
@@ -210,6 +214,7 @@ final class ForYouStore {
 
   /// Reuse send and feedback identities across a lost response, including a failed follow-up consume.
   func choose(_ card: ForYouCard, option: ForYouOption) async -> Bool {
+    guard current?.id == card.id else { return false }
     var openChat = false
     await perform {
       let attempt = try beginSelection(card, optionID: option.id)
@@ -222,17 +227,19 @@ final class ForYouStore {
           try await composer.prependSuggestion(option.draft)
           selections[card.id]?.prepared = true
         }
-        openChat = true
       } else if !attempt.prepared {
         try await send(option.draft, target: nil, attempt: attempt)
         selections[card.id]?.prepared = true
       }
+      guard workspace?.isClosed == false else { return }
       do {
         try await feed.consume(card, optionID: option.id)
       } catch let failure as APIClientError {
         guard failure.statusCode == 409 else { throw failure }
         // The local draft or sent message is already durable even if another device consumed the card.
       }
+      guard workspace?.isClosed == false else { return }
+      openChat = option.threadId != nil
       record(card)
       remove(card)
     }
@@ -255,7 +262,8 @@ final class ForYouStore {
   }
 
   func openDirection(_ card: ForYouCard) async {
-    guard case .suggestion(let suggestion) = card.content, let workspace else { return }
+    guard case .suggestion(let suggestion) = card.content, current?.id == card.id, let workspace
+    else { return }
     await perform {
       let target = try await availableThread(suggestion.customOption.threadId)
       try Task.checkCancellation()
@@ -285,6 +293,7 @@ final class ForYouStore {
       editor.models.isSending = true
       defer { editor.models.isSending = false }
       try await send(draft, target: editor.models.threadID, attempt: attempt)
+      guard workspace?.isClosed == false else { return }
       record(card)
       // Accepting the annotated message consumes the card on the server.
       remove(card)
@@ -345,12 +354,15 @@ final class ForYouStore {
     }
     var destination = selections[attempt.cardID]?.threadID
     if destination == nil { destination = try await availableThread(target) }
+    try Task.checkCancellation()
+    guard !workspace.isClosed else { throw CancellationError() }
     if destination == nil {
       let thread = try await commands.createThread(
         modelSelection: attempt.model,
         reasoningEffort: attempt.effort,
         clientThreadID: attempt.newThreadID)
       try Task.checkCancellation()
+      guard !workspace.isClosed else { throw CancellationError() }
       workspace.list.insertCreated(thread)
       destination = thread.id
     }
@@ -381,6 +393,7 @@ final class ForYouStore {
 
   private func perform(_ action: Action = .suggestion, _ operation: () async throws -> Void) async {
     guard !busy, workspace?.isClosed == false else { return }
+    deckRevision += 1
     updateDeck {
       $0.pendingAction = action
       $0.error = nil
