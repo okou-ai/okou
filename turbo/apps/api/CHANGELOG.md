@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.130.1](https://github.com/okou-ai/okou/compare/api-v3.130.0...api-v3.130.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **api:** preserve runner terminal cancellation grace after guest-reported run.failed ([#61319](https://github.com/okou-ai/okou/issues/61319)) ([3083e56](https://github.com/okou-ai/okou/commit/3083e566db55ae57f051afbe958e9bd4fc1a15b1))
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.1
+    * @okouai/core bumped to 8.1062.2
+    * @okouai/db bumped to 3.58.1
+    * @okouai/pi-agent-runtime bumped to 1.59.100
+
 ## [3.130.0](https://github.com/okou-ai/okou/compare/api-v3.129.3...api-v3.130.0) (2026-12-30)
 
 

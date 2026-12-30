@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1394.1](https://github.com/okou-ai/okou/compare/app-v0.1394.0...app-v0.1394.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** open and copy complete links in remote terminals ([#61322](https://github.com/okou-ai/okou/issues/61322)) ([f59d09a](https://github.com/okou-ai/okou/commit/f59d09a031b3737e85631cee644c00dd4a4d0835))
+* **app:** retire ticket sign-in and redirect legacy links ([#61295](https://github.com/okou-ai/okou/issues/61295)) ([f74b423](https://github.com/okou-ai/okou/commit/f74b4235a81811434d8c4dfb900fb8f18d51d4ae))
+* **desktop:** connect automatically and remove manual offline controls ([#61328](https://github.com/okou-ai/okou/issues/61328)) ([0e36b98](https://github.com/okou-ai/okou/commit/0e36b9890a03a7abe93a5c4a97127800f7edac4b))
+* **desktop:** open supported app links on trusted clicks ([#61330](https://github.com/okou-ai/okou/issues/61330)) ([a025d16](https://github.com/okou-ai/okou/commit/a025d16bd2525385a0953c461ac279a85cf4ca69))
+* ignore hidden dialogs for chat shortcuts and desktop refresh ([#61324](https://github.com/okou-ai/okou/issues/61324)) ([af64ba9](https://github.com/okou-ai/okou/commit/af64ba911910b12591a141a359e4d9084f3b6285))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.125.1
+    * @okouai/core bumped to 8.1062.2
+    * @okouai/ui bumped to 1.38.37
+
 ## [0.1394.0](https://github.com/okou-ai/okou/compare/app-v0.1393.0...app-v0.1394.0) (2026-12-30)
 
 

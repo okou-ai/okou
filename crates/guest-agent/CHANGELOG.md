@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.146.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.10...guest-agent-v0.146.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** omit session_source when backing session files are missing ([#61316](https://github.com/okou-ai/okou/issues/61316)) ([2a3e066](https://github.com/okou-ai/okou/commit/2a3e0660fab91941a87df1b3c2abc1a39aef674e))
+
 ## [0.146.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.9...guest-agent-v0.146.10) (2026-12-29)
 
 ## [0.146.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.8...guest-agent-v0.146.9) (2026-12-29)

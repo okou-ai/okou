@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.17...runner-lifecycle-v0.24.18) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
 ## [0.24.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.16...runner-lifecycle-v0.24.17) (2026-12-29)
 
 
