@@ -41,9 +41,11 @@ sealed interface VoiceTray {
         val canSend: Boolean,
         val canTranscribe: Boolean = true,
         val live: Boolean = true,
+        val seconds: Int = 0,
+        val limitSeconds: Int = MaxVoiceSeconds,
     ) : VoiceTray
 
-    data object Converting : VoiceTray
+    data class Converting(val index: Int = 0, val count: Int = 0) : VoiceTray
 
     data object Sending : VoiceTray
 }
@@ -101,11 +103,14 @@ fun ComposerVoiceTray(
             )
         }
         if (tray is VoiceTray.Recording) {
-            RecordingWaveform(
-                tray.waveform,
-                Modifier.weight(1f).height(OkouControl.waveformHeight),
-                live = tray.live,
-            )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                VoiceTimer(tray.seconds, tray.limitSeconds)
+                RecordingWaveform(
+                    tray.waveform,
+                    Modifier.weight(1f).height(OkouControl.waveformHeight),
+                    live = tray.live,
+                )
+            }
             if (tray.canSend || !tray.canTranscribe) {
                 WithButtonFocusOutline(
                     okou.onPrimaryAction,
@@ -151,14 +156,16 @@ fun ComposerVoiceTray(
                 strokeWidth = OkouSpace.two,
             )
             Text(
-                stringResource(
-                    if (tray == VoiceTray.Converting) R.string.voice_converting
-                    else R.string.voice_uploading,
-                ),
+                when {
+                    tray !is VoiceTray.Converting -> stringResource(R.string.voice_uploading)
+                    tray.count <= 1 -> stringResource(R.string.voice_converting)
+                    else ->
+                        stringResource(R.string.voice_converting_segment, tray.index, tray.count)
+                },
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 color = okou.tokens.mutedForeground,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

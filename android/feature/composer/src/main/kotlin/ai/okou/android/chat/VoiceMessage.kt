@@ -8,25 +8,27 @@ internal val DraftChatAttachment.voiceDurationSeconds: Int?
                 ((it - VoiceHeaderBytes + VoiceBytesPerSecond - 1) / VoiceBytesPerSecond).toInt()
             }
 
-internal fun List<DraftChatAttachment>.canAddVoice(bytes: Long): Boolean =
-    bytes in 1..MaxVoiceBytes && fitsVoiceLimit(MaxVoiceClips - 1, MaxVoiceBytes - bytes) { true }
+// Admission counts every local clip. Synced references can lack size metadata.
+internal fun List<DraftChatAttachment>.voiceCaptureSeconds(): Int {
+    val bytes = remainingVoiceBytes(MaxVoiceClips - 1) { true }
+    return ((bytes - VoiceHeaderBytes).coerceAtLeast(0) / VoiceBytesPerSecond).toInt()
+}
 
 // A confirmed skip leaves failed uploads out of the message.
 internal val List<DraftChatAttachment>.voiceOverLimit: Boolean
-    get() = !fitsVoiceLimit(MaxVoiceClips, MaxVoiceBytes) { it.reference != null }
+    get() = remainingVoiceBytes(MaxVoiceClips) { it.reference != null } < 0
 
-private inline fun List<DraftChatAttachment>.fitsVoiceLimit(
+private inline fun List<DraftChatAttachment>.remainingVoiceBytes(
     maxClips: Int,
-    maxBytes: Long,
     include: (DraftChatAttachment) -> Boolean,
-): Boolean {
+): Long {
     var count = 0
-    var bytes = 0L
+    var remaining = MaxVoiceBytes
     for (clip in this) {
         if (!clip.voice || !include(clip)) continue
         count++
-        bytes += clip.size ?: 0
-        if (count > maxClips || bytes > maxBytes) return false
+        remaining -= clip.size ?: 0
+        if (count > maxClips || remaining < 0) return -1
     }
-    return true
+    return remaining
 }

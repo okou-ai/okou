@@ -39,20 +39,33 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
 
     protected class Speech(
         private val transcript: suspend () -> String? = { null },
-        private val clip: suspend () -> ByteArray = { error("Unexpected download") },
     ) : VoiceService {
         override suspend fun resolve(fileId: String): VoicePlaybackSource =
             error("Unexpected playback")
 
-        override suspend fun readClip(file: File?, fileId: String?): ByteArray = clip()
-
-        override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
-            transcript()
+        override suspend fun dictate(
+            file: File?,
+            fileId: String?,
+            text: String,
+            start: Int,
+            end: Int,
+            onSegment: (Int, Int) -> Unit,
+        ) = transcript()
     }
 
     protected fun waveRecord(
         action: VoiceAction = VoiceAction.Text,
-    ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
+    ): suspend (VoiceCapture, File) -> VoiceResult = { _, file -> recorded(file, action) }
+
+    protected fun recorded(
+        file: File,
+        action: VoiceAction,
+        end: VoiceEnd = VoiceEnd.Released,
+    ): VoiceResult {
+        file.parentFile?.mkdirs()
+        file.writeBytes(wave)
+        return VoiceResult(file, wave.size.toLong(), action, end)
+    }
 
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) = runStep {
         model.open(target)
@@ -86,7 +99,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         editor: JournalEditor = JournalEditor(TextFieldState()),
         speech: VoiceService = Speech(),
         playback: VoicePlayback? = null,
-        record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+        record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
         voiceOnly: () -> Boolean = { false },
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
@@ -138,6 +151,75 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         assertTrue(model.attachments().isEmpty())
         assertTrue(service.requests.isEmpty())
     }
+
+    @Test
+    fun timeoutStagesOneDraftAndTheNextRecordingUsesTheRemainingSpace() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openModel(create)
+            val release = service.gate()
+            val limits = mutableListOf<Int>()
+            val voice =
+                voiceInput(
+                    model,
+                    record = { session, file ->
+                        limits += session.limitSeconds
+                        if (limits.size == 1) {
+                            release.await()
+                            recorded(file, VoiceAction.Draft, VoiceEnd.Limit)
+                        } else {
+                            session.discard()
+                            null
+                        }
+                    },
+                )
+            startVoice(voice, holding = true)
+            val held = checkNotNull(voice.capture)
+            held.action = VoiceAction.Send
+            completeAndRun(release)
+            held.finish(VoiceAction.Send)
+            val clip = model.awaitUploaded().attachments(existing).single()
+            assertTrue(clip.staged)
+            assertArrayEquals(wave, model.attachmentFile(clip.key).readBytes())
+            assertEquals(R.string.voice_limit_saved, voice.noticeFor(listOf(clip)))
+            assertNull(voice.noticeFor(emptyList()))
+            startVoice(voice)
+            assertEquals(listOf(819, 818), limits)
+            assertNull(voice.noticeFor(listOf(clip)))
+            assertTrue(service.requests.isEmpty())
+        }
+
+    @Test
+    fun discardingOrCompletingForYouDictationDeletesTheTemporaryRecording() =
+        check { service, _, create ->
+            val card = ComposerTarget(suggestionId = "card")
+            for (target in listOf(existing, card)) {
+                val model = openModel(create, target)
+                val editor = JournalEditor(TextFieldState())
+                val job = CompletableDeferred<Job>()
+                lateinit var output: File
+                val voice =
+                    voiceInput(
+                        model,
+                        target,
+                        editor,
+                        speech = Speech { "Dictated" },
+                        record = { session, file ->
+                            output = file
+                            job.complete(currentCoroutineContext().job)
+                            assertEquals(819, session.limitSeconds)
+                            if (target == existing) session.discard()
+                            recorded(file, VoiceAction.Text, VoiceEnd.Limit)
+                        },
+                    )
+                startVoice(voice)
+                job.await().join()
+                assertFalse(output.exists())
+                assertTrue(model.attachments(target).isEmpty())
+                assertEquals(if (target == card) "Dictated" else "", editor.text)
+            }
+            assertTrue(service.requests.isEmpty())
+        }
 
     @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
@@ -262,14 +344,14 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                     httpError(429) to R.string.voice_quota,
                 )) {
                 val label = "failure=$failure"
-                val voice = voiceInput(model, speech = Speech({ throw failure }) { wave })
+                val voice = voiceInput(model, speech = Speech { throw failure })
                 settleAfter { voice.convert(recording) }
                 assertFalse(label, voice.converting)
                 assertEquals(label, expectedError, voice.error)
                 assertTrue(label, failures.isEmpty())
             }
 
-            val speech = Speech(clip = { throw SignedTransferHttpException(401, null) })
+            val speech = Speech { throw SignedTransferHttpException(401, null) }
             val voice = voiceInput(model, speech = speech)
             settleAfter { voice.convert(recording) }
             assertFalse(voice.converting)
@@ -312,9 +394,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val voice =
             voiceInput(
                 model,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Send)
+                    recorded(file, VoiceAction.Send)
                 },
             )
         startVoice(voice, holding = true)
@@ -338,9 +420,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val voice =
             voiceInput(
                 model,
-                record = { session ->
+                record = { session, file ->
                     assertEquals(VoiceAction.Text, session.releaseAction(VoiceAction.Text))
-                    VoiceResult(wave, session.releaseAction(VoiceAction.Send))
+                    recorded(file, session.releaseAction(VoiceAction.Send))
                 },
             )
         voice.start(holding = true, sendAvailable = false)
@@ -399,7 +481,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             model.edit(project, "Keep in project")
             openAndRun(model, home)
             val editor = JournalEditor(TextFieldState(model.entry(home).text))
-            val voice = voiceInput(model, home, editor, record = { null })
+            val voice = voiceInput(model, home, editor, record = { _, _ -> null })
             startVoice(voice)
             assertEquals(R.string.voice_record_failed, voice.error)
             completeAndRun(receipt)
@@ -438,9 +520,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 model,
                 target,
                 editor,
-                record = {
+                record = { _, file ->
                     release.await()
-                    VoiceResult(wave, VoiceAction.Draft)
+                    recorded(file, VoiceAction.Draft)
                 },
             )
             .also { it.start(false) }

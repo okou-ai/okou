@@ -82,25 +82,56 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun admissionUsesWholeSecondsAndIncludesLocalPendingAndFailedClips() {
+        val synced = voiceReference(first).restoredAttachment()
+        val local = synced.copy(reference = null, staged = true)
+        val wav = VoiceHeaderBytes + 300L * VoiceBytesPerSecond
+        val pending = local.copy(size = wav)
+        val failed = pending.copy(key = second, failure = AttachmentFailure.UploadFailed)
+        val file =
+            ChatAttachmentReference("doc", "notes.txt", "text/plain", MaxVoiceBytes)
+                .restoredAttachment()
+        assertEquals(819, emptyList<DraftChatAttachment>().voiceCaptureSeconds())
+        assertEquals(819, listOf(synced, file).voiceCaptureSeconds())
+        assertEquals(519, listOf(pending).voiceCaptureSeconds())
+        assertEquals(219, listOf(pending, failed).voiceCaptureSeconds())
+        assertEquals(
+            24,
+            listOf(local.copy(size = VoiceHeaderBytes + 795L * VoiceBytesPerSecond))
+                .voiceCaptureSeconds(),
+        )
+        val last = MaxVoiceBytes - VoiceHeaderBytes - VoiceBytesPerSecond
+        assertEquals(1, listOf(local.copy(size = last)).voiceCaptureSeconds())
+        assertEquals(0, listOf(local.copy(size = last + 1)).voiceCaptureSeconds())
+        assertEquals(819, List(MaxVoiceClips - 1) { synced }.voiceCaptureSeconds())
+        assertEquals(0, List(MaxVoiceClips) { synced }.voiceCaptureSeconds())
+    }
+
+    @Test
     fun aClipAtTheServiceLimitUsesOneTranscriptionSegment() = withService { service ->
         val samples = ShortArray(75 * VoiceSampleRate)
         val file = folder.newFile("synced.wav")
         file.writeBytes(encodeVoiceWav(samples, samples.size))
         enqueueQuotaSpeech("Complete", httpStatusResponse(503))
-        val audio = service.readClip(file, null)
-        assertEquals(75.0, wavDurationSeconds(audio), 0.0)
-        assertEquals("Complete", service.dictate(audio, "", 0, 0))
+        assertEquals(
+            "Complete",
+            service.dictate(file, null, "", 0, 0) { _, _ -> fail("Single segment") },
+        )
         assertEquals(3, requestCount)
     }
 
     @Test
     fun aLaterSegmentFailureNeverReturnsAPartialTranscript() = withService { service ->
         val samples = ShortArray(76 * VoiceSampleRate)
+        val file = folder.newFile("capture.wav")
+        file.writeBytes(encodeVoiceWav(samples, samples.size))
+        val progress = mutableListOf<Pair<Int, Int>>()
         enqueueQuotaSpeech("Partial", httpStatusResponse(429))
         val failure =
             expectFailure<ApiFailure.Http> {
-                service.dictate(encodeVoiceWav(samples, samples.size), "", 0, 0)
+                service.dictate(file, null, "", 0, 0) { index, count -> progress += index to count }
             }
+        assertEquals(listOf(1 to 2, 2 to 2), progress)
         assertEquals(429, failure.status)
         assertEquals(3, requestCount)
     }
@@ -116,7 +147,7 @@ class VoiceMessageTest {
         enqueueFileUrl()
         enqueue(httpStatusResponse(401))
         val downloadFailure =
-            expectFailure<SignedTransferHttpException> { service.readClip(null, first) }
+            expectFailure<SignedTransferHttpException> { service.dictate(null, first, "", 0, 0) }
         assertEquals(401, downloadFailure.status)
         assertFalse(downloadFailure.isWorkspaceSessionFailure())
 
@@ -127,7 +158,15 @@ class VoiceMessageTest {
 
         enqueueQuotaSpeech("Raw", httpStatusResponse(401))
         val polishFailure =
-            expectFailure<ApiFailure.Http> { service.dictate(oneSecondWav(), "", 0, 0) }
+            expectFailure<ApiFailure.Http> {
+                service.dictate(
+                    folder.newFile().apply { writeBytes(oneSecondWav()) },
+                    null,
+                    "",
+                    0,
+                    0,
+                )
+            }
         assertEquals(401, polishFailure.status)
         assertTrue(polishFailure.isWorkspaceSessionFailure())
         assertEquals(6, requestCount)

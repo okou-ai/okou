@@ -80,7 +80,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold, mode) { voiceOnly }
+            if (accepted) recording = VoiceCapture(hold, mode, MaxVoiceSeconds) { voiceOnly }
         }
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -101,6 +101,56 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         advance(1000)
         assertHoldState(expectedRequests = listOf(true), expectedHides = if (accepted) 1 else 0)
         return mic
+    }
+
+    @Test
+    fun narrowLargeTextTrayKeepsTargetsInPlaceAndAnnouncesOnlyCountdownThresholds() {
+        var seconds by mutableIntStateOf(68)
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                ComposerVoiceTray(
+                    VoiceTray.Recording(
+                        remember { VoiceWaveform() },
+                        canSend = true,
+                        live = false,
+                        seconds = seconds,
+                        limitSeconds = 130,
+                    ),
+                    onDiscard = {},
+                    onSend = {},
+                    onText = {},
+                    onSaveDraft = {},
+                    modifier = Modifier.width(256.dp),
+                )
+            }
+        }
+        fun targets() =
+            listOf(R.string.voice_discard, R.string.voice_send_recording, R.string.voice_transcribe)
+                .map { descRes(it).assertIsDisplayed().bounds() }
+        val initial = targets()
+        val timer = tag("voice-timer")
+        val timerBounds = timer.bounds()
+        timer.assertContentDescriptionEquals("1:08 recorded, 1:02 left")
+        assertTrue(initial.first().right <= timerBounds.left)
+        assertTrue(timerBounds.right <= initial[1].left)
+        for (time in listOf(70, 71, 120, 121)) {
+            onIdle { seconds = time }
+            assertEquals(initial, targets())
+            assertEquals(timerBounds, timer.bounds())
+            val semantics = timer.fetchSemanticsNode().config
+            assertEquals(time == 70 || time == 120, SemanticsProperties.LiveRegion in semantics)
+        }
+        timer.assertContentDescriptionEquals("2:01 recorded, 0:09 left")
+    }
+
+    @Test
+    fun holdShowsTheFinalTenSecondsOfALongRecording() {
+        val mic = holdMic()
+        onIdle { checkNotNull(recording).seconds = 809 }
+        tag("voice-timer").assertContentDescriptionEquals("13:29 recorded, 0:10 left")
+        mic.touchUp()
     }
 
     @Test

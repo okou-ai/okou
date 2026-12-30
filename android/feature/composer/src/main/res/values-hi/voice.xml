@@ -6,12 +6,15 @@
     <string name="dictation_quota">डिक्टेशन की सीमा पूरी हुई।</string>
     <string name="voice_changed">टेक्स्ट बदल गया। रिकॉर्डिंग सहेजी गई।</string>
     <string name="voice_converting">टेक्स्ट तैयार हो रहा है…</string>
+    <string name="voice_converting_segment">टेक्स्ट में बदला जा रहा है %1$d / %2$d…</string>
     <string name="voice_delete">वॉइस ड्राफ़्ट हटाएँ</string>
     <string name="voice_dictation_failed">टेक्स्ट में नहीं बदल सका। रिकॉर्डिंग सहेजी गई।</string>
     <string name="voice_discard">रिकॉर्डिंग हटाएँ</string>
     <string name="voice_hold_again">माइक्रोफ़ोन फिर से दबाकर रखें।</string>
-    <string name="voice_limit">हर मैसेज में 32 क्लिप और 25 MB तक का ऑडियो हो सकता है।</string>
+    <string name="voice_limit">हर मैसेज में 32 क्लिप और 25 MB तक का ऑडियो हो सकता है। मैसेज भेजें या कोई क्लिप हटाएँ।</string>
+    <string name="voice_limit_saved">रिकॉर्डिंग की सीमा पूरी हुई। वॉइस ड्राफ़्ट सेव हो गया।</string>
     <string name="voice_no_speech">आवाज़ नहीं मिली। रिकॉर्डिंग सहेजी गई।</string>
+    <string name="voice_partial_saved">रिकॉर्डिंग बीच में रुक गई। अब तक का ऑडियो सेव हो गया।</string>
     <string name="voice_permission">रिकॉर्ड करने के लिए माइक्रोफ़ोन की अनुमति दें।</string>
     <string name="voice_quota">डिक्टेशन की सीमा पूरी हुई। रिकॉर्डिंग सहेजी गई।</string>
     <string name="voice_record">आवाज़ रिकॉर्ड करें</string>
@@ -23,7 +26,8 @@
     <string name="voice_save_draft">ड्राफ़्ट सहेजें</string>
     <string name="voice_send_recording">रिकॉर्डिंग भेजें</string>
     <string name="voice_text">टेक्स्ट</string>
-    <string name="voice_time">%1$02d / %2$d से॰</string>
+    <string name="voice_time_left">%1$s बाकी</string>
+    <string name="voice_time_recorded">%1$s रिकॉर्ड हुआ</string>
     <string name="voice_transcribe">रिकॉर्डिंग को टेक्स्ट में बदलें</string>
     <string name="voice_uploading">रिकॉर्डिंग अपलोड हो रही है…</string>
 </resources>

@@ -82,9 +82,9 @@ internal class AttachmentUploadCoordinator(
             store.contentResolver.stageChatAttachment(source, file)
         }
 
-    fun stageVoice(attachment: DraftChatAttachment, wav: ByteArray, upload: VoiceOpusUpload?) {
+    fun uploadVoice(attachment: DraftChatAttachment, upload: VoiceOpusUpload?) {
         if (upload != null) voiceUploads[attachment.key] = upload
-        stage(attachment, null, false) { file -> stageChatAttachment(file) { wav.inputStream() } }
+        uploadConnection()?.let { start(it, attachment) }
     }
 
     private fun stage(
@@ -152,7 +152,6 @@ internal class AttachmentUploadCoordinator(
                         activeRetainers.remove(key)
                         jobs.remove(jobKey, self)
                     }
-                    if (stagedForUpload == null) voiceUploads.remove(key)?.discard()
                     val ready = stagedForUpload ?: return@launch
                     uploadConnection()?.let { start(it, ready) }
                 } finally {
