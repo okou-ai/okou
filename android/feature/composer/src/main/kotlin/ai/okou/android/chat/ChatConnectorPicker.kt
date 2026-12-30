@@ -113,8 +113,12 @@ internal fun ChatConnectorOptionsButton(
             presentation.blockId != editorBlockId
     val editAvailable = editingEnabled && !lostEditor
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
-    val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
-    val open = interactive && page != ComposerOptionsPage.Closed && activated
+    val dismissRequested = dismissOptionsToken > 0 || dismissChatOptions
+    val open =
+        page != ComposerOptionsPage.Closed &&
+            !dismissRequested &&
+            rememberDestinationActivated() &&
+            interactive
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val latestModelControls by rememberUpdatedState(modelControls)
     val modelOptionsOwner = modelControls?.optionsOwner
@@ -125,35 +129,20 @@ internal fun ChatConnectorOptionsButton(
             onPauseOrDispose { active?.setOptionsVisible(false) }
         }
     }
-    LaunchedWhenInteractive(editAvailable) {
-        if (!editAvailable) {
-            presentation = ComposerOptionsPresentation()
-            restoreTrigger = false
-            restoreEntry = null
-        }
-    }
-    LaunchedWhenInteractive(dismissOptionsToken, dismissChatOptions) {
+    if (!editAvailable || dismissRequested) {
         // A preview must leave the origin's dismissal pending for the active editor.
-        if (dismissOptionsToken > 0 || dismissChatOptions) {
+        LaunchedWhenInteractive(dismissOptionsToken, dismissChatOptions) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
             if (dismissChatOptions) onChatOptionsDismissed()
         }
-    }
-    LaunchedWhenInteractive(
-        page,
-        restoreTrigger,
-        presentation.restoreEditor,
-        attachmentPickerActive,
-        editAvailable,
+    } else if (
+        page == ComposerOptionsPage.Closed &&
+            (restoreTrigger || presentation.restoreEditor) &&
+            !attachmentPickerActive
     ) {
-        if (
-            editAvailable &&
-                page == ComposerOptionsPage.Closed &&
-                (restoreTrigger || presentation.restoreEditor) &&
-                !attachmentPickerActive
-        ) {
+        LaunchedWhenInteractive(restoreTrigger, presentation.restoreEditor) {
             withFrameNanos {}
             if (presentation.page != ComposerOptionsPage.Closed) return@LaunchedWhenInteractive
             if (presentation.restoreEditor) {
@@ -196,7 +185,7 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(OkouIconSize.toolbar),
         )
     }
-    if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
+    if (!open) return
     var returnToComputer by remember { mutableStateOf<ChromeProfileOccurrence?>(null) }
     val computers = chromeProfileMentions(composer.mentionSource?.chromeProfiles, occurrences)
     val request = profileRequest

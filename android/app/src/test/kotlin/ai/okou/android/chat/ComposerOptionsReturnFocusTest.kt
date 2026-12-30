@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -43,6 +45,45 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
                 clickBeforeNextFrame(tag("chat-options-button"))
             }
             waitTag("connector-sheet")
+        }
+    }
+
+    @Test
+    fun pendingDismissalWaitsForTheActiveComposerAndLeavesTheNextVisitAlone() {
+        withDraftComposer { model ->
+            var interactive by mutableStateOf(true)
+            var dismiss by mutableStateOf(false)
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    ChatComposerField(
+                        model,
+                        target,
+                        dismissChatOptions = dismiss,
+                        onChatOptionsDismissed = { dismiss = false },
+                    )
+                }
+            }
+            waitExists(hasTestTag("message_input") and isEnabled())
+            val editor = tag("message_input")
+            editor.performClick().assertIsFocused().performTextInput("Release checklist")
+            val plus = tag("chat-options-button")
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            compose.runOnIdle {
+                interactive = false
+                dismiss = true
+            }
+            waitGone(hasTestTag("connector-sheet"))
+            compose.runOnIdle {
+                assertTrue(dismiss)
+                interactive = true
+            }
+            compose.runOnIdle { assertFalse(dismiss) }
+            tag("connector-sheet").assertDoesNotExist()
+            editor.assertTextContains("Release checklist").assertIsNotFocused()
+            plus.clickAndExpect { waitTag("connector-sheet") }
+            dismissByDragHandle()
+            waitGone(hasTestTag("connector-sheet"))
         }
     }
 
