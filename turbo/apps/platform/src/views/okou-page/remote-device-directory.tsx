@@ -1,4 +1,5 @@
-import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { AgentSessionMenu } from "./agent-session-pairing.tsx";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
@@ -54,6 +55,7 @@ import {
   Button,
   Dialog,
   DialogBody,
+  DialogFlow,
   DialogClose,
   DialogContent,
   DialogStep,
@@ -139,6 +141,7 @@ import {
 } from "../../signals/remote-devices.ts";
 import {
   closeRemoteResource$,
+  remoteResource$,
   remoteResourceSearchParams,
 } from "../../signals/remote-resource-detail.ts";
 import {
@@ -1750,7 +1753,7 @@ function ConnectFirstDevice() {
 }
 
 export function RemoteDeviceDirectory() {
-  const unified = useGet(desktopWorkspaceMode$);
+  const unified = useGet(workspaceModeEnabled$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
@@ -1864,7 +1867,36 @@ function PairedConnectionDetails({
   );
 }
 
-export function SelectedRemoteDevice({
+export function RemoteAccessDialogs({
+  directoryFocusId = "remote-directory-add",
+}: {
+  readonly directoryFocusId?: string;
+}) {
+  const session = useGet(authenticatedSessionKey$);
+
+  const resource = useGet(remoteResource$);
+  const deviceId = useGet(selectedRemoteDeviceId$);
+  if (deviceId) {
+    return (
+      <DialogFlow
+        key={session}
+        maxWidth="xl"
+        height={600}
+        finalFocus={() => {
+          return (
+            document.getElementById(`remote-device-${deviceId}`) ??
+            document.getElementById(directoryFocusId)
+          );
+        }}
+      >
+        <SelectedRemoteDevice connection={resource} />
+      </DialogFlow>
+    );
+  }
+  return null;
+}
+
+function SelectedRemoteDevice({
   connection,
 }: {
   readonly connection?: PairedConnection;

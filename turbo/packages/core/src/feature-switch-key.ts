@@ -11,6 +11,7 @@ export enum FeatureSwitchKey {
   TerminalColorThemes = "terminalColorThemes",
   LocalCodingAgents = "localCodingAgents",
   WorkspaceMode = "workspaceMode",
+  CustomShortcuts = "customShortcuts",
   ThreadRecents = "threadRecents",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   ComposerVoiceOnly = "composerVoiceOnly",

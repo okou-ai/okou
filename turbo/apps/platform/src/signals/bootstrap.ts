@@ -24,7 +24,10 @@ import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import { setupWorkspaceSidebar$ } from "./okou-page/workspace-directory.ts";
+import {
+  revealHomeDirectory$,
+  setupWorkspaceSidebar$,
+} from "./okou-page/workspace-directory.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
@@ -137,7 +140,7 @@ import { NotFoundPage } from "../views/not-found-page.tsx";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
 
-import { setupThreadNumberShortcuts$ } from "./okou-page/thread-number-shortcuts.ts";
+import { setupShortcutDisplayMode$ } from "./okou-page/shortcut-display-mode.ts";
 import { setupKeyboardShortcutHints$ } from "./keyboard-shortcut-hints.ts";
 import { setupChatThreadFilterShortcut$ } from "./okou-page/chat-thread-filter-selection.ts";
 import { setupChatThreadPinShortcuts$ } from "./chat-page/chat-thread-pin-shortcuts.ts";
@@ -628,6 +631,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
+    onNavigate$: revealHomeDirectory$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
@@ -777,6 +781,7 @@ const completeBootstrap$ = command(
     set(markBootstrapLocaleInitCompleted$);
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
+    set(setupShortcutDisplayMode$, signal);
 
     // The entry point must replace the startup screen even when loading
     // switches fails. Leave the rejection intact for the entrance handler.
@@ -809,7 +814,6 @@ const completeBootstrap$ = command(
       set(registerServiceWorker$, signal),
       set(setupNotificationListener$, signal),
 
-      set(setupThreadNumberShortcuts$, signal),
       set(setupKeyboardShortcutHints$, signal),
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),

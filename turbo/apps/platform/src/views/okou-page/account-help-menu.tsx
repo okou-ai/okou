@@ -1,4 +1,4 @@
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { BookOpen, ChevronRight, CircleHelp, Keyboard } from "lucide-react";
 import {
@@ -7,7 +7,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@okouai/ui";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { setChatShortcutHelpOpen$ } from "../../signals/chat-page/chat-shortcut-help.ts";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
@@ -21,9 +21,10 @@ export function AccountHelpMenu({
 }: {
   readonly showKeyboardShortcuts: boolean;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t, i18n } = useTranslation();
   const setShortcutHelpOpen = useSet(setChatShortcutHelpOpen$);
-  const { showShortcuts } = GLOBAL_KEYBOARD_SHORTCUTS;
+  const { showShortcuts } = shortcuts;
 
   return (
     <DropdownMenuSub>

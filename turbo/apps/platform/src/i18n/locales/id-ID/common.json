@@ -6712,6 +6712,27 @@
       "saveChanges": "Simpan perubahan",
       "saving": "Menyimpan..."
     },
+    "shortcuts": {
+      "archive": "Arsipkan atau pulihkan obrolan",
+      "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
+      "description": "Pilih pintasan untuk mengubahnya di {{system}}. Versi web selalu menggunakan pengaturan default.",
+      "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
+      "modified": "Diubah",
+      "navigation": "Navigasi",
+      "record": "Tekan pintasan baru",
+      "remove": "Hapus pintasan",
+      "rename": "Ganti nama obrolan atau proyek",
+      "reset": "Kembalikan {{action}} ke {{binding}}",
+      "resetAll": "Atur ulang semua",
+      "resetBody": "Pintasan default akan dipulihkan di semua perangkat {{system}} Anda.",
+      "resetTitle": "Atur ulang semua pintasan {{system}}?",
+      "search": "Cari pintasan",
+      "sidebar": "Cari di bilah sisi",
+      "title": "Pintasan",
+      "unassigned": "Belum diatur",
+      "unread": "Hanya tampilkan obrolan yang belum dibaca",
+      "web": "Versi web menggunakan pintasan default. Instal Okou di komputer untuk menyesuaikannya."
+    },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",
       "cards": {

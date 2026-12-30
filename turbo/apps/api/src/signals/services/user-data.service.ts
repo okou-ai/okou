@@ -48,6 +48,10 @@ function parseSendMode(value: unknown): SendMode {
   return value === "cmd-enter" ? "cmd-enter" : "enter";
 }
 
+function parseLocale(locale: string | null | undefined) {
+  return userLocaleSchema.nullable().parse(locale ?? null);
+}
+
 export function userPreferences({
   orgId,
   userId,
@@ -60,6 +64,7 @@ export function userPreferences({
         timezone: orgMembersMetadata.timezone,
         locale: orgMembersMetadata.locale,
         sendMode: orgMembersMetadata.sendMode,
+        shortcuts: orgMembersMetadata.shortcuts,
         theme: orgMembersMetadata.theme,
         colorTheme: orgMembersMetadata.colorTheme,
         forYouCoverId: orgMembersMetadata.forYouCoverId,
@@ -86,9 +91,10 @@ export function userPreferences({
     return {
       debugRunUntil: serializeDeadline(joined?.debugRunUntil),
       timezone: joined?.timezone ?? null,
-      locale: userLocaleSchema.nullable().parse(joined?.locale ?? null),
+      locale: parseLocale(joined?.locale),
       supportedLocales: [...SUPPORTED_USER_LOCALES],
       sendMode: parseSendMode(joined?.sendMode),
+      shortcuts: joined?.shortcuts ?? {},
       cloudBrowserEnabledByDefault: true,
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
@@ -232,26 +238,44 @@ export const updateUserPreferences$ = command(
               debugRunDurationMs[preferences.debugRunDuration],
           );
     const columns = { ...changes, debugRunUntil, updatedAt };
-    await set(writeDb$)
+    const edited = preferences.shortcuts;
+    const patch =
+      edited && Object.keys(edited.overrides).length > 0
+        ? { [edited.platform]: edited.overrides }
+        : {};
+    // Replace only this platform, even if another client edited its own
+    // shortcuts after the read above. Reset removes the platform key.
+    const [saved] = await set(writeDb$)
       .insert(orgMembersMetadata)
       .values({
         orgId,
         userId,
         selectedModel: AUTO_SELECTED_MODEL,
         ...columns,
+        shortcuts: patch,
         createdAt: updatedAt,
       })
       .onConflictDoUpdate({
         target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
-        set: columns,
-      });
+        set: {
+          ...columns,
+          ...(edited && {
+            shortcuts: sql`(${orgMembersMetadata.shortcuts} - ${edited.platform}::text) || ${JSON.stringify(patch)}::jsonb`,
+          }),
+        },
+      })
+      .returning({ shortcuts: orgMembersMetadata.shortcuts });
     signal.throwIfAborted();
+    if (!saved) {
+      throw new Error("User preference upsert returned no row");
+    }
 
     return {
       ok: true,
       data: {
         ...existing,
         ...changes,
+        shortcuts: saved.shortcuts,
         debugRunUntil:
           serializeDeadline(debugRunUntil) ?? existing.debugRunUntil,
       },

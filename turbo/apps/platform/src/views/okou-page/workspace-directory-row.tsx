@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button, cn } from "@okouai/ui";
 
 export function DirectoryRow({
+  id,
   icon,
   title,
   subtitle,
@@ -13,6 +14,7 @@ export function DirectoryRow({
   artifact = false,
 }: {
   readonly artifact?: boolean;
+  readonly id?: string;
   readonly icon: ReactNode;
   readonly title: string;
   readonly subtitle: ReactNode;
@@ -31,6 +33,7 @@ export function DirectoryRow({
     >
       <Button
         type="button"
+        id={id}
         data-directory-item=""
         disabled={disabled}
         variant="quiet"

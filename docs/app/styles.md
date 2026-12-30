@@ -991,9 +991,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
 - Keep the first switch on the icon column and the last action on the same
   center as the collapse control. The active button owns its label and fill.
   Use the quiet button's hover and press states for the other switches.
-- Respond to available toolbar **content** width. Below `@2xs` compact the
+- On desktop, use the toolbar **content** width. Below `@2xs` compact the
   interior icon slots. Below `@3xs` put directory creation in the same menu
-  as filtering. Preserve keyboard access to both actions.
+  as filtering. Preserve keyboard access to both actions. Mobile directories
+  keep separate 44px actions next to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 

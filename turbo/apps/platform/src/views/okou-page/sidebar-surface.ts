@@ -10,4 +10,4 @@ export const SIDEBAR_IDENTITY_CLASS = "gap-1 pl-1 pr-2";
 // The button opens chat search. The input filters a directory in place.
 // Neither the border nor a shortcut should participate in text layout.
 export const SIDEBAR_SEARCH_CLASS =
-  "border-0 bg-state-hover pl-8 pr-14 hover:bg-state-selected pointer-coarse:h-11 pointer-coarse:pr-14";
+  "border-0 bg-state-hover pl-8 md:pr-14 hover:bg-state-selected pointer-coarse:h-11 md:pointer-coarse:pr-14";

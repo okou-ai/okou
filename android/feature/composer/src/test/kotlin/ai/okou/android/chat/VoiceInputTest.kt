@@ -102,10 +102,11 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         playback: VoicePlayback? = null,
         record: suspend (VoiceCapture, File) -> VoiceResult? = VoiceCapture::record,
         voiceOnly: () -> Boolean = { false },
+        blockId: String? = null,
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
-            TextController(editor, model, target),
+            TextController(editor, model, target, blockId),
             model.uiState.value.draftKey(target),
             speech,
             playback,
@@ -288,6 +289,114 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val clipId = checkNotNull(part.voiceClipIds()).single()
         assertTrue(isStrictUuid(clipId))
         assertEquals(1, model.sentVoiceSeconds(clipId))
+    }
+
+    @Test
+    fun tapSendWaitsForAnEarlierFileAfterTheRecordingUploads() =
+        sendWithUploadingFile(holding = false, fileFirst = false)
+
+    @Test
+    fun holdSendWaitsForTheRecordingAfterAnEarlierFileUploads() =
+        sendWithUploadingFile(holding = true, fileFirst = true)
+
+    private fun sendWithUploadingFile(holding: Boolean, fileFirst: Boolean) =
+        checkAfterFirstUpload(holding, fileFirst) { service, model, last ->
+            completeAndRun(last)
+            val expected = wireMessage(listOf(voicePart(listOf(sampleClip)), notesFile.draftPart()))
+            assertEquals(expected, service.requests.single().userMessage)
+            assertTrue(model.attachments().isEmpty())
+        }
+
+    @Test
+    fun retryingAnEarlierFileDoesNotSendTheUploadedRecording() =
+        checkAfterFirstUpload(holding = true, fileFirst = false) { service, model, file ->
+            runStep { file.completeExceptionally(networkError()) }
+            val failed = model.attachments().single { it.failure != null }
+            assertFalse(failed.voice)
+            service.enableAttachments()
+            model.retryAttachment(failed.key)
+            model.uiState.first { state ->
+                state.attachments(existing).all { it.reference != null }
+            }
+            advanceUntilIdle()
+            assertTrue(service.requests.isEmpty())
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    @Test
+    fun clearingTheVisualizationWhileAFileUploadsKeepsTheRecordingAsADraft() =
+        checkAfterFirstUpload(
+            holding = false,
+            fileFirst = false,
+            prepare = {
+                editVisualization(existing) { VisualizationSelection(VisualizationOutput.Report) }
+            },
+        ) { service, model, file ->
+            assertNotNull(model.uiState.value.visualization(existing))
+            runStep { model.editVisualization(existing) { VisualizationSelection() } }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertNull(model.uiState.value.visualization(existing))
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    @Test
+    fun editingTextOutsideTheActiveQuoteWhileAFileUploadsCancelsVoiceSend() =
+        checkAfterFirstUpload(
+            holding = true,
+            fileFirst = false,
+            prepare = { assertTrue(addFeedback(existing, ComposerFeedbackSelection("Quote"))) },
+        ) { service, model, file ->
+            val gap = checkNotNull(model.uiState.value.draft(existing)).textGaps.first()
+            runStep { model.edit(existing, ComposerInlineContent("Revised"), gap.id) }
+            completeAndRun(file)
+            assertTrue(service.requests.isEmpty())
+            assertEquals("Revised", model.uiState.value.draft(existing)?.blockContent(gap.id)?.text)
+            assertEquals(2, model.attachments().size)
+            assertTrue(model.canSend())
+        }
+
+    private fun checkAfterFirstUpload(
+        holding: Boolean,
+        fileFirst: Boolean,
+        prepare: ChatComposerModel.() -> Unit = {},
+        finish: suspend TestScope.(Service, ChatComposerModel, CompletableDeferred<Unit>) -> Unit,
+    ) = check { service, store, create ->
+        val fileStarted = service.gate()
+        val clipStarted = service.gate()
+        val file = service.gate()
+        val clip = service.gate()
+        service.setAttachmentService({ _, attachment ->
+            if (attachment.voice) {
+                clipStarted.complete(Unit)
+                clip.await()
+                sampleClip
+            } else {
+                fileStarted.complete(Unit)
+                file.await()
+                notesFile
+            }
+        })
+        val model = openModel(create).apply(prepare)
+        val source = store.registerAttachment(notesFile.filename)
+        model.addAttachments(existing.key, existing.key, listOf(source))
+        fileStarted.await()
+        val blockId = model.uiState.value.draft(existing)?.feedbackBlocks?.lastOrNull()?.id
+        val voice =
+            voiceInput(model, record = waveRecord(VoiceAction.Send), blockId = blockId) {
+                model.send(existing)
+                true
+            }
+        voice.start(holding)
+        clipStarted.await()
+        completeAndRun(if (fileFirst) file else clip)
+        assertTrue(service.requests.isEmpty())
+        assertEquals(VoiceTray.Sending, voice.tray())
+
+        finish(service, model, if (fileFirst) clip else file)
+        assertFalse(voice.busy)
     }
 
     @Test
