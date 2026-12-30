@@ -68,26 +68,29 @@ fun ConversationTriggerSource(
     val (label, icon) =
         when (origin) {
             is HistoryTriggerOrigin.Workflow -> {
-                val (labelId, iconId) =
+                val labelId =
                     when (origin.kind) {
-                        WorkflowTriggerKind.Scheduled ->
-                            R.string.workflow_history_scheduled to UiR.drawable.okou_ic_event
-                        WorkflowTriggerKind.Loop ->
-                            R.string.conversation_trigger_loop to UiR.drawable.okou_ic_update
-                        WorkflowTriggerKind.Once ->
-                            R.string.conversation_trigger_once to UiR.drawable.okou_ic_event
-                        WorkflowTriggerKind.Manual ->
-                            R.string.conversation_trigger_manual to
-                                UiR.drawable.okou_ic_account_tree
-                        WorkflowTriggerKind.Debug ->
-                            R.string.conversation_trigger_debug to UiR.drawable.okou_ic_account_tree
-                        WorkflowTriggerKind.Event ->
-                            R.string.conversation_trigger_event to UiR.drawable.okou_ic_account_tree
+                        WorkflowTriggerKind.Scheduled -> R.string.workflow_history_scheduled
+                        WorkflowTriggerKind.Loop -> R.string.conversation_trigger_loop
+                        WorkflowTriggerKind.Once -> R.string.conversation_trigger_once
+                        WorkflowTriggerKind.Manual -> R.string.conversation_trigger_manual
+                        WorkflowTriggerKind.Debug -> R.string.conversation_trigger_debug
+                        WorkflowTriggerKind.Event -> R.string.conversation_trigger_event
                         WorkflowTriggerKind.Unknown ->
                             workflowLabel(
                                 R.string.conversation_trigger_workflow,
                                 R.string.conversation_trigger_skill,
-                            ) to UiR.drawable.okou_ic_account_tree
+                            )
+                    }
+                val iconId =
+                    when (origin.kind) {
+                        WorkflowTriggerKind.Scheduled,
+                        WorkflowTriggerKind.Once -> UiR.drawable.okou_ic_event
+                        WorkflowTriggerKind.Loop -> UiR.drawable.okou_ic_update
+                        WorkflowTriggerKind.Manual,
+                        WorkflowTriggerKind.Debug,
+                        WorkflowTriggerKind.Event,
+                        WorkflowTriggerKind.Unknown -> UiR.drawable.okou_ic_account_tree
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }
