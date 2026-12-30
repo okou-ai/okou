@@ -110,6 +110,25 @@ impl SkippedFiles {
         Ok(idx)
     }
 
+    fn try_retain_handle(
+        &mut self,
+        skip_idx: Option<u32>,
+        wd: Arc<WriteDirectory>,
+        cap: usize,
+        in_use: usize,
+        directory_limit: usize,
+    ) {
+        if let Some(skip_idx) = skip_idx
+            && self.kept_handles < cap
+            && in_use + self.kept_handles < directory_limit
+            && let Some(dir) = self.dirs.get_mut(skip_idx as usize)
+            && dir.handle.is_none()
+        {
+            dir.handle = Some(wd);
+            self.kept_handles += 1;
+        }
+    }
+
     fn evict_one_handle(&mut self) -> bool {
         if self.kept_handles == 0 {
             return false;
@@ -121,6 +140,16 @@ impl SkippedFiles {
             }
         }
         false
+    }
+
+    fn release_handles(&mut self) {
+        if self.kept_handles == 0 {
+            return;
+        }
+        for dir in &mut self.dirs {
+            dir.handle = None;
+        }
+        self.kept_handles = 0;
     }
 
     fn verify(self, cancelled: &CancellationToken) -> files::Result<()> {
@@ -960,8 +989,14 @@ struct Prepared {
     left_dirs: Vec<(Arc<DeferredDir>, Option<u32>)>,
 }
 
+struct CheckedName {
+    #[cfg(target_os = "macos")]
+    key: String,
+    bytes: usize,
+}
+
 impl Tree {
-    fn validate_child_name(&self, name: &str) -> files::Result<usize> {
+    fn validate_child_name(&self, name: &str) -> files::Result<CheckedName> {
         let dir = self
             .stack
             .last()
@@ -971,45 +1006,51 @@ impl Tree {
         if parent_len + 1 + name.len() >= libc::PATH_MAX as usize {
             return Err(Error::BadRequest("Tree path is too long"));
         }
+        // macOS volumes can resolve canonically equivalent spellings to
+        // the same entry. Keep the original path and normalize only the key.
         #[cfg(target_os = "macos")]
-        let key: std::borrow::Cow<'_, str> = {
+        let key: String = {
             use unicode_normalization::UnicodeNormalization;
-            std::borrow::Cow::Owned(name.to_lowercase().nfc().collect::<String>())
+            name.to_lowercase().nfc().collect()
         };
+        #[cfg(target_os = "macos")]
+        let lookup = key.as_str();
         #[cfg(not(target_os = "macos"))]
-        let key = std::borrow::Cow::Borrowed(name);
-        let entry_bytes = key.len() + 48;
-        if self.names_size + entry_bytes > 32 * 1024 * 1024 {
+        let lookup = name;
+        let bytes = lookup.len() + 48;
+        if self.names_size + bytes > 32 * 1024 * 1024 {
             return Err(Error::BadRequest("Too many names in open directories"));
         }
-        if dir.names.contains(key.as_ref()) {
+        if dir.names.contains(lookup) {
             return Err(Error::Conflict(Conflict::AmbiguousName));
         }
-        Ok(entry_bytes)
+        Ok(CheckedName {
+            #[cfg(target_os = "macos")]
+            key,
+            bytes,
+        })
     }
 
-    fn record_child_name(&mut self, name: String, entry_bytes: usize) -> files::Result<()> {
+    fn record_child_name(&mut self, name: String, checked: CheckedName) -> files::Result<()> {
         let dir = self
             .stack
             .last_mut()
             .ok_or(Error::BadRequest("Unexpected second root"))?;
-        // macOS volumes can resolve canonically equivalent spellings to
-        // the same entry. Keep the original path and normalize only the key.
         #[cfg(target_os = "macos")]
         let key = {
-            use unicode_normalization::UnicodeNormalization;
-            name.to_lowercase().nfc().collect::<String>()
+            let _ = name;
+            checked.key
         };
         #[cfg(not(target_os = "macos"))]
         let key = name;
-        self.names_size += entry_bytes;
-        dir.names_bytes += entry_bytes;
+        self.names_size += checked.bytes;
+        dir.names_bytes += checked.bytes;
         dir.names.insert_unique(key);
         Ok(())
     }
 
     fn child_path(&mut self, name: String) -> files::Result<PathBuf> {
-        let entry_bytes = self.validate_child_name(&name)?;
+        let checked = self.validate_child_name(&name)?;
         let path = self
             .stack
             .last()
@@ -1017,7 +1058,7 @@ impl Tree {
             .dir
             .path
             .join(&name);
-        self.record_child_name(name, entry_bytes)?;
+        self.record_child_name(name, checked)?;
         Ok(path)
     }
 
@@ -1072,16 +1113,13 @@ impl Tree {
                 continue;
             };
             active_scans = active_scans.saturating_sub(1);
-            if let Some(skip_idx) = entry.skip_dir_idx
-                && prepared.skipped.kept_handles < cap
-                && open_dirs.load(Ordering::Relaxed) + active_scans + prepared.skipped.kept_handles
-                    < directory_limit
-                && let Some(dir) = prepared.skipped.dirs.get_mut(skip_idx as usize)
-                && dir.handle.is_none()
-            {
-                dir.handle = Some(wd);
-                prepared.skipped.kept_handles += 1;
-            }
+            prepared.skipped.try_retain_handle(
+                entry.skip_dir_idx,
+                wd,
+                cap,
+                open_dirs.load(Ordering::Relaxed) + active_scans,
+                directory_limit,
+            );
         }
     }
 
@@ -1308,18 +1346,14 @@ impl Tree {
                     self.names_size -= entry.names_bytes;
                     if let Some(initial) = entry.dir.initial() {
                         check_dir_location(&entry.dir.path, initial)?;
-                        if let Some(skip_idx) = entry.skip_dir_idx
-                            && let Some(wd) = entry.scan_handle.take()
-                            && batch.skipped.kept_handles < cap
-                            && open_dirs.load(Ordering::Relaxed)
-                                + self.scan_handle_count()
-                                + batch.skipped.kept_handles
-                                < directory_limit
-                            && let Some(dir) = batch.skipped.dirs.get_mut(skip_idx as usize)
-                            && dir.handle.is_none()
-                        {
-                            dir.handle = Some(wd);
-                            batch.skipped.kept_handles += 1;
+                        if let Some(wd) = entry.scan_handle.take() {
+                            batch.skipped.try_retain_handle(
+                                entry.skip_dir_idx,
+                                wd,
+                                cap,
+                                open_dirs.load(Ordering::Relaxed) + self.scan_handle_count(),
+                                directory_limit,
+                            );
                         }
                     }
                     drop(entry.scan_handle);
@@ -1761,6 +1795,13 @@ impl Prepared {
             let size: u64 = batch.iter().map(|file| file.size).sum();
             let count = batch.len();
             let has_reuse = batch.iter().any(|file| file.reuse);
+            let streaming_single = (has_reuse && size > super::MAX_BYTES)
+                || (!has_reuse && count == 1 && !block::packed(size));
+            if streaming_single {
+                // Release retained verify directory handles before stage_single_file
+                // opens destination or staging directories within directory_limit.
+                plan.skipped.release_handles();
+            }
             let fits_single = match batch.first() {
                 Some(file) if count == 1 && !block::packed(size) => {
                     let unopened = match &file.parent {

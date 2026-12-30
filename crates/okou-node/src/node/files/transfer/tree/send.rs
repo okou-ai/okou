@@ -17,8 +17,47 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
+#[cfg(target_os = "linux")]
 const GETDENTS_INITIAL_BYTES: usize = 8 * 1024;
+#[cfg(target_os = "linux")]
 const GETDENTS_MAX_BYTES: usize = 1024 * 1024;
+
+#[cfg(target_os = "linux")]
+struct DirScratch {
+    getdents_buf: Vec<u8>,
+    buf_pool: Vec<Vec<u8>>,
+}
+
+#[cfg(target_os = "linux")]
+impl DirScratch {
+    fn new() -> Self {
+        Self {
+            getdents_buf: Vec::with_capacity(GETDENTS_INITIAL_BYTES),
+            buf_pool: Vec::new(),
+        }
+    }
+
+    fn take_dir_buf(&mut self) -> Vec<u8> {
+        self.buf_pool.pop().unwrap_or_default()
+    }
+
+    fn recycle_dir_buf(&mut self, mut buf: Vec<u8>) {
+        if self.buf_pool.len() < MAX_DEPTH && buf.capacity() <= 64 * 1024 {
+            buf.clear();
+            self.buf_pool.push(buf);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+struct DirScratch;
+
+#[cfg(not(target_os = "linux"))]
+impl DirScratch {
+    fn new() -> Self {
+        Self
+    }
+}
 
 fn sender_verify_dir_limit() -> usize {
     match crate::config::open_file_limit().map(|limit| limit.rlim_cur) {
@@ -58,7 +97,8 @@ struct DirEntries {
 
 #[cfg(target_os = "linux")]
 impl DirEntries {
-    fn new(file: fs::File, mut buf: Vec<u8>) -> io::Result<Self> {
+    fn new(file: fs::File, scratch: &mut DirScratch) -> io::Result<Self> {
+        let mut buf = scratch.take_dir_buf();
         buf.clear();
         Ok(Self {
             fd: Arc::new(file),
@@ -74,11 +114,12 @@ impl DirEntries {
 
     fn next_entry(
         &mut self,
-        scratch: &mut Vec<u8>,
+        scratch: &mut DirScratch,
         out_leaf: &mut Vec<u8>,
     ) -> io::Result<Option<FileType>> {
         use rustix::{fs::RawDir, io::Errno};
 
+        let getdents_buf = &mut scratch.getdents_buf;
         while self.pos >= self.buf.len() {
             if self.eof {
                 return Ok(None);
@@ -87,7 +128,7 @@ impl DirEntries {
             self.pos = 0;
             loop {
                 let need_grow = {
-                    let mut raw = RawDir::new(&*self.fd, scratch.spare_capacity_mut());
+                    let mut raw = RawDir::new(&*self.fd, getdents_buf.spare_capacity_mut());
                     match raw.next() {
                         None => {
                             self.eof = true;
@@ -112,14 +153,14 @@ impl DirEntries {
                     }
                 };
                 if need_grow {
-                    if scratch.capacity() >= GETDENTS_MAX_BYTES {
+                    if getdents_buf.capacity() >= GETDENTS_MAX_BYTES {
                         return Err(Errno::INVAL.into());
                     }
-                    let next_cap = scratch
+                    let next_cap = getdents_buf
                         .capacity()
                         .saturating_mul(2)
                         .clamp(GETDENTS_INITIAL_BYTES, GETDENTS_MAX_BYTES);
-                    scratch.reserve(next_cap.saturating_sub(scratch.len()));
+                    getdents_buf.reserve(next_cap.saturating_sub(getdents_buf.len()));
                     continue;
                 }
                 break;
@@ -151,8 +192,9 @@ impl DirEntries {
         Ok(self.fd.clone())
     }
 
-    fn into_parts(self) -> (Vec<u8>, Option<Arc<fs::File>>) {
-        (self.buf, Some(self.fd))
+    fn into_fd(self, retain_fd: bool, scratch: &mut DirScratch) -> Option<Arc<fs::File>> {
+        scratch.recycle_dir_buf(self.buf);
+        retain_fd.then_some(self.fd)
     }
 }
 
@@ -174,7 +216,7 @@ struct DirEntries {
 
 #[cfg(not(target_os = "linux"))]
 impl DirEntries {
-    fn new(file: fs::File, _buf: Vec<u8>) -> io::Result<Self> {
+    fn new(file: fs::File, _scratch: &mut DirScratch) -> io::Result<Self> {
         Ok(Self {
             dir: rustix::fs::Dir::new(file)?,
         })
@@ -186,7 +228,7 @@ impl DirEntries {
 
     fn next_entry(
         &mut self,
-        _scratch: &mut Vec<u8>,
+        _scratch: &mut DirScratch,
         out_leaf: &mut Vec<u8>,
     ) -> io::Result<Option<FileType>> {
         for entry in self.dir.by_ref() {
@@ -204,13 +246,12 @@ impl DirEntries {
     }
 
     fn share_fd(&self) -> io::Result<Arc<fs::File>> {
-        let duplicated = rustix::io::dup(self.dir.fd()?)?;
+        let duplicated = rustix::io::fcntl_dupfd_cloexec(self.dir.fd()?, 0)?;
         Ok(Arc::new(fs::File::from(duplicated)))
     }
 
-    fn into_parts(self) -> (Vec<u8>, Option<Arc<fs::File>>) {
-        let retained = self.share_fd().ok();
-        (Vec::new(), retained)
+    fn into_fd(self, retain_fd: bool, _scratch: &mut DirScratch) -> Option<Arc<fs::File>> {
+        retain_fd.then(|| self.share_fd().ok()).flatten()
     }
 }
 
@@ -397,9 +438,7 @@ struct Walk {
     encoded: Vec<u8>,
     window_wire: Vec<u8>,
     encoder: ManifestEncoder,
-    getdents_buf: Vec<u8>,
-    leaf_scratch: Vec<u8>,
-    buf_pool: Vec<Vec<u8>>,
+    dir_scratch: DirScratch,
     verify_dir_limit: usize,
 }
 
@@ -421,9 +460,7 @@ impl Walk {
             encoded: Vec::with_capacity(16 * 1024),
             window_wire: Vec::with_capacity(32 * 1024),
             encoder: ManifestEncoder::new()?,
-            getdents_buf: Vec::with_capacity(GETDENTS_INITIAL_BYTES),
-            leaf_scratch: Vec::with_capacity(256),
-            buf_pool: Vec::new(),
+            dir_scratch: DirScratch::new(),
             verify_dir_limit: sender_verify_dir_limit(),
         })
     }
@@ -434,15 +471,40 @@ impl Walk {
         }
     }
 
-    fn take_dir_buf(&mut self) -> Vec<u8> {
-        self.buf_pool.pop().unwrap_or_default()
-    }
-
-    fn recycle_dir_buf(&mut self, mut buf: Vec<u8>) {
-        if self.buf_pool.len() < MAX_DEPTH && buf.capacity() <= 64 * 1024 {
-            buf.clear();
-            self.buf_pool.push(buf);
-        }
+    fn push_directory(
+        &mut self,
+        name: &str,
+        path: PathBuf,
+        opened: fs::File,
+        meta: &Stat,
+        store: &mut WindowStore,
+    ) -> files::Result<Item> {
+        let entries = DirEntries::new(opened, &mut self.dir_scratch)?;
+        let version = FileVersion::from(meta);
+        let (dev, ino) = native::stat_id(meta);
+        let shared_path = Arc::new(path);
+        let dir_idx = store.push_dir(shared_path.clone(), dev, ino)?;
+        let offer = Offer::from(meta);
+        push_offer_entry(
+            &mut self.encoded,
+            br#"{"directory":[""#,
+            name,
+            offer,
+            EntryRef::Directory(name, offer),
+        )?;
+        self.stack.push(Directory {
+            entries,
+            path: shared_path,
+            dev,
+            ino,
+            version,
+            window_dir: Some(dir_idx),
+        });
+        Ok(Item {
+            kind: ItemKind::Directory,
+            target: ItemTarget::Dir(dir_idx),
+            version,
+        })
     }
 
     fn attach_open_dir_fds(&mut self, store: &mut WindowStore) {
@@ -469,7 +531,11 @@ impl Walk {
         }
     }
 
-    fn next_encoded(&mut self, store: &mut WindowStore) -> files::Result<Option<Item>> {
+    fn next_encoded(
+        &mut self,
+        leaf_scratch: &mut Vec<u8>,
+        store: &mut WindowStore,
+    ) -> files::Result<Option<Item>> {
         if let Some(path) = self.root.take() {
             return self.open_root(path, store).map(Some);
         }
@@ -478,7 +544,7 @@ impl Walk {
         };
         let next = top
             .entries
-            .next_entry(&mut self.getdents_buf, &mut self.leaf_scratch)?;
+            .next_entry(&mut self.dir_scratch, leaf_scratch)?;
         if let Some(d_type) = next {
             let parent_dir_idx = match top.window_dir {
                 Some(idx) => idx,
@@ -488,20 +554,20 @@ impl Walk {
                     idx
                 }
             };
-            return self.open_child(parent_dir_idx, d_type, store).map(Some);
+            return self
+                .open_child(parent_dir_idx, d_type, leaf_scratch, store)
+                .map(Some);
         }
         let dir = self.stack.pop().ok_or(Error::NotDirectory)?;
         let dir_idx = match dir.window_dir {
             Some(idx) => idx,
             None => store.push_dir(dir.path.clone(), dir.dev, dir.ino)?,
         };
-        let (buf, retained_fd) = dir.entries.into_parts();
-        self.recycle_dir_buf(buf);
-        if let Some(slot) = store.dirs.get_mut(dir_idx as usize)
-            && slot.has_children
-            && slot.fd.is_none()
-            && store.kept_fds < self.verify_dir_limit
-            && let Some(fd) = retained_fd
+        let retain_fd = store.dirs.get(dir_idx as usize).is_some_and(|slot| {
+            slot.has_children && slot.fd.is_none() && store.kept_fds < self.verify_dir_limit
+        });
+        if let Some(fd) = dir.entries.into_fd(retain_fd, &mut self.dir_scratch)
+            && let Some(slot) = store.dirs.get_mut(dir_idx as usize)
         {
             slot.fd = Some(fd);
             store.kept_fds += 1;
@@ -536,31 +602,7 @@ impl Walk {
                 let (opened, current) =
                     open_verified(root_parent.as_fd(), Path::new(leaf), version)?;
                 native::check_location(&fs::symlink_metadata(&path)?, &current)?;
-                let (dev, ino) = native::stat_id(&meta);
-                let shared_path = Arc::new(path);
-                let dir_idx = store.push_dir(shared_path.clone(), dev, ino)?;
-                let buf = self.take_dir_buf();
-                self.stack.push(Directory {
-                    entries: DirEntries::new(opened, buf)?,
-                    path: shared_path,
-                    dev,
-                    ino,
-                    version,
-                    window_dir: Some(dir_idx),
-                });
-                let offer = Offer::from(&meta);
-                push_offer_entry(
-                    &mut self.encoded,
-                    br#"{"directory":[""#,
-                    "",
-                    offer,
-                    EntryRef::Directory("", offer),
-                )?;
-                Ok(Item {
-                    kind: ItemKind::Directory,
-                    target: ItemTarget::Dir(dir_idx),
-                    version,
-                })
+                self.push_directory("", path, opened, &meta, store)
             }
             FileType::RegularFile => {
                 if meta.st_size == 0 {
@@ -593,9 +635,10 @@ impl Walk {
         &mut self,
         parent_dir_idx: u32,
         d_type: FileType,
+        leaf: &[u8],
         store: &mut WindowStore,
     ) -> files::Result<Item> {
-        let leaf_cstr = CStr::from_bytes_with_nul(&self.leaf_scratch)
+        let leaf_cstr = CStr::from_bytes_with_nul(leaf)
             .map_err(|_| Error::BadRequest("Invalid or reserved transfer entry name"))?;
         let name = leaf_cstr
             .to_str()
@@ -608,10 +651,7 @@ impl Walk {
             .ok_or_else(|| Error::Internal("Missing parent directory on walk stack".into()))?;
         let parent_fd = parent.entries.fd()?;
 
-        if d_type == FileType::Directory {
-            if self.stack.len() >= MAX_DEPTH {
-                return Err(Error::BadRequest("Directory tree exceeds depth limit"));
-            }
+        if d_type == FileType::Directory && self.stack.len() < MAX_DEPTH {
             match openat(
                 parent_fd,
                 leaf_cstr,
@@ -621,32 +661,8 @@ impl Walk {
                 Ok(opened_fd) => {
                     let opened = fs::File::from(opened_fd);
                     let meta = fstat(&opened)?;
-                    let version = FileVersion::from(&meta);
-                    let child_path = Arc::new(parent.path.join(name));
-                    let (dev, ino) = native::stat_id(&meta);
-                    let dir_idx = store.push_dir(child_path.clone(), dev, ino)?;
-                    let offer = Offer::from(&meta);
-                    push_offer_entry(
-                        &mut self.encoded,
-                        br#"{"directory":[""#,
-                        name,
-                        offer,
-                        EntryRef::Directory(name, offer),
-                    )?;
-                    let buf = self.take_dir_buf();
-                    self.stack.push(Directory {
-                        entries: DirEntries::new(opened, buf)?,
-                        path: child_path,
-                        dev,
-                        ino,
-                        version,
-                        window_dir: Some(dir_idx),
-                    });
-                    return Ok(Item {
-                        kind: ItemKind::Directory,
-                        target: ItemTarget::Dir(dir_idx),
-                        version,
-                    });
+                    let child_path = parent.path.join(name);
+                    return self.push_directory(name, child_path, opened, &meta, store);
                 }
                 Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => {
                     // Entry changed type after readdir; inspect via statat below.
@@ -713,37 +729,19 @@ impl Walk {
                     return Err(Error::BadRequest("Directory tree exceeds depth limit"));
                 }
                 let (opened, _) = open_verified(parent_fd, leaf_cstr, version)?;
-                let child_path = Arc::new(parent.path.join(name));
-                let (dev, ino) = native::stat_id(&meta);
-                let dir_idx = store.push_dir(child_path.clone(), dev, ino)?;
-                let offer = Offer::from(&meta);
-                push_offer_entry(
-                    &mut self.encoded,
-                    br#"{"directory":[""#,
-                    name,
-                    offer,
-                    EntryRef::Directory(name, offer),
-                )?;
-                let buf = self.take_dir_buf();
-                self.stack.push(Directory {
-                    entries: DirEntries::new(opened, buf)?,
-                    path: child_path,
-                    dev,
-                    ino,
-                    version,
-                    window_dir: Some(dir_idx),
-                });
-                Ok(Item {
-                    kind: ItemKind::Directory,
-                    target: ItemTarget::Dir(dir_idx),
-                    version,
-                })
+                let child_path = parent.path.join(name);
+                self.push_directory(name, child_path, opened, &meta, store)
             }
             _ => Err(Error::BadRequest("Unsupported entry in transfer tree")),
         }
     }
 
-    fn frame(&mut self, items: &mut Vec<Item>, store: &mut WindowStore) -> files::Result<()> {
+    fn frame(
+        &mut self,
+        leaf_scratch: &mut Vec<u8>,
+        items: &mut Vec<Item>,
+        store: &mut WindowStore,
+    ) -> files::Result<()> {
         let first = items.len();
         self.encoded.clear();
         self.encoded.push(b'[');
@@ -764,7 +762,7 @@ impl Walk {
                 self.encoded.push(b',');
             }
             let entry_start = self.encoded.len();
-            let Some(item) = self.next_encoded(store)? else {
+            let Some(item) = self.next_encoded(leaf_scratch, store)? else {
                 self.encoded.truncate(start);
                 break;
             };
@@ -799,10 +797,11 @@ impl Walk {
         self.window_wire.clear();
         let mut items = Vec::new();
         let mut store = WindowStore::default();
+        let mut leaf_scratch = Vec::with_capacity(256);
         let mut frames = 0;
         loop {
             let first = items.len();
-            self.frame(&mut items, &mut store)?;
+            self.frame(&mut leaf_scratch, &mut items, &mut store)?;
             self.encoder
                 .append_framed(&self.encoded, &mut self.window_wire)?;
             frames += 1;
