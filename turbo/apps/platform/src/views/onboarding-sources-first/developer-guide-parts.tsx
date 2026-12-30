@@ -129,7 +129,7 @@ export function GuideDisclosure({
 }) {
   return (
     <details className="border-t border-divider [&[open]>summary>svg]:rotate-180">
-      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+      <summary className="flex min-h-12 cursor-default items-center justify-between gap-3 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
         {title}
         <ChevronDown size={16} aria-hidden className="shrink-0" />
       </summary>

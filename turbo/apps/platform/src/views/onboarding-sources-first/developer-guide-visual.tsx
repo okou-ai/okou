@@ -147,7 +147,7 @@ export function GuidePath({ scene }: { readonly scene: string }) {
         </span>
         <LinkLine />
         <span aria-hidden className={tile}>
-          <OkouLogomark className="size-6 sm:size-8" />
+          <OkouLogomark className="size-6 text-primary-300 sm:size-8" />
         </span>
         <LinkLine />
         <span aria-hidden className={tile}>
